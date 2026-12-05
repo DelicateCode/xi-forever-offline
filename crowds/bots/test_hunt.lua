@@ -333,11 +333,16 @@ end
 local sp = {}
 for i, lv in ipairs({ 17, 21, 24, 27, 19 }) do sp[i] = newBot('Sync' .. string.char(96 + i), ({ 1, 3, 6, 2, 5 })[i], lv, 230, 0, 40 + i * 2, 0) end
 local syncedParty
-for _ = 1, 400 do
+for _ = 1, 1200 do -- (~6.5 game hours: these 5 bots often form a plain party first, and that hunts for 45-120 minutes)
     advance(20 * 1000)
     for _, c in ipairs(syncCalls) do
         local e = ents[c[1]]
-        if e and e.name:find('^Sync') and e.party then syncedParty = e.party end
+        -- (the best puller leads now, so the party is found by any of its members)
+        if e and e.party then
+            for _, m in ipairs(e.party.members) do
+                if m.name:find('^Sync') then syncedParty = e.party end
+            end
+        end
     end
     if syncedParty then break end
 end
@@ -349,11 +354,105 @@ if syncedParty then
         hi = math.max(hi, m.lvl)
     end
     check('its levels are within 10 of each other', hi - lo <= 10, lo .. '-' .. hi)
-    check('it is synced to its lowest member', syncedParty.syncName == lowName, tostring(syncedParty.syncName) .. ' / ' .. tostring(lowName))
+    -- (two members can share the lowest level: either one will do)
+    local syncLvl
+    for _, m in ipairs(syncedParty.members) do if m.name == syncedParty.syncName then syncLvl = m.lvl end end
+    check('it is synced to its lowest member', syncLvl == lo, tostring(syncedParty.syncName) .. ' / ' .. tostring(lowName))
     check('the lowest is 10+', lo >= 10, lo)
 else
     check('its levels are within 10 of each other (no sync party formed)', false)
 end
+
+-- 9. (2026-12-04) who pulls: a ranged weapon first, then the pulling jobs; a ranged pull
+xi.slot.RANGED, xi.slot.AMMO = 2, 3
+-- (bots_gear.lua stands in: rounds left come from the test; the pull gear itself is tested in test_gear.lua)
+package.preload['modules/custom/lua/bots_gear'] = function()
+    return { offRod = function() end, pullKit = function() return false end, pullRounds = function(b) return b.rounds or math.huge end }
+end
+function BotMakeLeader(id, name)
+    local e = ents[id]
+    if not (e and e.party and e.party.leader == e) then return false end
+    for _, m in ipairs(e.party.members) do if m.name == name then e.party.leader = m; log('BotMakeLeader', id, m.id); return true end end
+    return false
+end
+local H = require('modules/custom/lua/bots_hunt')
+local function kit(b, ranged, rskill, ammo, askill)
+    b.kit = { [2] = { ranged or 0, rskill or 0 }, [3] = { ammo or 0, askill or 0 } }
+    b.getEquipID = function(self, s) return self.kit[s] and self.kit[s][1] or (self.weapon or 0) end
+    b.getWeaponSkillType = function(self, s) return self.kit[s] and self.kit[s][2] or 0 end
+end
+function BotShoot(id, t) log('BotShoot', id, t:getID()); t.engagedWith = ents[id]; t.hp = t.hp - 5; return true end
+
+local pw = newBot('Pullwhm', 3, 35, 230, 0, 80, 0); kit(pw)
+local pt = newBot('Pullthf', 6, 35, 230, 0, 82, 0); kit(pt)
+local pr = newBot('Pullrng', 11, 35, 230, 0, 84, 0); kit(pr, 17152, 25, 17318, 0)  -- a bow and arrows
+local pb = newBot('Pullbow', 6, 35, 230, 0, 86, 0); kit(pb, 17152, 25, 0, 0)       -- a bow, no arrows
+local ps = newBot('Pullstar', 3, 35, 230, 0, 88, 0); kit(ps, 0, 0, 17300, 27)        -- a throwing item (ammo slot)
+check('a bow with arrows can shoot', H.canShoot(pr))
+check('a bow without arrows cannot', not H.canShoot(pb))
+check('a throwing item in the ammo slot can', H.canShoot(ps))
+check('a thief pulls before a white mage', H.bestPuller(pw, { pt }) == pt)
+check('a ranged weapon pulls before a thief', H.bestPuller(pw, { pt, pr }) == pr)
+check('a tie keeps the first one picked', H.bestPuller(pt, { pb }) == pt)
+for _, b in ipairs({ pw, pt, pr, pb, ps }) do b.gone = true end
+
+BotLevelSync = nil -- (no Level Sync parties here: only the plain level window)
+local soloStart = H.start -- (and no solo hunts for these bots: they wait in town for a party)
+H.start = function(b, ...) if b:getName():find('^Win') then return false end return soloStart(b, ...) end
+-- three bots of level 30-32: a party of them takes all three, the Ranger among them
+for _, zid in ipairs({ 196, 173, 120, 124, 197, 200, 4 }) do for i = 1, 10 do mob(zid, i * 6, 10, 30 + (i % 5)) end end
+local w = {}
+for i, spec in ipairs({ { 30, 3 }, { 31, 11 }, { 32, 6 } }) do
+    w[i] = newBot('Win' .. string.char(96 + i), spec[2], spec[1], 230, 0, 100 + i * 2, 0)
+    kit(w[i])
+end
+kit(w[2], 17152, 25, 17318, 0) -- the level 31 ranger has its bow and arrows on
+calls = {}
+local winParty
+for _ = 1, 200 do
+    advance(20 * 1000)
+    for _, c in ipairs(calls) do
+        if c[1] == 'BotInvite' and ents[c[3]] and ents[c[3]].name:find('^Win') then winParty = ents[c[3]] end
+    end
+    if winParty then break end
+end
+check('a party of level 30-32 bots forms', winParty ~= nil)
+if winParty then
+    advance(5 * 1000)
+    local lo, hi = 99, 0
+    for _, m in ipairs(winParty.party and winParty.party.members or {}) do lo, hi = math.min(lo, m.lvl), math.max(hi, m.lvl) end
+    check('the ranger with the bow leads (it pulls)', winParty == w[2], winParty.name)
+    advance(3 * 60 * 1000)
+    check('the ranger pulls with its bow', count('BotShoot', function(c) return c[3] == w[2].id end) >= 1, count('BotShoot'))
+end
+
+-- 10. (2026-12-04) the pull passes on: low on arrows -> to a member with more; nobody can shoot -> a mage's spell
+if winParty and winParty == w[2] and w[3].party == w[2].party then
+    kit(w[3], 17152, 25, 17318, 0); w[3].rounds = 20 -- (the Thief has its bow and 20 arrows on now)
+    w[2].rounds = 3
+    advance(2 * 60 * 1000)
+    check('the Ranger low on arrows hands the pull to the Thief', w[2].party.leader == w[3], w[2].party.leader.name)
+    check('... the party goes on (the Thief leads it, the Ranger is a member)', #w[2].party.members == 3 and w[2].party == w[3].party)
+    kit(w[3]); kit(w[2]); w[1].spells[23] = true; w[1].mp = 100
+    advance(2 * 60 * 1000)
+    check('nobody can shoot any more: a White Mage pulls with Dia', w[2].party.leader == w[1], w[2].party.leader.name)
+    advance(60 * 1000)
+    check('... and casts it at range', count('BotCast', function(c) return c[3] == w[1].id and c[4] == 23 end) >= 1)
+    kit(w[2], 17280, 27, 0, 0); kit(w[3], 17280, 27, 0, 0); w[2].rounds, w[3].rounds = nil, nil -- (both: a boomerang)
+    advance(60 * 1000)
+    check('the mage hands the pull back once someone can shoot', w[2].party.leader == w[2] or w[2].party.leader == w[3], w[2].party.leader.name)
+    local before = count('BotMakeLeader')
+    for _ = 1, 40 do
+        advance(60 * 1000)
+    end
+    local swaps = count('BotMakeLeader') - before
+    -- (the party may have reached the end of its hunting time in these 40 minutes: then it is gone)
+    local lead = w[2].party and w[2].party.leader
+    check('two boomerang throwers take turns pulling', swaps >= 1 and (lead == nil or lead == w[2] or lead == w[3]), swaps)
+else
+    check('the pull passes on (no Ranger-led party with the Thief formed)', false, winParty and winParty.name)
+end
+
 
 print(string.format('\n%d passed, %d failed', passes, failures))
 os.exit(failures == 0 and 0 or 1)

@@ -151,5 +151,79 @@ if not DATA then
     check('... never one that is not better than what it wears', G.useful(young, 101) == false)
 end
 
+-- (2026-12-04) pull gear: a pulling job carries something to pull with (its own kind: [Bot]Pull 1 bow, 2 crossbow,
+-- 3 gun, 4 boomerang, 5 chakram, 6 thrown), bought with at most a quarter of its gil; mages never buy any
+do
+    local function puller(job, lvl, gil, style)
+        local b = newBot(job, lvl, gil)
+        function b:getItemCount(id) return self.inv[id] or 0 end
+        b.vars['[Bot]Pull'] = style or 0
+        return b
+    end
+    local ROD = 17391
+    local thf = puller(6, 10, 3000, 1)
+    thf.inv[ROD] = 1; thf.eq[2] = ROD
+    G.offRod(thf)
+    check('the fishing rod comes off before a hunt', thf.eq[2] == nil)
+    thf.eq[2] = ROD
+    check('a level 10 Thief who likes bows gets a bow and arrows on (the rod comes off)', G.pullKit(thf) and thf.eq[2] == 17153 and thf.eq[3] == 17319, tostring(thf.eq[2]) .. '/' .. tostring(thf.eq[3]))
+    check('... bought within a quarter of its gil (a Self Bow and 24 Bone Arrows: 536 + 72)', thf.gil == 3000 - 536 - 72, thf.gil)
+    check('... and nothing again on the next hunt', G.pullKit(thf) and thf.gil == 3000 - 536 - 72, thf.gil)
+    check('it has 24 rounds to pull with', G.pullRounds(thf) == 24, G.pullRounds(thf))
+    thf.inv[17319] = 3
+    G.pullKit(thf)
+    check('it buys arrows again when it runs low', thf.inv[17319] == 27, thf.inv[17319])
+
+    local poorWar = puller(1, 20, 600, 1)
+    check('a bot with little gil buys nothing (a quarter of its gil, never under 500)', not G.pullKit(poorWar) and poorWar.gil == 600)
+
+    local boomer = puller(1, 20, 20000, 4)
+    check('a Warrior who likes boomerangs throws a Flame Boomerang, no ammunition', G.pullKit(boomer) and boomer.eq[2] == 17291 and boomer.eq[3] == nil, tostring(boomer.eq[2]) .. '/' .. tostring(boomer.eq[3]))
+    check('... and never runs out', G.pullRounds(boomer) == math.huge)
+    local xbow = puller(8, 20, 20000, 2)
+    check('a Dark Knight who likes crossbows gets a crossbow and bolts', G.pullKit(xbow) and xbow.eq[2] == 17223 and xbow.eq[3] == 17336, tostring(xbow.eq[2]) .. '/' .. tostring(xbow.eq[3]))
+    local noGun = puller(1, 20, 20000, 3)
+    check('a Warrior can never use a gun: it picks a kind it can use instead (and keeps it)', G.pullKit(noGun) and noGun.vars['[Bot]Pull'] ~= 3, noGun.vars['[Bot]Pull'])
+    local rng = puller(11, 20, 100000, 1)
+    G.pullKit(rng)
+    check('a Ranger gets the better bow its job allows (Royal Archer\'s Longbow) and Iron Arrows', rng.eq[2] == 17167 and rng.eq[3] == 17320, tostring(rng.eq[2]) .. '/' .. tostring(rng.eq[3]))
+    check('... and never more than a quarter of its gil', rng.gil >= 75000, rng.gil)
+
+    local nin = puller(13, 20, 5000, 6)
+    nin.inv[ROD] = 1; nin.eq[2] = ROD
+    G.pullKit(nin)
+    check('a level 20 Ninja who throws gets shuriken (ranged slot empty, no rod)', nin.eq[2] == nil and nin.eq[3] == 17301, tostring(nin.eq[2]) .. '/' .. tostring(nin.eq[3]))
+    local cor = puller(17, 10, 5000, 3)
+    G.pullKit(cor)
+    check('a level 10 Corsair who likes guns throws darts until it can use a gun (15)', cor.eq[3] == 17307 and cor.vars['[Bot]Pull'] == 3, cor.eq[3])
+    cor.lvl = 15; cor.gil = 20000
+    G.pullKit(cor)
+    check('... at 15 it gets its gun and bullets', cor.eq[2] == 17257 and cor.eq[3] == 17343, tostring(cor.eq[2]) .. '/' .. tostring(cor.eq[3]))
+
+    local whm = puller(3, 10, 5000)
+    check('a White Mage buys no ranged weapon', not G.pullKit(whm) and whm.gil == 5000 and whm.eq[2] == nil)
+    local sub = puller(1, 10, 5000, 1)
+    sub.vars['[Bot]Main'] = 4 -- (a Black Mage levelling its Warrior subjob)
+    check('a mage levelling a Warrior subjob buys none either', not G.pullKit(sub) and sub.gil == 5000)
+    local mnk = puller(2, 10, 5000)
+    check('a Monk is not a pulling job: no ranged weapon', not G.pullKit(mnk) and mnk.gil == 5000)
+    check('pull gear is never sold', G.pullItems[17152] and G.pullItems[17319] and G.pullItems[17301] and G.pullItems[17291] and not G.pullItems[ROD])
+end
+
+-- (2026-12-04, Meli) Level Sync: the server takes off every piece above the synced level; bots.lua then has it wear the
+-- best it still owns for that level (equipOwned), and its own gear again when the sync ends
+if not DATA then
+    local b = newBot(1, 25, 5000)
+    b.inv[104], b.inv[105], b.inv[302] = 1, 1, 1
+    b.eq[0], b.eq[5] = 105, 302
+    b.lvl = 17; b.eq[0] = nil -- (synced to 17: the level 25 axe came off)
+    G.equipOwned(b)
+    check('synced to 17: it wears its old level 10 weapon from its bag', b.eq[0] == 104, b.eq[0])
+    check('... keeps what fits (its level 7 body piece) and buys nothing', b.eq[5] == 302 and b.gil == 5000, b.gil)
+    b.lvl = 25 -- (the sync ends)
+    G.equipOwned(b)
+    check('the sync ends: its own level 25 weapon goes back on', b.eq[0] == 105, b.eq[0])
+end
+
 print(string.format('\n%d passed, %d failed', passes, failures))
 os.exit(failures == 0 and 0 or 1)
