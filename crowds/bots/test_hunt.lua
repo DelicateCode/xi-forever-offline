@@ -278,6 +278,13 @@ check('... returns to its Home Point after a short while', count('BotHomepoint',
 for _, zid in ipairs({ 102, 103, 104 }) do for i = 1, 10 do mob(zid, i * 6, 10, 12 + (i % 4)) end end
 local p = {}
 for i, job in ipairs({ 1, 3, 6, 2 }) do p[i] = newBot('Party' .. string.char(96 + i), job, 12, 230, 0, i * 2, 0) end
+-- (2026-12-04) at 12 a bot looks for a party only now and then (bots_hunt.lua PARTY_WANT): these four always do
+local HP = require('modules/custom/lua/bots_hunt')
+local lookForParty = HP.lookForParty
+HP.lookForParty = function(b, st)
+    if b:getName():find('^Party') then st.seek = st.seek or { since = os.time() }; return true end
+    return lookForParty(b, st)
+end
 calls = {}
 for _ = 1, 30 do
     advance(20 * 1000)
@@ -316,6 +323,8 @@ check('!bots shows how many are out hunting', said[#said]:find('out hunting') ~=
 commands.bots.onTrigger(me, 'where', 'Aldric')
 check('!bots where shows area, level and what it does', said[#said]:find('Aldric Lv1: area') ~= nil, said[#said])
 
+HP.lookForParty = lookForParty
+
 -- 7. after its hunting time it goes home
 advance(130 * 60 * 1000)
 local home = 0
@@ -333,7 +342,7 @@ end
 local sp = {}
 for i, lv in ipairs({ 17, 21, 24, 27, 19 }) do sp[i] = newBot('Sync' .. string.char(96 + i), ({ 1, 3, 6, 2, 5 })[i], lv, 230, 0, 40 + i * 2, 0) end
 local syncedParty
-for _ = 1, 400 do
+for _ = 1, 1200 do -- (~6.5 game hours: these 5 bots often form a plain party first, and that hunts for 45-120 minutes)
     advance(20 * 1000)
     for _, c in ipairs(syncCalls) do
         local e = ents[c[1]]
@@ -354,6 +363,125 @@ if syncedParty then
 else
     check('its levels are within 10 of each other (no sync party formed)', false)
 end
+
+-- 9. (2026-12-04, Meli) party roles and levels: a tank, a healer and a damage dealer, within 3 levels of the first one
+-- picked, and at 30 at least 4. So 30-32 with a Paladin to tank (it was 40-42 without one; at 40 a party now needs 6),
+-- and two out of range at 37-38
+local H = require('modules/custom/lua/bots_hunt')
+BotLevelSync = nil -- (no Level Sync parties here: only the plain level window)
+local soloStart = H.start -- (and no solo hunts for these bots: they stay in town)
+H.start = function(b, ...) if b:getName():find('^Win') then return false end return soloStart(b, ...) end
+for _, zid in ipairs({ 196, 173, 120, 124, 197, 200, 4 }) do for i = 1, 10 do mob(zid, i * 6, 10, 30 + (i % 5)) end end
+for id in pairs(bots) do ents[id].gone = true end -- (the bots of the checks above log out: only these six now)
+local w = {}
+for i, spec in ipairs({ { 30, 3 }, { 31, 11 }, { 32, 6 }, { 37, 1 }, { 38, 2 }, { 31, 7 } }) do
+    w[i] = newBot('Win' .. string.char(96 + i), spec[2], spec[1], 230, 0, 100 + i * 2, 0)
+end
+calls = {}
+local winParty
+for _ = 1, 200 do
+    advance(20 * 1000)
+    for _, c in ipairs(calls) do
+        if c[1] == 'BotInvite' and ents[c[3]] and ents[c[3]].name:find('^Win') then winParty = ents[c[3]] end
+    end
+    if winParty then break end
+end
+check('a party of level 30-38 bots forms', winParty ~= nil)
+if winParty then
+    advance(5 * 1000)
+    local lo, hi = 99, 0
+    for _, m in ipairs(winParty.party and winParty.party.members or {}) do lo, hi = math.min(lo, m.lvl), math.max(hi, m.lvl) end
+    check('its members are within 3 levels of the first one picked (30-32, not 37-38)', hi - lo <= 3 and hi <= 32, lo .. '-' .. hi)
+    check('... all four of them (at 30 a party sets out with 4 at least)', #(winParty.party and winParty.party.members or {}) == 4, #(winParty.party and winParty.party.members or {}))
+end
+for _, b in ipairs(w) do b.gone = true end
+H.start = soloStart
+
+-- 11. (2026-12-04, Meli) party roles and sizes: a tank, a healer and a damage dealer; 3, then 4 at 30, 5 at 35, 6 at 40
+-- (one less after 15 minutes of looking, never under 3); seeking from 10, always from 25; after 30 minutes: alone
+check('the fewest a party sets out with: 3 at 12 and 27, 4 at 30, 5 at 35, 6 at 40',
+    H.partyNeed(12) == 3 and H.partyNeed(27) == 3 and H.partyNeed(30) == 4 and H.partyNeed(35) == 5 and H.partyNeed(40) == 6)
+check('... one less after 15 minutes of looking, never under 3', H.partyNeed(40, 16 * 60) == 5 and H.partyNeed(30, 16 * 60) == 3 and H.partyNeed(20, 16 * 60) == 3)
+local nextId = 9000
+local function fake(job, lvl)
+    nextId = nextId + 1
+    local f = { id = nextId, job = job, lvl = lvl or 30 }
+    function f:getID() return self.id end
+    function f:getMainJob() return self.job end
+    function f:getMainLvl() return self.lvl end
+    function f:getName() return 'Fake' .. self.id end
+    return f
+end
+local blmA, blmB, war2, whm2, pld2, rdm2, thf2 = fake(4), fake(4), fake(1), fake(3), fake(7), fake(5), fake(6)
+local picked = H.chooseMembers(blmA, { blmB, thf2, whm2, war2 }, 3, 3)
+local jobsIn = {}
+for _, m in ipairs(picked or {}) do jobsIn[m.job] = true end
+check('a party of 3 around a Black Mage takes a tank (WAR) and a healer (WHM), not more damage', picked and #picked == 2 and jobsIn[1] and jobsIn[3])
+check('no healer around: no party', H.chooseMembers(blmA, { blmB, thf2, war2 }, 3, 6) == nil)
+check('no tank around: no party', H.chooseMembers(blmA, { blmB, thf2, whm2 }, 3, 6) == nil)
+picked = H.chooseMembers(war2, { rdm2, whm2, pld2 }, 3, 3)
+jobsIn = {}
+for _, m in ipairs(picked or {}) do jobsIn[m.job] = true end
+check('a Paladin tanks before a Warrior, a White Mage heals before a Red Mage (a Warrior leader: it tanks, the rest fill)',
+    H.chooseMembers(blmA, { war2, rdm2, pld2, whm2, thf2 }, 3, 3)[1] == pld2 and picked and jobsIn[3] and #picked == 2)
+picked = H.chooseMembers(whm2, { pld2, blmA, blmB, thf2, rdm2, war2 }, 6, 6)
+check('it fills all six when it can', picked and #picked == 5)
+check('fewer than it needs: no party', H.chooseMembers(whm2, { pld2, blmA }, 4, 6) == nil)
+local seekBot, seekSt = fake(4, 25), {}
+check('a level 25 bot always looks for a party first', H.lookForParty(seekBot, seekSt) == true and seekSt.seek ~= nil)
+check('... and keeps looking a while', H.lookForParty(seekBot, seekSt) == true)
+seekSt.seek.since = os.time() - 31 * 60
+check('after 30 minutes without one it stops looking', H.lookForParty(seekBot, seekSt) == false and seekSt.seek == nil)
+local tooLow = 0
+for _ = 1, 50 do if H.lookForParty(fake(4, 8), {}) then tooLow = tooLow + 1 end end
+check('under level 10 it never looks for a party', tooLow == 0, tooLow)
+local bstSeek = 0
+for _ = 1, 200 do if H.lookForParty(fake(9, 30), {}) then bstSeek = bstSeek + 1 end end
+check('a level 30 Beastmaster mostly hunts alone (with its pets)', bstSeek > 20 and bstSeek < 90, bstSeek)
+
+-- 12. (2026-12-04, Meli) a bot seeking a party is never idle: it hunts alone and the party invites it from there
+local sts = {}
+local realThink = H.think
+H.think = function(b, st) sts[b.name] = st; return realThink(b, st) end
+-- (this test's BotLogout logs nobody out: once a bot's session is over, bots_life.lua would try every second, and
+-- stand it up from its rest each time. A real logout happens once.)
+local healBefore = BotHeal
+BotHeal = function(id, on)
+    if not on and ents[id] and ents[id].name:find('^Rez') and debug.traceback('', 2):find('bots_life') then return true end
+    return healBefore(id, on)
+end
+for _, zid in ipairs({ 126, 104, 196, 123, 173, 120, 124 }) do for i = 1, 12 do mob(zid, i * 6, 40, 23 + (i % 6)) end end
+
+for id in pairs(bots) do ents[id].gone = true end -- (the bots of the checks above log out: only these four now)
+local rr = newBot('Rezrng', 11, 26, 230, 0, 300, 0)
+calls = {}
+commands.bots.onTrigger(me, 'hunt', 'Rezrng')
+for _ = 1, 36 do
+    advance(5000)
+    if rr.zone ~= 230 and sts.Rezrng and sts.Rezrng.hunt then break end
+    if rr.zone == 230 and said[#said]:find('found no camp') then commands.bots.onTrigger(me, 'hunt', 'Rezrng') end -- (as it says: again)
+end
+check('a seeking bot goes out hunting alone (not waiting in town)', rr.zone ~= 230 and sts.Rezrng and sts.Rezrng.hunt ~= nil,
+    rr.zone .. ' ' .. tostring(sts.Rezrng and sts.Rezrng.hunt and sts.Rezrng.hunt.zone) .. ' ' .. tostring(said[#said]))
+if sts.Rezrng then sts.Rezrng.seek = { since = os.time() } end
+for _ = 1, 24 do advance(5000); if (rr.kills or 0) >= 1 then break end end
+-- (no monster left there for a while: it is between two fights, out in the field, when a party looks for members;
+-- one in the middle of a fight is left alone)
+for _, m in ipairs(zone(rr.zone).mobs) do m.hp = 0; m.engagedWith = nil; m.diedAt = NOW + 30 * 60 * 1000 end
+rr.engagedWith = nil
+advance(5000)
+local rw = newBot('Rezwhm', 3, 26, 230, 0, 302, 0)
+local rp = newBot('Rezpld', 7, 26, 230, 0, 304, 0)
+local rt = newBot('Rezthf', 6, 26, 230, 0, 306, 0)
+for _ = 1, 40 do
+    advance(15 * 1000)
+    if rr.party and #rr.party.members >= 3 then break end
+end
+check('... and a party forming invites it out of its solo hunt', rr.party ~= nil and #rr.party.members >= 3, rr.party and #rr.party.members)
+check('... it fought alone before (it was not idle)', count('BotAttack', function(c) return c[3] == rr.id end) >= 1 or (rr.kills or 0) >= 1)
+
+H.think = realThink
+BotHeal = healBefore
 
 print(string.format('\n%d passed, %d failed', passes, failures))
 os.exit(failures == 0 and 0 or 1)
