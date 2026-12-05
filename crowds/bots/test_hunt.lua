@@ -355,5 +355,111 @@ else
     check('its levels are within 10 of each other (no sync party formed)', false)
 end
 
+-- 12. (2026-12-04, Meli) a bot falls in a bot party: a fallen leader lends the lead and gets it back; the fallen wait
+-- for a Raise when someone there knows one and take it; without one they run back from their Home Point while the party
+-- holds its camp (it used to follow the fallen leader to town); with its healer down the party pulls nothing new
+local H = require('modules/custom/lua/bots_hunt')
+local sts = {}
+local realThink = H.think
+local pullingTurns = 0 -- (turns a party leader spent out pulling a monster to its camp)
+H.think = function(b, st)
+    sts[b.name] = st
+    local r = realThink(b, st)
+    if st.hunt and st.hunt.leaderOf and st.hunt.pullPhase == 'out' then pullingTurns = pullingTurns + 1 end
+    return r
+end
+function GetSpell(id) return { getMPCost = function() return 10 end } end
+function E:hasRaiseTractorMenu() return self.raiseOffered == true end
+function BotAcceptRaise(id) local e = ents[id]; if not e.raiseOffered or e.hp > 0 then return false end
+    e.raiseOffered = nil; e.hp = 50; log('BotAcceptRaise', id); return true end
+-- (this test's BotLogout logs nobody out: once a bot's session is over, bots_life.lua would try every second, and
+-- stand it up from its rest each time. A real logout happens once.)
+local healBefore = BotHeal
+BotHeal = function(id, on)
+    if not on and ents[id] and ents[id].name:find('^Rez') and debug.traceback('', 2):find('bots_life') then return true end
+    return healBefore(id, on)
+end
+local castBefore = BotCast
+BotCast = function(id, spell, t) if spell == 12 and t.hp <= 0 then t.raiseOffered = true end; return castBefore(id, spell, t) end
+for _, zid in ipairs({ 126, 104, 196, 123, 173, 120, 124 }) do for i = 1, 12 do mob(zid, i * 6, 40, 23 + (i % 6)) end end
+
+for id in pairs(bots) do ents[id].gone = true end -- (the bots of the checks above log out: only these four now)
+BotLevelSync = nil
+function BotMakeLeader(id, name) -- (the party lead really moves)
+    local e = ents[id]
+    if not (e and e.party and e.party.leader == e) then return false end
+    for _, m in ipairs(e.party.members) do if m.name == name then e.party.leader = m; log('BotMakeLeader', id, m.id); return true end end
+    return false
+end
+local soloRez = H.start -- (no solo hunts: they stay in town until a party forms)
+H.start = function(b, ...) if b:getName():find('^Rez') then return false end return soloRez(b, ...) end
+local rw = newBot('Rezwhm', 3, 26, 230, 0, 302, 0)
+local rp = newBot('Rezpld', 7, 26, 230, 0, 304, 0)
+local rt = newBot('Rezthf', 6, 26, 230, 0, 306, 0)
+local rr = newBot('Rezwar', 1, 26, 230, 0, 300, 0)
+-- (a party forms around anyone: one led by the White Mage itself breaks up, the next one is used)
+local party
+for _ = 1, 120 do
+    advance(20 * 1000)
+    if rw.party and #rw.party.members >= 3 then
+        if rw.party.leader ~= rw then party = rw.party; break end
+        if sts.Rezwhm and sts.Rezwhm.hunt then sts.Rezwhm.hunt.untilT = os.time() end
+    end
+end
+local L = party and party.leader
+if party and L then
+    advance(60 * 1000)
+    local function down(e) e.hp = 0; if e.engagedWith then e.engagedWith.engagedWith = nil end; e.engagedWith = nil; e.anim = 0 end
+    hitsTaken = 0 -- (no more falls than the ones here)
+    local campZone = L.zone
+    -- a) the leader falls, the White Mage knows Raise: a stand-in leads, the fallen one waits for the Raise and takes it
+    rw.spells[12] = true; rw.mp = 100
+    down(L)
+    advance(10 * 1000)
+    check('the leader falls: another bot leads for now', party.leader ~= L and party.leader:isAlive(), party.leader.name)
+    advance(50 * 1000)
+    check('... someone there knows Raise: it waits for one (no Home Point)', count('BotHomepoint', function(c) return c[3] == L.id end) == 0)
+    if L.hp <= 0 then L.raiseOffered = true end -- (a Raise comes)
+    for _ = 1, 6 do advance(5 * 1000); if L.hp > 0 then break end end
+    check('... it takes the Raise', L.hp > 0 and count('BotAcceptRaise', function(c) return c[3] == L.id end) >= 1)
+    for _ = 1, 60 do advance(5 * 1000); if party.leader == L then break end end
+    check('... and gets the lead back once it is up at camp', party.leader == L, party.leader.name)
+    -- b) it falls again, nobody can raise: Home Point, the party holds the camp, it runs back and leads again
+    rw.spells[12] = nil
+    down(L)
+    local followed = false
+    for _ = 1, 60 do
+        advance(5 * 1000)
+        for _, m in ipairs(party.members) do if m ~= L and m.zone ~= campZone then followed = true end end
+        if L.zone == campZone and L.hp > 0 and party.leader == L then break end
+    end
+    check('nobody to raise it: it goes to its Home Point', count('BotHomepoint', function(c) return c[3] == L.id end) >= 1)
+    check('... the party stays at its camp, nobody follows it to town', not followed)
+    check('... it runs back to its party and still belongs to it', L.zone == campZone and L.party == party, L.zone)
+    check('... and leads again', party.leader == L, party.leader.name)
+
+    -- c) the healer falls, nobody can raise it: no new pull until it is back (the party holds its camp), then on again
+    advance(30 * 1000)
+    down(rw)
+    advance(20 * 1000) -- (the fight going on ends)
+    local before = pullingTurns
+    for _ = 1, 60 do
+        advance(5 * 1000)
+        if rw.hp > 0 and rw.zone == campZone and count('BotHomepoint', function(c) return c[3] == rw.id end) >= 1 then break end
+    end
+    check('the healer falls: the party pulls nothing new until it is back (it holds its camp)', pullingTurns == before, pullingTurns - before)
+    check('... the healer comes back from its Home Point', rw.hp > 0 and rw.zone == campZone and rw.party == party, rw.zone)
+    local mark = count('BotAttack', function(c) return c[3] == party.leader.id end)
+    advance(4 * 60 * 1000)
+    check('... and the party pulls again', count('BotAttack', function(c) return c[3] == party.leader.id end) > mark)
+    hitsTaken = 5
+else
+    check('a Rez party with its White Mage formed (for the death checks)', false)
+end
+H.think = realThink
+H.start = soloRez
+BotHeal = healBefore
+BotCast = castBefore
+
 print(string.format('\n%d passed, %d failed', passes, failures))
 os.exit(failures == 0 and 0 or 1)
