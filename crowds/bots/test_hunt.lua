@@ -407,6 +407,7 @@ for _ = 1, 120 do
     end
 end
 local L = party and party.leader
+check('the party White Mage (26) knows Raise (learnt like its other spells)', rw.spells[12] == true)
 if party and L then
     advance(60 * 1000)
     local function down(e) e.hp = 0; if e.engagedWith then e.engagedWith.engagedWith = nil end; e.engagedWith = nil; e.anim = 0 end
@@ -424,6 +425,7 @@ if party and L then
     check('... it takes the Raise', L.hp > 0 and count('BotAcceptRaise', function(c) return c[3] == L.id end) >= 1)
     for _ = 1, 60 do advance(5 * 1000); if party.leader == L then break end end
     check('... and gets the lead back once it is up at camp', party.leader == L, party.leader.name)
+    check('the White Mage raised it itself', count('BotCast', function(c) return c[3] == rw.id and c[4] == 12 and c[5] == L.id end) >= 1)
     -- b) it falls again, nobody can raise: Home Point, the party holds the camp, it runs back and leads again
     rw.spells[12] = nil
     down(L)
