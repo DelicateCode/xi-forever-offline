@@ -340,7 +340,8 @@ class CrystalPage(tk.Frame):
         self.sheet.bind("<B1-Motion>", self.drag_to)
         self.sheet.bind("<ButtonRelease-1>", self.drag_end)
         self.drag, self.dirty = None, False
-        self.sheet.bind("<Leave>", lambda e: self.set_hover(None))
+        self.sheet.bind("<Leave>", lambda e: (self.set_hover(None), self.hide_tip(back_to_category=True)))
+        self.sheet.bind("<Motion>", self.tip_motion)
         self.watch()
         self.bind("<Map>", lambda e: self.start())
         self.bind("<Destroy>", lambda e: self.stop_ticking() if e.widget is self else None)
@@ -479,10 +480,93 @@ class CrystalPage(tk.Frame):
         return [e for e in out if e["kind"] not in SWITCHES] + [e for e in out if e["kind"] in SWITCHES]
 
     def say(self, text):
+        """The help line at the bottom. (2026-12-12, long texts were cut off) Two lines fit in its strip; a longer text
+        shows in a glass panel that rises from the strip, tall enough for all of it, and goes once the mouse leaves what
+        it is about."""
+        text = text or ""
         try:
-            self.cv.itemconfigure(self.help, text=text or "")
+            self.cv.itemconfigure(self.help, text=text)
+            box = self.cv.bbox(self.help)
         except (tk.TclError, AttributeError):
+            return
+        if not text or not box or box[3] - box[1] <= 2 * self.f[10].metrics("linespace") + 2:
+            self.hide_tip()
+            return
+        self.cv.itemconfigure(self.help, text="")
+        self.show_tip(text, box[3] - box[1])
+
+    def show_tip(self, text, text_h):
+        pal, (width, height) = self.pal, self.size
+        pw, ph = width - 80, text_h + 26
+        x0, y0 = (width - pw) // 2, height - 6 - ph
+        try:
+            pointer = self.cv.winfo_pointery() - self.cv.winfo_rooty()
+        except tk.TclError:
+            pointer = -1
+        if pointer >= y0 - 6:                       # the panel would land under the mouse: it shows at the top instead
+            y0 = self.L["top"] + 8
+        if self.bg_image is not None:
+            base = self.bg_image.crop((x0, y0, x0 + pw, y0 + ph)).convert("RGBA")
+        else:
+            base = Image.new("RGBA", (pw, ph), rgb(pal.BG) + (255,))
+        base.alpha_composite(glass((pw, ph), pal.PANEL, 240, 232, edge=pal.GLOW, edge_alpha=130, chamfer=10))
+        tip = getattr(self, "tip", None)
+        if tip is None or not tip.winfo_exists():
+            tip = self.tip = tk.Canvas(self.cv, highlightthickness=0, bd=0, bg=pal.BG)
+            for wheel in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+                tip.bind(wheel, self.wheel)
+        tip.configure(width=pw, height=ph)
+        tip.delete("all")
+        self.tip_photo = ImageTk.PhotoImage(base, master=tip)
+        tip.create_image(0, 0, image=self.tip_photo, anchor="nw")
+        tip.create_text(pw // 2, ph // 2, text=text, fill=pal.FG, font=(pal.font, 10), width=width - 120, justify="center")
+        # what the text is about: the panel goes once the mouse leaves it
+        self.tip_about = None
+        try:
+            for tag in self.sheet.gettags("current"):
+                if tag != "content" and tag != "current":
+                    self.tip_about = self.sheet.bbox(tag)
+                    break
+        except tk.TclError:
             pass
+        tip.tk.call("raise", tip._w)              # (a Canvas's own lift() raises its items, not the widget)
+        steps = [14, 8, 4, 1, 0] if y0 > self.L["top"] + 8 else [0]
+        self.tip_job = getattr(self, "tip_job", 0) + 1
+        job = self.tip_job
+
+        def rise(i=0):
+            if job != self.tip_job:
+                return
+            try:
+                tip.place(x=x0, y=y0 + steps[i])
+            except tk.TclError:
+                return
+            if i + 1 < len(steps):
+                self.after(16, lambda: rise(i + 1))
+        rise()
+
+    def hide_tip(self, back_to_category=False):
+        tip = getattr(self, "tip", None)
+        self.tip_job = getattr(self, "tip_job", 0) + 1
+        if tip is not None:
+            try:
+                if tip.winfo_ismapped():
+                    tip.place_forget()
+                    if back_to_category:
+                        self.cv.itemconfigure(self.help, text=self.categories[self.cat][1])
+            except tk.TclError:
+                pass
+
+    def tip_motion(self, event):
+        tip = getattr(self, "tip", None)
+        try:
+            if tip is None or not tip.winfo_ismapped():
+                return
+        except tk.TclError:
+            return
+        box, y = getattr(self, "tip_about", None), self.sheet.canvasy(event.y)
+        if box is None or not (box[0] - 2 <= event.x <= box[2] + 2 and box[1] - 2 <= y <= box[3] + 2):
+            self.hide_tip(back_to_category=True)
 
     # ----- the Home page's picture, faint, behind everything -----
     def home_picture(self):
@@ -956,6 +1040,7 @@ class CrystalPage(tk.Frame):
             step = 3
         else:
             return "break"
+        self.hide_tip(back_to_category=True)
         self.sheet.yview_scroll(step, "units")
         self.sheet.coords("bg", 0, self.sheet.canvasy(0))
         return "break"
