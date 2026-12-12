@@ -3,9 +3,9 @@
 A test version of the launcher with a new look, if you'd like to try it. It's still a work in progress, so I'd love to hear what you think.
 
 **What's new**
-- Themes change right away, no restart.
+- Themes change without closing the launcher: the window reloads itself in the new theme in a second.
 - WORLD, RULES and OPTIONS have a new menu look. Every setting is still there, just sorted into categories.
-- Smoother animations (press F3 to see the frame rate).
+- Smoother animations (press F3 on the WORLD page to see the frame rate).
 
 **Please read first**
 - Made for **v0.4.23** only. If your launcher is on another version, please don't use it.
