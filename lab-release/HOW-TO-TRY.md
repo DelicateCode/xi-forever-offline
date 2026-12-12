@@ -29,3 +29,6 @@ Windows may say "Windows protected your PC" because the file is new. Click "More
 Delete `XI Forever Offline LAB.exe` (Windows) and the `launcher-lab` folder. Please remove it before you update the launcher.
 
 Thank you for trying it!
+
+**VirusTotal checked** - `XI Forever Offline LAB.exe`, SHA-256 `ca17f7e3d16101e5c3771349f1e468cf5ac982e0648b84bbc5c0667d86a9a1b8`  
+https://www.virustotal.com/gui/file/ca17f7e3d16101e5c3771349f1e468cf5ac982e0648b84bbc5c0667d86a9a1b8
