@@ -25,6 +25,11 @@ class _TestCopiesFirst(importlib.abc.MetaPathFinder):
 
 sys.meta_path.insert(0, _TestCopiesFirst())
 sys.path.insert(0, HERE)
+# (2026-12-12, a Linux tester: no theme cards) started through the kit's own program (Linux: XI-Forever-Offline --run
+# launcher-lab/launcher_gui.pyw) the kit's launcher files are already loaded, and Python would hand those back instead of
+# the copies here: every launcher module is forgotten, so each one is loaded again, the copies here first
+for _name in [n for n in sys.modules if n.startswith("launcher_")]:
+    del sys.modules[_name]
 # ---------------- end of the lab launcher's own lines ----------------
 import launcher_core as core
 import launcher_gamepad as gp
