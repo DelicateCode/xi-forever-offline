@@ -333,7 +333,10 @@ class CrystalPage(tk.Frame):
         self.sheet = tk.Canvas(self.cv, bg=pal.BG, highlightthickness=0, bd=0)
         self.sheet_window = self.cv.create_window(0, 0, window=self.sheet, anchor="nw")
         self.cv.bind("<Configure>", lambda e: self.layout())
-        self.sheet.bind("<MouseWheel>", self.wheel)
+        # (2026-12-12, a Linux tester: the wheel did nothing) Windows and macOS send <MouseWheel>; Linux (X11) sends the
+        # wheel as mouse buttons 4 (up) and 5 (down)
+        for wheel in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.sheet.bind(wheel, self.wheel)
         self.sheet.bind("<B1-Motion>", self.drag_to)
         self.sheet.bind("<ButtonRelease-1>", self.drag_end)
         self.drag, self.dirty = None, False
@@ -941,11 +944,21 @@ class CrystalPage(tk.Frame):
 
     # ----- scrolling -----
     def wheel(self, event):
+        """One notch of the wheel: three lines up or down. The direction comes from Linux's button 4 / 5, or from the
+        sign of <MouseWheel>'s delta (120 a notch on Windows, smaller steps on touchpads and macOS)."""
         region = self.sheet.cget("scrollregion").split()
         if not region or float(region[3]) <= self.L["sheet_h"]:
-            return
-        self.sheet.yview_scroll(int(-event.delta / 120) * 3, "units")
+            return "break"
+        num, delta = getattr(event, "num", None), getattr(event, "delta", 0) or 0
+        if num == 4 or delta > 0:
+            step = -3
+        elif num == 5 or delta < 0:
+            step = 3
+        else:
+            return "break"
+        self.sheet.yview_scroll(step, "units")
         self.sheet.coords("bg", 0, self.sheet.canvasy(0))
+        return "break"
 
     # ----- the frame clock: lights, sliders, the glide, the content sliding in, the background crossfade -----
     def clock(self):

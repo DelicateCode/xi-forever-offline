@@ -896,6 +896,8 @@ class CrystalOptionsPage(cr.CrystalPage):
         entry = self.boxes.get(key)
         if entry is None or not entry.winfo_exists():
             entry = tk.Entry(s, textvariable=var)
+            for wheel in ("<MouseWheel>", "<Button-4>", "<Button-5>"):     # the wheel over a box scrolls the page too
+                entry.bind(wheel, self.wheel)
             if after is not None:
                 entry.bind("<FocusOut>", lambda e: self.act(after))
                 entry.bind("<Return>", lambda e: self.act(after))
