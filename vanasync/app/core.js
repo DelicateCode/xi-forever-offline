@@ -7,7 +7,7 @@ export const SLOTS = ["solo", "party", "alliance", "nativeSolo", "nativeParty",
 //   radio     a shuffled mix of the listening albums chosen
 //   fishing / venture   that tune, chosen by hand, until something else is chosen
 // (2026-11-29, J's Mount Music handoff) mount: Mount Music, chosen by hand, like fishing / venture
-export const LISTEN = ["game", "playlist", "radio", "fishing", "venture", "mount"];
+export const LISTEN = ["game", "playlist", "radio", "fishing", "venture", "mount", "podcast"];   // (0.12.0) podcast
 export const FISHING_HOLD = 20;     // seconds the fishing tune stays after the last fishing state (between casts)
 export const MOUNT_HOLD = 8;        // seconds Mount Music stays after the last riding state (zoning while mounted
                                     // shows no status for a moment; a fight or a cutscene ends it at once)
@@ -87,7 +87,9 @@ export function settings(raw = {}) {
     mode: ["Vanilla", "Resonance", "Off"].includes(raw.mode) ? raw.mode : "Vanilla",
     // (0.10.0, J's Alternate Battle Theme Selection handoff) which VanaSync battle set plays: "main" (VanaSync Battle
     // Themes, everyone's setting so far) or "alt" (VanaSync Battle Themes (Alt)). Kept across restarts.
-    battleSet: raw.battleSet === "alt" ? "alt" : "main",
+    // (0.13.0, J's Melodies of Forever Six Battle Profiles handoff) six sets: Vol. 1 ("main"), Vol. 2 ("alt", the
+    // value kept from 0.10.0 so an existing pick stays the same music), Vol. 3, 4, 5 and Vol. XX
+    battleSet: BATTLE_SETS.includes(raw.battleSet) ? raw.battleSet : "main",
     override: ARRANGEMENTS.includes(raw.override) ? raw.override : "auto",
     grace: number(raw.grace, 5, 0, 30), fade: number(raw.fade, 0.8, 0, 4),
     sync: raw.sync === true, slots, album, cursor,
@@ -120,6 +122,14 @@ export function settings(raw = {}) {
     profile: PROFILES.includes(raw.profile) ? raw.profile : "forever",
     level: raw.level === true,
     resume: raw.resume !== false,
+    // (0.12.0, J's Resume Battle Music handoff) a battle theme continues from where it last stopped instead of
+    // starting over at every fight. Off unless chosen (every install keeps the restart it had); the places
+    // themselves are kept by the player for one session only.
+    battleResume: raw.battleResume === true,
+    // (0.12.0, J's Podcasts handoff) Podcasts keeps its own place and pause, apart from Playlist and Radio
+    podcast: { set: /^P\d{3}$/.test(raw.podcast?.set) ? raw.podcast.set : "",
+      cursor: Math.floor(number(raw.podcast?.cursor, 0, 0, 999)),
+      position: number(raw.podcast?.position, 0, 0, 86400), paused: raw.podcast?.paused === true },
     // (0.6.0, J's VSR handoff) VSR's street labels and its Radio splash: cosmetic, both off unless chosen
     vsrLabels: raw.vsrLabels === true, vsrSplash: raw.vsrSplash === true,
     jokes: raw.jokes !== false,       // Crayon NOX's one-liners in the in-game icon's hover text (only with NOX)
@@ -284,6 +294,14 @@ export function zoneMusic(prefs, game, ctx = null) {
   return { key: "zone/mog", id: choice === "native" ? "" : choice || "", native: choice === "native" || !choice };
 }
 
+// (0.12.0, J's report of 12 Dec) The game has one state for a cutscene and for every NPC conversation, chest, crystal
+// and Survival Guide. Only Game Sync gives the music to the game in that state. Music chosen by hand (Playlist, Radio,
+// Podcasts, and Fishing / Venture / Mount picked by hand) plays on through it: no pause when you open a chest.
+export function handsOver(prefs, game) {
+  const listen = prefs.listen || (prefs.albumOn ? "playlist" : "game");
+  return game?.cutscene === true && listen === "game";
+}
+
 // ctx (2026-11-27): queue: the ids of the album or playlist being played (default: prefs.album, the old single list);
 // radio: Radio's state now ({ id, index, position, paused }); no id: nothing to play.
 export function select(prefs, state, now, emergency = false, ctx = {}) {
@@ -301,7 +319,7 @@ export function select(prefs, state, now, emergency = false, ctx = {}) {
   const add = (key, id, channel, ownership, match = null, loop = true, position = 0) => {
     stack.push({ key, id, channel, ownership, match, loop, position });
   };
-  if (state.game.cutscene) {
+  if (handsOver(prefs, state.game)) {
     add("cutscene", prefs.slots.cutscene, "exploration", "native");
   } else if (emergency) {
     add(native, prefs.slots[native], battle ? "battle" : "exploration", "native");
@@ -309,6 +327,18 @@ export function select(prefs, state, now, emergency = false, ctx = {}) {
     // chosen by hand: stays through fights and zoning until something else is chosen
     add("activity/" + listen, prefs.slots[listen], "activity", "custom");
     add(native, prefs.slots[native], battle ? "battle" : "exploration", "native");
+  } else if (listen === "podcast") {
+    // (0.12.0, J's Podcasts handoff) an episode chosen by hand: it stays through fights, mounts, fishing and zoning
+    // (nothing of Game Sync takes over) and never has a promo. ctx.podcast: { queue, cursor, position, paused }
+    const episodes = ctx.podcast?.queue ?? [];
+    if (!ctx.podcast?.paused && episodes.length) {
+      const at = Math.min(ctx.podcast.cursor ?? 0, episodes.length - 1);
+      add("podcast/" + at, episodes[at], "podcast", "custom", null, false, ctx.podcast.position ?? 0);
+      add(native, prefs.slots[native], battle ? "battle" : "exploration", "native");
+    } else if (!ctx.podcast?.paused) {
+      add("podcast/empty", "", "podcast", "custom", null, false);
+      add(native, prefs.slots[native], battle ? "battle" : "exploration", "native");
+    }
   } else if (listen === "playlist" && !(battle && prefs.interrupt && !prefs.paused)) {
     if (!prefs.paused && queue.length) {
       add("album/" + prefs.cursor, queue[prefs.cursor], "album", "custom",
@@ -349,7 +379,7 @@ export function select(prefs, state, now, emergency = false, ctx = {}) {
     if (prefs.mode !== "Off" || activity || (zone && !zone.native))
       add(native, prefs.slots[native], "exploration", "native");
   }
-  const ambience = !emergency && !state.game.cutscene && prefs.slots.ambience
+  const ambience = !emergency && !handsOver(prefs, state.game) && prefs.slots.ambience
     ? { key: "ambience", id: prefs.slots.ambience, channel: "ambience", loop: true, position: 0 }
     : null;
   return { phase, kind, stack, ambience, listen };
@@ -430,31 +460,45 @@ export function remapReplaced(prefs, library) {
 export const BATTLE_MODES = ["Solo", "Party", "Alliance"];
 export function battleLabel(track) {
   if (!track || !BATTLE_MODES.includes(track.mode)) return "";
-  const role = track.variant ? "Alternative " + String(track.variant).padStart(2, "0") : "Default";
+  // (0.13.0) the volume the theme belongs to: "Vol. 1" for the defaults, "Vol. 2" ... "Vol. XX"
+  const role = BATTLE_SET_NAMES[BATTLE_SETS[track.variant || 0]]?.replace("Melodies of Forever Battle Themes ", "")
+    ?? "Alternative " + String(track.variant).padStart(2, "0");
   return [track.mode, role, track.song || track.title].join(" — ") + (track.artist ? " — " + track.artist : "");
 }
 
-// (0.10.0, J's Alternate Battle Theme Selection handoff) the Alt set's theme for a group size: that mode's
-// Alternative 01 (Solo One Blade Drawn, Party Crossing Blades, Alliance All Banners Rise), or "" when this install
-// has none playable for it
-export function altBattleTrack(library, kind) {
+// (0.13.0, J's Melodies of Forever Six Battle Profiles handoff) the battle sets in menu order. A set's place in this
+// list is its tracks' variant in the catalog: Vol. 1 = variant 0 (the slots' own defaults), Vol. 2 = variant 1 (the
+// 0.10.0 "Alt" set), Vol. 3 = 2, Vol. 4 = 3, Vol. 5 = 4, Vol. XX = 5.
+export const BATTLE_SETS = ["main", "alt", "v3", "v4", "v5", "vxx"];
+export const BATTLE_SET_NAMES = {
+  main: "Melodies of Forever Battle Themes Vol. 1", alt: "Melodies of Forever Battle Themes Vol. 2",
+  v3: "Melodies of Forever Battle Themes Vol. 3", v4: "Melodies of Forever Battle Themes Vol. 4",
+  v5: "Melodies of Forever Battle Themes Vol. 5", vxx: "Melodies of Forever Battle Themes Vol. XX" };
+// A set's theme for a group size: that mode's track of the set's variant, or "" when this install has none playable
+// for it. (0.10.0's altBattleTrack is the Vol. 2 case.)
+export function setBattleTrack(library, kind, set) {
+  const variant = BATTLE_SETS.indexOf(set);
   const mode = BATTLE_MODES.find(m => m.toLowerCase() === kind);
-  if (!mode) return "";
-  const found = Object.entries(library?.tracks ?? {}).filter(([id, t]) => t.mode === mode && t.variant === 1
+  if (!mode || variant < 0) return "";
+  const found = Object.entries(library?.tracks ?? {}).filter(([id, t]) => t.mode === mode && t.variant === variant
     && !isRemoved(library, id)).sort(([a], [b]) => a < b ? -1 : 1);
   return found.length ? found[0][0] : "";
 }
-// the group sizes the Alt set has no theme for: the player says so next to the menu (they play the main set's
-// theme for that size instead, never a guess)
-export function altBattleGaps(library) {
-  return ARRANGEMENTS.filter(kind => !altBattleTrack(library, kind));
+export function altBattleTrack(library, kind) {
+  return setBattleTrack(library, kind, "alt");
+}
+// the group sizes a chosen set has no theme for: the player says so next to the menu (they play the slot's own
+// theme for that size instead, never a guess). Vol. 1 is the slots' own themes, so it has no gaps.
+export function altBattleGaps(library, set = "alt") {
+  if (set === "main") return [];
+  return ARRANGEMENTS.filter(kind => !setBattleTrack(library, kind, set));
 }
 // The battle theme that plays for a group size: with the Alt set chosen, that size's Alt theme (picking the set is the
 // player's own choice, so the sound profile does not skip it); otherwise, or when the Alt set has no theme for that
 // size, the slot's own theme exactly as before
 export function battleTheme(prefs, kind, ctx = {}) {
-  if (prefs.battleSet === "alt") {
-    const id = altBattleTrack(ctx.library, kind);
+  if (prefs.battleSet && prefs.battleSet !== "main") {
+    const id = setBattleTrack(ctx.library, kind, prefs.battleSet);
     if (id) return id;
   }
   return profileTrack(prefs, kind, ctx);
@@ -600,6 +644,32 @@ export class Radio {
 export const PROMO_SONGS = 8;
 export const PROMO_MINUTES = 25;
 
+// (0.12.0, J's Podcasts handoff) a podcast episode: played from the Podcasts section only
+export function isEpisode(track) {
+  return track?.role === "episode";
+}
+
+// The podcast series on this PC (in catalog order), and a series' playable episodes in episode order.
+export function podcastSets(library) {
+  return (library?.sets ?? []).filter(set => set.group === "podcast");
+}
+
+export function podcastQueue(library, set = podcastSets(library)[0]?.id) {
+  return Object.entries(library?.tracks ?? {}).filter(([, t]) => set && t.set === set && isEpisode(t)
+    && t.removed !== true && t.unavailable !== true).sort((a, b) => a[1].no - b[1].no).map(([id]) => id);
+}
+
+// What the end of an episode does: the next one in order; after the last one Podcasts stops (paused, back at the
+// first episode), never an endless loop. Returns true while there is another episode to play.
+export function podcastAdvance(state, count, step = 1) {
+  const next = (state.cursor ?? 0) + step;
+  state.position = 0;
+  if (next < 0) state.cursor = 0;
+  else if (next >= count) { state.cursor = 0; state.paused = true; return false; }
+  else state.cursor = next;
+  return true;
+}
+
 export function isCommercial(track) {
   return track?.role === "commercial";
 }
@@ -687,6 +757,20 @@ export function credit(id, library, catalog) {
   return { title: track?.title || (file ? trackTitle(file) : ""), artist: track?.artist || "" };
 }
 
+// (0.12.0, J's display standard) the quiet second line for an album song: "Straight Outta Vana'diel · 07 / 10"
+// (two-digit numbers; a bonus track says "Bonus"). "" for anything that is not a numbered song of a bundled album.
+export function albumLine(id, library) {
+  const track = library?.tracks?.[id];
+  if (!track || track.group !== "album" || track.origin === "launcher" || !(track.no > 0)) return "";
+  const set = (library.sets ?? []).find(s => s.id === track.set);
+  if (!set?.name) return "";
+  if (track.bonus) return set.name + "  ·  Bonus";
+  const main = Object.values(library.tracks).filter(t => t.set === track.set && !t.bonus).length;
+  const size = Math.max(set.size || 0, main);
+  const two = n => String(n).padStart(2, "0");
+  return set.name + "  ·  " + two(track.no) + " / " + two(size);
+}
+
 // The window title and the Now Playing text: "VanaSync — Title — Artist", the artist left out when unknown.
 export function windowTitle(playing, paused = false) {
   if (!playing?.title) return "VanaSync";
@@ -714,6 +798,7 @@ function reasonText({ listen, key = "", channel = "", live = false, paused = fal
   zoneName = "", enabled = true, emergency = false }) {
   if (!enabled) return "";
   if (emergency) return "The game's own music • You chose Game music only";
+  if (paused && listen === "podcast") return "Podcasts • " + (listName || "Podcast") + " • Paused";
   if (paused) return listen === "radio" ? "Radio • Paused" : "Playlist • " + (listName || "Playlist") + " • Paused";
   const auto = live ? "Automatically selected" : "Waiting for the game";
   if (key.startsWith("activity/")) {
@@ -723,6 +808,7 @@ function reasonText({ listen, key = "", channel = "", live = false, paused = fal
   if (key === "zone/mog") return "Mog House Music" + (zoneName ? " • " + zoneName : "") + " • " + auto;
   if (channel === "album") return "Playlist • " + (listName || "Playlist") + " • Manual selection";
   if (channel === "radio") return "Radio • Manual selection";
+  if (channel === "podcast") return "Podcasts • " + (listName || "Podcast") + " • Manual selection";
   if (channel === "battle") return "Battle Music • " + (listen === "game" ? auto : "Your playlist resumes after the fight");
   if (listen === "game") return live ? "The game's own music • Game Sync" : "Game Sync • Waiting for the game";
   return "";

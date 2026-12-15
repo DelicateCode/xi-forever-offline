@@ -16,7 +16,7 @@ Rules that keep it safe:
   * Table and column names always come from this file and the local database, never from the passport.
   * While a character is away its home copy sits on a locked account, so it cannot be played in two places.
   * A return is only accepted for the visit it belongs to (the nonce made at departure), and only once.
-  * Linkshell items and bot settings belong to a world: they stay home and never travel.
+  * Linkshell items, bot settings and Pankration's ladder places belong to a world: they stay home and never travel.
   * Squad mates travel with their character (levels, jobs, outfits, the shared gear collection and their settings).
     Each world numbers mates its own way, so they are matched by their slot (1-7) and the settings that carry a
     mate's number (SQUAD_AI_<n> and the like) are renumbered on the way in.
@@ -45,7 +45,13 @@ BOT_CHAR_BASE = 16000000             # ...and their characters from here up
 AWAY_LOGIN = "coopaway"              # the locked account that holds characters who are visiting another world
 LS_ITEMS = (513, 514, 515)           # linkshell, pearlsack, linkpearl: they point at a linkshell of one world
 LINK_SLOTS = (16, 17)                # char_equip slots of the two worn linkshells
-WORLD_VAR_PREFIXES = ("[Bots]", "[Bot]", "COOP_", "[YELL]")     # character variables that belong to one world
+# (2026-12-13, Hurami: co-op Pankration fights in the hub and friends' worlds) a world's Pit ladders, a match booked
+# there, the pay and titles its ladders owe you and your monster's defending snapshot ([PitMine]) belong to that world:
+# each world keeps its own, and a trip never brings them back over what home wrote meanwhile. Reflectors, jettons, Pit
+# wins and an unconfirmed result travel (server: modules/pankration, README part 6).
+PANKRATION_WORLD_VARS = ("[Pankration]Booked", "[Pankration]Challenge", "[Pankration]Ladder", "[Pankration]Owed",
+                         "[Pankration]Special", "[PitMine]")
+WORLD_VAR_PREFIXES = ("[Bots]", "[Bot]", "COOP_", "[YELL]") + PANKRATION_WORLD_VARS     # variables of one world
 # (2026-11-25, the user) On the hub a visitor plays at the rates of its home world. The visitor's own rates travel as
 # character variables "[HR]<key>" = rate x 1000 + 1 (0 = not sent), refreshed on every trip. Only the hub reads them
 # (server: src/map/utils/hardcoreutils.h rate, modules/custom/late/hardcore.lua H.HUB_KEYS, keep the lists in step);
@@ -122,6 +128,12 @@ ONE_ROW = ("char_stats", "char_jobs", "char_exp", "char_look", "char_profile", "
 MANY_ROWS = ("char_inventory", "char_equip", "char_equip_saved", "char_skills", "char_spells", "char_merit",
              "char_vars", "char_effects", "char_recast", "char_job_points")
 TABLES = ("chars",) + ONE_ROW + MANY_ROWS
+# (2026-12-12, Zelmin: "I also lost my chocobo raising progress") Tables that go along only in the player's OWN files
+# (SAVE FOR ANOTHER PC and a character backup), beside the listed tables and outside the versions check: a file with
+# or without them loads on any version, and a visit to a friend's world or the hub never carries them (the raised
+# chocobo stays in its home world's stable). A world without the table, or with other columns, leaves them out.
+OWN_FILE_TABLES = ("char_chocobos",)
+OWN_FILE_ROWS = 8                    # the most rows of one such table in a file
 JOBS = ["", "WAR", "MNK", "WHM", "BLM", "RDM", "THF", "PLD", "DRK", "BST", "BRD", "RNG", "SAM", "NIN", "DRG", "SMN",
         "BLU", "COR", "PUP", "DNC", "SCH", "GEO", "RUN"]
 # where a kept linkshell item may go when its old slot was filled during the visit: char_inventory.location -> the
@@ -319,6 +331,31 @@ def finish_server_columns(conn):
     return added
 
 
+def _finish_for(conn, passport):
+    """Before a file is checked: one from a world that has the SERVER_START_COLUMNS, put into an updated world whose
+    server has not started yet (PLAY loads the character folder before the servers run). They are added here first.
+    Ends the connection's transaction when it adds any, so it is called before the caller's own begins."""
+    for table, column, _kind in SERVER_START_COLUMNS:
+        block = (passport.get("squad") or {}).get(table) if isinstance(passport.get("squad"), dict) else None
+        if isinstance(block, dict) and isinstance(block.get("cols"), list) and column in block["cols"]:
+            finish_server_columns(conn)
+            return
+
+
+def _squad_as_filed(passport, squad):
+    """This world's squad layout without the SERVER_START_COLUMNS the passport was made before. (2026-12-12, kentutan85
+    and Aldroen: every .xichar file and backup from before the 18 squad slots was refused) Only those columns may be
+    missing; anything else that differs is still refused."""
+    theirs, out = passport.get("squad"), dict(squad)
+    if not isinstance(theirs, dict):
+        return out
+    for table, column, _kind in SERVER_START_COLUMNS:
+        block = theirs.get(table)
+        if table in out and isinstance(block, dict) and isinstance(block.get("cols"), list) and column not in block["cols"]:
+            out[table] = [c for c in out[table] if c != column]
+    return out
+
+
 def schema_signature(conn):
     cur = conn.cursor()
     try:
@@ -451,6 +488,53 @@ def _read(cur, layout, charid, full=False):
     return tables
 
 
+def _read_own(cur, charid):
+    """{table: {"cols", "rows"}} of the OWN_FILE_TABLES this world has, for one character. Never raises: {} at worst."""
+    own = {}
+    for table in OWN_FILE_TABLES:
+        try:
+            cols = [c for c in table_columns(cur, table) if c != "charid"]
+            if not cols:
+                continue
+            names = ", ".join(f"`{c}`" for c in cols)
+            rows = [list(r) for r in _all(cur, f"SELECT {names} FROM `{table}` WHERE `charid` = ?", (charid,))]
+            own[table] = {"cols": cols, "rows": [[_enc(v) for v in r] for r in rows[:OWN_FILE_ROWS]]}
+        except Exception:
+            continue
+    return own
+
+
+def _put_own(cur, charid, passport):
+    """Puts the OWN_FILE_TABLES of one of the player's own files in place of this character's. Returns notes for the
+    message. A file without them (an older launcher's) changes nothing here; a table this world stores differently is
+    left as it is; and a table that cannot be written is put back as it was (a savepoint), so the load itself stands."""
+    notes = []
+    own = passport.get("own")
+    if not isinstance(own, dict):
+        return notes
+    for table in OWN_FILE_TABLES:
+        block = own.get(table)
+        if not isinstance(block, dict):
+            continue
+        cols, rows = block.get("cols"), block.get("rows")
+        local = [c for c in table_columns(cur, table) if c != "charid"]
+        if not local or cols != local or not isinstance(rows, list) or len(rows) > OWN_FILE_ROWS or \
+                any(not isinstance(r, list) or len(r) != len(cols) for r in rows):
+            if table == "char_chocobos" and rows:
+                notes.append("The raised chocobo in the file was left out (this world stores it differently).")
+            continue
+        cur.execute("SAVEPOINT own_file_table")
+        try:
+            cur.execute(f"DELETE FROM `{table}` WHERE charid = ?", (charid,))
+            _insert(cur, table, cols, rows, charid)
+            cur.execute("RELEASE SAVEPOINT own_file_table")
+        except Exception:
+            cur.execute("ROLLBACK TO SAVEPOINT own_file_table")
+            if table == "char_chocobos":
+                notes.append("The raised chocobo in the file could not be put in place; the one here was kept.")
+    return notes
+
+
 def _read_squad(cur, squad, charid):
     """The character's squad: {table: {"cols", "rows"}} with this world's mate ids in it (they are renumbered on arrival)."""
     if not squad:
@@ -578,8 +662,11 @@ def _check_squad(passport, squad):
         raise PassportError("A squad mate in that passport has a name this world cannot use (letters only, 15 at most).")
 
 
-def _check_tables(passport, layout, squad=None):
-    """The passport's tables must be exactly the tables and columns this world has (names are taken from `layout`)."""
+def _check_tables(passport, layout, squad=None, older=False):
+    """The passport's tables must be exactly the tables and columns this world has (names are taken from `layout`).
+    older=True (the player's own files, and the way home): the squad may lack the SERVER_START_COLUMNS."""
+    if older and squad:
+        squad = _squad_as_filed(passport, squad)
     theirs = passport["tables"]
     fmt = passport.get("format")
     if fmt == OLD_FORMAT:                   # written before squads travelled: there is no squad in it
@@ -664,8 +751,15 @@ def _put_squad(cur, squad, charid, theirs, keep_ids):
     # overwrite the one it has here; the map server gives it one at its next start.
     mine = set(table_columns(cur, "squad_mate"))
     plain = [c for c in mcols if c not in ("id",) and (not mine or c in mine)]
+    # (2026-12-12) a file from before call_order: no order in the column. The order it was saved with is its SQUAD_ORDER
+    # variable, which the map server moves into the column.
+    unordered = "call_order" in mine and "call_order" not in mcols
+    if unordered:
+        plain.append("call_order")
     for row in sorted(mates["rows"], key=lambda r: r[sloti]):
         values = {c: _dec(v) for c, v in zip(mcols, row)}
+        if unordered:
+            values["call_order"] = 0
         slot = int(values["slot"])
         cols = [c for c in plain if not (c == "uid" and not values.get("uid"))]
         if keep_ids and slot in here:
@@ -927,8 +1021,10 @@ def backup_character(conn, charid):
         layout, squad = local_layout(cur), squad_layout(cur)
         tables = _read(cur, layout, charid, full=True)
         name = _cell(tables, "chars", "charname")
-        return pack(_make("backup", tables, name, world, {"world": world["id"], "charid": charid}, "", 0,
-                          layout_signature(layout, squad), squad=_read_squad(cur, squad, charid)))
+        made = _make("backup", tables, name, world, {"world": world["id"], "charid": charid}, "", 0,
+                     layout_signature(layout, squad), squad=_read_squad(cur, squad, charid))
+        made["own"] = _read_own(cur, charid)          # (2026-12-12) the raised chocobo
+        return pack(made)
     finally:
         cur.close()
         conn.rollback()
@@ -944,6 +1040,7 @@ def restore_backup(conn, data, trove_operator=False):
     if passport.get("kind") != "backup" or home.get("world") != world["id"]:
         raise PassportError("That file is not a backup of a character of this world.")
     charid = int(home.get("charid", 0))
+    _finish_for(conn, passport)
     cur = conn.cursor()
     try:
         row = _one(cur, "SELECT charname FROM chars WHERE charid = ? FOR UPDATE", (charid,))
@@ -952,7 +1049,7 @@ def restore_backup(conn, data, trove_operator=False):
         if in_game(cur, charid):
             raise PassportError(f"{row[0]} is in the game right now. Log out first.")
         layout, squad = local_layout(cur), squad_layout(cur)
-        _check_tables(passport, layout, squad)
+        _check_tables(passport, layout, squad, older=True)
         _trove_guard(cur, charid, passport["tables"], row[0], operator=trove_operator)      # (before the first write)
         old = passport.get("format") == OLD_FORMAT          # (a backup from before squads travelled: the squad is not in it)
         mates = None if old else _put_squad(cur, squad, charid, passport.get("squad"), keep_ids=True)
@@ -968,6 +1065,7 @@ def restore_backup(conn, data, trove_operator=False):
         pairs = [(c, _dec(v)) for c, v in zip(cols, passport["tables"]["chars"]["rows"][0]) if c != "charname"]
         cur.execute(f"UPDATE chars SET {', '.join(f'`{c}` = ?' for c, _v in pairs)} WHERE charid = ?",
                     tuple(v for _c, v in pairs) + (charid,))
+        _put_own(cur, charid, passport)                # (2026-12-12) the raised chocobo, when the backup has it
         conn.commit()
         return passport["summary"]
     except Exception:
@@ -1004,6 +1102,7 @@ def come_home(conn, data, backup_dir=None, strict=False):
         raise PassportError("That passport does not belong to a character of this world.")
     charid = int(home.get("charid", 0))
     ensure_tables(conn)
+    _finish_for(conn, passport)
     cur = conn.cursor()
     try:
         away = _one(cur, "SELECT accid, nonce, state, generation, squad FROM coop_away WHERE charid = ? FOR UPDATE", (charid,))
@@ -1016,7 +1115,7 @@ def come_home(conn, data, backup_dir=None, strict=False):
             conn.rollback()
             return {"name": name_row[0], "already": True, "changes": {}, "notes": [], "summary": passport["summary"]}
         layout, squad = local_layout(cur), squad_layout(cur)
-        _check_tables(passport, layout, squad)
+        _check_tables(passport, layout, squad, older=True)
         if strict:
             inspect_passport(cur, passport, layout, squad)
         freed = strict and _out_of_gaol(passport)
@@ -1693,8 +1792,10 @@ def save_carry(conn, charid, versions=None, stopped=False):
             raise PassportError(f"{row[0]} is in the game right now. Log out first.")
         layout, squad = local_layout(cur), squad_layout(cur)
         tables = _read(cur, layout, charid)
-        return pack(_make(CARRY, tables, row[0], world, {"world": world["id"], "charid": charid}, "", int(time.time()),
-                          layout_signature(layout, squad), versions, squad=_read_squad(cur, squad, charid)))
+        made = _make(CARRY, tables, row[0], world, {"world": world["id"], "charid": charid}, "", int(time.time()),
+                     layout_signature(layout, squad), versions, squad=_read_squad(cur, squad, charid))
+        made["own"] = _read_own(cur, charid)          # (2026-12-12, Zelmin) the raised chocobo goes along
+        return pack(made)
     finally:
         cur.close()
         conn.rollback()
@@ -1728,10 +1829,11 @@ def load_carry(conn, data, backup_dir=None, stopped=False):
     passport = read_carry(data)
     name = passport["name"]
     ensure_tables(conn)
+    _finish_for(conn, passport)
     cur = conn.cursor()
     try:
         layout, squad = local_layout(cur), squad_layout(cur)
-        _check_tables(passport, layout, squad)
+        _check_tables(passport, layout, squad, older=True)
         row = _one(cur, "SELECT c.charid, c.accid, a.login FROM chars c JOIN accounts a ON a.id = c.accid "
                         "WHERE c.charname = ? LIMIT 1 FOR UPDATE", (name,))
         here = row is not None and int(row[1]) < BOT_ACCOUNT_BASE
@@ -1788,6 +1890,7 @@ def load_carry(conn, data, backup_dir=None, stopped=False):
                     _insert(cur, table, layout[table], _travel_rows(table, passport["tables"][table], mates), charid)
             if "char_stats" in layout and "zoning" in layout["char_stats"]:
                 cur.execute("UPDATE char_stats SET zoning = 0 WHERE charid = ?", (charid,))
+        notes = list(notes) + _put_own(cur, charid, passport)      # (2026-12-12, Zelmin) the raised chocobo
         conn.commit()
         return {"name": name, "charid": charid, "new": not here, "backup": saved, "notes": notes,
                 "summary": passport.get("summary", {}), "made": int(passport.get("made", 0)),
@@ -1855,6 +1958,7 @@ def sync_in(conn, folder, kit, log=print):
         if not filename.lower().endswith(CARRY_EXT):
             continue
         path = os.path.join(folder, filename)
+        passport = None
         try:
             if os.path.getsize(path) > MAX_PASSPORT_BYTES:
                 continue
@@ -1898,7 +2002,13 @@ def sync_in(conn, folder, kit, log=print):
                 except OSError:
                     pass
         except (PassportError, OSError, ValueError) as e:
-            log(f"{filename}: not loaded ({e})")
+            kept = ""
+            if passport is not None:                        # (2026-12-12) a real save that cannot be loaded now: the next
+                try:                                        # sync_out puts this PC's copy over it, so it is kept first
+                    kept = f". It is kept as backups\\{os.path.basename(_keep_refused(kit, name, data, mark))}"
+                except OSError as problem:
+                    kept = f". A copy could not be kept in backups ({problem})"
+            log(f"{filename}: not loaded ({e}){kept}")
     return loaded
 
 

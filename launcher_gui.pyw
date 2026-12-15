@@ -77,7 +77,7 @@ LIST_HINT_SECOND = "Tick what you want loaded in the second window (dualbox). Ch
 # in it. A page that is in none of them gets a MORE button, so nothing is ever unreachable.
 NAV_BUTTONS = (("home", "HOME", ("Play",)), ("squad", "SQUADS", ("Squad",)), ("coop", "CO-OP", ("Co-op",)),
                ("config", "CONFIG", ("Rates", "Graphics", "Shaders", "DLSS 5", "Controller")),
-               ("addons", "ADDONS", ("Addons", "Plugins", "Other")), ("settings", "SETTINGS", ("Settings",)))
+               ("addons", "ADDONS", ("Addons", "Plugins", "Mods", "Other")), ("settings", "SETTINGS", ("Settings",)))
 PRESS_ANCHOR = 0.38      # press pictures are wider than the frame is tall: keep the part 38% of the way down (sky and skyline are above, people below)
 PRESS_NOTE = ""
 ONCE_TAG = "__once"      # a press picture with this in its name (xifo__once.png) is a one-time banner: see load_once
@@ -1938,6 +1938,7 @@ class RatesTab(tk.Frame):
                        wraplength=520, justify="left").grid(row=R[27], column=0, columnspan=2, sticky="w", padx=6, pady=2)
         self.short_quest_waits = tk.BooleanVar(value=rates.get("short_quest_waits", True))
         self.dyna_currency_ah = tk.BooleanVar(value=rates.get("dyna_currency_ah", False))   # (2026-12-08, Torvo) RULES > Comforts (launcher_pages shows it)
+        self.pankration = tk.BooleanVar(value=bool(rates.get("pankration", True)))   # (2026-12-12) RULES > Expansions (launcher_pages shows it); it was missing, so the newer pages fell back to the classic ones
         self.gear_scaling_sync = tk.BooleanVar(value=rates.get("gear_scaling_sync", False))   # (2026-12-07, UnNamedKiller) RULES > Comforts (launcher_pages shows it)
         tk.Checkbutton(inner, text="Short quest waits: Chocobo's Wounds 1 minute between feedings (era: a game day each), "
                        "Forge Your Destiny 1 hour at the forge (era: three game days), Aht Urhgan missions about 1 minute "
@@ -2194,6 +2195,7 @@ class RatesTab(tk.Frame):
         rates["gear_scaling_sync"] = bool(self.gear_scaling_sync.get())
         rates["dyna_currency_ah"] = bool(self.dyna_currency_ah.get())
         rates["weddings"] = bool(self.weddings.get())
+        rates["pankration"] = bool(self.pankration.get())   # (2026-12-12) set on the Rules page
         rates["events"] = self.events_value()
         for k in ("event_harvest", "event_starlight", "event_egg_hunt", "event_horro", "event_doll"):
             rates[k] = bool(getattr(self, k).get())
@@ -3374,6 +3376,40 @@ class UpdatesTab(tk.Frame):
             return
         if self.busy:
             return
+        # (2026-12-14, 35Mill_: "a warning before updating past a mod's supported version") a mod that is on and does not
+        # list the new version: wait, or update anyway (the mod is then set aside until a version that supports it)
+        try:
+            import launcher_mods
+            import launcher_update as lu_mods
+            newest = max((info[k]["newest"] for k in ("kit", "server") if info[k]["newer"] and info[k]["newest"]),
+                         key=lu_mods.version_key, default=None)
+            behind = launcher_mods.before_update(HERE, self.app.cfg.get("server_dir"), newest) if newest else []
+        except Exception as e:
+            behind = []
+            self.write(f"Could not check your mods ({e}).")
+        set_aside = []
+        if behind:
+            try:                    # (2026-12-14) a mod whose repo already has a version for the new Forever: updated at PLAY
+                import launcher_thirdparty as tp_mods
+                ready = launcher_mods.check_updates(HERE, self.app.cfg.get("server_dir"), tp_mods._get, version=newest,
+                                                    log=lambda line: None)
+            except Exception:
+                ready = {}
+            behind = [(m, n) for m, n in behind if m not in ready]
+            if ready:
+                self.write("Mods updated for " + newest + " at your next PLAY: " + ", ".join(man.get("name", m) for m, (_r, man) in ready.items()))
+        if behind:
+            names = ", ".join(name for _, name in behind)
+            if launcher_mods.hold_updates(HERE):
+                self.write(f"Update held: {names} doesn't support {newest} yet (Mods page: Hold updates until my mods support them).")
+                return
+            if not messagebox.askyesno("Your mods", f"{names} doesn't list Forever {newest} yet.\n\nUpdate anyway? The mod is set "
+                                       "aside until a version of it supports the new one (a mod the launcher installed is "
+                                       "removed from your world first, and comes back then).\n\n"
+                                       "No: wait, and update later.", parent=self):
+                self.write("Update postponed for your mods.")
+                return
+            set_aside = [m for m, _n in behind]
         self.busy = True
         for button in self.buttons:
             button.configure(state="disabled")
@@ -3391,6 +3427,9 @@ class UpdatesTab(tk.Frame):
                 import launcher_thirdparty as tp
                 import launcher_setup
                 log = lambda m: self.lines.put(("line", m))
+                if set_aside:                    # (2026-12-14) mods that don't support the new version: out of the world first
+                    import launcher_mods
+                    launcher_mods.set_aside(HERE, cfg, set_aside, log=log)
                 # (2026-11-30, Unleashable) the server part first, as before; but when it stops, the launcher itself
                 # is still updated: a fix for what stopped it (a damaged table, an expired download link) is usually
                 # in the new launcher, which the old one never got because it gave up at the server.
@@ -4046,6 +4085,20 @@ class App(tk.Tk):
             except Exception as e:      # never let it stop the launcher
                 print("DLSS 5 page not shown:", e)
 
+        # (2026-12-14, Hurami and 35Mill_) Mods: mods made by players register here (mods/<id>/mod.json); the launcher warns
+        # before an update a mod doesn't support yet and reapplies a mod after one (launcher_mods.py)
+        self.mods_tab = None
+        try:
+            import launcher_mods
+            self.mods_tab = launcher_mods.build_tab(
+                tabs, HERE, self,
+                {"bg": BG, "panel": PANEL, "panel2": PANEL2, "fg": FG, "dim": DIM, "accent": ACCENT, "good": GREEN,
+                 "warn": GOLD, "bad": RED, "border": BORDER},
+                (UI_FONT, MONO_FONT))
+            tabs.add(self.mods_tab, text="  Mods  ")
+        except Exception as e:          # never let it stop the launcher
+            print("Mods page not shown:", e)
+
         # Updates tab: new Phoenix versions
         self.updates_tab = UpdatesTab(tabs, self)
         tabs.add(self.updates_tab, text="  Settings  ")
@@ -4139,6 +4192,11 @@ class App(tk.Tk):
 
     def go(self, name):
         """Opens a page by its name (Rates, Addons, Settings...)."""
+        try:                                           # (2026-12-12) Graphics, Addons, Theme...: categories of the Options page
+            import launcher_crystal_options
+            name = launcher_crystal_options.redirect(self, name)
+        except Exception:
+            pass
         index = getattr(self, "page_index", {}).get(name)
         if index is not None:
             self.select_tab(index)
@@ -5108,6 +5166,35 @@ class App(tk.Tk):
         self.stop_requested = True
         self.say("Stopping...")
 
+    def rebuild_for_theme(self):
+        """(2026-12-10, the user: change the theme "on the fly ... without restarts") Closes this window the way quitting
+        does (settings kept, helpers stopped), and main() makes it again in the theme config.json now picks, at the same
+        place and on the same page: the same code as a start, so each theme changes exactly what it changes at a start.
+        Not while the world runs (launcher_theme's set_theme waits for the next start then)."""
+        if self.running:
+            return
+        try:
+            x, y = self.winfo_x(), self.winfo_y()
+        except tk.TclError:
+            x = y = None
+        self.theme_rebuild = {"x": x, "y": y, "page": "Theme"}
+        self.on_close()
+        try:
+            if self.winfo_exists():
+                self.theme_rebuild = None              # it stayed open (co-op visitors): the theme waits for the next start
+        except tk.TclError:
+            pass                                       # closed: main() makes the window again
+
+    def reopen_after_theme(self, where):
+        """The new window after a theme change: where the old one was, on the page it was on."""
+        try:
+            if where.get("x") is not None:
+                self.geometry(f"+{where['x']}+{where['y']}")
+            if where.get("page"):
+                self.go(where["page"])
+        except tk.TclError:
+            pass
+
     def on_close(self):
         if self.running and not messagebox.askyesno("Quit", "The servers are running. Stop them and quit?"):
             return
@@ -5133,13 +5220,23 @@ class App(tk.Tk):
                 core.save_draw(HERE, self.graphics_tab.collect_draw())
         except Exception:
             pass
+        # (2026-12-13, Discord #ffxi-talk: the controller page was back to its old settings after the launcher was closed
+        # without PLAY) the Controller page is kept on quit too. "applied" stays what the boot file last got (apply_gamepad).
+        try:
+            if getattr(self, "pad_tab", None) is not None:
+                values = self.pad_tab.collect()
+                values["applied"] = bool((getattr(self, "gamepad", None) or {}).get("applied", values["applied"]))
+                gp.save(HERE, values)
+        except Exception:
+            pass
         self.stop_requested = True
         self.cleanup()
         # the kit's own MariaDB (player installs) is stopped whoever started it. (2026-11-21, Meli) It used to be left
         # running when an earlier launcher had started it and was then closed from Task Manager: every launcher after
         # that found it running, so none of them stopped it. Only one launcher runs at a time (one_launcher_only) and
-        # the servers are stopped by now, so nothing else is using it.
-        if self.cfg.get("mariadb_dir"):
+        # the servers are stopped by now, so nothing else is using it. (2026-12-12) A theme change keeps it up: the window
+        # is made again at once (rebuild_for_theme).
+        if self.cfg.get("mariadb_dir") and not getattr(self, "theme_rebuild", None):
             try:
                 import launcher_setup
                 launcher_setup.stop_portable(self.cfg)
@@ -5413,12 +5510,32 @@ class App(tk.Tk):
             core.write_kit_paths(cfg["server_dir"], HERE, cfg.get("ashita_dir"))
         except Exception as e:
             self.say(f"Could not write kit_paths.lua ({e}) - squad chat and Crystal Boy rewards use the default folders.")
+        try:                                  # (2026-12-14) mods: reapplied after an update, their server modules, mods_state.lua
+            import launcher_mods                # (hardcore.lua: a hardcore or Randomized character played with mods on loses its shield)
+            launcher_mods.adopt(HERE, cfg, log=self.say)          # mods already in this world (Guardian) shown as on
+            try:                                                  # a waiting mod gets its version for this Forever, if out
+                import launcher_thirdparty as tp_mods
+                launcher_mods.at_play_updates(HERE, cfg, tp_mods._get, log=self.say)
+            except Exception as e:
+                self.say(f"Could not check your mods for updates ({e}).")
+            stale = launcher_mods.needs_reapply(HERE, cfg["server_dir"])
+            if stale:
+                self.say("Reapplying mods for this version: " + ", ".join(i["manifest"].get("name", m) for m, i in stale))
+                failed = launcher_mods.reapply(HERE, cfg["server_dir"], stale, log=self.say, cfg=cfg)
+                if failed:
+                    self.say("Could not reapply: " + ", ".join(failed) + " (Mods page: Reapply, or its own app).")
+            launcher_mods.at_play(HERE, cfg["server_dir"], log=self.say)
+        except Exception as e:
+            self.say(f"Could not set up your mods ({e}) - starting without changing them.")
 
         self.conquest_ticked = self.run_conquest("tick")      # catch the world up on the time you were away (servers are not running yet)
+        # (2026-12-12, Dugahst, FalconX51: phone catches arrived as single logs with Modern item stacks on) the stack sizes
+        # are set BEFORE the phone's catches and Ventures loot are put away: they were set after, so anything an update or
+        # a fresh import had put back to the era's size of 1 was stored one per slot
+        self.run_stack_mode()                                 # item stacks on the server: today's sizes (default) or the era's
         self.run_char_sync("sync-in")                         # (off by default) characters your other PC saved to the shared folder
         self.run_armory("fish")                               # (when a phone is paired) what it caught: skill, delivery box, gil
         self.start_ventures()                                 # Ventures: the relay while you play (and the squads to the hub when an app is paired)
-        self.run_stack_mode()                                 # item stacks on the server: today's sizes (default) or the era's
 
         # broken "what a character wears" rows crash the login (2026-11-07): remove them while the servers are down
         try:
@@ -5870,6 +5987,7 @@ class App(tk.Tk):
             return
         try:
             changed, self.gamepad = gp.apply(self.boot_ini, self.gamepad)
+            self.pad_tab.applied = self.gamepad["applied"]     # (2026-12-13) the page's next collect() says it too
             gp.save(HERE, self.gamepad)
             if changed:
                 self.say("Applied your controller settings." if self.gamepad["managed"] else
@@ -6017,6 +6135,15 @@ class App(tk.Tk):
         try:
             import launcher_armory
             import launcher_ventures
+            # (2026-12-12) loot that waited for the Ephemeral Moogle or XITrove is put away now, while the servers are down
+            try:
+                held_conn = launcher_armory.connect(self.cfg)
+                try:
+                    launcher_ventures.put_away_held(held_conn, HERE, log=self.say)
+                finally:
+                    held_conn.close()
+            except Exception as e:
+                self.say(f"Ventures: the held loot was not put away ({e}) - it waits for the next PLAY.")
             relay = launcher_ventures.Relay(self.cfg, HERE, log=lambda text: self.q.put(("log", text)))
             if launcher_armory.load(HERE).get("paired"):
                 try:
@@ -6830,24 +6957,34 @@ def main():
                 os.makedirs(LOGS, exist_ok=True)
                 with open(os.path.join(LOGS, "setup-again-error.log"), "w") as f:
                     f.write(traceback.format_exc())
-        theme = globals().get("launcher_theme")
-        if theme and theme.worn() == "playoffline":
-            try:
-                import launcher_playoffline
-                launcher_playoffline.splash(HERE)
+        # (2026-12-10, live themes) the window is made again, in the same program, when a theme is picked on OPTIONS > Theme
+        # (App.rebuild_for_theme): the same steps as a start, so each theme changes exactly what it changes at a start
+        where = None
+        while True:
+            theme = globals().get("launcher_theme")
+            if theme and theme.worn() == "playoffline":
+                try:
+                    import launcher_playoffline
+                    launcher_playoffline.splash(HERE)
+                except Exception:
+                    theme.note("PlayOffline splash: " + traceback.format_exc())
+            app = App()
+            if where:
+                app.reopen_after_theme(where)
+            bring_to_front(app)
+            try:                                  # the opening theme of a limited-time look, while one is in date
+                import launcher_theme
+                launcher_theme.start(app)
             except Exception:
-                theme.note("PlayOffline splash: " + traceback.format_exc())
-        app = App()
-        bring_to_front(app)
-        try:                                      # the opening theme of a limited-time look, while one is in date
-            import launcher_theme
-            launcher_theme.start(app)
-        except Exception:
-            try:                                  # (2026-11-23) the reason the song (and theme strip) did not come, in logs\theme-music.log
-                launcher_theme.note("start failed: " + traceback.format_exc().strip().replace("\n", " | "))
-            except Exception:
-                pass
-        app.mainloop()
+                try:                              # (2026-11-23) the reason the song (and theme strip) did not come, in logs\theme-music.log
+                    launcher_theme.note("start failed: " + traceback.format_exc().strip().replace("\n", " | "))
+                except Exception:
+                    pass
+            app.mainloop()
+            where = getattr(app, "theme_rebuild", None)
+            if not where:
+                break
+            wear_new_theme()
     except Exception:
         os.makedirs(LOGS, exist_ok=True)
         err = traceback.format_exc()
@@ -6857,6 +6994,59 @@ def main():
             messagebox.showerror("Launcher crashed", err[-1500:])
         except Exception:
             pass
+
+
+def wear_new_theme():
+    """(2026-12-10, live themes) Between the old window and the new one: the theme config.json now picks is put on
+    (launcher_theme.switch_live: colours, fonts, the button pictures' loader), and what this file worked out from the old
+    theme when it loaded is worked out again: the add-on list's tag colours, the faces made for the old window, and the
+    picture size launcher_pages.prepare() starts from."""
+    import launcher_theme
+    launcher_theme.switch_live()
+    _face_cache.clear()                           # PhotoImages belong to the window that made them
+    CheckList.TAG_COLORS = {"XI: Forever Offline": GOLD, "download": ACCENT, "added by you": GREEN, "Ashita": DIM}
+    pages = sys.modules.get("launcher_pages")
+    if pages is not None:
+        pages.BANNER = (800, 320)                 # launcher_pages' own size; prepare() picks this screen's and look's again
+
+
+def database_time_limit():
+    """(2026-12-12) Every database connection the launcher makes gives up after 5 seconds unless it asks otherwise. A
+    MariaDB whose port is open but never answers made mariadb.connect wait forever and froze the window; now the page
+    that asked says the database could not be reached, as it does when the database is off."""
+    try:
+        import mariadb
+        usual = mariadb.connect
+        if getattr(usual, "time_limited", False):
+            return
+
+        def connect(*args, **kwargs):
+            kwargs.setdefault("connect_timeout", 5)
+            return usual(*args, **kwargs)
+
+        connect.time_limited = True
+        mariadb.connect = connect
+    except Exception:
+        pass
+
+
+def crystal_menus():
+    """(2026-12-12) WORLD, RULES and OPTIONS in the crystal menu look (launcher_crystal.py, launcher_crystal_options.py).
+    Without them (or when they fail) the usual pages stay; the reason goes to logs\\crystal-menus.log."""
+    try:
+        import launcher_crystal
+        launcher_crystal.install()
+    except Exception:
+        try:
+            os.makedirs(LOGS, exist_ok=True)
+            with open(os.path.join(LOGS, "crystal-menus.log"), "w", encoding="utf-8") as f:
+                f.write(traceback.format_exc())
+        except Exception:
+            pass
+
+
+database_time_limit()
+crystal_menus()
 
 
 if __name__ == "__main__":

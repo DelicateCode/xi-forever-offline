@@ -28,6 +28,7 @@ M.ROWS_SHOWN   = 14
 M.NAME_MAX     = 24
 M.APPLY_RECALL = 4.0     -- squad.lua: RECALL_WAIT_MS 4000, then CALL_GAP_MS 1500 per further mate
 M.APPLY_GAP    = 1.5
+M.APPLY_STAY   = 2.5     -- (0.4.36) a member that stays builds its rules again at its next look (about once a second)
 
 local api = {}          -- given by GambitsV2.lua: now, input_open, queue_command, log, root, writefile, imgui, s ...
 local T                 -- transport.lua
@@ -70,7 +71,11 @@ function M.init(a)
     S.showAll = api.get_pref ~= nil and api.get_pref('show_all') == true
     S.wsOpen = api.get_pref ~= nil and api.get_pref('ws_open') == true
     S.rolesOpen = api.get_pref ~= nil and api.get_pref('roles_open') == true -- (0.3.2) the Party roles section open
+    S.hideRuleStatus = api.get_pref ~= nil and api.get_pref('hide_rule_status') == true or nil -- (0.4.40)
     S.moreConds = api.get_pref ~= nil and api.get_pref('more_conds') == true -- (0.4.9) Advanced conditions, remembered
+    -- (0.4.39, Discord Jaymz "expandable gambit window") the rule list's own height in rows, dragged by the bar under it
+    -- (0 = automatic: M.rule_list_height)
+    S.listRows = M.clamp_list_rows(api.get_pref ~= nil and api.get_pref('list_rows') or 0)
 
     T.init({ now = api.now, queue_command = api.queue_command, input_open = api.input_open, log = api.log,
              config = api.transport_config })
@@ -100,10 +105,12 @@ M.say = say
 -- (0.4.28, 2026-12-09, server cap smart1) h = curefit: "Cure to fit", no name; a = cleanse: "Remove ailment", the name =
 -- the ticked ailments as a number (M.AILMENTS: the sum of their bits, 1-511)
 local KIND_CODE = { family = 'f', ja = 'j', spell = 's', ranged = 'r', nuke = 'n', burst = 'b', burstcap = 'c', gaweak = 'g', pact = 'p', enweak = 'e', item = 'i',
-                    pet = 't', ws = 'w', curefit = 'h', cleanse = 'a', erase = 'z' } -- (0.4.29, server cap smart2) z = erase: the name = the ticked erasable effects (M.ERASABLES, 1-32767)
+                    pet = 't', ws = 'w', curefit = 'h', cleanse = 'a', erase = 'z', shot = 'x', sata = 'k' } -- (0.4.29, server cap smart2) z = erase: the name = the ticked erasable effects (M.ERASABLES, 1-32767)
 local CODE_KIND = { f = 'family', j = 'ja', s = 'spell', r = 'ranged', n = 'nuke', b = 'burst', c = 'burstcap', g = 'gaweak', p = 'pact', e = 'enweak', i = 'item',
-                    t = 'pet', w = 'ws', h = 'curefit', a = 'cleanse', z = 'erase' }
-M.NAMED_KINDS   = { family = true, ja = true, spell = true, burstcap = true, pact = true, item = true, pet = true, ws = true, cleanse = true, erase = true }
+                    t = 'pet', w = 'ws', h = 'curefit', a = 'cleanse', z = 'erase',
+                    k = 'sata', -- (0.4.37, server cap sata1) Sneak + Trick Attack, then the weapon skill NAME
+                    x = 'shot' } -- (0.4.35, server cap shot1) a ranged attack with the ammunition NAME
+M.NAMED_KINDS   = { family = true, ja = true, spell = true, burstcap = true, pact = true, item = true, pet = true, ws = true, cleanse = true, erase = true, shot = true, sata = true }
 -- (0.4.28) "Remove ailment": the ailments in the order the server tries them (squad_smart.lua S.AILMENTS), with their bit
 M.AILMENTS = { { 1, 'Petrification', 'Stona' }, { 2, 'Sleep', 'Cure' }, { 4, 'Silence', 'Silena' }, { 8, 'Paralysis', 'Paralyna' },
                { 16, 'Doom / Curse', 'Cursna' }, { 32, 'Blindness', 'Blindna' }, { 64, 'Poison', 'Poisona' },
@@ -253,7 +260,8 @@ M.SUFFIX_SUBJECT = { S = 'SELF', E = 'ENEMY', T = 'ENEMY_TARGET', P = 'PET' }
 -- conditions that do not read a subject (the same list as squad_rulesets.lua R.SUBJECTLESS)
 M.SUBJECTLESS = { ALWAYS = true, RANDOM = true, TIMER = true, PARTY_COUNT = true, ENEMY_COUNT = true, ENEMY_FAMILY = true,
                   PT_HAS_TANK = true, NOT_PT_HAS_TANK = true, JA_ON_COOLDOWN = true, ENEMY_ECOSYSTEM = true, OUT_OF_COMBAT = true,
-                  NOT_ENEMY_ECOSYSTEM = true, SC_PARTNER_READY = true, NOT_IN_MELEE_REACH = true, IN_MELEE_REACH = true }
+                  NOT_ENEMY_ECOSYSTEM = true, SC_PARTNER_READY = true, NOT_IN_MELEE_REACH = true, IN_MELEE_REACH = true,
+                  HATE_LT = true, HATE_GTE = true, ENEMY_NAMED = true, NOT_ENEMY_NAMED = true, ENEMY_MOVE = true }
 
 -- the conditions of a row in order: { { cond, arg, of }, ... } (slots after an empty one are not read)
 function M.cond_pairs(r)
@@ -267,6 +275,68 @@ function M.cond_pairs(r)
     end
 
     return out
+end
+
+-- (0.4.37, 2026-12-12) Sneak Attack and Trick Attack: the first slot of a row whose condition asks whether one of them is on
+-- this mate, or nil. present = true: only "has it" that must hold (not joined by "or")
+M.SATA_EFFECTS = { SNEAK_ATTACK = true, TRICK_ATTACK = true }
+function M.sata_cond(r, present)
+    local pairsOf = M.cond_pairs(r)
+    for i, p in ipairs(pairsOf) do
+        local mine = p[3] == 'SELF' or (p[3] == nil and r.target == 'SELF')
+        local alone = not p[4] and not (pairsOf[i + 1] and pairsOf[i + 1][4])
+        if mine and M.SATA_EFFECTS[p[2] or ''] and (p[1] == 'STATUS' or p[1] == 'NOT_STATUS') and (not present or (p[1] == 'STATUS' and alone)) then
+            return i
+        end
+    end
+
+    return nil
+end
+
+-- (0.4.38, server cap fallen1) the target "Fallen party member" is for a Raise only, and a Raise only works on it
+M.RAISE_SPELLS = { RAISE = true, RAISE_II = true, RAISE_III = true, ARISE = true }
+function M.is_raise(r)
+    return (r.kind == 'family' and r.name == 'RAISE') or (r.kind == 'spell' and M.RAISE_SPELLS[r.name or ''] == true)
+end
+
+-- that target was chosen: the action becomes a Raise when it is something else
+function M.fit_fallen(r)
+    if r.target == 'PARTY_FALLEN' and not M.is_raise(r) then
+        r.kind, r.name = 'family', 'RAISE'
+    end
+end
+
+-- the first rule that casts a Raise on someone standing, or nil
+function M.raise_misplaced(d)
+    for i, r in ipairs(d.rules or {}) do
+        if r.on ~= false and not r.opaque and r.target ~= 'PARTY_FALLEN' and M.is_raise(r) then
+            return i
+        end
+    end
+
+    return nil
+end
+
+-- True when the rules wait for each other: a Sneak / Trick Attack rule with a TP condition is used only when a weapon skill
+-- could go right now, and every weapon skill rule asks for Sneak / Trick Attack to be on first. Nothing ever happens then.
+function M.sata_locked(d)
+    local ability, ws = false, false
+    for _, r in ipairs(type(d) == 'table' and d.rules or {}) do
+        if r.on ~= false and r.kind == 'sata' then
+            return false
+        elseif r.on ~= false and r.kind == 'ws' then
+            ws = true
+            if not M.sata_cond(r, true) then
+                return false
+            end
+        elseif r.on ~= false and r.kind == 'ja' and M.SATA_EFFECTS[r.name or ''] then
+            for _, p in ipairs(M.cond_pairs(r)) do
+                ability = ability or p[1] == 'TP_GTE'
+            end
+        end
+    end
+
+    return ability and ws
 end
 
 -- (F22) what the subject picker says: the rule's target (nil), the mate itself, the mate's enemy
@@ -824,8 +894,75 @@ function M.ecount_parse(arg)
     return cmp, tonumber(n), tonumber(hp or '0'), tonumber(radius or '10')
 end
 
+-- (0.4.40, 2026-12-13, server capability hatename1) a monster's or a move's name as the rules keep it: "Selh'teus" -> SELHTEUS,
+-- "Goblin Thug" -> GOBLIN_THUG (the same as squad_rulesets.lua R.plainName)
+M.ENEMY_NAME_MAX = 40 -- (not M.NAME_MAX: that is a Rule Set's own name, 24)
+M.NAME_MATCHES = 40 -- how many the list shows
+function M.plain_name(text)
+    local plain = string.upper(tostring(text or '')):gsub("'", ''):gsub('[^A-Z0-9]+', '_'):gsub('^_', ''):gsub('_$', '')
+    return plain
+end
+
+-- the names of enemy_names.lua: which = 'monsters' | 'moves' -> list, set (both empty when the file is missing)
+function M.enemy_names(which)
+    S.enemyNames = S.enemyNames or {}
+    if S.enemyNames[which] == nil then
+        if S.enemyNames.file == nil then
+            local here = string.match(string.gsub(debug.getinfo(1, 'S').source, '^@', ''), '^(.*[/\\])') or ''
+            local ok, file = pcall(dofile, here .. 'enemy_names.lua')
+            S.enemyNames.file = ok and type(file) == 'table' and file or {}
+        end
+
+        local list, set = {}, {}
+        for name in string.gmatch(S.enemyNames.file[which] or '', '%S+') do
+            list[#list + 1] = name
+            set[name] = true
+        end
+
+        S.enemyNames[which] = { list = list, set = set }
+    end
+
+    return S.enemyNames[which].list, S.enemyNames[which].set
+end
+
+-- the names that hold the typed text, those that begin with it first; at most M.NAME_MATCHES. -> list, how many there are
+function M.name_matches(which, plain)
+    S.nameSearch = S.nameSearch or {}
+    local last = S.nameSearch[which]
+    if last and last.plain == plain then
+        return last.found, last.total
+    end
+
+    local first, later, total = {}, {}, 0
+    if plain ~= '' then
+        for _, name in ipairs((M.enemy_names(which))) do
+            local at = string.find(name, plain, 1, true)
+            if at ~= nil then
+                total = total + 1
+                local into = at == 1 and first or later
+                if #into < M.NAME_MATCHES then into[#into + 1] = name end
+            end
+        end
+
+        for _, name in ipairs(later) do
+            if #first >= M.NAME_MATCHES then break end
+            first[#first + 1] = name
+        end
+    end
+
+    S.nameSearch[which] = { plain = plain, found = first, total = total }
+    return first, total
+end
+
 function M.count_problem(kind, arg, cond)
-    if kind == 'y' then
+    if kind == 'w' then
+        local name = tostring(arg or '')
+        if name == '' or M.plain_name(name) ~= name or string.match(name, '[A-Z]') == nil then
+            return cond == 'ENEMY_MOVE' and 'needs the name of a move' or 'needs the name of a monster'
+        end
+
+        return #name > M.ENEMY_NAME_MAX and string.format('the name is longer than %d characters', M.ENEMY_NAME_MAX) or nil
+    elseif kind == 'y' then
         return string.match(tostring(arg or ''), '^[A-Z][A-Z0-9_]*$') == nil and 'needs a monster family' or nil
     elseif kind == 'o' then
         return string.match(tostring(arg or ''), '^[A-Z][A-Z0-9_]*$') == nil and 'needs an ecosystem' or nil
@@ -982,7 +1119,12 @@ function M.check_draft(d, cat)
         if M.NAMED_KINDS[r.kind] and (r.name == nil or r.name == '') then
             return 'rule ' .. i .. ': choose the ' .. (r.kind == 'spell' and 'spell' or r.kind == 'ja' and 'job ability'
                 or r.kind == 'pact' and 'Blood Pact' or r.kind == 'item' and 'item' or r.kind == 'pet' and 'pet command'
-                or r.kind == 'ws' and 'weapon skill' or 'spell family')
+                or (r.kind == 'ws' or r.kind == 'sata') and 'weapon skill' or r.kind == 'shot' and 'ammunition' or 'spell family')
+        end
+
+        -- (0.4.35) a ranged attack goes on an enemy (the server refuses any other target)
+        if r.kind == 'shot' and not M.ENEMY_TARGETS[r.target] then
+            return 'rule ' .. i .. ': a ranged attack goes on an enemy: choose the target Enemy'
         end
 
         -- (0.4.21) a pet command is the mate's own; a weapon skill goes on its enemy (the server refuses any other target)
@@ -994,8 +1136,25 @@ function M.check_draft(d, cat)
             return 'rule ' .. i .. ': a weapon skill goes on the mate\'s enemy: choose the target Self or Enemy'
         end
 
+        -- (0.4.37) Sneak + Trick Attack with a weapon skill: the mate's own, and it looks for the two itself
+        if r.kind == 'sata' and r.target ~= 'SELF' then
+            return 'rule ' .. i .. ': Sneak + Trick Attack with a weapon skill is the mate\'s own: choose the target Self'
+        elseif r.kind == 'sata' and M.sata_cond(r) then
+            return 'rule ' .. i .. ': remove the condition about Sneak Attack or Trick Attack: the action looks for them itself'
+        end
+
         -- (0.4.14) "Use item" works on the mate itself only (the server refuses any other target)
-        if r.kind == 'item' and r.target ~= 'SELF' then
+        -- (0.4.34, cap items2) an item unlocked for the squad: the targets the item itself allows (an Anima: the enemy)
+        if r.target == 'PARTY_FALLEN' and not M.is_raise(r) then
+            return 'rule ' .. i .. ': a fallen party member can only be raised: choose the action Best of Raise, or a Raise spell'
+        end
+
+        if r.kind == 'item' and not M.item_target_ok(r.name, r.target) then
+            local e = S.items and S.items.by and S.items.by[r.name or ''] or nil
+            if e and not e.self then
+                return 'rule ' .. i .. ': ' .. e.label .. ' is used on ' .. (e.enemy and 'an enemy: choose the target Enemy' or 'a party member: choose a party target')
+            end
+
             return 'rule ' .. i .. ': Use item works on the mate itself: choose the target Self'
         end
 
@@ -1088,7 +1247,7 @@ function M.check_draft(d, cat)
                 if why then
                     return string.format('rule %d: %s %s', i, M.cond_label(pair[1]), why)
                 end
-            elseif c and (c.kind == 'y' or c.kind == 'p' or c.kind == 'q' or c.kind == 'o' or c.kind == 'i' or c.kind == 'k') then
+            elseif c and (c.kind == 'y' or c.kind == 'p' or c.kind == 'q' or c.kind == 'o' or c.kind == 'i' or c.kind == 'k' or c.kind == 'w') then
                 local why = M.count_problem(c.kind, pair[2], pair[1]) -- (F1/F2, server version 11; 2026-12-03 i; 0.4.30 k)
                 if why then
                     return string.format('rule %d: %s %s', i, M.cond_label(pair[1]), why)
@@ -1097,7 +1256,8 @@ function M.check_draft(d, cat)
                 return string.format('rule %d: %s takes no value', i, M.cond_label(pair[1]))
             end
 
-            if pair[1] and M.ENEMY_CONDS[pair[1]] and r.target ~= 'TARGET' then
+            -- (2026-12-14) about "Its enemy" it fits any target: the server reads it on the mate's enemy
+            if pair[1] and M.ENEMY_CONDS[pair[1]] and r.target ~= 'TARGET' and pair[3] ~= 'ENEMY' then
                 return string.format('rule %d: "%s" needs the target Enemy', i, M.cond_label(pair[1]))
             end
         end
@@ -1225,7 +1385,7 @@ function M.enqueue(job)
 end
 
 function M.busy()
-    return T.busy()
+    return T.working()
 end
 
 function M.owns_command(line)
@@ -1249,7 +1409,8 @@ end
 
 -- ---------------------------------------------------------------- requests
 -- a read request answered by item lines and an end line: GSQ|n|<kind>|...  GSQ|n|end|count
-local function read_request(words, on_items, on_fail, what)
+-- (0.4.40) quiet: the editor's own question, not the player's (transport.lua T.working)
+local function read_request(words, on_items, on_fail, what, quiet)
     local id = next_id()
     local items = {}
     local job
@@ -1294,6 +1455,7 @@ local function read_request(words, on_items, on_fail, what)
             return nil
         end,
         on_fail = on_fail,
+        quiet = quiet == true,
     }
     return M.enqueue(job)
 end
@@ -1426,6 +1588,7 @@ local function parse_mates(items)
         -- (0.4.19, server cap members1) fields 18-19: mate / me / bot, and out / off / away
         if f[18] == 'mate' or f[18] == 'me' or f[18] == 'bot' then
             mates[#mates].kind, mates[#mates].presence = f[18], f[19]
+            mates[#mates].stays = f[20] == '1' -- (0.4.36) it builds its rules again where it stands, it is never called again
         end
     end
 
@@ -1456,6 +1619,8 @@ function M.read_mates(on_mates, on_fail)
     return read_request(M.cap('members1') and { 'mates', 'm1' } or { 'mates' }, function(items)
         S.mates = parse_mates(items)
         S.liveUnsure, S.liveFailed, S.liveAt = nil, nil, now() -- (what each mate runs is the server's word of this moment)
+        S.ammo = nil -- (0.4.35) so is the ammunition list
+        S.items = nil -- (0.4.34) the unlocked items are asked for again (one may have been unlocked meanwhile)
         for _, m in ipairs(S.mates) do
             if not m.out then
                 S.needApply[m.slot] = nil -- (0.3.4: away: its next call applies whatever was saved)
@@ -1532,7 +1697,7 @@ function M.not_mate(m)
     return kind ~= nil and kind ~= 'mate'
 end
 
--- (0.4.33, Squadmates V2; server capability botsec1) the Summoner section and the WS gear set: a squad mate's (a trust or a
+-- (0.4.39, Squadmates V2; server capability botsec1) the Summoner section and the WS gear set: a squad mate's (a trust or a
 -- mate-body), and a bot of your party's too (the owner: invited bots have the same Gambits functions as a mate-body).
 -- Never yours: your own character.
 function M.squad_sections(m)
@@ -1580,7 +1745,7 @@ M.CAT_KINDS  = { 't', 'c', 'f', 'j', 's' }
 M.CATM_KINDS = { 't', 'c', 'f', 'j', 's', 'u' } -- (version 4, one mate's catalog: u = allowed by job and level, not confirmed)
 local CAT_ENTRY = {
     t = '^[A-Z][A-Z_]*$',
-    c = '^[A-Z][A-Z0-9_]*:[nrejmypqoik][:%d]*$', -- (k: a damage type, WEAK_TO / RESISTS_TO, cap sugg1, 2026-12-10; o: an ecosystem, catm "jmfso", 2026-11-29; i: an immunity, catm "jmfsoh", 2026-12-03;
+    c = '^[A-Z][A-Z0-9_]*:[nrejmypqoikw][:%d]*$', -- (w: a plain name, catm "jmfsohgw", cap hatename1, 2026-12-13; k: a damage type, WEAK_TO / RESISTS_TO, cap sugg1, 2026-12-10; o: an ecosystem, catm "jmfso", 2026-11-29; i: an immunity, catm "jmfsoh", 2026-12-03;
                                            --  j: a job ability argument, server version 5 when asked for with catm "j";
                                            --  m: a modifier and a number, MOD_LT, server version 6 with catm "jm";
                                            --  y / p / q: an enemy family, a party count, an enemy count, server version 11
@@ -1662,6 +1827,16 @@ function M.parse_catalog(items, endFields)
         return nil, 'the list does not match what the server sent'
     end
 
+    -- (0.4.38, server cap fallen1) a knocked out member for a Raise: not in the server's list (an older editor would offer it)
+    if M.cap('fallen1') then
+        local at = #lists.t + 1
+        for i, t in ipairs(lists.t) do
+            at = t == 'PARTY_LOWEST_HPP' and i + 1 or at
+        end
+
+        table.insert(lists.t, at, 'PARTY_FALLEN')
+    end
+
     -- perMate: the server's own list for one mate (catm): its abilities and spells are already exactly the mate's
     local cat = { targets = lists.t, conds = {}, condNames = {}, families = lists.f, jas = {}, spells = {}, unconfirmed = {},
                   perMate = kinds == M.CATM_KINDS }
@@ -1718,8 +1893,9 @@ function M.load_catalog_for(m)
     -- (2026-11-29) "jmfso": the ecosystem argument too (ENEMY_ECOSYSTEM), with the server's "ecosys" word
     -- (2026-12-03) "jmfsoh": the Healer role, the target HEALER and the immunity argument (i) too, with the server's "healer1"
     -- (0.4.21, Gambits-only plan) "jmfsohg": pet rows and weapon skill rows too, with the server's "pet1" or "ws1"
+    -- (0.4.40) "jmfsohgw": the hate conditions and the name argument (w) too, with the server's "hatename1"
     if (S.server.version or 0) >= M.F22_SERVER and M.cap('ecosys') and M.cap('healer1') and (M.cap('pet1') or M.cap('ws1')) then
-        words[3] = 'jmfsohg'
+        words[3] = M.cap('hatename1') and 'jmfsohgw' or 'jmfsohg'
     elseif (S.server.version or 0) >= M.F22_SERVER and M.cap('ecosys') and M.cap('healer1') then
         words[3] = 'jmfsoh'
     elseif (S.server.version or 0) >= M.F22_SERVER and M.cap('ecosys') then
@@ -2368,14 +2544,15 @@ M.STOCK_TEMPLATES = {
             selfJa('BERSERK'), selfJa('WARCRY'), utsusemi(),
         } },
     WHM = { name = 'Stock White Mage',
-        about = 'Best Cure below 25 % HP, Cure a member asleep (Sleep, Sleep II or Lullaby), best Cure below 75 %; Protectra '
-            .. 'and Shellra out of combat; Poisona, Paralyna, Blindna, Silena, Stona, Cursna and Erase; Dia while the WHM has '
+        about = 'Best Cure below 25 % HP, Cure a member asleep (Sleep, Sleep II or Lullaby), best Cure below 75 %; Raise a '
+            .. 'fallen party member after the fight (level 25); Protectra and Shellra out of combat; Poisona, Paralyna, Blindna, Silena, Stona, Cursna and Erase; Dia while the WHM has '
             .. '40 % MP (every 60 s).' .. STOCK_NOTE,
         rules = {
             { on = true, target = 'PARTY', cond = 'HPP_LT', arg = '25', kind = 'family', name = 'CURE' },
             { on = true, target = 'PARTY', cond = 'STATUS', arg = 'SLEEP_I', cond2 = 'STATUS', arg2 = 'SLEEP_II', or2 = true,
               cond3 = 'STATUS', arg3 = 'LULLABY', or3 = true, kind = 'spell', name = 'CURE' },
             { on = true, target = 'PARTY', cond = 'HPP_LT', arg = '75', kind = 'family', name = 'CURE' },
+            { on = true, target = 'PARTY_FALLEN', cond = 'OUT_OF_COMBAT', kind = 'family', name = 'RAISE' }, -- (0.4.38, the owner)
             { on = true, target = 'PARTY', cond = 'NOT_STATUS', arg = 'PROTECT', cond2 = 'OUT_OF_COMBAT', kind = 'family', name = 'PROTECTRA' },
             { on = true, target = 'PARTY', cond = 'NOT_STATUS', arg = 'SHELL', cond2 = 'OUT_OF_COMBAT', kind = 'family', name = 'SHELLRA' },
             { on = true, target = 'PARTY', cond = 'STATUS', arg = 'POISON', kind = 'spell', name = 'POISONA' },
@@ -2399,12 +2576,13 @@ M.STOCK_TEMPLATES = {
             { on = true, target = 'SELF', cond = 'HPP_LT', arg = '50', kind = 'family', name = 'CURE' },
         } },
     RDM = { name = 'Stock Red Mage',
-        about = 'Convert below 25 % MP (level 40); Cure below 50 %; Dia (every 15 s); Haste for the melee and the tank, Refresh '
+        about = 'Convert below 25 % MP (level 40); Cure below 50 %; Raise a fallen party member after the fight (38); Dia (every 15 s); Haste for the melee and the tank, Refresh '
             .. 'for the mages, the tank and the healers; Phalanx; the Enspell for the enemy\'s weakness; Slow and Paralyze (60 s); Protect '
             .. 'and Shell for the party; burst with 30 % MP, and the nuke the enemy is weakest to with 50 % MP (every 30 s).' .. STOCK_NOTE,
         rules = {
             { on = true, target = 'SELF', cond = 'MPP_LT', arg = '25', kind = 'ja', name = 'CONVERT' },
             { on = true, target = 'PARTY', cond = 'HPP_LT', arg = '50', kind = 'family', name = 'CURE' },
+            { on = true, target = 'PARTY_FALLEN', cond = 'OUT_OF_COMBAT', kind = 'family', name = 'RAISE' }, -- (0.4.38, the owner)
             { on = true, target = 'TARGET', cond = 'NOT_STATUS', arg = 'DIA', kind = 'family', name = 'DIA', retry = '15' },
             { on = true, target = 'MELEE', rolesIn = 'TANK', cond = 'NOT_STATUS', arg = 'HASTE', kind = 'family', name = 'HASTE' },
             { on = true, target = 'CASTER', rolesIn = 'TANK.HEALER', cond = 'NOT_STATUS', arg = 'REFRESH', kind = 'spell', name = 'REFRESH' },
@@ -2542,10 +2720,12 @@ M.STOCK_TEMPLATES = {
             utsusemi(),
         } },
     SMN = { name = 'Stock Summoner',
-        needsCap = 'pact2',
+        needsCap = 'pact3', -- (0.4.39) the Weakness pacts
         about = 'Blood Pacts as rules: the Burst pact when a burst window opens; Healing Ruby (Carbuncle) for a member below '
-            .. '50 %; Earthen Ward (Titan, 46) out of combat without Stoneskin; Hastega (Garuda, 48) on you; Claw (Garuda) '
-            .. 'while the SMN has 60 % MP, Poison Nails (Carbuncle, 5) instead below level 10. /WHM: Cure below 50 %. With '
+            .. '50 %; Earthen Ward (Titan, 46) out of combat without Stoneskin; Hastega (Garuda, 48) on you; while the SMN has '
+            .. '60 % MP the Weakness pact (physical) - a Rage of the damage type the enemy is weak to, such as Claw on birds - '
+            .. 'else the Weakness pact (element) - the magic pact of its weakest element, from level 10 - and Poison Nails '
+            .. '(Carbuncle, 5) below level 10. /WHM: Cure below 50 %. With '
             .. 'Blood Pact rules in its set the built-in Rage / Ward choice is not used. Its Summoner settings (default avatar '
             .. 'None, normal attacks On, release between pulls) can be put on the mate with one click.' .. STOCK_NOTE,
         -- (the owner) the Summoner settings that go with the set: per mate, put on only with the "Apply to" button
@@ -2555,7 +2735,10 @@ M.STOCK_TEMPLATES = {
             { on = true, target = 'PARTY', cond = 'HPP_LT', arg = '50', kind = 'pact', name = 'HEALING_RUBY' },
             { on = true, target = 'SELF', cond = 'OUT_OF_COMBAT', cond2 = 'NOT_STATUS', arg2 = 'STONESKIN', kind = 'pact', name = 'EARTHEN_WARD' },
             { on = true, target = 'MASTER', cond = 'NOT_STATUS', arg = 'HASTE', kind = 'pact', name = 'HASTEGA' },
-            { on = true, target = 'TARGET', cond = 'MPP_GTE', arg = '60', of1 = 'SELF', kind = 'pact', name = 'CLAW' },
+            -- (0.4.39, 2026-12-11, Discord thecursedcometh / Jaymz) the Weakness pacts instead of Claw: Claw borrowed Garuda
+            -- for every Rage, whatever the enemy was weak to
+            { on = true, target = 'TARGET', cond = 'MPP_GTE', arg = '60', of1 = 'SELF', kind = 'pact', name = 'WEAK_PHYSICAL' },
+            { on = true, target = 'TARGET', cond = 'MPP_GTE', arg = '60', of1 = 'SELF', kind = 'pact', name = 'WEAK_ELEMENT' },
             { on = true, target = 'TARGET', cond = 'MPP_GTE', arg = '60', of1 = 'SELF', cond2 = 'LVL_LT', arg2 = '10', of2 = 'SELF',
               kind = 'pact', name = 'POISON_NAILS' },
             { on = true, target = 'PARTY', cond = 'HPP_LT', arg = '50', kind = 'family', name = 'CURE' },
@@ -2703,7 +2886,7 @@ end
 -- (0.4.22) puts the job's usual weapon skill rules first in a draft that has none; returns how many were added, or 0 + why
 function M.has_ws_rule(d)
     for _, r in ipairs(type(d) == 'table' and d.rules or {}) do
-        if r.kind == 'ws' and r.on ~= false then
+        if (r.kind == 'ws' or r.kind == 'sata') and r.on ~= false then
             return true
         end
     end
@@ -2718,7 +2901,7 @@ M.WS_CHAIN_CONDS = { SC_AVAILABLE = true, NOT_SC_AVAILABLE = true, SC_PARTNER_RE
 function M.ws_only_chains(d)
     local any = false
     for _, r in ipairs(type(d) == 'table' and d.rules or {}) do
-        if r.kind == 'ws' and r.on ~= false then
+        if (r.kind == 'ws' or r.kind == 'sata') and r.on ~= false then
             any = true
             local waits = false
             for _, p in ipairs(M.cond_pairs(r)) do
@@ -3593,7 +3776,8 @@ function M.assign(slot, num, thenApply)
                 elseif thenApply then
                     say(string.format('%s now uses %s (server confirmed). %s is not summoned: it applies when called.', m.name, what, m.name))
                 else
-                    say(string.format('%s now uses %s (server confirmed). It applies when %s is called again.', m.name, what, m.name))
+                    say(string.format('%s now uses %s (server confirmed). %s', m.name, what,
+                        M.stays(m) and 'It takes it at once.' or ('It applies when ' .. m.name .. ' is called again.')))
                 end
             elseif rounds < 2 then
                 assign_round()
@@ -3643,6 +3827,12 @@ function M.assign_apply(slot, num)
     return M.assign(slot, num, true)
 end
 
+-- (0.4.36, 2026-12-12, Discord Dragus) a member that stays for an Apply: a squad mate that is a character (the server says
+-- so), a bot, you. It takes its new rules where it stands, so nobody waits for it to leave and come back.
+function M.stays(m)
+    return m ~= nil and (m.stays == true or m.kind == 'bot' or m.kind == 'me')
+end
+
 -- Apply: "!squad reapply" sends the mates that are out away and calls them again (it must not run twice, so it is sent
 -- again only when the game client refused it). Confirmed by reading back that they left and came back.
 -- (0.3.4) opts.slot: the mate the Apply is for. When the server said it can (capability reapply1) only that mate is
@@ -3689,14 +3879,27 @@ function M.apply(opts)
             end
         end
 
-        S.progress = single and ('Applying: sending ' .. one.name .. ' off...') or 'Applying: sending the squad off...'
+        -- (0.4.36) those that are called again, and those that take it where they stand. A squad-wide Apply reaches your squad
+        -- mates only, never you or the bots
+        local leave, stay = {}, {}
+        for _, m in ipairs(gone) do
+            if not M.stays(m) then
+                leave[#leave + 1] = m
+            elseif m.kind == nil or m.kind == 'mate' or m == one then
+                stay[#stay + 1] = m
+            end
+        end
+
+        S.progress = #leave == 0 and 'Applying: new rules, nobody has to leave...'
+            or single and ('Applying: sending ' .. one.name .. ' off...') or 'Applying: sending the squad off...'
         M.enqueue({
             id = 'apply', noreply = true, idempotent = false,
             lines = { single and string.format('/say !squad reapply %d', one.slot) or '/say !squad reapply' },
             on_done = function()
                 local t = now()
-                S.apply = { phase = 1, at = t + 1.0, out = gone, others = others, single = single, target = one, sentAt = t, tries = 0,
-                            back = t + M.APPLY_RECALL + M.APPLY_GAP * (#gone - 1) + 2.0 }
+                S.apply = { phase = #leave > 0 and 1 or 2, at = t + (#leave > 0 and 1.0 or M.APPLY_STAY), out = leave, stay = stay,
+                            others = others, single = single, target = one, sentAt = t, tries = 0,
+                            back = t + M.APPLY_RECALL + M.APPLY_GAP * (#leave - 1) + 2.0 }
             end,
             on_fail = function(why, kind)
                 S.progress = nil
@@ -3810,12 +4013,13 @@ function M.panel_seen(text)
         return
     end
 
-    local at = string.find(text, 'squadpanel:rs|', 1, true)
-    if at == nil then
+    -- ("d|" before it: a changed line of a short answer, servermenu 1.78)
+    local line = string.match(text, 'squadpanel:d?|?rs|(.*)$')
+    if line == nil then
         return
     end
 
-    local slot, state, num, chosen = string.match(string.sub(text, at + 14), '^(%d+)|(%a+)|[^|]*|(%d+)|[^|]*|(%d+)|')
+    local slot, state, num, chosen = string.match(line, '^(%d+)|(%a+)|[^|]*|(%d+)|[^|]*|(%d+)|')
     slot = tonumber(slot)
     if slot == nil then
         return
@@ -3850,6 +4054,15 @@ local function apply_tick()
     M.read_mates(function(mates)
         a.reading = false
         local still, missing = {}, {}
+        -- (0.4.36) who stayed and still reports the rules from before
+        local waiting = {}
+        for _, m in ipairs(a.stay or {}) do
+            local cur = mate_by_slot(mates, m.slot)
+            if cur and cur.out and cur.live and cur.live.state == 'pending' then
+                waiting[#waiting + 1] = m
+            end
+        end
+
         for _, m in ipairs(a.out) do
             local cur = mate_by_slot(mates, m.slot)
             if cur and cur.out then
@@ -3881,14 +4094,26 @@ local function apply_tick()
                     say('Apply NOT confirmed: ' .. names(still) .. ' did not leave. Press Refresh before you try again.', 'warn')
                 end
             end
+        elseif #missing == 0 and #waiting > 0 then
+            if a.tries < 3 then
+                a.tries, a.at = a.tries + 1, now() + 3.0
+                S.progress = 'Applying: waiting for ' .. names(waiting) .. ' to take the new rules...'
+            else
+                S.apply, S.progress = nil, nil
+                say('Apply NOT confirmed: the server still reports the earlier rules for ' .. names(waiting) .. '. Press Refresh in a moment.', 'warn')
+            end
         elseif #missing == 0 then
             S.apply, S.progress = nil, nil
-            for _, m in ipairs(a.out) do
-                S.needApply[m.slot] = nil
+            for _, list in ipairs({ a.out, a.stay or {} }) do
+                for _, m in ipairs(list) do
+                    S.needApply[m.slot] = nil
+                end
             end
 
             local scope = ''
-            if a.single and not a.wide then
+            if #a.out == 0 then
+                scope = '' -- (nobody was called again)
+            elseif a.single and not a.wide then
                 scope = #a.others > 0 and ' The other mates stayed out.' or ''
             elseif a.single and a.wide then
                 scope = ' The other mates left as well: the whole squad was called again.'
@@ -3901,7 +4126,16 @@ local function apply_tick()
             if text then
                 say('Applied: ' .. text .. scope, ok == true and true or 'warn')
             else
-                say('Applied: ' .. names(a.out) .. ' called again with the chosen Rule Sets (server confirmed).' .. scope)
+                local done = {}
+                if #a.out > 0 then
+                    done[1] = names(a.out) .. ' called again with the chosen Rule Sets'
+                end
+
+                if #(a.stay or {}) > 0 then
+                    done[#done + 1] = names(a.stay) .. (#a.stay == 1 and ' takes its' or ' take their') .. ' new rules'
+                end
+
+                say('Applied: ' .. table.concat(done, '; ') .. ' (server confirmed).' .. scope)
             end
         elseif a.tries < 2 then
             a.tries, a.at = a.tries + 1, now() + 3.0
@@ -3937,10 +4171,198 @@ function M.run_after_save(p)
     end
 end
 
+-- ---------------------------------------------------------------- what each rule is doing now (0.4.40, server cap rulestat1)
+-- While the set a member runs is open here and the window is on screen, the server is asked every few seconds what its engine
+-- noted for each rule: the line under the rule says when it was used last, or why it is not used now.
+M.RULE_STATUS_EVERY = 5   -- seconds between two questions
+M.RULE_STATUS_AGAIN = 30  -- after a "no" from the server, or two in a row without a whole answer (one lost line: asked again as usual)
+M.RULE_STATUS_OLD   = 30  -- an older answer is not shown: long enough for one question that got no answer (about 12 s) and the next
+
+-- the member and set whose status fits what is open in the editor: a key, or nil. Unsaved changes move the rows, so nothing
+-- is shown then
+function M.rule_status_key()
+    local m, d = M.mate(), S.draft
+    if not M.cap('rulestat1') or m == nil or d == nil or d.dirty or S.browse ~= nil or not m.out or S.liveUnsure or S.liveFailed then
+        return nil
+    end
+
+    local live = m.live
+    local runs = live ~= nil and (d.stockView and (live.state == 'job' or live.state == 'fallback') and d.job == m.job
+        or (not d.stockView and live.state == 'set' and (d.num or 0) > 0 and live.num == d.num))
+    return runs and (tostring(m.slot) .. ':' .. (d.stockView and 0 or d.num)) or nil
+end
+
+-- "row:state:argument:used:target;..." of the rst lines -> { [row] = { state, arg, used, target } }, or nil + why
+function M.parse_rule_status(items)
+    local rows = {}
+    for _, f in ipairs(items) do
+        if f[3] ~= 'rst' then
+            return nil, 'a line of the rule status was not readable'
+        end
+
+        for _, entry in ipairs(split(f[4] or '', ';')) do
+            local p = split(entry, ':')
+            local row, state = tonumber(p[1]), tonumber(p[2])
+            if row == nil or state == nil or rows[row] ~= nil then
+                return nil, 'the rule status was cut or changed'
+            end
+
+            rows[row] = { state = state, arg = tonumber(p[3]) or 0, used = tonumber(p[4]), target = p[5] ~= '' and p[5] or nil }
+        end
+    end
+
+    return rows
+end
+
+function M.rule_status_read(key)
+    local m = M.mate()
+    S.rst = S.rst or {}
+    S.rst.askedAt, S.rst.askedKey = now(), key
+    read_request({ 'rst', tostring(m.slot) }, function(items, endFields)
+        local rows, why = M.parse_rule_status(items)
+        if rows == nil then
+            return false, why
+        end
+
+        S.rst.key, S.rst.at, S.rst.rows = key, now(), rows
+        S.rst.set, S.rst.total = tonumber(endFields[5]), tonumber(endFields[6])
+        S.rst.looked, S.rst.failed, S.rst.lost = tonumber(endFields[7]), nil, nil
+    end, function(_, _, job)
+        -- (said nowhere: the last answer stays until it is too old, and it is asked again)
+        S.rst.lost = (S.rst.lost or 0) + 1
+        S.rst.failed = (type(job) == 'table' and job.code ~= nil) or S.rst.lost >= 2
+    end, nil, true)
+end
+
+local function rule_status_tick()
+    if S.hideRuleStatus or T.busy() or S.apply ~= nil or S.pendingApply or S.afterSaveRun or S.shownAt == nil or now() - S.shownAt > 1.0 then
+        return
+    end
+
+    local key = M.rule_status_key()
+    if key == nil then
+        return
+    end
+
+    local rst = S.rst
+    if rst == nil or rst.askedKey ~= key or now() - rst.askedAt >= (rst.failed and M.RULE_STATUS_AGAIN or M.RULE_STATUS_EVERY) then
+        M.rule_status_read(key)
+    end
+end
+
+-- the status of rule i of the open set, or nil when it is not known for exactly this set
+function M.rule_status(i)
+    local rst, d = S.rst, S.draft
+    if rst == nil or rst.rows == nil or S.hideRuleStatus or d == nil or rst.key ~= M.rule_status_key() or now() - rst.at > M.RULE_STATUS_OLD
+        or rst.total ~= #d.rules or rst.set ~= (d.stockView and 0 or d.num) then
+        return nil
+    end
+
+    return rst.rows[i]
+end
+
+-- how many of the open set's rules have a status line now (they take a row each in the list)
+function M.rule_status_lines()
+    local n = 0
+    for i, r in ipairs(S.draft and S.draft.rules or {}) do
+        if r.on ~= false and not r.opaque and M.rule_status(i) ~= nil then
+            n = n + 1
+        end
+    end
+
+    return n
+end
+
+local function ago(seconds)
+    if seconds < 60 then
+        return string.format('%d s ago', seconds)
+    elseif seconds < 3600 then
+        return string.format('%d min ago', math.floor(seconds / 60))
+    end
+
+    return 'over an hour ago'
+end
+
+-- one rule's status in words: a short line, its tone ('ok' | 'note' | 'gold'), and the longer wording for the tooltip.
+-- The numbers are the server's (gambits_rule_note.h Reason and Detail, squad_rule_notes.lua).
+M.RULE_STATES = {
+    [0]  = { 'not looked at yet', 'The mate has not come to this rule since it was called or got its rules.' },
+    [1]  = { 'used', 'The mate acted on this rule the last time it looked.' },
+    [2]  = { 'waits for a fight', 'This rule works only in a fight.' },
+    [3]  = { 'the mate is resting', 'The mate is resting and this rule does not wake it.' },
+    [4]  = { 'the mate is moving', 'A spell or a shot needs the mate to stand still.' },
+    [5]  = { 'the mate is out of its place', 'The mate is on its way back to its place and uses nothing until it is there.' },
+    [6]  = { 'no such target', 'Nobody the rule may be used on is here now.' },
+    [7]  = { 'condition not met', 'This condition does not hold now' },
+    [8]  = { 'nothing to use', 'The target and the conditions fit, but the mate has nothing that fits the action now.' },
+    [9]  = { 'not ready', 'The target and the conditions fit, but the action cannot be used yet.' },
+    [10] = { 'could not be used', 'The mate tried, and the game refused it: out of range or sight, a status effect, or the target cannot take it.' },
+    [11] = { 'waits its turn', 'The target and the conditions fit, but a rule higher up acted first.' },
+    [12] = { 'walking to the target', 'The mate is walking up to the target to use this.' },
+    [20] = { 'cannot be used now', 'Left out when the mate got its rules: its level, sub job or weapon does not allow it. Check says why.' },
+    [21] = { 'waits', 'Used a short time ago: the rule waits the seconds its "Then wait" says.' },
+}
+M.RULE_DETAILS = {
+    [1] = { 'not enough MP', 'The target and the conditions fit, but the mate does not have the MP.' },
+    [2] = { 'still recharging', 'The target and the conditions fit, but the recast has not run out.' },
+    [3] = { 'not enough TP', 'The target and the conditions fit, but the mate does not have the TP.' },
+    [4] = { 'prepares another rule', 'The mate gets ready for a rule higher up first.' },
+}
+function M.rule_status_text(r, e, cat)
+    local words = M.RULE_STATES[e.state]
+    if words == nil then
+        return nil -- (a newer server's number)
+    end
+
+    local short, long, tone = words[1], words[2], 'note'
+    if (e.state == 9 or e.state == 10) and M.RULE_DETAILS[e.arg] then
+        short, long = M.RULE_DETAILS[e.arg][1], M.RULE_DETAILS[e.arg][2]
+    elseif e.state == 7 then
+        -- the condition the engine stopped at, with the others of its "or" group
+        local left, found = e.arg, false
+        for _, group in ipairs(M.cond_groups(r)) do
+            if left >= 1 and left <= #group then
+                local function said(textOf)
+                    local out = {}
+                    for _, p in ipairs(group) do
+                        out[#out + 1] = (p[3] == 'SELF' and 'this mate: ' or p[3] == 'ENEMY' and 'its enemy: ' or p[3] == 'ENEMY_TARGET' and 'its enemy\'s target: '
+                            or p[3] == 'PET' and 'its pet: ' or '') .. textOf(p[1], p[2], cat)
+                    end
+
+                    return table.concat(out, ' or ')
+                end
+
+                short, long, found = 'not now: ' .. said(M.cond_short), long .. ': ' .. said(M.cond_text), true
+                break
+            end
+
+            left = left - #group
+        end
+
+        long = found and long or 'A condition of this rule does not hold now.'
+    elseif e.state == 21 then
+        short = string.format('waits %d s', e.arg)
+    elseif e.state == 20 then
+        tone = 'gold'
+    end
+
+    if e.used ~= nil then
+        local when = 'used ' .. ago(e.used) .. (e.target and (' on ' .. e.target) or '')
+        short = e.state == 1 and when or (when .. ' - ' .. short)
+        long = long .. '\nLast used ' .. ago(e.used) .. (e.target and (' on ' .. e.target) or '') .. '.'
+        tone = (e.state == 1 or e.used <= 10) and 'ok' or tone
+    else
+        long = long .. '\nNot used since the mate was called or got its rules.'
+    end
+
+    return short, tone, long
+end
+
 function M.tick()
     T.tick()
     apply_tick()
     live_tick()
+    rule_status_tick()
     if S.pendingApply and not T.busy() and S.apply == nil then
         local p = S.pendingApply
         S.pendingApply = nil
@@ -4022,6 +4444,119 @@ function M.parse_wsl(items)
     end
 
     return list
+end
+
+-- (0.4.34, Squadmates V2, server cap items2) itl lines "id:NAME:targets,..." -> { { id, name, label, self, enemy, party } }
+-- (targets: s = itself, e = an enemy, p = a party member), or nil + why
+function M.parse_itl(items)
+    local list, seen = {}, {}
+    for _, f in ipairs(items) do
+        if f[3] ~= 'itl' then
+            return nil, 'a line of the item list was not readable'
+        end
+
+        for _, entry in ipairs(split(f[4] or '', ',')) do
+            local id, name, tg = string.match(entry, '^(%d+):([%w_]+):([sep]*)$')
+            if id == nil or seen[id] then
+                return nil, 'the item list was cut or changed (' .. entry .. ')'
+            end
+
+            seen[id] = true
+            list[#list + 1] = { id = tonumber(id), name = name, label = M.pretty(name),
+                self = tg:find('s', 1, true) ~= nil, enemy = tg:find('e', 1, true) ~= nil, party = tg:find('p', 1, true) ~= nil }
+        end
+    end
+
+    return list
+end
+
+-- (0.4.34, cap items2) the items unlocked for your squad (trade one to a squad mate): S.items = { list, by = { NAME = e } }
+function M.items_load()
+    if not M.cap('items2') or (S.items and S.items.loading) then
+        return
+    end
+
+    S.items = { loading = true }
+    read_request({ 'itl' }, function(items)
+        local list, why = M.parse_itl(items)
+        if list == nil then
+            return false, why
+        end
+
+        local by = {}
+        for _, e in ipairs(list) do
+            by[e.name] = e
+        end
+
+        S.items = { list = list, by = by, at = now() }
+        return true
+    end, function(why)
+        S.items = { error = why }
+    end)
+end
+
+-- (0.4.35, Squadmates V2, server cap shot1) aml lines "id:NAME,..." -> { { id, name, label } }, or nil + why
+function M.parse_aml(items)
+    local list, seen = {}, {}
+    for _, f in ipairs(items) do
+        if f[3] ~= 'aml' then
+            return nil, 'a line of the ammunition list was not readable'
+        end
+
+        for _, entry in ipairs(split(f[4] or '', ',')) do
+            local id, name = string.match(entry, '^(%d+):([%w_]+)$')
+            if id == nil or seen[id] then
+                return nil, 'the ammunition list was cut or changed (' .. entry .. ')'
+            end
+
+            seen[id] = true
+            list[#list + 1] = { id = tonumber(id), name = name, label = M.pretty(name) }
+        end
+    end
+
+    table.sort(list, function(a, b) return a.label < b.label end)
+    return list
+end
+
+-- (0.4.35) the ammunition this mate can be told to shoot with: S.ammo = { slot, list } (asked for once per mate shown)
+function M.ammo_load()
+    local slot = S.mateSlot
+    if not M.cap('shot1') or slot == nil or (S.ammo and S.ammo.slot == slot) then
+        return
+    end
+
+    S.ammo = { slot = slot, loading = true }
+    read_request({ 'aml', tostring(slot) }, function(items)
+        local list, why = M.parse_aml(items)
+        if list == nil then
+            return false, why
+        end
+
+        if S.ammo and S.ammo.slot == slot then
+            S.ammo = { slot = slot, list = list }
+        end
+
+        return true
+    end, function(why)
+        if S.ammo and S.ammo.slot == slot then
+            S.ammo = { slot = slot, error = why }
+        end
+    end)
+end
+
+-- (0.4.34) the targets an item allows: the Classic list = itself only; an unlocked one = what the server said
+M.ENEMY_TARGETS = { TARGET = true, TRIGGER_SELF_ACTION_TARGET = true, ENEMY_ADD = true }
+function M.item_target_ok(name, target)
+    local e = S.items and S.items.by and S.items.by[name or ''] or nil
+    if e == nil then
+        return target == 'SELF'
+    end
+
+    if target == 'SELF' then
+        return e.self
+    end
+
+    return M.ENEMY_TARGETS[target] and e.enemy or (not M.ENEMY_TARGETS[target] and e.party)
 end
 
 -- the editable copy of a stored setting (Custom only when the server says Custom is in use)
@@ -4248,11 +4783,18 @@ M.TARGET_LABELS = { SELF = 'Self', PARTY = 'Party member (first match)', PARTY_L
                     CASTER = 'Mage', MELEE = 'Melee', RANGED = 'Ranged', TOP_ENMITY = 'Member with aggro',
                     TARGET = 'Enemy (current target)', MASTER = 'Master (you)',
                     TRIGGER_SELF_ACTION_TARGET = 'Enemy, checked on this mate (old)', ENEMY_ADD = 'Add (another enemy, awake)',
+                    PARTY_FALLEN = 'Fallen party member', -- (0.4.38, server cap fallen1)
                     HEALER = 'Healer' } -- (0.4.13, 2026-12-03: the party role Healer; only offered with the server's healer1)
 -- what each target really means in the engine (gambits_container.cpp), shown as a tooltip
 M.TARGET_HELP = {
     HEALER = 'A party member whose main job is WHM, or one given the role healer (Party roles below). '
-        .. 'E.g. "Healer: HP below 0% -> Raise", or "Healer: MP below 30% -> Refresh".',
+        .. 'E.g. "Healer: MP below 30% -> Refresh".',
+    PARTY_FALLEN = 'A party member who is knocked out (you, a squad mate, another player), for a Raise: "Fallen party member: Always -> '
+        .. 'Best of Raise". It works in a fight, between fights and while the mate rests. Nobody gets two: a member who has a Raise '
+        .. 'waiting, or is being raised by someone else, is left out. A squad mate on the new system and a bot walk there when it is '
+        .. 'too far (up to 40 yalms); your own character and a Classic squad mate raise only within the spell\'s reach.'
+        .. '\n\nRules run from the top: keep it below your cures, as a Raise takes about 15 s to cast. Add "Out of combat" to raise '
+        .. 'only after the fight (the Stock White Mage and Red Mage do), or "This mate: MP at least 30%" to save MP.',
     SELF = 'The squad mate itself.',
     PARTY = 'The first party member, in party order, that matches the conditions.',
     PARTY_LOWEST_HPP = 'The party member with the lowest HP % that matches the conditions (alive, within 15 yalms; '
@@ -4304,6 +4846,8 @@ M.KIND_LABELS   = { family = 'Best spell of a family', spell = 'Specific spell',
                     gaweak = 'Best -ga nuke for its weakness', pact = 'Blood Pact', enweak = 'Best Enspell for its weakness',
                     item = 'Use item', pet = 'Pet command', ws = 'Weapon skill',
                     curefit = 'Cure to fit', cleanse = 'Remove ailment', -- (0.4.28, server cap smart1)
+                    shot = 'Ranged attack with ...', -- (0.4.35, server cap shot1)
+                    sata = 'Sneak + Trick Attack, then WS', -- (0.4.37, server cap sata1)
                     erase = 'Erase (chosen effects)' } -- (0.4.29, server cap smart2)
 -- (job expansion) offered for new rules: ranged (RNG/COR), nuke (the best nuke for the enemy's weakness) and burst (the
 -- best spell for the open magic burst window) too. (F10) burstcap only with the server update (M.f22_ready).
@@ -4313,14 +4857,19 @@ M.KIND_LABELS   = { family = 'Best spell of a family', spell = 'Specific spell',
 -- (0.4.14, 2026-12-03) item only when the server says "item1"
 -- (0.4.21, Gambits-only plan) ws only when the server says "ws1"; pet only when it says "pet1", for a Beastmaster,
 -- Dragoon or Puppetmaster mate
-M.NEW_KINDS     = { 'family', 'spell', 'curefit', 'cleanse', 'erase', 'ja', 'ws', 'ranged', 'nuke', 'gaweak', 'enweak', 'burst', 'burstcap', 'pact', 'pet', 'item' }
+M.NEW_KINDS     = { 'family', 'spell', 'curefit', 'cleanse', 'erase', 'ja', 'ws', 'sata', 'ranged', 'shot', 'nuke', 'gaweak', 'enweak', 'burst', 'burstcap', 'pact', 'pet', 'item' }
 M.LATE_KINDS    = { burstcap = true } -- offered only when M.f22_ready()
 M.CAP_KINDS     = { gaweak = 'gaweak', pact = 'pact1', enweak = 'healer1', item = 'item1', pet = 'pet1', ws = 'ws1',
-                    curefit = 'smart1', cleanse = 'smart1', erase = 'smart2' } -- offered only when the server has this capability word
-M.JOB_KINDS     = { pact = 'SMN', pet = { BST = true, DRG = true, PUP = true, SMN = true } } -- offered only for a mate of this main job (one, or a set)
-function M.kind_job_ok(kind, job)
+                    curefit = 'smart1', cleanse = 'smart1', erase = 'smart2', shot = 'shot1', sata = 'sata1' } -- offered only when the server has this capability word
+M.JOB_KINDS     = { pact = 'SMN', pet = { BST = true, DRG = true, PUP = true, SMN = true }, sata = { THF = true } } -- offered only for a mate of this main job (one, or a set)
+M.SUB_JOB_KINDS = { sata = true } -- (0.4.37) the support job counts too
+function M.kind_job_ok(kind, job, sub)
     local want = M.JOB_KINDS[kind]
     if want == nil then
+        return true
+    end
+
+    if M.SUB_JOB_KINDS[kind] and type(want) == 'table' and want[sub or ''] == true then
         return true
     end
 
@@ -4357,6 +4906,11 @@ M.KIND_HELP     = {
         .. 'weapon skill at a TP value is not one (you and bot players without rules count by their TP). Only these '
         .. 'rules use a weapon skill: a Rule Set without one uses none ("Add weapon skill rules" puts the usual ones in), and '
         .. 'the automatic skillchain roles and the Weapon Skills section\'s timing no longer apply.',
+    sata = 'For a Thief, main or support job: Sneak Attack, then Trick Attack, then the weapon skill you choose, as one rule. It '
+        .. 'uses what is ready: both, one of them, or only the weapon skill while both are recasting. Normal attacks wait '
+        .. 'meanwhile, so a swing does not use them up. Trick Attack (Thief level 30) gives the hate to the tank, else to the one '
+        .. 'the enemy attacks; it is left out while a skillchain is on the enemy, so the weapon skill closes in time. "Self: TP >= 1000" is all '
+        .. 'it needs; conditions about skillchains work here too, to open or close one on purpose. Keep it above your other weapon skill rules, and leave out separate rules for Sneak and Trick Attack.',
     burstcap = 'A magic burst like "Magic burst", but never above the tier you choose: with III it casts Fire III, or Fire II '
         .. 'when Fire III is missing, short of MP, recasting or too slow for the window. Use two rules with "Self: MP" to burst '
         .. 'harder while MP is high.',
@@ -4364,6 +4918,11 @@ M.KIND_HELP     = {
     spell  = 'One exact spell.',
     ja     = 'One job ability.',
     ranged = 'A ranged attack (needs a ranged weapon and ammunition).',
+    shot   = 'A ranged attack with the ammunition you choose (Sleep Bolt, Acid Bolt ...): it is put on, the mate shoots, and its '
+        .. 'usual ammunition goes back on a few seconds later, or at once for a plain ranged attack or a weapon skill. World '
+        .. 'levels 1-2 with the Supplies perk: any your squad has, nothing is used up. World level 3: what its own bag holds. It must fit '
+        .. 'the ranged weapon the mate wears, or the rule does not act. For a squad mate on the new system and for bots; '
+        .. 'a Classic squad mate shoots as with a plain "Ranged attack".',
     nuke   = 'The strongest elemental nuke of the element the enemy is weakest to.',
     pact = 'A Blood Pact of the Summoner\'s avatar (Claw, Hastega, Earthen Ward ...). The mate summons or switches to the avatar '
         .. 'the pact needs (paid with MP), waits for the Blood Pact timer and has the avatar use it, while the mate itself keeps '
@@ -4378,7 +4937,11 @@ M.KIND_HELP     = {
         .. '(Refresh). Target Self, e.g. "Self: Silence -> Use item Echo Drops" or "Self: HP < 50% -> Use item Hi-Potion". '
         .. 'The item comes out of what the mate carries (what you gave it); nothing is free. A medicine is only used while '
         .. 'the mate has a status it removes, a Potion only while it misses HP, an Ether only while it misses MP, a juice '
-        .. 'only without Refresh.',
+        .. 'only without Refresh. (Squadmates V2) A squad mate\'s body can also use any usable item, with the targets the item '
+        .. 'allows (an Anima: target Enemy). World levels 1-2: unlock it for your squad (trade one to a squad mate, or '
+        .. '!squad unlock <item>; it is used up); with the Supplies perk the body gets one free when the rule fires (a Rare '
+        .. 'one: once, then again after a town). World level 3: nothing is unlocked; the body uses what its own bag holds '
+        .. '(trade it, or move it with the Bag window or Trove). Gear, spell scrolls, food and warp / teleport items do not count.',
     gaweak = 'The strongest -ga nuke (Firaga, Blizzaga ...) of the element the enemy is weakest to; if the mate has no -ga of '
         .. 'that element, its strongest -ga of any element. Nothing when it knows no -ga, so a single nuke rule below can act. '
         .. 'Hits every monster near the target: pair it with "Enemies: count".',
@@ -4404,6 +4967,8 @@ M.SUBJECTS = {
     { key = 'MISSING', label = 'Missing HP',  ops = { { 'at least', 'HP_MISSING' } }, unit = 'HP', default = 500, advanced = true },
     { key = 'AGGRO',   label = 'Aggro',       ops = { { 'this mate has it', 'HAS_TOP_ENMITY' },
                                                       { 'this mate does not have it', 'NOT_HAS_TOP_ENMITY' } } },
+    -- (0.4.40, 2026-12-13, server capability hatename1) how close this mate is to taking the monster, in percent of the most hated
+    { key = 'HATE',    label = 'My hate',     ops = { { 'below', 'HATE_LT' }, { 'at least', 'HATE_GTE' } }, unit = '%', default = 80 },
     -- (hotfix 2026-11-21) the engine's party tank test (a party member whose main job is NIN, PLD or RUN; the rule's
     -- target does not matter). The Basic Warrior starter uses NOT_PT_HAS_TANK, which the builder could not offer.
     { key = 'PTTANK',  label = 'Party has a tank', ops = { { 'yes (a NIN, PLD or RUN)', 'PT_HAS_TANK' },
@@ -4420,6 +4985,9 @@ M.SUBJECTS = {
     -- (community feedback F1/F2, server version 11) the enemy's family, and counts: offered only when the server's catalog
     -- describes them (catm "jmf")
     { key = 'FAMILY',  label = 'Enemy family',  ops = { { 'is', 'ENEMY_FAMILY' } }, default = 'GOBLIN', advanced = true },
+    -- (0.4.40, server capability hatename1) one monster by its name, and one of its moves
+    { key = 'ENAME',   label = 'Enemy name',    ops = { { 'is', 'ENEMY_NAMED' }, { 'is not', 'NOT_ENEMY_NAMED' } } },
+    { key = 'EMOVE',   label = 'Enemy move',    ops = { { 'is readying or using', 'ENEMY_MOVE' } } },
     { key = 'PCOUNT',  label = 'Party members (count)', ops = { { 'count', 'PARTY_COUNT' } }, default = 'AT_LEAST.2.ASLEEP', advanced = true },
     { key = 'ECOUNT',  label = 'Enemies (count)', ops = { { 'count', 'ENEMY_COUNT' } }, default = 'AT_LEAST.3.0.10', advanced = true },
     -- (2026-11-29) the enemy's ecosystem (Undead, Aquan ...; catm "jmfso") and "not in a fight" (the rule then also runs
@@ -4532,6 +5100,14 @@ M.SUBJECT_HELP = {
     MISSING    = 'How many HP the target is missing: maximum HP minus current HP.',
     AGGRO      = 'Whether THIS squad mate has the monster\'s attention (it is the one being hit), whoever the rule is for. The row\'s '
         .. 'choice only decides which monster: the rule\'s enemy, an Add, or its own. For who else is being hit use Its enemy\'s target.',
+    HATE       = 'This mate\'s hate on the enemy it fights, in percent of the one the enemy hates most (100% = this mate). '
+        .. '"My hate below 80% -> Thunder III" stops nuking before the enemy turns, until the tank has pulled ahead. It is read '
+        .. 'before the action: one big nuke at 79% can still go past the tank.',
+    ENAME      = 'The enemy has this name, as you see it in the game. Type a part of it and pick it in the list. For a rule that is '
+        .. 'only for one notorious monster, or for everything but that one ("is not"). Works with any target: Self, Party, Enemy ...',
+    EMOVE      = 'The enemy is readying this special move or weapon skill, or is in the middle of it: "Enemy move Hundred Fists -> '
+        .. 'Dodge" or a Stun kept for one move. Type a part of the name and pick it in the list. An instant move can be answered, '
+        .. 'not stopped. Works with any target: Self, Party, Enemy ...',
     PTTANK     = 'Whether the party has a tank (a member whose main job is NIN, PLD or RUN). The rule\'s target does not matter.',
     STATUS     = 'Whether the target has a status effect (a buff or a debuff), e.g. Protect missing -> Protect.',
     ENEMY      = 'What the enemy is doing now (target Enemy only): casting a spell, or readying a weapon skill, special move '
@@ -4693,6 +5269,11 @@ M.COND_LABELS = {
     MAGIC_TAKES        = { 'Takes magic damage' },
     WEAK_TO            = { 'Weak to', 'dmgtype' },             -- (0.4.30)
     RESISTS_TO         = { 'Resists', 'dmgtype' },
+    HATE_LT            = { 'My hate below', '%' },             -- (0.4.40)
+    HATE_GTE           = { 'My hate at least', '%' },
+    ENEMY_NAMED        = { 'Enemy is', 'name' },
+    NOT_ENEMY_NAMED    = { 'Enemy is not', 'name' },
+    ENEMY_MOVE         = { 'Enemy move:', 'name' },
     UNDER_TWO_HOUR     = { 'Under', 'twohour' },               -- (0.4.30) "Under Chainspell", "Under Any 2-hour"
 }
 
@@ -4739,7 +5320,8 @@ function M.cond_unit(id, cat)
     local c = cat and cat.conds and cat.conds[id or '']
     return c and (c.kind == 'e' and 'effect' or c.kind == 'j' and 'ja' or c.kind == 'm' and 'mod' or c.kind == 'r' and ''
         or c.kind == 'y' and 'family' or c.kind == 'p' and 'pcount' or c.kind == 'q' and 'ecount' or c.kind == 'o' and 'ecosys'
-        or c.kind == 'i' and 'immunity' or c.kind == 'k' and (id == 'UNDER_TWO_HOUR' and 'twohour' or 'dmgtype') or nil) or nil
+        or c.kind == 'i' and 'immunity' or c.kind == 'k' and (id == 'UNDER_TWO_HOUR' and 'twohour' or 'dmgtype')
+        or c.kind == 'w' and 'name' or nil) or nil
 end
 
 -- "UTSUSEMI.2" -> "Utsusemi shadows below 2"
@@ -4770,6 +5352,8 @@ function M.cond_text(id, arg, cat)
         return label .. ' ' .. (M.IMMUNITY_LABEL[tostring(arg or '')] or (arg and M.pretty(arg)) or '?') -- (0.4.13)
     elseif unit == 'dmgtype' then
         return label .. ' ' .. M.dmg_type_label(arg) -- (0.4.30) "Weak to Blunt"
+    elseif unit == 'name' then
+        return label .. ' ' .. (arg and arg ~= '' and M.pretty(arg) or '?') -- (0.4.40) "Enemy is Goblin Thug"
     elseif unit == 'twohour' then
         return label .. ' ' .. M.two_hour_label(arg) -- (0.4.30) "Under Chainspell"
     elseif unit == nil then
@@ -4804,6 +5388,10 @@ function M.action_text(r)
         return 'Burst pact' -- (0.4.4: the magic pact of the open window's element)
     end
 
+    if r.kind == 'pact' and M.WEAK_PACT_SHORT[r.name or ''] then
+        return M.WEAK_PACT_SHORT[r.name] -- (0.4.39)
+    end
+
     if r.kind == 'burstcap' then
         -- (F10) "Magic burst, at most III"
         return 'Magic burst, at most ' .. (M.TIER_NAMES[tonumber(r.name) or 0] or tostring(r.name))
@@ -4821,11 +5409,19 @@ function M.action_text(r)
         return 'Use ' .. M.pretty(r.name) -- (0.4.14) "Use Echo Drops"
     end
 
+    if r.kind == 'shot' then
+        return 'Shoot ' .. M.pretty(r.name) -- (0.4.35) "Shoot Sleep Bolt"
+    end
+
     if r.kind == 'pet' then
         -- (0.4.24) a named one: "Call pet: Tiger Familiar", "Maneuver: Light"
         local cmd, which = M.pet_split(r.name)
         local text = M.PET_SHORT[cmd] or ('Pet: ' .. M.pretty(cmd)) -- (0.4.21)
         return which and (text .. ': ' .. M.pretty(which)) or text
+    end
+
+    if r.kind == 'sata' then
+        return 'SA + TA, then ' .. (r.name == 'BEST' and 'weapon skill (best)' or M.pretty(r.name)) -- (0.4.37)
     end
 
     if r.kind == 'ws' then
@@ -4839,7 +5435,7 @@ end
 -- (M.rule_summary) stays in the tooltip and under the selected rule.
 M.TARGET_SHORT = { SELF = 'Self', PARTY = 'Party', PARTY_LOWEST_HPP = 'Lowest HP', TANK = 'Tank', CASTER = 'Mage', MELEE = 'Melee',
                    RANGED = 'Ranged', TOP_ENMITY = 'Aggro ally', TARGET = 'Enemy', MASTER = 'You',
-                   TRIGGER_SELF_ACTION_TARGET = 'Self->Enemy', ENEMY_ADD = 'Add' }
+                   TRIGGER_SELF_ACTION_TARGET = 'Self->Enemy', ENEMY_ADD = 'Add', PARTY_FALLEN = 'Fallen' }
 M.COND_SHORT = {
     ERASABLE = 'Erasable debuff', -- (F20)
     HAS_PET = 'Pet out', NOT_HAS_PET = 'No pet', PET_FIGHTS_ENEMY = 'Pet on enemy', NOT_PET_FIGHTS_ENEMY = 'Pet not on enemy',
@@ -4854,7 +5450,7 @@ M.COND_SHORT_VALUE = { -- id -> prefix, suffix
     HPP_LT = { 'HP < ', '%' }, HPP_GTE = { 'HP >= ', '%' }, MPP_LT = { 'MP < ', '%' }, MPP_GTE = { 'MP >= ', '%' },
     HAS_MP_MPP_LT = { 'Mage MP < ', '%' }, HAS_MP_MPP_GTE = { 'Mage MP >= ', '%' }, TP_LT = { 'TP < ', '' }, TP_GTE = { 'TP >= ', '' },
     HP_MISSING = { 'Missing ', ' HP' }, LVL_LT = { 'Lv < ', '' }, LVL_GTE = { 'Lv >= ', '' }, RANDOM = { '', '% chance' },
-    TIMER = { 'Every ', ' s' },
+    TIMER = { 'Every ', ' s' }, HATE_LT = { 'My hate < ', '%' }, HATE_GTE = { 'My hate >= ', '%' }, -- (0.4.40)
 }
 
 -- (0.3.3) a role target with filters, as players read it: "Melee, not Tank", "Tank or Mage"; nil without filters
@@ -4888,6 +5484,8 @@ function M.cond_short(id, arg, cat)
         return 'No ' .. (arg and M.pretty(M.tier_song(arg) or arg) or '?')
     elseif id == 'JA_ON_COOLDOWN' then
         return (arg and M.pretty(arg) or '?') .. ' on cooldown'
+    elseif id == 'ENEMY_NAMED' or id == 'NOT_ENEMY_NAMED' or id == 'ENEMY_MOVE' then -- (0.4.40)
+        return (id == 'NOT_ENEMY_NAMED' and 'Not ' or id == 'ENEMY_MOVE' and 'Uses ' or '') .. (arg and arg ~= '' and M.pretty(arg) or '?')
     elseif id == 'MOD_LT' then
         local name, n = M.mod_parse(arg)
         local short = { UTSUSEMI = 'Shadows', BLINK = 'Images' }
@@ -5694,6 +6292,26 @@ function M.set_action(r, kind, name)
             r.target = 'SELF'
         end
 
+        -- (0.4.35) a ranged attack goes on an enemy
+        if kind == 'shot' and not M.ENEMY_TARGETS[r.target] then
+            r.target = 'TARGET'
+        end
+
+        -- (0.4.37) Sneak + Trick Attack with a weapon skill: the mate's own, the best weapon skill until another is chosen, and
+        -- no condition about the two abilities (a Sneak Attack rule changed to this action has one)
+        if kind == 'sata' then
+            r.target, name = 'SELF', name or 'BEST'
+            local slot = M.sata_cond(r)
+            while slot do
+                if slot == 1 and r.cond2 == nil then
+                    r.cond, r.arg, r.of1, r.or1, slot = 'TP_GTE', '1000', nil, nil, nil
+                else
+                    M.set_condition(r, slot, nil)
+                    slot = M.sata_cond(r)
+                end
+            end
+        end
+
         -- (0.4.21) a weapon skill goes on the mate's enemy: target Self or Enemy
         if kind == 'ws' and r.target ~= 'SELF' and r.target ~= 'TARGET' then
             r.target = 'SELF'
@@ -5727,7 +6345,7 @@ end
 -- THIS mate have the monster's attention", the row's choice only picks the monster, so not about a party member or Its
 -- enemy's target, where it reads as something else. nil when it fits, else why (a saved rule keeps it and shows why).
 M.MEMBER_TARGETS = { SELF = true, PARTY = true, PARTY_LOWEST_HPP = true, TANK = true, CASTER = true, MELEE = true, RANGED = true,
-                     TOP_ENMITY = true, MASTER = true, TRIGGER_SELF_ACTION_TARGET = true }
+                     TOP_ENMITY = true, MASTER = true, TRIGGER_SELF_ACTION_TARGET = true, PARTY_FALLEN = true }
 M.SELF_TARGETS = { SELF = true, TRIGGER_SELF_ACTION_TARGET = true } -- (the rule's "Target" is the mate itself)
 function M.subject_misfit(subj, target, of)
     if subj == nil then
@@ -6272,6 +6890,51 @@ local function condition_editor(r, slot, cat, labelW)
         r[ak] = combo('##gsq-imm' .. slot, r[ak], names, function(v) return v and (M.IMMUNITY_LABEL[v] or M.pretty(v)) or '(choose)' end) or r[ak]
         tooltip('The effect the monster is (or is not) immune to. Use the subject Its enemy: "Its enemy: is not immune to '
             .. 'Slow -> Slow".')
+    elseif spec and spec.kind == 'w' then
+        -- (0.4.40, server capability hatename1) a monster's name or a move's: type a part of it, pick it in the list beside
+        local which = cond == 'ENEMY_MOVE' and 'moves' or 'monsters'
+        S.nameTyped = S.nameTyped or {}
+        local typed = S.nameTyped[slot]
+        -- what was typed stays as typed ("goblin " while on the way to "goblin thug") as long as it is this rule's name
+        local shown = typed and typed.plain == (r[ak] or '') and typed.text or (r[ak] and M.pretty(r[ak]) or '')
+        same_if_fits(s(190), labelW)
+        width(s(190))
+        local text = text_field('##gsq-name' .. slot, shown, M.ENEMY_NAME_MAX + 8)
+        tooltip(which == 'moves' and 'The move, as the game writes it ("readies ..."). Type a part of it, then pick it in the list.'
+            or 'The monster\'s name, as you see it. Type a part of it, then pick it in the list.')
+        if text ~= shown then
+            local plain = M.plain_name(text)
+            S.nameTyped[slot] = { text = text, plain = plain }
+            r[ak] = plain ~= '' and plain or nil
+        end
+
+        local found, total = M.name_matches(which, r[ak] or '')
+        local _, set = M.enemy_names(which)
+        local known = r[ak] ~= nil and set[r[ak]] == true
+        if total > 0 and not (known and total == 1) then
+            same_if_fits(s(170), labelW)
+            width(s(170))
+            local picked = combo('##gsq-names' .. slot, nil, found, function(v)
+                return v and M.pretty(v) or (total == 1 and '1 name' or string.format('%d names', total))
+            end)
+            tooltip(total > #found and string.format('The first %d of %d names. Type more of the name to see fewer.', #found, total)
+                or 'The names with that text. Pick one.')
+            if picked ~= nil then
+                S.nameTyped[slot] = nil
+                r[ak] = picked
+            end
+        end
+
+        local why = M.count_problem('w', r[ak], cond)
+        if why then
+            same()
+            colored(M.theme.bad, '(' .. why .. ')')
+        elseif not known and next(set) ~= nil then
+            same()
+            colored(M.theme.gold, '(not a known name)')
+            tooltip('No ' .. (which == 'moves' and 'move' or 'monster') .. ' in the game\'s data has exactly this name. The rule can be saved, but is '
+                .. 'probably never true: pick a name in the list.')
+        end
     elseif spec and spec.kind == 'k' and cond == 'UNDER_TWO_HOUR' then
         -- (0.4.30, the owner 2026-12-10) UNDER_TWO_HOUR: Any, or one 2-hour
         local names = {}
@@ -7422,10 +8085,48 @@ local function name_picker(r, cat, labelW)
             names[#names + 1], labels[c[1]] = c[1], c[2]
         end
 
+        -- (0.4.34, cap items2) and the items unlocked for your squad (a squad mate's body uses them; loaded once per open)
+        if M.cap('items2') then
+            if S.items == nil then
+                M.items_load()
+            end
+
+            for _, e in ipairs(S.items and S.items.list or {}) do
+                if labels[e.name] == nil then
+                    names[#names + 1] = e.name
+                    labels[e.name] = e.label .. ' (squad item' .. (e.enemy and ', on an enemy' or e.party and not e.self and ', on a party member' or '') .. ')'
+                end
+            end
+        end
+
         same_if_fits(s(260), s(100))
         width(fill_w(s(260), s(110)))
+        local before = r.name
         r.name = combo('##gsq-item', r.name, names, function(v) return labels[v or ''] or (v and M.pretty(v) or '(choose)') end)
-        tooltip('Out of what the mate carries (what you gave it); nothing is free.')
+        if r.name ~= before and not M.item_target_ok(r.name, r.target) then
+            local e = S.items and S.items.by and S.items.by[r.name or ''] or nil
+            r.target = (e and not e.self and e.enemy) and 'TARGET' or 'SELF'
+        end
+
+        tooltip(M.cap('items2') and 'The medicines and juices, and the items for your squad: those unlocked (world levels 1-2; with the Supplies perk a squad mate\'s body gets one free when needed), or at world level 3 those you and your squad mates carry (it uses what its own bag holds).'
+            or 'Out of what the mate carries (what you gave it); nothing is free.')
+        return
+    end
+
+    if r.kind == 'shot' then
+        -- (0.4.35, server cap shot1) the ammunition the server lists for this mate; a saved one not in the list stays selected
+        M.ammo_load()
+        local names, labels = {}, {}
+        for _, e in ipairs(S.ammo and S.ammo.list or {}) do
+            names[#names + 1], labels[e.name] = e.name, e.label
+        end
+
+        same_if_fits(s(260), s(100))
+        width(fill_w(s(260), s(110)))
+        r.name = combo('##gsq-ammo', r.name, names, function(v) return labels[v or ''] or (v and M.pretty(v) or '(choose)') end)
+        tooltip((S.ammo and S.ammo.error) and ('The list could not be read: ' .. S.ammo.error)
+            or (S.ammo and S.ammo.list and #names == 0) and 'Nothing to choose: your squad has no ammunition that fits this mate\'s ranged weapon (give it one: !squad give).'
+            or 'For a mate that is out: what fits the ranged weapon it wears. Else everything your squad has.')
         return
     end
 
@@ -7484,10 +8185,10 @@ local function name_picker(r, cat, labelW)
         return
     end
 
-    if r.kind == 'ws' then
+    if r.kind == 'ws' or r.kind == 'sata' then
         -- (0.4.21) Best, or one of the weapon skills the called mate can use now (the Weapon Skills section's list); a saved
         -- one stays selected
-        local names, labels, seen = { 'BEST' }, { BEST = 'Best (closes a skillchain when it can)' }, { BEST = true }
+        local names, labels, seen = { 'BEST' }, { BEST = 'Best (opens or closes a skillchain)' }, { BEST = true }
         if mate and S.ws and S.ws.slot == mate.slot and type(S.ws.list) == 'table' then
             for _, e in ipairs(S.ws.list) do
                 local id = string.upper(M.name_code(tostring(e.name or '')))
@@ -7506,7 +8207,7 @@ local function name_picker(r, cat, labelW)
         same_if_fits(s(260), s(100))
         width(fill_w(s(260), s(110)))
         r.name = combo('##gsq-ws', r.name or 'BEST', names, function(v) return labels[v or ''] or (v and M.pretty(v) or '(choose)') end)
-        tooltip('Best: the weapon skill that closes the best skillchain when one is open, else the mate\'s opening weapon skill. '
+        tooltip('Best: closes with the weapon skill that makes the best skillchain when one is open, else uses the mate\'s usual one, which can open a skillchain. '
             .. 'Named weapon skills are listed while the mate is out (they depend on its weapon).')
         return
     end
@@ -7637,6 +8338,7 @@ local function rule_editor(d, r, cat, readonly)
     tooltip(M.TARGET_HELP[r.target or ''] or 'Who the rule is about.')
     if r.target ~= oldTarget then
         M.fit_roles(r)
+        M.fit_fallen(r)
     end
 
     -- (0.3.3) a role target: for each other role ONE choice - ignored, Include (also counts) or Exclude (never counts);
@@ -7800,7 +8502,7 @@ local function rule_editor(d, r, cat, readonly)
     local kindMate = M.mate()
     for _, k in ipairs(M.NEW_KINDS) do
         if (not M.LATE_KINDS[k] or M.f22_ready() or r.kind == k) and (not M.CAP_KINDS[k] or M.cap(M.CAP_KINDS[k]) or r.kind == k)
-            and (not M.JOB_KINDS[k] or (kindMate and M.kind_job_ok(k, kindMate.job)) or r.kind == k) then
+            and (not M.JOB_KINDS[k] or (kindMate and M.kind_job_ok(k, kindMate.job, kindMate.sub)) or r.kind == k) then
             kinds[#kinds + 1] = k
         end
     end
@@ -7932,6 +8634,18 @@ local function rule_list(d, cat, readonly, height)
             if S.checks[i] then
                 wrapped(M.theme.bad, 'Rule ' .. i .. ' is left out for this mate now: ' .. M.readable(S.checks[i]))
             end
+
+            -- (0.4.40) what the rule is doing now, under it (only the set the member runs, without unsaved changes)
+            local status = r.on ~= false and not r.opaque and M.rule_status(i) or nil
+            local short, tone, long
+            if status then
+                short, tone, long = M.rule_status_text(r, status, cat)
+            end
+
+            if short then
+                colored(tone == 'ok' and M.UI.states(M.theme).active or tone == 'gold' and M.theme.gold or M.theme.muted, '      ' .. short)
+                tooltip(long)
+            end
             end)
         end
     end)
@@ -7974,6 +8688,24 @@ end
 
 S.layout = S.layout or {}
 
+-- (0.4.39, Discord Jaymz "expandable gambit window") the rule list's height can be dragged: 2 to 32 rows, 0 = automatic
+M.LIST_ROWS_MIN, M.LIST_ROWS_MAX = 2, 32
+
+function M.clamp_list_rows(v)
+    local n = math.floor((tonumber(v) or 0) + 0.5)
+    if n <= 0 then
+        return 0
+    end
+
+    return math.max(M.LIST_ROWS_MIN, math.min(M.LIST_ROWS_MAX, n))
+end
+
+-- the rows a dragged height stands for (the nearest whole row, at least 2)
+function M.list_rows_for_height(h, rowH)
+    local rows = math.floor(((tonumber(h) or 0) - s(10)) / math.max(1, rowH or 1) + 0.5)
+    return math.max(M.LIST_ROWS_MIN, math.min(M.LIST_ROWS_MAX, rows))
+end
+
 -- a list's height from its rows: just its rows for a short list (at least minRows), at most `maxH` (then it scrolls
 -- in its own child)
 function M.list_height(rows, rowH, maxH, minRows)
@@ -7985,13 +8717,84 @@ end
 -- at least 4), so a short set gets a usable list without many empty rows and a longer one grows with its rules - as far
 -- as the free space goes (the right side minus what the editor below needs, `rest`). With more rules than that it
 -- scrolls in its own child (32 rules), never below 4 rows (or its rules, when fewer); the outer side scrolls then.
-function M.rule_list_height(nRules, rowH, bodyH, rest)
+-- (0.4.39) userRows: the height the player dragged the list to (rows; 0 or nil = the automatic height above). It is kept
+-- as it is, also taller than the free space: then the right side scrolls and the rule editor is below the list.
+function M.rule_list_height(nRules, rowH, bodyH, rest, userRows)
     local pad = s(10)
+    local own = M.clamp_list_rows(userRows)
+    if own > 0 then
+        return math.floor(own * rowH + pad), own
+    end
+
     local spareRows = math.floor((bodyH - rest - s(8) - pad) / rowH)
     local rows = math.max(nRules, math.min(8, math.max(4, nRules + 2)))
     rows = math.min(rows, math.max(spareRows, math.min(math.max(nRules, 1), 4)))
     return math.floor(math.max(rows, 1) * rowH + pad), rows
 end
+
+-- (0.4.39, Discord Jaymz "expandable gambit window") the bar under the rule list: drag it down for a taller list (all the
+-- rules at once), up for a shorter one; double-click: back to the automatic height. The height is kept in the add-on's
+-- settings (list_rows) when the drag ends. Only ImGui's own calls, as the Rule Set column's divider (U.splitter); without
+-- them it is a plain bar and nothing changes.
+local function list_grip(height)
+    local g = imgui()
+    local st = U.states(M.theme)
+    local barH = s(6)
+    local ok = false
+    with_colors({ { 'ImGuiCol_Button', M.theme.border }, { 'ImGuiCol_ButtonHovered', st.hover }, { 'ImGuiCol_ButtonActive', st.rowFill } }, function()
+        ok = pcall(g.Button, '##gsq-list-grip', { available(), barH })
+    end)
+    if not ok then
+        return
+    end
+
+    local hot = false
+    if g.IsItemHovered then
+        local okH, h = pcall(g.IsItemHovered)
+        hot = okH and h == true
+    end
+
+    local active = false
+    if g.IsItemActive then
+        local okA, a = pcall(g.IsItemActive)
+        active = okA and a == true
+    end
+
+    if (hot or active) and g.SetMouseCursor and rawget(_G, 'ImGuiMouseCursor_ResizeNS') ~= nil then
+        pcall(g.SetMouseCursor, rawget(_G, 'ImGuiMouseCursor_ResizeNS'))
+    end
+
+    tooltip('Drag to make the rule list taller or shorter. Double-click: back to the automatic height.')
+
+    if hot and g.IsMouseDoubleClicked then
+        local okD, dbl = pcall(g.IsMouseDoubleClicked, 0)
+        if okD and dbl == true then
+            S.grip, S.listRows = nil, 0
+            if api.set_pref then
+                api.set_pref('list_rows', 0)
+            end
+            return
+        end
+    end
+
+    if active and g.GetMouseDragDelta and g.ResetMouseDragDelta then
+        S.grip = S.grip or { h = height }
+        local okM, a, b = pcall(g.GetMouseDragDelta, 0, 0)
+        local dy = okM and (type(a) == 'table' and tonumber(a[2] or a.y) or tonumber(b)) or nil
+        if dy ~= nil and dy ~= 0 then
+            S.grip.h = S.grip.h + dy
+            pcall(g.ResetMouseDragDelta, 0)
+            S.listRows = M.list_rows_for_height(S.grip.h, row_h())
+        end
+    elseif not active and S.grip ~= nil then
+        -- the drag is over: the height is kept
+        S.grip = nil
+        if api.set_pref then
+            api.set_pref('list_rows', S.listRows or 0)
+        end
+    end
+end
+M._list_grip = list_grip
 
 -- (0.3.3) Export: the open Rule Set's share code, read-only, with one Copy button. Import: paste a code, Preview, Import
 -- as New Rule Set. No files: a code is pasted and copied like any text.
@@ -8430,14 +9233,19 @@ local function sets_panel(mate, panelH)
         if button('Keep editing##gsq-confirm-keep') then M.confirm_open(false) end
     end
 
+    -- (0.4.36, 2026-12-12, Discord) it was called "Copy" and stood right under the Export box: it was taken for "copy the share
+    -- code" and made one Rule Set after another. Not shown while Export or Import is open
     if sel then
-        same_if_fits(s(60))
-        if button('Copy##gsq-copy') then
-            M.open_set(sel.num, true)
-            S.sel = 1
+        if S.ioOpen == nil then
+            same_if_fits(s(110))
+            if button('Duplicate set##gsq-copy') then
+                M.open_set(sel.num, true)
+                S.sel = 1
+            end
+
+            tooltip('A new set of your own with the same rules (not saved until you press Save). To share this set, use Export.')
         end
 
-        tooltip('A new set of your own with the same rules.')
         if string.find(sel.flags, 'o', 1, true) and not string.find(sel.flags, 'r', 1, true) then
             same_if_fits(s(110))
             if S.confirmDelete == sel.num then
@@ -8506,8 +9314,9 @@ local function browse_view()
         S.sel = mateSel
     end, function()
         local bodyH = S.layout.bodyH or s(420)
-        rule_list(bd, cat, true, M.rule_list_height(#bd.rules, row_h(), bodyH, S.layout.restH or s(240)))
-        g.Separator()
+        local listH = M.rule_list_height(#bd.rules, row_h(), bodyH, S.layout.restH or s(240), S.listRows)
+        rule_list(bd, cat, true, listH)
+        list_grip(listH)
         local r = S.sel and bd.rules[S.sel]
         if r then
             heading(string.format('Rule %d: Target -> Conditions -> Action', S.sel))
@@ -8574,6 +9383,20 @@ local function editor_panel()
     end
     same_if_fits(s(100))
     colored(#d.rules >= M.MAX_RULES and M.theme.gold or M.theme.secondary, string.format('%d of %d rules', #d.rules, M.MAX_RULES))
+    if M.cap('rulestat1') then
+        same_if_fits(s(110))
+        local shown = { not S.hideRuleStatus }
+        if imgui().Checkbox('Rule status##gsq-rulestat', shown) then
+            S.hideRuleStatus = not shown[1] or nil
+            if api.set_pref then
+                api.set_pref('hide_rule_status', S.hideRuleStatus == true)
+            end
+        end
+
+        tooltip('Under each rule: when the mate used it last, or why it is not used now. Read from the server every '
+            .. M.RULE_STATUS_EVERY .. ' s while this window is open. Shown for the rules the mate runs: not with unsaved changes, and not while the mate is not called.')
+    end
+
     if not readonly then
         same_if_fits(s(180))
         width(math.max(s(180), math.min(s(320), available() - s(4))))
@@ -8589,6 +9412,20 @@ local function editor_panel()
     if M.cap('wsonly1') and M.ws_only_chains(d) then
         wrapped(M.theme.gold, 'Every weapon skill rule here waits for a skillchain. When none comes, the TP is never used: add a rule '
             .. 'without a skillchain condition, e.g. "Self: TP >= 1500 -> Weapon skill" (the Stock sets have it).')
+    end
+
+    -- (0.4.37) Sneak / Trick Attack and the weapon skill wait for each other: nothing ever goes
+    if M.sata_locked(d) then
+        wrapped(M.theme.gold, 'These rules wait for each other: Sneak / Trick Attack is used only when a weapon skill can follow at once, and '
+            .. 'every weapon skill rule here asks for Sneak / Trick Attack first. '
+            .. (M.cap('sata1') and 'Use one rule with the action "' .. M.KIND_LABELS.sata .. '" instead.'
+                or 'Remove that condition from the weapon skill rule: it waits for them by itself.'))
+    end
+
+    -- (0.4.38) a Raise for any other target: those only pick someone standing, so the rule never acts
+    local raise = M.cap('fallen1') and M.raise_misplaced(d) or nil
+    if raise then
+        wrapped(M.theme.gold, 'Rule ' .. raise .. ' casts Raise on someone standing, so it never acts: choose the target "' .. M.TARGET_LABELS.PARTY_FALLEN .. '".')
     end
 
     -- (0.4.22, server capability wsonly1) weapon skills only by rules: a set without a weapon skill rule uses none
@@ -8620,8 +9457,9 @@ local function editor_panel()
     -- rule is selected
     local bodyH = S.layout.bodyH or s(420)
     local rest = S.layout.restH or s(240)
-    local rulesH = M.rule_list_height(#d.rules, row_h(), bodyH, rest)
+    local rulesH = M.rule_list_height(#d.rules + M.rule_status_lines(), row_h(), bodyH, rest, S.listRows)
     rule_list(d, S.cat, readonly, rulesH)
+    list_grip(rulesH)
     local afterList = cursor_y()
     if not readonly then
         -- (0.3.5) next to the list, in the smaller size: what is used all the time. A rule is switched on and off with
@@ -8719,7 +9557,8 @@ function M.bar_state(d, m)
     local jobOk = d.job == m.job
     local live = m.live
     -- what an Apply does on this server: one mate when the server said it can, else every mate that is out
-    local reach = M.cap('reapply1') and string.format('calls %s out again (about 4 seconds); the other mates stay out', m.name)
+    local reach = M.stays(m) and string.format('gives %s its new rules where it stands (nobody leaves the party)', m.name)
+        or M.cap('reapply1') and string.format('calls %s out again (about 4 seconds); the other mates stay out', m.name)
         or 'calls every mate that is out again (this server cannot call one mate alone)'
 
     if d.dirty and editable then
@@ -9156,7 +9995,7 @@ local function ws_section(mate)
         local hasPref = M.cap('wspref1')
         -- (0.4.30, Discord blitz: "Preferred List is not available for player gambits"; server capability wspref2) you and
         -- the bots have the preferred list too; the gear set stays a squad mate's (they wear their own gear)
-        -- (0.4.33, botsec1) a bot of your party has the gear set too (worn from what it carries); you never
+        -- (0.4.39, botsec1) a bot of your party has the gear set too (worn from what it carries); you never
         local notMate = not M.squad_sections(mate)
         if notMate then
             hasPref = hasPref and M.cap('wspref2')
@@ -9629,7 +10468,7 @@ end
 function M.wx_block(mate)
     -- (unified gambits, 2026-12-07 manual test) you (slot 99) and bots (slot = the character id) wear their own gear: the
     -- squad mates' gear collection this set is picked from is not theirs, so the block is left out for them
-    -- (0.4.33, botsec1) a bot of your party has it too: worn from what it carries (the server names a piece it does not)
+    -- (0.4.39, botsec1) a bot of your party has it too: worn from what it carries (the server names a piece it does not)
     if not M.cap('wsset') or not M.squad_sections(mate) then
         return
     end
@@ -9690,7 +10529,7 @@ function M.wx_block(mate)
     same_if_fits(s(260))
     if x.choices == nil or x.choicesFor ~= x.eq then
         if button('Show items##gsq-wx-list') then M.wx_list(mate.slot, x.eq) end
-        tooltip('The items ' .. mate.name .. ' may wear there (given to your squad, or all gear with "Squad gets all gear").')
+        tooltip('The items ' .. mate.name .. ' may wear there (given to your squad, or all gear with Squad gear set to All gear).')
     else
         local ids = {}
         local names = {}
@@ -9962,11 +10801,26 @@ end
 -- (0.4.3) the Blood Pact choices of a Rule Set rule: names in the server's order and their labels "Claw (Garuda rage, Lv1)".
 -- pacts = the smp list (nil while it loads); a saved pact that is not in it stays selectable.
 M.BURST_PACT_LABEL = 'Burst pact (the window\'s element)'
+-- (0.4.39, 2026-12-11, server cap pact3) the Weakness pacts: chosen when the rule fires, by what the enemy is weak to
+M.WEAK_PACTS = { 'WEAK_PHYSICAL', 'WEAK_ELEMENT' }
+M.WEAK_PACT_LABEL = {
+    WEAK_PHYSICAL = 'Weakness pact (physical): a Rage of the damage type it is weak to',
+    WEAK_ELEMENT = 'Weakness pact (element): the magic pact of its weakest element',
+}
+M.WEAK_PACT_SHORT = { WEAK_PHYSICAL = 'Weakness pact (physical)', WEAK_ELEMENT = 'Weakness pact (element)' }
 function M.pact_choices(pacts, current)
     local names, labels = {}, {}
     -- (0.4.4, server cap pact2) BURST: the avatar's magic pact for the element the open skillchain window takes
     if M.cap('pact2') or current == 'BURST' then
         names[1], labels.BURST = 'BURST', M.BURST_PACT_LABEL
+    end
+
+    -- (0.4.39) WEAK_PHYSICAL: the Rage (slashing, piercing, blunt) the enemy takes the most extra damage from, nothing when
+    -- it has no physical weakness; WEAK_ELEMENT: the magic pact (from level 10) of its weakest element
+    for _, w in ipairs(M.WEAK_PACTS) do
+        if M.cap('pact3') or current == w then
+            names[#names + 1], labels[w] = w, M.WEAK_PACT_LABEL[w]
+        end
     end
 
     for _, p in ipairs(pacts or {}) do
@@ -10593,7 +11447,7 @@ M.smn_panel = smn_panel
 
 local function smn_section(mate)
     -- (0.4.19, review #55 K1) never for you or a bot: the section's avatar switch would dismiss a real character's avatar
-    -- (0.4.33, botsec1) a bot of your party has it too (its avatar is changed by the bot code, never the trust switch)
+    -- (0.4.39, botsec1) a bot of your party has it too (its avatar is changed by the bot code, never the trust switch)
     if not M.cap('smn') or mate.job ~= 'SMN' or not M.squad_sections(mate) then
         return
     end

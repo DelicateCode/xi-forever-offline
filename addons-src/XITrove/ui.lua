@@ -281,7 +281,7 @@ end
 -- may a drag begin now? (the same conditions under which a transfer button can be pressed at all)
 local function drag_allowed()
     local S = A.client.S
-    return S.pending == nil and S.mergeAsk == nil and S.confirm == nil and S.avail == nil and A.client.blocked() == nil
+    return S.pending == nil and S.mergeAsk == nil and S.confirm == nil and S.allAsk == nil and S.takeAsk == nil and S.ahAsk == nil and S.avail == nil and A.client.blocked() == nil
 end
 
 local function start_drag(side, stack)
@@ -289,13 +289,20 @@ local function start_drag(side, stack)
         return
     end
 
-    U.drag = { side = side, slot = stack.slot, row = stack.row, id = stack.id, qty = stack.qty, name = stack.name, place = A.client.S.bag }
+    U.drag = { side = side, slot = stack.slot, row = stack.row, id = stack.id, qty = stack.qty, name = stack.name, place = A.client.S.bag,
+               src = A.client.S.src or 0 }
     U.dropMove, U.note = nil, nil
 end
 
--- the inventory stack in `slot` is still the one that was dragged (nothing moved it meanwhile)
+-- the inventory (or bag) stack in `slot` is still the one that was dragged (nothing moved it meanwhile), and the left
+-- list still shows that bag
 local function same_inventory_stack(d)
-    local ok, item = pcall(A.inventory.get, d.slot)
+    local src = d.src or 0
+    if (A.client.S.src or 0) ~= src then
+        return false
+    end
+
+    local ok, item = pcall(A.inventory.get, d.slot, src)
     return ok and type(item) == 'table' and item.id == d.id and (tonumber(item.count) or 0) == d.qty
 end
 
@@ -307,7 +314,7 @@ local function drop_deposit(d)
     end
 
     local sel = A.client.S.sel
-    if not (sel ~= nil and sel.side == 'inv' and sel.slot == d.slot) then
+    if not (sel ~= nil and sel.side == 'inv' and sel.slot == d.slot and (sel.src or 0) == (d.src or 0)) then
         A.client.select_inventory(d.slot)
     end
 
@@ -389,7 +396,7 @@ local function quick(side, stack)
 
     if side == 'inv' then
         if not stack.dim then
-            drop_deposit({ slot = stack.slot, id = stack.id, qty = stack.qty })
+            drop_deposit({ slot = stack.slot, id = stack.id, qty = stack.qty, src = A.client.S.src or 0 })
         end
     else
         drop_withdraw({ row = stack.row, place = A.client.S.bag })
@@ -705,10 +712,11 @@ local NO_DATA = string.rep('0', 48)
 
 local function inventory_stacks()
     local stacks, used = {}, 0
-    local okMax, max = pcall(A.inventory.max)
+    local src = A.client.S.src or 0 -- (2026-12-10) the inventory, or the Mog Satchel / Sack / Case picked above the list
+    local okMax, max = pcall(A.inventory.max, src)
     max = (okMax and tonumber(max)) or 0
     for slot = 1, max do
-        local ok, item = pcall(A.inventory.get, slot)
+        local ok, item = pcall(A.inventory.get, slot, src)
         if ok and type(item) == 'table' and (item.id or 0) ~= 0 then
             used = used + 1
             local busy = BUSY_FLAGS[item.flags or 0]
@@ -737,7 +745,24 @@ end
 local function inventory_panel(w, h)
     local S = A.client.S
     local stacks, used, max = inventory_stacks()
-    colored(c().gold, 'Inventory')
+    -- (2026-12-10, Minx) the bags a player carries everywhere, where the server takes a deposit from them
+    local sources = A.client.sources and A.client.sources() or { { id = 0, name = 'Inventory' } }
+    if #sources > 1 then
+        local options = {}
+        for _, o in ipairs(sources) do
+            options[#options + 1] = { key = o.id, label = o.name }
+        end
+
+        local picked = combo('xt-src', S.src or 0, options, s(120))
+        if picked ~= nil and picked ~= (S.src or 0) then
+            A.client.set_source(picked)
+        end
+
+        tip('Store straight from your inventory, Mog Satchel, Mog Sack or Mog Case.')
+    else
+        colored(c().gold, 'Inventory')
+    end
+
     same()
     colored(c().secondary, string.format('%d / %d', used, max))
     shown_count('inv')
@@ -1054,9 +1079,7 @@ local function details(invEntries, troveEntries)
     if ask ~= nil and ask.estimate ~= nil then
         local e = ask.estimate
         colored(c().gold, 'Merge stacks?')
-        same()
-        colored(c().secondary, string.format('About %d stacks would become %d, freeing about %d slot%s.', e.stacks, e.into, e.freed, e.freed == 1 and '' or 's'))
-        same(s(12))
+        wrapped(c().secondary, string.format('About %d stacks would become %d, freeing about %d slot%s.', e.stacks, e.into, e.freed, e.freed == 1 and '' or 's'))
         if button('Merge##xt-merge-yes', A.client.blocked() == nil, primary(), s(96)) then
             A.client.confirm_merge()
         end
@@ -1070,14 +1093,159 @@ local function details(invEntries, troveEntries)
         return
     end
 
+    -- (2026-12-10, Akiraheaven) Store all was pressed: one question for every stack of the item
+    local all = S.allAsk
+    if all ~= nil then
+        local placeName = 'the trove'
+        if A.client.where then
+            local _, name = A.client.where()
+            placeName = (name == 'Trove' or name == nil) and 'the trove' or name
+        end
+
+        local fromName = select(2, A.client.source())
+        if all.everything then
+            colored(c().gold, string.format('Store everything: %d stack%s?', #all.slots, #all.slots == 1 and '' or 's'))
+        else
+            icon(all.itemId, s(24))
+            same()
+            colored(c().gold, string.format('Store all %d stacks of %s?', #all.slots, name_of(all.itemId)))
+        end
+        wrapped(c().secondary, string.format('%d in all, from your %s into %s.', all.total, fromName, placeName))
+        if button('Store all##xt-all-yes', A.client.blocked() == nil, primary(), s(96)) then
+            A.client.confirm_store_all()
+        end
+
+        same()
+        if button('Cancel##xt-all-no', true) then
+            A.client.cancel_store_all()
+        end
+
+        local more = (S.bag or 0) == 0 and ' Then the stacks in the trove are merged (Merge stacks).' or ''
+        if all.skipped > 0 then
+            more = more .. string.format(' %d stack%s with data of its own (signed, augmented, charged), equipped or in use stay%s.', all.skipped,
+                all.skipped == 1 and '' or 's', all.skipped == 1 and 's' or '')
+        end
+
+        wrapped(c().muted, 'One stack after the other. If the server refuses one, the rest stay where they are.' .. more)
+        return
+    end
+
+    -- (2026-12-14, Hasuko / silenthill27 / Dugahst) Withdraw all was pressed: one question for every stack of the item
+    local takeAll = S.takeAsk
+    if takeAll ~= nil then
+        icon(takeAll.itemId, s(24))
+        same()
+        colored(c().gold, string.format('Withdraw all %d stacks of %s?', #takeAll.slots, name_of(takeAll.itemId)))
+        wrapped(c().secondary, string.format('%d in all, into your inventory.', takeAll.total))
+        if button('Withdraw all##xt-takeall-yes', A.client.blocked() == nil, primary(), s(110)) then
+            A.client.confirm_withdraw_all()
+        end
+
+        same()
+        if button('Cancel##xt-takeall-no', true) then
+            A.client.cancel_withdraw_all()
+        end
+
+        local more = ''
+        if takeAll.skipped > 0 then
+            more = string.format(' %d stack%s stay%s in the trove (no room in your inventory, or data of its own).', takeAll.skipped,
+                takeAll.skipped == 1 and '' or 's', takeAll.skipped == 1 and 's' or '')
+        end
+
+        wrapped(c().muted, 'One stack after the other. If the server refuses one, the rest stay where they are.' .. more)
+        return
+    end
+
+    -- (2026-12-14, silenthill27 / Hurami) Sell on the AH: the prices, then one yes
+    local ah = S.ahAsk
+    if ah ~= nil then
+        local stacks, singles = A.client.ah_split(ah)
+        icon(ah.itemId, s(24))
+        same()
+        colored(c().gold, string.format('Put %d x %s up on the auction house?', ah.total, name_of(ah.itemId)))
+        local function price(label, key, which)
+            colored(c().secondary, label)
+            same()
+            if g().SetNextItemWidth then
+                g().SetNextItemWidth(s(110))
+            end
+
+            local buf = { ah[key] or 0 }
+            if g().InputInt and g().InputInt('##xt-ah-' .. which, buf, 0, 0) then
+                A.client.set_ah_price(which, buf[1])
+            end
+
+            same()
+            colored(c().muted, 'gil')
+        end
+
+        if ah.size > 1 then
+            price(string.format('Price a stack of %d:', ah.size), 'stack', 'stack')
+        end
+
+        price('Price each:', 'single', 'single')
+        local suggested = {}
+        if ah.size > 1 and (ah.suggestStack or 0) > 0 then
+            suggested[#suggested + 1] = ah.suggestStack .. ' a stack'
+        end
+        if (ah.suggestSingle or 0) > 0 then
+            suggested[#suggested + 1] = ah.suggestSingle .. ' each'
+        end
+
+        wrapped(c().muted, string.format('%d stack listing%s and %d single listing%s. %s A stack price of 0 lists everything one by one.',
+            stacks, stacks == 1 and '' or 's', singles, singles == 1 and '' or 's',
+            #suggested > 0 and ('Suggested from recent sales: ' .. table.concat(suggested, ', ') .. '.') or 'No recent sales of this item are known: set your own price.'))
+        local ready, why = A.client.ah_ready()
+        if button('Put up##xt-ah-yes', ready and A.client.blocked() == nil, primary(), s(96)) then
+            A.client.confirm_ah()
+        end
+
+        same()
+        if button('Cancel##xt-ah-no', true) then
+            A.client.cancel_ah()
+        end
+
+        if why then
+            same()
+            colored(c().muted, why)
+        end
+
+        local more = ah.skipped > 0 and string.format(' %d stack%s with data of its own stay%s in the trove.', ah.skipped,
+            ah.skipped == 1 and '' or 's', ah.skipped == 1 and 's' or '') or ''
+        wrapped(c().muted, 'They go up as your own listings, one stack of the trove after the other; the gil comes when they sell.' .. more)
+        return
+    end
+
+    if S.batch ~= nil then
+        local b = S.batch
+        colored(c().gold, string.format('%s: %d of %d stacks...', b.ah and 'Putting up on the auction house' or ((b.take and 'Withdrawing' or 'Storing') .. ' all'),
+            b.stored, #b.slots))
+        return
+    end
+
     if sel == nil then
         colored(c().muted, 'Select an item on the left to store it, or on the right to take it out.')
+        -- (2026-12-14, Dugahst) Store everything: every plain stack in the bag on the left, after one question
+        if A.client.check_store_everything then
+            local evVerdict, _, plan = A.client.check_store_everything()
+            if evVerdict == 'ok' and plan ~= nil then
+                same(s(12))
+                if button('Store everything##xt-everything', A.client.blocked() == nil, nil, s(130)) then
+                    A.client.store_everything()
+                end
+
+                tip(string.format('Stores every stack on the left (%d stack%s), one after the other. Equipped items and items with data of their own stay.',
+                    #plan.slots, #plan.slots == 1 and '' or 's'))
+            end
+        end
+
         return
     end
 
     local why = A.client.blocked()
     if sel.side == 'inv' then
-        headline(sel.id, name_of(sel.id), sel.count, 'inventory', sel.view, A.view.group_of(invEntries, 'i' .. tostring(sel.slot)))
+        local fromName = A.client.source and string.lower(select(2, A.client.source())) or 'inventory'
+        headline(sel.id, name_of(sel.id), sel.count, fromName, sel.view, A.view.group_of(invEntries, 'i' .. tostring(sel.slot)))
         local verdict, text = A.client.check_deposit()
         -- (a plain stack can be stored in part before the server has described it: the server decides at the deposit)
         local canSplit = (sel.view ~= nil and sel.view.canSplit) or (A.client.can_split ~= nil and A.client.can_split() == true)
@@ -1115,6 +1283,19 @@ local function details(invEntries, troveEntries)
             A.client.deposit()
         end
 
+        -- (2026-12-10) Store all: every plain stack of this item in the list on the left, after one question
+        if A.client.check_store_all then
+            local allVerdict, allText, plan = A.client.check_store_all()
+            if allVerdict == 'ok' or allVerdict == 'ask' then
+                same()
+                if button('Store all##xt-all', why == nil and allVerdict == 'ok', nil, s(96)) then
+                    A.client.store_all()
+                end
+
+                tip(string.format('Stores all %d stacks of this item (%d in all), one after the other.', #plan.slots, plan.total))
+            end
+        end
+
         local reason = why or ((verdict ~= 'ok' and verdict ~= 'confirm' and verdict ~= 'ahead') and text or nil)
         if reason then
             wrapped(c().muted, reason)
@@ -1133,6 +1314,32 @@ local function details(invEntries, troveEntries)
         same(s(12))
         if button('Withdraw##xt-take', why == nil and (verdict == 'ok' or verdict == 'ahead'), primary(), s(96)) then
             A.client.withdraw()
+        end
+
+        -- (2026-12-14, Hasuko / silenthill27 / Dugahst) Withdraw all: every stack of this item, after one question
+        if A.client.check_withdraw_all then
+            local allVerdict, _, plan = A.client.check_withdraw_all()
+            if (allVerdict == 'ok' or allVerdict == 'ask') and plan ~= nil then
+                same()
+                if button('Withdraw all##xt-takeall', why == nil and allVerdict == 'ok', nil, s(110)) then
+                    A.client.withdraw_all()
+                end
+
+                tip(string.format('Takes all %d stacks of this item (%d in all) out, one after the other.', #plan.slots, plan.total))
+            end
+        end
+
+        -- (2026-12-14, silenthill27 / Hurami) every stack of this item up on the auction house, after the prices
+        if A.client.check_ah then
+            local ahVerdict = A.client.check_ah()
+            if ahVerdict == 'ok' or ahVerdict == 'ask' then
+                same()
+                if button('Sell on AH##xt-ah', why == nil and ahVerdict == 'ok', nil, s(96)) then
+                    A.client.ah()
+                end
+
+                tip('Puts every stack of this item up on the auction house as your own listings. You see the prices first.')
+            end
         end
 
         -- Squad bags: the same stack to another place (the trove or a bag), without going through the inventory.
@@ -1278,7 +1485,7 @@ function U.draw()
     local w, h = avail()
     local statusH = s(24)
     -- the details take the room they need: one line while nothing is selected, three while something is
-    local busyDetails = S.sel ~= nil or S.pending ~= nil or S.mergeAsk ~= nil or U.drag ~= nil
+    local busyDetails = S.sel ~= nil or S.pending ~= nil or S.mergeAsk ~= nil or U.drag ~= nil or S.allAsk ~= nil or S.takeAsk ~= nil or S.ahAsk ~= nil or S.batch ~= nil
     local detailH = busyDetails and s(84) or s(34)
     local panelH = math.max(s(140), h - detailH - statusH - s(12))
     local leftW = math.floor((w - s(6)) / 2)

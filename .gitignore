@@ -48,6 +48,11 @@
 !/launcher_hood.py
 # (2026-12-10) DLSS 5 through FFXI-DLSS5-Clarity (dlss5.json stays yours)
 !/launcher_dlss5.py
+!/launcher_mods.py
+!/mod_runner.py
+# (2026-12-12) the crystal WORLD, RULES and OPTIONS pages
+!/launcher_crystal.py
+!/launcher_crystal_options.py
 !/launcher_hd.py
 !/launcher_hd_gui.py
 # Stinkshell, the online chat room (off by default; its relay is dev/stinkshell/stinkshell_relay.py)
@@ -96,6 +101,7 @@
 !/stack_mode.py
 !/dyna_ah.py
 !/all_jobs_crossbow.py
+!/fishers_torque.py
 !/char_import.py
 !/PATCH-NOTES.md
 # (2026-11-21) Forever Beta Shirt: builds its look and item entry from the player's own game files (launcher_client step 5)
@@ -109,6 +115,9 @@
 !/forever_gloves.py
 # (2026-11-29) Forever Whistle: the beta mount whistle's item entry (launcher_client step "Forever Whistle")
 !/forever_whistle.py
+# (2026-12-12) Pankration skill rings: their item entries (launcher_client step "Pankration skill rings")
+!/pankration_rings.py
+!/pankration_exp_rings.py
 # (2026-12-03) Skateboard mount: the installer, and our own parts + the recipe that joins them with the player's own Levitus file (no game file in it)
 !/forever_skateboard.py
 !/mounts/

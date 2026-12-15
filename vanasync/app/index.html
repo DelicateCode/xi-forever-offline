@@ -54,6 +54,7 @@
         <span id="listen-badge"></span></div>
       <div id="track" role="status" aria-live="polite">Audio disabled</div>
       <div id="artist"></div>
+      <div id="now-album" class="hint" hidden></div>
       <div id="progress" hidden><span id="progress-bar"></span></div>
       <p id="reason" hidden><button type="button" id="reason-text" class="reason" aria-describedby="reason-help"></button><button type="button" class="help" id="reason-help" data-help="reason" aria-label="About this line">?</button></p>
       <p id="transport-status"></p>
@@ -77,6 +78,7 @@
           <button type="button" role="radio" data-listen="fishing">Fishing</button>
           <button type="button" role="radio" data-listen="venture">Venture</button>
           <button type="button" role="radio" data-listen="mount">Mount</button>
+          <button type="button" role="radio" data-listen="podcast">Podcasts</button>
         </div>
       </fieldset>
 
@@ -84,10 +86,13 @@
       <section class="panel" id="panel-game" aria-label="Game Sync">
         <p class="lead">The music follows what you do in the game. <button type="button" class="help" data-help="game" aria-label="About Game Sync">?</button></p>
         <div class="row main-controls">
-          <label>Battle music <select id="mode" title="Which battle music plays in a fight. The two VanaSync sets: Solo, Party and Alliance each get that set's theme."><option value="Resonance">VanaSync Battle Themes</option><option value="Resonance:alt">VanaSync Battle Themes (Alt)</option><option value="Vanilla">The game’s own</option><option value="Off">None</option></select></label>
+          <label>Battle music <select id="mode" title="Which battle music plays in a fight. The six Melodies of Forever sets: Solo, Party and Alliance each get that set's theme."><option value="Resonance">Melodies of Forever Battle Themes Vol. 1</option><option value="Resonance:alt">Melodies of Forever Battle Themes Vol. 2</option><option value="Resonance:v3">Melodies of Forever Battle Themes Vol. 3</option><option value="Resonance:v4">Melodies of Forever Battle Themes Vol. 4</option><option value="Resonance:v5">Melodies of Forever Battle Themes Vol. 5</option><option value="Resonance:vxx">Melodies of Forever Battle Themes Vol. XX</option><option value="Vanilla">The game’s own</option><option value="Off">None</option></select></label>
           <small id="battle-set-note" class="hint" hidden></small>
           <label>Battle theme <select id="override"><option value="auto">By group size</option><option value="solo">Solo</option><option value="party">Party</option><option value="alliance">Alliance</option></select></label>
         </div>
+        <!-- (0.12.0, J's Resume Battle Music handoff) -->
+        <label class="check" title="Continue each battle track from where it last stopped."><input type="checkbox" id="battle-resume"> Resume battle music <button type="button" class="help" data-help="battleResume" aria-label="About resuming battle music">?</button></label>
+        <small class="hint" id="battle-resume-hint">Continue each battle track from where it last stopped.</small>
         <ul class="auto" id="auto-list" aria-label="What Game Sync switches by itself">
           <li><span>Battles</span><span class="tag" id="auto-battle"></span></li>
           <li><span>Fishing</span><span class="tag" id="auto-fishing"></span><button type="button" class="help" data-help="fishing" aria-label="About Fishing">?</button></li>
@@ -164,6 +169,19 @@
       </section>
 
       <!-- Fishing / Venture chosen by hand -->
+      <!-- (0.12.0, J's Podcasts / Out of Sync Launch handoff) Podcasts: episodes in order, no promos -->
+      <section class="panel" id="panel-podcast" aria-label="Podcasts" hidden>
+        <p class="lead">Episodes play in order, without station promos. <button type="button" class="help" data-help="podcast" aria-label="About Podcasts">?</button></p>
+        <div id="podcast-series"></div>
+        <p class="empty" id="podcast-empty" hidden>No podcast episodes are on this PC yet. They arrive with VanaSync updates.</p>
+        <div class="row actions">
+          <button type="button" id="podcast-pause">Play</button>
+          <button type="button" id="podcast-previous">Previous</button>
+          <button type="button" id="podcast-next">Next</button>
+          <output id="podcast-now" aria-label="Podcast episode"></output>
+        </div>
+      </section>
+
       <section class="panel" id="panel-activity" aria-label="Activity music" hidden>
         <p class="lead" id="activity-text"></p>
         <p class="empty" id="activity-missing" hidden></p>
@@ -274,7 +292,7 @@
           <button id="report" type="button">Export diagnostics</button>
         </div>
       </details>
-      <footer>VanaSync · 0.11.0 <span>Melodies of Forever · J-NULL &amp; NOX</span></footer>
+      <footer>VanaSync · 0.13.0 <span>Melodies of Forever · J-NULL &amp; NOX</span></footer>
     </div>
   </main>
   <div id="quick" hidden aria-label="Quick settings">

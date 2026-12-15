@@ -263,10 +263,14 @@ def call(data, path, body=None, timeout=25):
         with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as res:
             return json.loads(res.read() or b"{}")
     except urllib.error.HTTPError as e:
+        # (2026-12-12, 35Mill_: a crash here on a 502) the body of an error is not always the armory's own JSON: a
+        # gateway answers with a web page, and reading it can fail or stop half way. Whatever goes wrong while reading
+        # or parsing it, and any answer that is not a JSON object, becomes the plain "answered <code>" error.
         try:
-            return json.loads(e.read() or b"{}") or {"error": f"the armory answered {e.code}"}
-        except ValueError:
-            return {"error": f"the armory answered {e.code}"}
+            answer = json.loads(e.read() or b"{}")
+        except Exception:
+            answer = None
+        return answer if isinstance(answer, dict) and answer else {"error": f"the armory answered {e.code}"}
 
 
 # ----------------------------------------------------------------------------------------------- the database
@@ -450,18 +454,21 @@ def tetra_cards(cur, charid):
     """(2026-11-25) The character's Tetra Master cards, as the server keeps them (modules/custom/lua/tetramaster.lua):
     TM_STARTER = 1 once Luto Mewrilah gave the starter deck (that unlocks Tetra Master in the app); TM_N cards,
     TM_A<i> = id + 256 * arrows + 65536 * class, TM_B<i> = attack + 256 * physical + 65536 * magical defence;
-    TM_D1..TM_D5 the deck (card numbers)."""
+    TM_D1..TM_D5 the deck (card numbers).
+    (2026-12-12) Monster cards have ids above 255: the id's high bits sit at 262144 and up in TM_A. The app and the
+    hub only know cards 1-250 so far, so the monster cards (and deck places holding one) are left out here."""
     v = {str(k): int(val or 0) for k, val in _all(cur, "SELECT varname, value FROM char_vars WHERE charid = ? AND varname LIKE ?",
                                                     (charid, "TM_%"))}
     cards = []
     for i in range(1, min(v.get("TM_N", 0), 200) + 1):
         a, b = v.get(f"TM_A{i}", 0), v.get(f"TM_B{i}", 0)
-        cid = a % 256
+        cid = a % 256 + 256 * (a // 262144)
         if a <= 0 or not 1 <= cid <= 250:
             continue
         cards.append({"uid": i, "id": cid, "arrows": (a // 256) % 256, "type": TM_TYPES[(a // 65536) % 4],
                       "atk": b % 256, "pdef": (b // 256) % 256, "mdef": (b // 65536) % 256})
-    deck = [v.get(f"TM_D{k}", 0) for k in range(1, 6) if v.get(f"TM_D{k}", 0)]
+    known = {c["uid"] for c in cards}
+    deck = [v.get(f"TM_D{k}", 0) for k in range(1, 6) if v.get(f"TM_D{k}", 0) in known]
     return {"unlocked": v.get("TM_STARTER", 0) == 1, "cards": cards, "deck": deck}
 
 
@@ -716,7 +723,14 @@ def sync(cfg, kit=HERE, log=print, names=None, for_phone=False):
         out["yours"] = yours
     if market:                                    # (its own request: it can be big. An older armory server lets it go by.)
         try:
-            call(data, "/armory/api/sync", {"cards": [], "market": market})
+            # (2026-12-14, Dragus) trimmed to what the armory takes (512 KB): a bigger request was dropped without a word
+            import launcher_market as mk
+            sent = mk.fit(market)
+            if len(sent.get("on") or []) < len(market.get("on") or []):
+                log(f"Auction house for your phone: {len(sent['on'])} of {len(market['on'])} lines sent (the most offered ones).")
+            got = call(data, "/armory/api/sync", {"cards": [], "market": sent})
+            if got.get("error"):
+                log(f"The auction house was not sent to your phone ({got['error']}).")
         except Exception as e:
             log(f"The auction house was not sent to your phone ({e}).")
     data = load(kit)
@@ -775,6 +789,21 @@ STASH_ORDER = ((1, "safe"), (4, "locker"), (6, "sack"), (7, "case"), (5, "satche
 STASH_NAMES = {1: "Mog Safe", 4: "Mog Locker", 5: "Mog Satchel", 6: "Mog Sack", 7: "Mog Case"}
 RARE = 0x8000
 last_put = {}               # {container: items} of the last deliver(), for the log line
+last_trove = [0]            # how many of the last deliver() went into XITrove
+EX = 0x4000
+
+
+VANADIEL_EPOCH = 1009810800         # earth_time.h: the Vana'diel epoch, in Unix seconds
+
+
+def locker_open(cur, charid, now=None):
+    """True while the character's Mog Locker lease runs (the game lets it be opened)."""
+    try:
+        row = _one(cur, "SELECT value FROM char_vars WHERE charid = ? AND varname = 'mog-locker-expiry-timestamp'", (charid,))
+    except Exception:                  # no char_vars table (a stand-in database): no lease to read
+        return False
+    expiry = int(row[0]) if row and row[0] is not None else 0
+    return expiry > 0 and expiry > int((time.time() if now is None else now) - VANADIEL_EPOCH)
 
 
 def stash(cur, charid, stacks, sizes, flags):
@@ -786,6 +815,11 @@ def stash(cur, charid, stacks, sizes, flags):
     if not row:
         return stacks
     room = dict(zip((1, 4, 6, 7, 5), (int(v or 0) for v in row)))
+    # (2026-12-14, Miraglyth) the Mog Locker keeps its size after the rent runs out, but the game only opens it while the
+    # lease runs ("mog-locker-expiry-timestamp", seconds since the Vana'diel epoch, charutils::hasMogLockerAccess):
+    # catches put there after that could not be reached. Without a running lease the locker is skipped.
+    if not locker_open(cur, charid):
+        room[4] = 0
     left = dict(stacks)
     for loc, _col in STASH_ORDER:
         size = min(80, room.get(loc, 0))
@@ -828,11 +862,16 @@ def put_away_text():
     return ", ".join(f"{n} in the {STASH_NAMES[loc]}" for loc, n in last_put.items() if n)
 
 
-def deliver(cur, charid, name, stacks, sender, storage=True):
+def deliver(cur, charid, name, stacks, sender, storage=True, trove=None, seq="f"):
     """{item: how many} home: the Mog House storage where there is room (storage=True), the rest into the delivery box,
-    in stacks, as mail from `sender`. Returns how many in all."""
+    in stacks, as mail from `sender`. Returns how many in all.
+    trove (2026-12-12, FalconX51; Hurami: "straight to the trove for those that have it"): the report's id when XITrove
+    is switched on. Everything that is not Rare or Exclusive then goes into the character's trove first (app_trove.put),
+    and only what the trove has no room for takes the old way. seq: what starts the trove's request ids for each item
+    (one report's deliveries of the same item need different ones, or the second goes the old way)."""
     stacks = {int(i): int(n) for i, n in stacks.items() if int(n) > 0}
     last_put.clear()
+    last_trove[0] = 0
     if not stacks:
         return 0
     marks = ",".join("?" * len(stacks))
@@ -843,6 +882,21 @@ def deliver(cur, charid, name, stacks, sender, storage=True):
     sizes = {int(r[0]): max(1, int(r[1])) for r in rows}
     flags = {int(r[0]): int(r[2] or 0) for r in rows}
     total = sum(n for i, n in stacks.items() if i in sizes)
+    if trove is not None:
+        import app_trove
+        try:
+            import launcher_core as _core
+            room = int(getattr(_core, "XITROVE_CAPACITY", 1000))
+        except Exception:
+            room = 1000
+        # (a failure in here stops the whole report, as app_trove.take's does: the caller rolls back and the report is
+        #  taken again at the next PLAY, so nothing is ever in the trove and in the delivery box at once)
+        for item in sorted(stacks):
+            if item in sizes and not int(flags.get(item, 0)) & (RARE | EX):
+                went = app_trove.put(cur, charid, item, stacks[item], sizes[item], trove, f"{seq}{item}", room)
+                stacks[item] -= went
+                last_trove[0] += went
+        stacks = {i: n for i, n in stacks.items() if n > 0}
     if storage:
         stacks = stash(cur, charid, {i: n for i, n in stacks.items() if i in sizes}, sizes, flags)
     # (the server's own trigger, delivery_box_insert, numbers incoming items from slot 8 up: they wait there
@@ -878,10 +932,10 @@ def deliver(cur, charid, name, stacks, sender, storage=True):
 def where_text(count):
     """ "in the delivery box" / "3 in the Mog Safe, 2 in the delivery box" for `count` items of the last deliver()."""
     put = sum(last_put.values())
-    box = max(0, count - put)
-    parts = [put_away_text()] if put else []
+    box = max(0, count - put - last_trove[0])
+    parts = ([f"{last_trove[0]} in XITrove"] if last_trove[0] else []) + ([put_away_text()] if put else [])
     if box:
-        parts.append(f"{box} in the delivery box" if put else "in the delivery box")
+        parts.append(f"{box} in the delivery box" if parts else "in the delivery box")
     return ", ".join(parts) if parts else "in the delivery box"
 
 
@@ -1038,12 +1092,12 @@ def apply_reports(conn, reports, log=print, trove=False, news=None):
                 if kind not in ("X", "A") or not 1 <= uid <= 200:
                     continue
                 row = _one(cur, "SELECT value FROM char_vars WHERE charid = ? AND varname = ?", (charid, f"TM_A{uid}"))
-                if not row or int(row[0]) % 256 != cid:
+                if not row or int(row[0]) % 256 + 256 * (int(row[0]) // 262144) != cid:   # the whole id (2026-12-12)
                     continue                          # that card was sold or changed in the game since
                 a = int(row[0])
                 old = TM_TYPES[(a // 65536) % 4]
                 if TM_TYPES.index(kind) > TM_TYPES.index(old):
-                    a = (a % 65536) + 65536 * TM_TYPES.index(kind)
+                    a = (a % 65536) + 65536 * TM_TYPES.index(kind) + 262144 * (a // 262144)  # keeps a monster card's high id bits
                     cur.execute("UPDATE char_vars SET value = ? WHERE charid = ? AND varname = ?", (a, charid, f"TM_A{uid}"))
                     upgraded += 1
             # (2026-11-29) online Tetra Master matches finished in the app: counted in TM_PVP (20 earn a mount in the game)
@@ -1060,7 +1114,7 @@ def apply_reports(conn, reports, log=print, trove=False, news=None):
                 item = int(c.get("item", 0) or 0)
                 if item and item != GIL:
                     stacks[item] = stacks.get(item, 0) + int(c.get("count", 0) or 0)
-            fish_where = where_text(deliver(cur, charid, name, stacks, SENDER))
+            fish_where = where_text(deliver(cur, charid, name, stacks, SENDER, trove=rep["id"] if trove else None))
             # (2026-12-03) Craftzilla: crafting done in the app
             craft_note = apply_craft(cur, charid, name, rep.get("craft"), trove, rep["id"]) if rep.get("craft") else ""
             fish = sum(int(c.get("count", 0) or 0) for c in rep.get("catches") or [] if int(c.get("item", 0) or 0) != GIL)
@@ -1077,9 +1131,25 @@ def apply_reports(conn, reports, log=print, trove=False, news=None):
                     if i not in names_here:
                         names_here.update(item_names(cur, [i]))
                     return names_here.get(i, f"Item {i}")
-                market_lines = mk.apply(cur, charid, name, rep["market"],
-                                        lambda c, cid, n, stacks: deliver(c, cid, n, stacks, "Auction House"),
-                                        _name, market_fees(), int(hc[0]) if hc else 0)
+                # (2026-12-13, Hasuko: "App is also eating AH items"; koaka_koala: Craftzilla didn't see what the app
+                #  bought) with XITrove on, a sell from the phone's XITrove bag comes out of the trove (it used to be
+                #  taken from the Inventory), and what is bought goes into the trove first, as the catches do, where
+                #  Craftzilla sees it; without the trove it goes to the Mog House storage or the delivery box as before
+                tv = None
+                if trove:
+                    import app_trove
+                    rid = rep["id"]
+                    tv = {"count": lambda i: app_trove.counts(cur, charid, {int(i)}).get(int(i), 0),
+                          "take": lambda i, k, seq: app_trove.take(cur, charid, int(i), int(k), rid, seq),
+                          "put": lambda i, k, seq: deliver(cur, charid, name, {int(i): int(k)}, "Auction House",
+                                                           storage=True, trove=rid, seq=seq)}
+                bought = [0]
+
+                def _deliver(c, cid, n, stacks):
+                    bought[0] += 1
+                    return deliver(c, cid, n, stacks, "Auction House", trove=rep["id"] if trove else None, seq=f"m{bought[0]}.")
+                market_lines = mk.apply(cur, charid, name, rep["market"], _deliver,
+                                        _name, market_fees(), int(hc[0]) if hc else 0, trove=tv)
                 for line in market_lines:
                     log(f"{name}: {line}")
                     if news is not None:
@@ -1151,6 +1221,18 @@ def _main(argv):
             ok = sum(1 for r in results.values() if r == "ok")
             print(f"character pages: {ok} character(s) synced to xiforever.com" if ok else "character pages: nothing synced")
         elif what == "fish":
+            # (2026-12-13, Hasuko, Amikron) before anything else, with XITrove on: the trove stacks the app or a venture
+            # made before v0.4.25 lacked their extra bytes and showed as invalid data. Mended once, paired or not.
+            if _trove_on():
+                try:
+                    import app_trove
+                    conn = connect(cfg)
+                    try:
+                        app_trove.repair_world(conn)
+                    finally:
+                        conn.close()
+                except Exception as e:
+                    print(f"XITrove: the app's stacks were not mended ({e})", file=sys.stderr)
             if not data.get("paired"):
                 return 0
             n = fish(cfg)

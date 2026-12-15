@@ -9,7 +9,7 @@ aloud; there are no characters chat programs turn into formatting. The payload i
     job (5 bits), name (text), rule count (6 bits), the name pool, the rules, a check number (32 bits)
 
 Each rule: on (1 bit), target, role filter (1 bit + 4 + 4 bits: included / excluded roles), condition and its value,
-second condition and its value, action kind (3 bits), action name, wait, level, id. A field is a token: 0 = empty,
+second condition and its value, action kind (3 bits; 5 in format 6), action name, wait, level, id. A field is a token: 0 = empty,
 1 = a whole number (then its value), 2.. = a word of the fixed VOCABULARY below (targets and conditions), then the name
 pool - every other text (spell, ability, family and effect names, "MARCH.2", rule ids) written once in the pool, so a
 name used by several rules costs its letters once. Texts use 6 bits a character (A-Z 0-9 _ . - space a-w), anything
@@ -24,7 +24,7 @@ VOCABULARY (format 1) must never be reordered or shortened: new words go to a ne
 
 local C = {}
 C.PREFIX = 'GS'
-C.VERSION = 5       -- the newest format this file writes and reads (it reads 1-4 too); 4 (2026-12-05): Also out of combat; 5 (2026-12-08): Refresh early
+C.VERSION = 9       -- the newest format this file writes and reads (it reads 1-8 too); 9 (2026-12-14): conditions about Its pet, the role Healer as a filter; 8 (2026-12-13): the conditions My hate, Enemy name and Enemy move; 7 (2026-12-12): Sneak + Trick Attack with a weapon skill; 6 (2026-12-12): the newer action kinds; 4 (2026-12-05): Also out of combat; 5 (2026-12-08): Refresh early
 C.MAX_CODE = 6000   -- characters of one code (32 of the longest rules are far below this)
 C.MAX_RULES = 32
 
@@ -32,7 +32,7 @@ C.MAX_RULES = 32
 -- values (tokens), the subject of each of the four conditions (2 bits: 0 the rule's target, 1 self, 2 its enemy) and Wake to
 -- act (1 bit). The action kind may be burstcap (index 7). A Rule Set that uses none of these is written as format 1, exactly
 -- as before, so an older Gambits still reads it; a format 2 code is refused by an older Gambits with "update Gambits".
-C.SUBJECTS = { 'SELF', 'ENEMY', 'ENEMY_TARGET' } -- 1, 2, 3 (0 = the rule's target; 3 = its enemy's target: format 3 only)
+C.SUBJECTS = { 'SELF', 'ENEMY', 'ENEMY_TARGET', 'PET' } -- 1-4 (0 = the rule's target; 3 = its enemy's target: format 3; 4 = its pet: format 9)
 -- (format 3, 2026-12-01) after Wake to act: one bit per condition 2-4, "or" with the condition before it (Gambits 0.4.11),
 -- and the subject 3 (its enemy's target). A code that uses neither stays format 1 or 2, exactly as before.
 C.OR_KEYS = { 'or2', 'or3', 'or4' }
@@ -40,7 +40,24 @@ C.OR_KEYS = { 'or2', 'or3', 'or4' }
 C.JOBS = { 'WAR', 'MNK', 'WHM', 'BLM', 'RDM', 'THF', 'PLD', 'DRK', 'BST', 'BRD', 'RNG', 'SAM', 'NIN', 'DRG', 'SMN', 'BLU',
            'COR', 'PUP', 'DNC', 'SCH', 'GEO', 'RUN' }
 C.KINDS = { 'family', 'spell', 'ja', 'ranged', 'nuke', 'burst', 'burstcap' } -- (burstcap: format 2 only)
-C.ROLES = { 'TANK', 'MELEE', 'CASTER', 'RANGED' }
+-- (format 6, 2026-12-12, Discord) the action kinds added since: the kind takes 5 bits instead of 3. Only a set with one of
+-- these is written as format 6; the others keep their older code, byte for byte. Never reorder; new kinds go last, and a new
+-- kind needs a new format version (an older Gambits must say "update", not "unknown action").
+C.KINDS_OLD = #C.KINDS -- (how many a format 1-5 code can name)
+for _, kind in ipairs({ 'ws', 'curefit', 'cleanse', 'erase', 'pact', 'pet', 'item', 'gaweak', 'enweak', 'shot' }) do
+    C.KINDS[#C.KINDS + 1] = kind
+end
+-- (format 7, 2026-12-12) one more kind; only a set with it is written as format 7
+C.KINDS_6 = #C.KINDS
+C.KINDS[#C.KINDS + 1] = 'sata'
+-- (format 8, 2026-12-13) written as format 7, but only for a set with one of these conditions: an older Gambits does not know them
+-- and must say "update"
+C.CONDITIONS_8 = { HATE_LT = true, HATE_GTE = true, ENEMY_NAMED = true, NOT_ENEMY_NAMED = true, ENEMY_MOVE = true }
+C.ROLES = { 'TANK', 'MELEE', 'CASTER', 'RANGED', 'HEALER' }
+-- (format 9, 2026-12-14) a condition's subject takes 3 bits instead of 2 and each role list 5 bits instead of 4; only a set with a
+-- condition about Its pet or the role Healer as a filter is written so. The format is ONE digit: the next one can be called GS0,
+-- which every Gambits so far answers with "update Gambits"
+C.ROLES_OLD = 4 -- (how many roles a format 1-8 code can name)
 C.VOCABULARY = {
     -- targets
     'SELF', 'PARTY', 'PARTY_LOWEST_HPP', 'TANK', 'CASTER', 'MELEE', 'RANGED', 'TOP_ENMITY', 'TARGET', 'MASTER',
@@ -342,7 +359,35 @@ function C.encode(d)
 
         -- (format 5, 2026-12-08) Refresh early: one more bit after the Also out of combat bit
         if r.early == true then
-            version = 5
+            version = math.max(version, 5)
+        end
+
+        -- (format 6) an action kind the 3 kind bits cannot name
+        if (KIND_IX[r.kind or ''] or 0) > C.KINDS_OLD then
+            version = math.max(version, 6)
+        end
+
+        -- (format 7) ... or the target Fallen party member, or a Weakness pact: an older Gambits says "update" instead of showing a target it does not know
+        if (KIND_IX[r.kind or ''] or 0) > C.KINDS_6 or r.target == 'PARTY_FALLEN' or (r.kind == 'pact' and tostring(r.name):sub(1, 5) == 'WEAK_') then
+            version = math.max(version, 7)
+        end
+
+        -- (format 8) ... or one of the conditions C.CONDITIONS_8
+        for _, key in ipairs({ 'cond', 'cond2', 'cond3', 'cond4' }) do
+            if C.CONDITIONS_8[r[key] or ''] then
+                version = math.max(version, 8)
+            end
+        end
+
+        -- (format 9) ... or a condition about Its pet, or the role Healer as a filter
+        if ((r.rolesIn or '') .. '.' .. (r.rolesOut or '')):find('HEALER', 1, true) then
+            version = 9
+        end
+
+        for _, key in ipairs(SUBJECT_KEYS) do
+            if r[key] == 'PET' then
+                version = 9
+            end
         end
     end
 
@@ -413,8 +458,8 @@ function C.encode(d)
 
         if inc + exc > 0 then
             w.bits(1, 1)
-            w.bits(4, inc)
-            w.bits(4, exc)
+            w.bits(version >= 9 and 5 or 4, inc)
+            w.bits(version >= 9 and 5 or 4, exc)
         else
             w.bits(1, 0)
         end
@@ -423,7 +468,7 @@ function C.encode(d)
             token(r[key])
         end
 
-        w.bits(3, KIND_IX[r.kind] - 1)
+        w.bits(version >= 6 and 5 or 3, KIND_IX[r.kind] - 1)
         token(r.name)
         token(r.retry)
         token(r.level)
@@ -437,7 +482,7 @@ function C.encode(d)
                 end
 
                 for _, key in ipairs(SUBJECT_KEYS) do
-                    w.bits(2, r[key] and SUBJECT_IX[r[key]] or 0)
+                    w.bits(version >= 9 and 3 or 2, r[key] and SUBJECT_IX[r[key]] or 0)
                 end
 
                 w.bits(1, r.wake == true and 1 or 0)
@@ -579,14 +624,16 @@ function C.decode(text)
             local row = { on = r.bits(1) == 1 }
             row.target = token()
             if r.bits(1) == 1 then
-                row.rolesIn, row.rolesOut = roleText(r.bits(4)), roleText(r.bits(4))
+                local width = format >= 9 and #C.ROLES or C.ROLES_OLD
+                row.rolesIn, row.rolesOut = roleText(r.bits(width)), roleText(r.bits(width))
             end
 
             for _, key in ipairs(FIELDS) do
                 row[key] = token()
             end
 
-            row.kind = C.KINDS[r.bits(3) + 1]
+            local kindIx = r.bits(format >= 6 and 5 or 3) + 1
+            row.kind = kindIx <= (format >= 7 and #C.KINDS or format >= 6 and C.KINDS_6 or C.KINDS_OLD) and C.KINDS[kindIx] or nil
             if row.kind == nil or (row.kind == 'burstcap' and format < 2) then
                 error('unknown action kind in rule ' .. i, 0)
             end
@@ -598,8 +645,8 @@ function C.decode(text)
                 end
 
                 for _, key in ipairs(SUBJECT_KEYS) do
-                    local ix = r.bits(2)
-                    if ix > (format >= 3 and 3 or 2) then
+                    local ix = r.bits(format >= 9 and 3 or 2)
+                    if ix > (format >= 9 and #C.SUBJECTS or format >= 3 and 3 or 2) then
                         error('unknown condition subject in rule ' .. i, 0)
                     end
 

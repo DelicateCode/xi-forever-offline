@@ -21,7 +21,8 @@ const fight = members => {
 test("Resonance 07 and 08: in order, titled, not duplicated, 08 is the quality update", () => {
   const a = sets.A001;
   const titles = a.tracks.filter(t => !t.bonus).map(t => [t.no, t.title]);
-  assert.deepEqual(titles.slice(6), [[7, "No Wrong Notes"], [8, "Somewhere to Belong"]]);
+  // (0.12.0) 09-11 arrived with J's Complete Album handoff: 07 and 08 keep their places
+  assert.deepEqual(titles.slice(6, 8), [[7, "No Wrong Notes"], [8, "Somewhere to Belong"]]);
   assert.equal(new Set(a.tracks.map(t => t.id)).size, a.tracks.length, "no track twice");
   assert.equal(new Set(a.tracks.map(t => t.no)).size, a.tracks.length, "no number twice");
   assert.ok(!a.planned.some(p => p.no === 7 || p.no === 8), "07 and 08 are no longer Upcoming");
@@ -72,9 +73,12 @@ test("the footer names this version (it said 0.6.0 until 0.10.0)", () => {
   assert.match(html, new RegExp("<footer>VanaSync · " + pkg.version.replace(/\\./g, "\\.") + " <span>"));
 });
 
-test("the Battle music menu offers both VanaSync sets, the game's own and none", () => {
+test("the Battle music menu offers the six Melodies of Forever sets, the game's own and none (0.13.0)", () => {
   const html = readFileSync(new URL("../app/index.html", import.meta.url), "utf8");
   const menu = html.match(/<select id="mode"[^>]*>(.*?)<\/select>/)[1];
   assert.deepEqual([...menu.matchAll(/<option value="([^"]+)">([^<]+)</g)].map(m => m[1] + "=" + m[2]),
-    ["Resonance=VanaSync Battle Themes", "Resonance:alt=VanaSync Battle Themes (Alt)", "Vanilla=The game’s own", "Off=None"]);
+    ["Resonance=Melodies of Forever Battle Themes Vol. 1", "Resonance:alt=Melodies of Forever Battle Themes Vol. 2",
+     "Resonance:v3=Melodies of Forever Battle Themes Vol. 3", "Resonance:v4=Melodies of Forever Battle Themes Vol. 4",
+     "Resonance:v5=Melodies of Forever Battle Themes Vol. 5", "Resonance:vxx=Melodies of Forever Battle Themes Vol. XX",
+     "Vanilla=The game’s own", "Off=None"]);
 });

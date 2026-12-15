@@ -125,23 +125,22 @@ class Settings(unittest.TestCase):
         self.assertIn("xitrove_squad_bags", core.PROFILE_SKIP)                                        # never in a shared profile
         self.assertIs(core.apply_preset(rates, "Relaxed solo")["xitrove_squad_bags"], True)           # a preset keeps it
         import launcher_settings
-        entry = [e for e in launcher_settings.SETTINGS if e["key"] == "xitrove_squad_bags"][0]
-        # (2026-12-04, step 7, the owner) shown to every install, marked as a preview that is not finished
+        # (2026-12-13) Squad bags is one of the three answers of "Squad gear", shown to every install, marked as a preview
+        entry = [e for e in launcher_settings.SETTINGS if "xitrove_squad_bags" in e["keys"]]
+        self.assertEqual([e["key"] for e in entry], ["squad_gear"])
+        entry = entry[0]
         self.assertFalse(entry["dev"])
-        self.assertIn("Preview - not finished", entry["label"])
-        self.assertIn("level 3", entry["label"])
-        shown = lambda **kw: any(e["key"] == "xitrove_squad_bags" for e in launcher_settings.section_entries("rules", "Comforts", **kw))
+        self.assertIn("bags", [value for value, _text in entry["options"]])
+        shown = lambda **kw: any(e["key"] == "squad_gear" for e in launcher_settings.section_entries("rules", "Squad", **kw))
         self.assertTrue(shown(player=False))
         self.assertTrue(shown(player=True))
-        for words in ("comes off", "kept", "NOTHING is free", "needs XITrove"):                     # D5, D5b / D6, D10, D1
+        for words in ("preview, not finished", "comes off", "keeps the bags", "ONLY what is in it", "switches on XITrove"):
             self.assertIn(words.lower(), (entry["tip"] + " " + entry["note"]).lower())
-        trove_entry = [e for e in launcher_settings.SETTINGS if e["key"] == "xitrove"][0]
-        self.assertIn("level 2", trove_entry["label"])
-        # D10: the settings that would make items free say they are not used at level 3, and the Rules page greys them
-        self.assertEqual(set(launcher_settings.LEVEL3_UNUSED), {"squad_all_gear", "main.SQUAD_UNLIMITED_JUICE"})
+        # D10: the settings the server does not use with Squad bags exist, and the Rules page greys them
+        self.assertEqual(set(launcher_settings.LEVEL3_UNUSED), {"squad_keep_gear", "main.SQUAD_UNLIMITED_JUICE"})
         for key in launcher_settings.LEVEL3_UNUSED:
-            unused = [e for e in launcher_settings.SETTINGS if e["key"] == key][0]
-            self.assertIn("not used at squad bags level 3", unused["note"].lower())
+            self.assertEqual(len([e for e in launcher_settings.SETTINGS if e["key"] == key]), 1)
+        self.assertIn("not used with squad bags", launcher_settings.LEVEL3_UNUSED_NOTE.lower())
         with open(os.path.join(os.path.dirname(launcher_settings.__file__), "launcher_pages.py"), encoding="utf-8") as handle:
             self.assertIn("LEVEL3_UNUSED", handle.read())
 
@@ -346,6 +345,47 @@ class Addon(unittest.TestCase):
             self.assertIsNone(trove.sync_addon(manager, ashita, True, log=lambda line: None))
             self.assertNotIn("xitrove", manager.enabled("addon"))
             self.assertIsNone(trove.sync_addon(None, ashita, True, log=lambda line: None))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    # (2026-12-12, Jaymz: "Trove generates a lot of spam") FancyChat shows XITrove's own chat lines when it loads before it
+    def test_fancychat_is_kept_behind_xitrove(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            ashita, manager = self.make_ashita(tmp)
+
+            def write(text):
+                with open(manager.path, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+
+            def loads():
+                with open(manager.path, encoding="utf-8") as handle:
+                    return handle.read().splitlines()
+
+            said = []
+            # Trove is switched on while FancyChat is already there: its line comes last, so FancyChat has to move
+            write("/load addons\n/addon load FancyChat\n/addon load servermenu\n/wait 3\n/ambient\n")
+            self.assertEqual(trove.sync_addon(manager, ashita, True, log=said.append), "added")
+            right = ["/load addons", "/addon load servermenu", "/wait 3", "/ambient", "/addon load XITrove", "/addon load FancyChat"]
+            self.assertEqual(loads(), right)
+            self.assertEqual(len(said), 2)
+            self.assertIsNone(trove.sync_addon(manager, ashita, True, log=said.append))       # a second PLAY: nothing to do
+            self.assertEqual((loads(), len(said)), (right, 2))
+
+            # both already on, in the wrong order, FancyChat twice: one line, right behind XITrove, the rest as it was
+            write("/load addons\n/addon load fancychat\n/addon load fancychat\n/addon load XITrove\n/wait 3\n/addon load xiui\n")
+            self.assertIsNone(trove.sync_addon(manager, ashita, True, log=said.append))
+            self.assertEqual(loads(), ["/load addons", "/addon load XITrove", "/addon load fancychat", "/wait 3", "/addon load xiui"])
+
+            # left alone: FancyChat further down, switched off (a comment), not there, or XITrove off
+            for on, text in ((True, "/load addons\n/addon load XITrove\n/addon load xiui\n/addon load fancychat\n"),
+                             (True, "/load addons\n# /addon load fancychat\n/addon load XITrove\n"),
+                             (True, "/load addons\n/addon load XITrove\n"),
+                             (False, "/load addons\n/addon load fancychat\n/addon load servermenu\n")):
+                write(text)
+                before = len(said)
+                self.assertIsNone(trove.sync_addon(manager, ashita, on, log=said.append))
+                self.assertEqual((loads(), len(said)), (text.splitlines(), before))
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

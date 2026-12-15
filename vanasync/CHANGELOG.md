@@ -1,5 +1,61 @@
 # Changelog
 
+## 0.13.0 · Six Melodies of Forever battle sets, Chains of Creation complete, A Starlight to Remember (2026-12-14)
+
+J's Melodies of Forever Six Battle Profiles, Chains of Creation 01-08 Complete and Starlight Launcher handoffs.
+
+- **Six battle sets.** The Battle music menu offers Melodies of Forever Battle Themes Vol. 1, 2, 3, 4, 5 and Vol. XX,
+  each with its own Solo, Party and Alliance theme. Vol. 1 is the set everyone had, Vol. 2 is the former "Alt" set (a
+  player who had picked Alt keeps exactly that music); Vol. 3, 4, 5 and XX are new (12 tracks). Titles read
+  "Name (Role)" with J-NULL × NOX as the artist; the older titles still find the songs in a search. Combat detection,
+  party sizes, the post-fight wait, crossfades and Resume battle music are unchanged.
+- **Chains of Creation is complete: 8 of 8** by DISSØNANCE. 02 The Lost City, 03 Empty Salvation, 04 Divine Error,
+  05 Three Paths, 06 The Last Verse (V3), 07 Chains of Creation and 08 Silence join 01 Faded Memories (reused, same
+  recording). Artist and album artist DISSØNANCE; searching "jnull" still finds them. The album joins Radio by itself
+  (unless you unticked it).
+- **A Starlight to Remember** (J-NULL × NOX, 3:40) is the song of the launcher's Starlight Celebration theme, and in
+  VanaSync all year as a new album, **Launcher Themes**: once, never twice (the launcher's own copy is replaced by it in
+  the player, as Roots was). It joins Radio by itself.
+- Every new file is bundled and checked against J's SHA-256 list.
+
+## 0.12.0 · Resume battle music, Podcasts, and the complete Straight Outta Vana'diel (2026-12-12)
+
+J's Resume Battle Music, Podcasts / Out of Sync Launch and Straight Outta Vana'diel Complete Album handoffs.
+
+- **Resume battle music** (Game Sync, under Battle music; off unless you switch it on). On: each battle theme continues
+  from where it last stopped, so a run of short fights moves through the song instead of hearing its opening again and
+  again. Every theme keeps its own place: Solo, Party, Alliance, the Alt set, your own picks. The usual rules still
+  choose the theme; only where it starts changes. Going back into a fight during the wait after one leaves the theme
+  playing as before. Places are kept until the player closes (a restart begins fresh; the switch itself is saved), and
+  switching it off lets them go. A place a file will not take is dropped and the theme plays from its start.
+- **Podcasts.** A seventh Listen-to choice. The first series is **Out of Sync podcast** with its Episode 01, "OUT OF
+  SYNC — EP. 01: Different Minds, Shared Melodies (v2.0 — Between the Notes)" by jnull. Episodes play in order and
+  Podcasts stops after the last one (no loop). No station promos, ever; Radio's promo setting is not touched. Nothing
+  of Game Sync takes over while Podcasts is chosen: fights, mounts, fishing, Mog Houses and zoning leave the episode
+  playing, and so do cutscenes and conversations (see the next point). Play / Pause,
+  Previous, Next, and the progress line moves through an episode (click it, or focus it and use the arrow keys).
+  Episodes are never in Radio, a playlist menu, an assignment menu or the new-song notice.
+- **No more pause when you talk to an NPC or open a chest** (J's report). The game has one state for cutscenes and
+  for every NPC conversation, chest, crystal and Survival Guide; VanaSync used to stop its music in that state and start
+  again after. Music you chose by hand (Playlist, Radio, Podcasts, and Fishing / Venture / Mount picked by hand) now
+  plays on through it. Game Sync is unchanged: it still gives the music to the game there, so story cutscenes keep
+  their own music.
+- **Straight Outta Vana'diel is complete: 10 of 10.** 03 No Gil, No Problem, 04 Moogle Frequency, 05 Aggro Magnet,
+  06 Home Point Hijack, 07 Too Cool to Warp, 08 Linkshell After Dark, 09 Ballista Bounce and 10 Don't Touch That Dial
+  are bundled; no Upcoming titles are left. 01 and 02 were already here and are reused (the package's 01, tagged
+  "Straight Outta Jeuno", is the same audio as the installed one: only its tags differ), so nothing is listed twice.
+  Searching the library for "Jeuno" finds track 01. The eight join Radio by themselves (unless you unticked the album).
+- **Resonance of Vana'diel is complete: 11 of 11 + the bonus.** 09 The Space Between, 10 Common Ground and 11 Resonance
+  are bundled (J's Complete Album handoff of 8 Dec). 01-08 and the bonus in that package are the installed files, byte
+  for byte, so nothing changed there and nothing is listed twice.
+- **Station promos Vol. 2.** A Skill Issue, Identity Crisis, The Bastokan Economy and Offline, Together. join the four
+  promos in the same rotation (eight now). Same switch, same limits, never two in a row.
+- **Display standard, first part.** Album rows count with two digits (07, so 10 follows 09), and a playing album song
+  shows a quiet second line: "Straight Outta Vana'diel  ·  07 / 10" (a bonus track says "Bonus").
+- Host: catalog group "podcast" (set ids P###, role "episode"), track "aliases" for search. The add-on is unchanged
+  (0.7.1). Tests: Node 108, Python 90; a headless Chrome run of the real page, 39 checks (tests/browser-check-0120.mjs).
+  Backups `.before-vanasync0120`.
+
 ## 0.11.0 · The themed window: the Music Box on your desktop (2026-12-09)
 
 JØ's Theme-Shaped Window handoff.

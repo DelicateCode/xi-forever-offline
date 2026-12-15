@@ -818,6 +818,24 @@ class ScriptManager:
                 kept.insert(first, "/load addons")
         self._write(kept)
 
+    def keep_after(self, kind, name, other):
+        """Moves name's load line to right behind other's when it stands before it (Ashita runs add-ons in the order
+        they were loaded). Nothing is written when either is off or the order is right. -> True when it was moved."""
+        rx = self._regex(kind)
+        lines = self._lines()
+
+        def spots(wanted):
+            return [i for i, line in enumerate(lines) if (m := rx.match(line)) and m.group(1).lower() == wanted.lower()]
+
+        mine, others = spots(name), spots(other)
+        if not mine or not others or mine[0] > others[-1]:
+            return False
+        moved = lines[mine[0]]
+        kept = [line for i, line in enumerate(lines) if i not in mine]
+        kept.insert(others[-1] + 1 - sum(1 for i in mine if i < others[-1]), moved)
+        self._write(kept)
+        return True
+
 
 # ---------- draw distance (2026-11-23, Dugahst; the user: yes) ----------
 # Ashita's stock drawdistance addon sets the game's world and entity draw distances (multipliers on the game's own,
@@ -1060,7 +1078,7 @@ RATE_DEFAULTS.update({"bots_growth": "realistic"})
 BUFF_RANGES = ("retail", "extended")   # party buffs on trusts, squad mates and pets: inside the effect's radius, or at any distance
 RATE_DEFAULTS.update({"buff_range": "retail"})   # map.lua TRUST_AOE_RANGE (newer servers only; older ones skip it)
 # (2026-12-11, Squadmates V2 step 5) the perks of a squad mate's body, a preset for the whole world (design 3.3):
-# "comforts" = Squadmate comforts (all on, as Classic), "normal" = Normal rules (all off: it plays as any bot player).
+# "comforts" = Squadmate comforts (all on, as Classic), "normal" = Normal rules (all off but the squad's gear: it plays as any bot player).
 # modules/custom/lua/perks_config.lua, read by modules/custom/v2/member.lua (an older server ignores the file).
 SQUAD_PERKS = ("comforts", "normal")
 RATE_DEFAULTS.update({"squad_perks": "comforts"})
@@ -1076,8 +1094,10 @@ RATE_DEFAULTS.update({"training_dummies": False, "training_dummies_explicit": Fa
 RATE_DEFAULTS.update({"squad_keep_gear": False})   # gear given to the squad is unlocked and you keep the piece (squad.lua squadKeepGear)
 RATE_DEFAULTS.update({"spell_scrolls": False})  # squad mates need scrolls for spells of level 18+ (blue magic from monsters) (squad.lua)
 RATE_DEFAULTS.update({"weddings": True})   # (2026-11-27) the 2009 wedding service (modules/wedding, from KiplingFFXI); dev-only switch on the Era page
+RATE_DEFAULTS.update({"pankration": True})   # (2026-12-12) Pankration (modules/pankration, Sept 2007, in era); Rules > Expansions
 RATE_DEFAULTS.update({"short_quest_waits": True})   # Chocobo's Wounds 1 minute, Forge Your Destiny 1 hour (late/quest_waits.lua)
 RATE_DEFAULTS.update({"dyna_currency_ah": False})   # (2026-12-08, Torvo) on = Dynamis currency can go on the auction house (dyna_ah.py clears NoAuction in the game's item file)
+RATE_DEFAULTS.update({"defense_skillups_always": False})   # (2026-12-14, Darkroot) on = parry, shield and guard skill up on every hit (map.DEFENSIVE_OLD_SKILLUP_STYLE false); off = the era: only when it happens
 RATE_DEFAULTS.update({"gear_scaling_sync": False})   # (2026-12-07, UnNamedKiller) on = gear above your synced level stays on, its stats scaled down (map.DISABLE_GEAR_SCALING false)
 RATE_DEFAULTS.update({"event_harvest": True, "event_starlight": True, "event_egg_hunt": True, "event_horro": True, "event_doll": True})   # one switch per seasonal event (events_mode.lua)
 RATE_DEFAULTS.update({"events": "date"})   # seasonal events: "date" (their own dates), "on" (all year), "off" (events_mode.lua)
@@ -1200,6 +1220,18 @@ for _name in _presets.NAMES:
     RATE_PRESETS[_name] = _presets.preset(_name)
 RATE_PRESETS["Era default"] = {}                       # (the old name: the defaults, which are Era+ now)
 PLAYER_RATE_PRESETS = list(_presets.NAMES)
+# (2026-12-14, 35Mill_: Guardian used to edit this file to add its profiles) mods that are on bring their own rate profiles
+# and can show settings the player launcher hides (their mod.json "presets" and "show_rates", launcher_mods.py). Read once,
+# when the launcher starts; a mod's profile never replaces one of ours, and only known settings are taken.
+try:
+    import launcher_mods as _mods
+    for _name, _rates in _mods.extra_presets(KIT_DIR).items():
+        if _name not in RATE_PRESETS:
+            RATE_PRESETS[_name] = {k: v for k, v in _rates.items() if k in RATE_DEFAULTS}
+            PLAYER_RATE_PRESETS.append(_name)
+    PLAYER_HIDDEN_RATES = PLAYER_HIDDEN_RATES - _mods.extra_shown_rates(KIT_DIR)
+except Exception as _problem:      # never let a mod stop the launcher
+    print("Mods' rate profiles not loaded:", _problem)
 
 
 def lock_player_rates(rates):
@@ -1450,8 +1482,12 @@ def load_rates(here):
             rates["dyna_currency_ah"] = bool(saved["dyna_currency_ah"])
         if "gear_scaling_sync" in saved:
             rates["gear_scaling_sync"] = bool(saved["gear_scaling_sync"])
+        if "defense_skillups_always" in saved:
+            rates["defense_skillups_always"] = bool(saved["defense_skillups_always"])
         if "weddings" in saved:
             rates["weddings"] = bool(saved["weddings"])
+        if "pankration" in saved:
+            rates["pankration"] = bool(saved["pankration"])
         if "events" in saved:
             rates["events"] = clean_events(saved["events"])
         for k in ("event_harvest", "event_starlight", "event_egg_hunt", "event_horro", "event_doll"):
@@ -1565,7 +1601,7 @@ def apply_preset(rates, name):
                          ("squad_call_cooldown", 5), ("full_bags", True), ("modern_stacks", True), ("spell_scrolls", False), ("squad_keep_gear", False), ("training_dummies", False), ("training_dummies_explicit", False), ("bots_pass_loot", True), ("squad_all_gear", False),
                          ("xitrove", False),      # (a preset never switches XITrove on or off: it keeps what this PC has)
                          ("xitrove_squad_bags", False),
-                         ("short_quest_waits", True), ("gear_scaling_sync", False), ("dyna_currency_ah", False), ("weddings", True), ("events", "date"), ("event_harvest", True), ("event_starlight", True), ("event_egg_hunt", True), ("event_horro", True), ("event_doll", True)):
+                         ("short_quest_waits", True), ("gear_scaling_sync", False), ("defense_skillups_always", False), ("dyna_currency_ah", False), ("weddings", True), ("pankration", True), ("events", "date"), ("event_harvest", True), ("event_starlight", True), ("event_egg_hunt", True), ("event_horro", True), ("event_doll", True)):
         out[key] = rates.get(key, default)
     out["crowds_per_zone"] = rates.get("crowds_per_zone", 15)
     if out["buff_range"] not in BUFF_RANGES:
@@ -1610,6 +1646,8 @@ def _format_number(value, kind):
 CLAIM_SHIELD_ENTRY = "custom/lua/claim_shield.lua"
 WEDDING_ENTRY = "wedding"            # modules/wedding: the 2009 wedding NPCs and the Matrimony ring recipes
 WEDDING_COMMENT = "# Weddings (2009 wedding service, out of era on purpose; ported from KiplingFFXI). Dev launcher: Era > Out-of-era content"
+PANKRATION_ENTRY = "pankration"      # modules/pankration: the Pit door in Whitegate, Zandjarl's jettons (Sept 2007, in era)
+PANKRATION_COMMENT = "# Pankration (Sept 2007, in era): The Colosseum's Pit (modules/pankration/README.md). Launcher: Rules > Expansions"
 
 
 def set_module(server_dir, entry, enabled):
@@ -1635,12 +1673,13 @@ def set_module(server_dir, entry, enabled):
     return f"{entry}: switched {'on' if enabled else 'off'}"
 
 
-def ensure_weddings(server_dir, enabled):
-    """Weddings on or off (modules/init.txt). An init.txt without the line (an older server) gets it, above the
-    "Loaded LAST" block, when weddings are on. Returns a message when something changed, else None."""
-    if not os.path.isdir(os.path.join(server_dir, "modules", WEDDING_ENTRY)):
+def ensure_listed_module(server_dir, entry, comment, enabled):
+    """A module folder on or off (modules/init.txt). An init.txt without the line (an older server, or one whose init.txt
+    git leaves alone) gets it, above the "Loaded LAST" block, when the module is on. Returns a message when something
+    changed, else None."""
+    if not os.path.isdir(os.path.join(server_dir, "modules", entry)):
         return None                                                     # a server without the module: nothing to switch
-    note = set_module(server_dir, WEDDING_ENTRY, enabled)
+    note = set_module(server_dir, entry, enabled)
     if not (note and "was not found" in note):
         return note
     if not enabled:
@@ -1651,10 +1690,21 @@ def ensure_weddings(server_dir, enabled):
     newline = "\r\n" if "\r\n" in text else "\n"
     lines = text.splitlines()
     at = next((i for i, l in enumerate(lines) if l.strip().startswith("# Loaded LAST")), len(lines))
-    lines[at:at] = [WEDDING_COMMENT, WEDDING_ENTRY, ""]
+    lines[at:at] = [comment, entry, ""]
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write(newline.join(lines) + newline)
-    return "weddings: added to modules/init.txt"
+    return f"{entry}: added to modules/init.txt"
+
+
+def ensure_weddings(server_dir, enabled):
+    """Weddings on or off (modules/init.txt), added when missing and on."""
+    return ensure_listed_module(server_dir, WEDDING_ENTRY, WEDDING_COMMENT, enabled)
+
+
+def ensure_pankration(server_dir, enabled):
+    """Pankration on or off (modules/init.txt). On by default: only a player who turns it off loses the line (commented
+    out), and an init.txt without it gets it."""
+    return ensure_listed_module(server_dir, PANKRATION_ENTRY, PANKRATION_COMMENT, enabled)
 
 
 FAST_TRAVEL_DIR_ENTRY = "custom/late"
@@ -1762,6 +1812,9 @@ def apply_rates(server_dir, rates):
     wanted["map.lua"].append(("FISHING_ENABLE", True, "bool"))
     # (2026-12-07, UnNamedKiller) RULES > Comforts "Gear scaling under level sync": off = gear above your synced or capped level comes off (as Phoenix)
     wanted["map.lua"].append(("DISABLE_GEAR_SCALING", not rates.get("gear_scaling_sync", False), "bool"))
+    # (2026-12-14, Darkroot) RULES > Skills and crafting "Defensive skill-ups on every hit": off = the era (the server's
+    # "old style": parry, shield and guard skill up only when you parry, block or guard)
+    wanted["map.lua"].append(("DEFENSIVE_OLD_SKILLUP_STYLE", not rates.get("defense_skillups_always", False), "bool"))
     # (2026-11-22, Poptart) "TP gain: you, your squad and pets" is one rule: squad mates (the server's trusts), pets and
     # an adventuring fellow follow your own multiplier
     try:
@@ -1899,6 +1952,13 @@ def apply_rates(server_dir, rates):
             messages.append(note)
     except OSError as problem:
         messages.append(f"weddings: modules/init.txt could not be changed ({problem})")
+    # Pankration (Sept 2007, in era): on unless the player turns it off (Rules > Expansions)
+    try:
+        note = ensure_pankration(server_dir, bool(rates.get("pankration", True)))
+        if note:
+            messages.append(note)
+    except OSError as problem:
+        messages.append(f"pankration: modules/init.txt could not be changed ({problem})")
     return messages
 
 
