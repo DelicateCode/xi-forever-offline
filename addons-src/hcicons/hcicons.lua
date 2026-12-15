@@ -22,7 +22,8 @@ character arrives later, the server sends another. Those lines are never shown i
   /hcicons names off | plate | float    the add-on's own marks over names: none (default since 1.5), beside the name, or over the head
   /hcicons size N     the name-plate icon's size in px (default 18)
   /hcicons nudge N    move the name-plate icon up (negative) or down in px, to line it up with the name
-  /hcicons height N   how far above the feet the name sits, in yalms (default 2.4; negative if it shows at the feet)
+  /hcicons height N   how far above the feet a Hume's name sits, in yalms (default 2.4; negative if it shows at the
+                      feet). Other races are scaled from it (1.8: a Tarutaru's is 0.42 of it)
 
 Party list (1.4): a small column of icons, one row per party member, that you put beside your party list (the game's
 own or XIUI's; they sit in different places, so you place it once). It only shows when someone in the party has a mode.
@@ -61,7 +62,11 @@ local MODES = {
     [6] = { text = 'ERA',    fill = { 0.36, 0.20, 0.08, 0.92 }, edge = { 0.98, 0.82, 0.48, 1.0 } },
 };
 local FILES = { [1] = 'iron', [2] = 'steel', [3] = 'silver', [4] = 'random', [6] = 'era' };
-local ERA = 6;                                       -- the server's [HC]Mode for Era (5 is not a mode of its own)
+local ERA = 6;
+-- (1.8, 2026-12-15) how high the name sits for each race, against a Hume's (S.height): a Tarutaru's Era shield
+-- floated far above its name. Measured on a Tarutaru (0.42); the others from the races' heights.
+-- 1 Hume m, 2 Hume f, 3 Elvaan m, 4 Elvaan f, 5 Tarutaru m, 6 Tarutaru f, 7 Mithra, 8 Galka
+local RACE_HEIGHT = { [1] = 1.0, [2] = 0.94, [3] = 1.12, [4] = 1.06, [5] = 0.42, [6] = 0.42, [7] = 0.9, [8] = 1.15 };                                       -- the server's [HC]Mode for Era (5 is not a mode of its own)
 local ICON_SIZE = 34;
 
 local S = { on = true, known = {}, ask_at = 0, height = 2.4, warned = false, range = 45,
@@ -413,7 +418,8 @@ ashita.events.register('d3d_present', 'hcicons_present', function()
                     if dist <= S.range then
                         local size = math.floor(44 - math.min(dist, 30) * 0.7);           -- 44 px close, 23 px at 30 yalms
                         local alpha = dist <= S.range - 10 and 1.0 or math.max(0.15, (S.range - dist) / 10);
-                        local sx, sy = project(x, z - S.height, y);
+                        local okR, race = pcall(function() return ent:GetRace(index); end);
+                        local sx, sy = project(x, z - S.height * (RACE_HEIGHT[okR and race or 0] or 1.0), y);
                         if sx ~= nil then
                             local drawn = false;
                             local done, result;
