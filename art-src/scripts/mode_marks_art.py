@@ -6,7 +6,8 @@ assets/ui/hc_icon_*.png) and XI: Forever's own new-player "?" (crystal blue to v
 mode_marks.json holds each picture already compressed (DXT3, the game's format) with the cell of the game's icon
 sheet it goes in ("ustats" in ROM/0/1.DAT, 128x64, 16x16 cells); launcher_client.py writes them at PLAY.
 Cells: iron = the trial-account leaf (row 3, col 1), steel = the PlayOnline orb (0, 0), silver = the mentor globe
-(2, 5), random = the "accepting party requests" goblet (0, 3), newplayer = the "?" (1, 1).
+(2, 5), random = the "accepting party requests" goblet (0, 3), newplayer = the "?" (1, 1), era = the link-dead mark
+(0, 1).
 """
 import json, os, struct
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageChops
@@ -15,10 +16,14 @@ KIT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CELLS = {"iron": (3, 1), "steel": (0, 0), "silver": (2, 5), "random": (0, 3), "newplayer": (1, 1),
          # (2026-12-01, the user) Randomized with permadeath: the away mark (the white disc with blue dots; /away is
          # switched off on the server), drawn as hc_icon_random_perma.png (perma_shield_art.py)
-         "random_perma": (0, 2)}
+         "random_perma": (0, 2),
+         # (2026-12-15) Era: the link-dead mark (the red circle with a white bar; the server shows it only on Era
+         # characters), drawn as hc_icon_era.png (era_shield_art.py)
+         "era": (0, 1)}
 # (2026-11-24) the game's high-resolution copy "ustatshd" (256x256, 32x32 cells; the large nameplates draw from it, so
 # the goblet kept showing): the same five marks, and its top-left 128x64 holds the 16x16 sheet again (CELLS)
-HD_CELLS = {"iron": (2, 5), "steel": (1, 7), "silver": (3, 2), "random": (2, 2), "newplayer": (0, 7), "random_perma": (2, 3)}
+HD_CELLS = {"iron": (2, 5), "steel": (1, 7), "silver": (3, 2), "random": (2, 2), "newplayer": (0, 7), "random_perma": (2, 3),
+            "era": (3, 0)}
 
 
 def shield(name, size=16):

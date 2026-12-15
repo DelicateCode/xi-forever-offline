@@ -200,8 +200,10 @@ try:
     check(first and b"".join(data[o:o + 16] for o in offs) == bytes.fromhex(iron["dxt3"]) and data[:len(other)] == other
           and data[-len(other):] == other, "mode marks: the Iron shield lands in the leaf's cell, nothing else moves")
     check(lc.mode_marks(tmp, game) is None, "mode marks: nothing to do the second time")
-    check(len(marks) == 6 and {m["name"] for m in marks} == {"iron", "steel", "silver", "random", "newplayer", "random_perma"},
-          "mode marks: five shields (the cursed Randomized one since 2026-12-01) and the new-player mark")
+    check(len(marks) == 7 and {m["name"] for m in marks} == {"iron", "steel", "silver", "random", "newplayer", "random_perma", "era"},
+          "mode marks: six shields (the cursed Randomized one since 2026-12-01, Era since 2026-12-15) and the new-player mark")
+    era = [m for m in marks if m["name"] == "era"][0]
+    check((era["row"], era["col"]) == (0, 1), "mode marks: the Era shield goes in the link-dead mark's cell")
     import random as _random
     rolls = [hc.roll_randomized(_random.Random(n)) for n in range(200)]
     check(all(1 <= r["race"] <= 8 and 0 <= r["face"] <= 15 and 0 <= r["size"] <= 2 and r["zone"] in hc.START_ZONES[r["nation"]] for r in rolls)

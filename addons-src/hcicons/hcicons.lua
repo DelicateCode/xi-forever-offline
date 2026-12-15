@@ -1,11 +1,10 @@
 --[[
 hcicons 1.8  (XI: Forever Offline, 2026-11-23; 1.6 2026-11-24: the game's own copy of "!hcicons" is hidden too;
-1.8 2026-12-15: Era characters get their shield too, the hourglass, which the add-on draws beside the name itself)
+1.8 2026-12-15: Era characters too: the game draws their hourglass shield in the link-dead mark's place)
 Since 1.5 the game itself draws the mode's shield beside the name (the launcher puts the shields in the game's own
 icon sheet, and the server shows them like the bazaar mark), so this add-on no longer draws over names by default.
 It keeps the party-list column below, and "/hcicons names plate" or "/hcicons names float" brings back its own
-drawing (beside the name or floating over the head). Era (1.8) has no mark of the game's own (every free one is taken),
-so the add-on always draws the Era shield beside an Era character's name, whatever "names" says. The old text:
+drawing (beside the name or floating over the head). The old text:
 Shows the mode's icon beside the name of every Iron, Steel, Silver and Randomized character near you, where the
 game's own bazaar and seeking-party icons sit, always on (the shields in this add-on's icons folder: iron.png,
 steel.png, silver.png, random.png). The one you target gets a frame in its mode's colour; Random's shield slowly
@@ -62,9 +61,8 @@ local MODES = {
     [6] = { text = 'ERA',    fill = { 0.36, 0.20, 0.08, 0.92 }, edge = { 0.98, 0.82, 0.48, 1.0 } },
 };
 local FILES = { [1] = 'iron', [2] = 'steel', [3] = 'silver', [4] = 'random', [6] = 'era' };
-local ERA = 6;
--- (1.8, 2026-12-15) how high the name sits for each race, against a Hume's (S.height): a Tarutaru's Era shield
--- floated far above its name. Measured on a Tarutaru (0.42); the others from the races' heights.
+-- (1.8, 2026-12-15) how high the name sits for each race, against a Hume's (S.height): a Tarutaru's shield floated
+-- far above its name. Measured on a Tarutaru (0.42); the others from the races' heights.
 -- 1 Hume m, 2 Hume f, 3 Elvaan m, 4 Elvaan f, 5 Tarutaru m, 6 Tarutaru f, 7 Mithra, 8 Galka
 local RACE_HEIGHT = { [1] = 1.0, [2] = 0.94, [3] = 1.12, [4] = 1.06, [5] = 0.42, [6] = 0.42, [7] = 0.9, [8] = 1.15 };                                       -- the server's [HC]Mode for Era (5 is not a mode of its own)
 local ICON_SIZE = 34;
@@ -174,24 +172,6 @@ end
 local function pick(a, b)                           -- (hr, value) or (value) from a d3d8 call
     if type(a) == 'number' and b ~= nil then return b; end
     return a;
-end
-
--- (1.8, 2026-12-15) where the game draws a character: its model's own place (the actor's +0x34: x, height, y),
--- taken while it agrees with the entity's place. The entity's place lags behind the model while it walks, so the
--- Era shield drifted away from a walking name. (The same read as xihq's target mark.)
-local MODEL_POS = 0x34;
-local function drawn_place(ent, index, x, y, z)
-    local ok, mx, mz, my = pcall(function()
-        local actor = ent:GetActorPointer(index);
-        if actor == nil or actor == 0 then return nil; end
-        local rf = ashita.memory.read_float;
-        return rf(actor + MODEL_POS), rf(actor + MODEL_POS + 4), rf(actor + MODEL_POS + 8);
-    end);
-    if ok and type(mx) == 'number' and type(my) == 'number' and type(mz) == 'number' and mx == mx and my == my and mz == mz
-        and math.abs(mx - x) < 1.5 and math.abs(my - y) < 1.5 and math.abs(mz - z) < 4 then
-        return mx, my, mz;
-    end
-    return x, y, z;
 end
 
 local function project(x, y, z)
@@ -407,10 +387,6 @@ ashita.events.register('d3d_present', 'hcicons_present', function()
     end
     if not S.on or imgui == nil or (next(S.known) == nil and not S.party_moving) then return; end
     local drawNames = S.names == 'plate' or S.names == 'float';
-    local eraHere = false;                           -- (1.8) Era's shield is always drawn by the add-on
-    for _, known in pairs(S.known) do
-        if known == ERA then eraHere = true; end
-    end
     local ok, problem = pcall(function()
         local ent = mem():GetEntity();
         local list = imgui.GetForegroundDrawList and imgui.GetForegroundDrawList() or imgui.GetBackgroundDrawList();
@@ -423,16 +399,15 @@ ashita.events.register('d3d_present', 'hcicons_present', function()
         local mx, my = 0, 0;
         if me then mx, my = ent:GetLocalPositionX(me), ent:GetLocalPositionY(me); end
         local target = target_index();
-        for index = 0x400, (drawNames or eraHere) and 0x6FF or 0x3FF do
+        for index = 0x400, drawNames and 0x6FF or 0x3FF do
             local name = ent:GetName(index);
             if name ~= nil and name ~= '' then
                 local mode = S.known[name:lower()];
-                if mode ~= nil and (drawNames or mode == ERA) and ent:GetRenderFlags0(index) ~= 0 then
+                if mode ~= nil and ent:GetRenderFlags0(index) ~= 0 then
                     -- FFXI's world: x, height (negative is up), y
                     local x = ent:GetLocalPositionX(index);
                     local y = ent:GetLocalPositionY(index);
                     local z = ent:GetLocalPositionZ(index);
-                    x, y, z = drawn_place(ent, index, x, y, z);
                     local dist = math.sqrt((x - mx) ^ 2 + (y - my) ^ 2);
                     if dist <= S.range then
                         local size = math.floor(44 - math.min(dist, 30) * 0.7);           -- 44 px close, 23 px at 30 yalms
@@ -442,7 +417,7 @@ ashita.events.register('d3d_present', 'hcicons_present', function()
                         if sx ~= nil then
                             local drawn = false;
                             local done, result;
-                            if S.names ~= 'float' then
+                            if S.names == 'plate' then
                                 done, result = pcall(plate_icon, list, sx, sy, mode, alpha, name, index == target);
                             else
                                 done, result = pcall(icon, list, sx, sy, mode, size, alpha, index == target);
