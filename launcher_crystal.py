@@ -1413,7 +1413,7 @@ class CrystalRulesPage(CrystalPage):
 
     def presets_part(self, width):
         s, pal = self.sheet, self.pal
-        item = s.create_text(0, self.y + 2, text="Iron, Steel, Silver and Randomized characters play by their mode's own rules: "
+        item = s.create_text(0, self.y + 2, text="Iron, Steel, Silver, Randomized and Era characters play by their mode's own rules: "
                              "these settings are for your other characters.", anchor="nw", fill=pal.GOLD, font=self.f[9],
                              width=width, tags="content")
         self.y = s.bbox(item)[3] + 10

@@ -80,7 +80,7 @@ RACES = {1: ("Hume", "Male"), 2: ("Hume", "Female"), 3: ("Elvaan", "Male"), 4: (
          5: ("Tarutaru", "Male"), 6: ("Tarutaru", "Female"), 7: ("Mithra", "Female"), 8: ("Galka", "Male")}
 FACE_FILES = {1: "Hm", 2: "Hf", 3: "Em", 4: "Ef", 5: "Tm", 6: "Tf", 7: "M", 8: "G"}
 NATIONS = {0: "San d'Oria", 1: "Bastok", 2: "Windurst"}
-MODES = {1: "Iron", 2: "Steel", 3: "Silver", 4: "Randomized"}
+MODES = {1: "Iron", 2: "Steel", 3: "Silver", 4: "Randomized", 6: "Era rules (self-reported)"}   # (2026-12-15) 6 = Era: no icon yet
 MODE_ICONS = {1: "hc_iron.png", 2: "hc_steel.png", 3: "hc_silver.png", 4: "hc_random.png"}
 SLOTS = ["Main", "Sub", "Range", "Ammo", "Head", "Neck", "Ear", "Ear", "Body", "Hands", "Ring", "Ring", "Back", "Waist",
          "Legs", "Feet"]
@@ -305,8 +305,9 @@ def clean_card(raw):
             card["crafts"][k] = {"skill": round(max(0.0, min(110.0, float(v.get("skill", 0) if isinstance(v, dict) else 0))), 1),
                                  "rank": num(v.get("rank") if isinstance(v, dict) else 0, 0, 10)}
     hc = raw.get("hardcore")
-    if isinstance(hc, dict) and num(hc.get("mode"), 0, 4):
-        card["hardcore"] = {"mode": num(hc.get("mode"), 1, 4), "dead": bool(hc.get("dead")),
+    # (2026-12-15) Era is mode 6 (5 is not a mode): before, 6 was clamped to 4 and an Era character showed as Randomized
+    if isinstance(hc, dict) and num(hc.get("mode"), 0, 6) in MODES:
+        card["hardcore"] = {"mode": num(hc.get("mode"), 0, 6), "dead": bool(hc.get("dead")),
                             "deaths": num(hc.get("deaths"), 0, 9999), "resets": num(hc.get("resets"), 0, 9999),
                             "start": num(hc.get("start"), 0, 4 * 10 ** 9)}
     for m in (raw.get("squad") or [])[:18]:   # (2026-12-11) 18 squad slots since v0.4.22
@@ -729,8 +730,8 @@ class Armory:
             # (2026-12-09, app 2.0) auction house buys and sells, taken in by the launcher with the game's rules
             market = clean_market_orders(body.get("market"))
             if market:
-                if (rec["card"].get("hardcore") or {}).get("mode") in (1, 2, 3):
-                    return {"error": "A hardcore character has no auction house."}
+                if (rec["card"].get("hardcore") or {}).get("mode") in (1, 2, 3, 6):
+                    return {"error": "A hardcore or Era character has no auction house."}
                 report["market"] = market
             q.append(report)
             self.save()
@@ -882,11 +883,11 @@ def character_page(rec):
     c = rec["card"]
     race, sex = RACES.get(c["race"], ("Hume", "Male"))
     hc = c.get("hardcore")
-    mode_img = f'<img class="mode" src="/armory/static/{MODE_ICONS[hc["mode"]]}" alt="{MODES[hc["mode"]]}">' if hc else ""
+    mode_img = f'<img class="mode" src="/armory/static/{MODE_ICONS[hc["mode"]]}" alt="{MODES[hc["mode"]]}">' if hc and hc["mode"] in MODE_ICONS else ""
     chips = [f'<span class="chip">{esc(race)} {esc(sex)}</span>', f'<span class="chip">{esc(NATIONS.get(c["nation"], ""))}'
              + (f' &middot; Rank {c["rank"]}' if c.get("rank") else "") + '</span>']
     if hc:
-        chips.append(f'<span class="chip hc">{MODES[hc["mode"]]}{" hardcore" if hc["mode"] != 4 else ""}</span>')
+        chips.append(f'<span class="chip hc">{MODES[hc["mode"]]}{" hardcore" if hc["mode"] in (1, 2, 3) else ""}</span>')
         if hc.get("dead"):
             chips.append('<span class="chip dead">Fallen</span>')
         if hc.get("deaths") and hc["mode"] == 2:
@@ -933,7 +934,7 @@ def character_page(rec):
     if mates:
         body += win(c["name"] + "'s Squad", f'<div class="pane"><div class="mates">{mates}</div></div>', "buddy_game.png")
     body += f'<div style="text-align:center;color:#6b5a35;font-size:13px">Last synced {ago(rec["synced"])}</div>'
-    desc = f'{race} {sex} {job_line(c)} of {NATIONS.get(c["nation"], "")}' + (f', {MODES[hc["mode"]]} mode' if hc else "")
+    desc = f'{race} {sex} {job_line(c)} of {NATIONS.get(c["nation"], "")}' + (f', {MODES[hc["mode"]]}' + (" mode" if hc["mode"] != 6 else "") if hc else "")
     return page(f'{c["name"]} - XI: Forever Offline', body, desc, face_url(c["race"], c["face"]))
 
 
@@ -944,7 +945,7 @@ def list_rows(recs):
         race, sex = RACES.get(c["race"], ("Hume", "Male"))
         hc = c.get("hardcore")
         rows += (f'<tr><td><img src="{face_url(c["race"], c["face"])}" alt=""></td><td><a href="/c/{quote(c["name"])}"><b>{esc(c["name"])}</b></a>'
-                 + (f' <img class="m" src="/armory/static/{MODE_ICONS[hc["mode"]]}" alt="{MODES[hc["mode"]]}">' if hc else "")
+                 + (f' <img class="m" src="/armory/static/{MODE_ICONS[hc["mode"]]}" alt="{MODES[hc["mode"]]}">' if hc and hc["mode"] in MODE_ICONS else "")
                  + f'</td><td>{esc(job_line(c))}</td><td>{esc(race)} {esc(sex)}</td><td>{esc(NATIONS.get(c["nation"], ""))}</td>'
                  f'<td>{ago(rec["synced"])}</td></tr>')
     return rows

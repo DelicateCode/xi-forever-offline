@@ -211,7 +211,7 @@ class HardcoreMenu(tk.Toplevel):
     # ----- the list of hardcore characters
     def show_list(self):
         body = self.clear()
-        self.header(body, "HARDCORE", "Iron, Steel and Silver characters. Their rates are locked, they earn everything "
+        self.header(body, "HARDCORE", "Iron, Steel and Silver characters (and Era). Their rates are locked, they earn everything "
                                       "themselves, and the harder the mode, the more a fall costs.")
         top = tk.Frame(body, bg=w.BG)
         top.pack(fill="x")
@@ -333,7 +333,8 @@ class HardcoreMenu(tk.Toplevel):
     def play(self, mode):
         if self.app.running:
             messagebox.showinfo("Hardcore", f"Your world is already running with its usual rules. Your hardcore characters still "
-                                f"keep their own rates. For the full {hc.MODES[mode]} world rules, press STOP, then PLAY HARDCORE.",
+                                f"keep their own rates. For the full {hc.MODES[mode]} world rules, press STOP, then "
+                                f"{'PLAY ERA' if mode == hc.ERA else 'PLAY HARDCORE'}.",
                                 parent=self)
             return
         self.app.hardcore_mode = mode

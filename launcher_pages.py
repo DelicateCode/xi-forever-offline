@@ -398,7 +398,7 @@ class RulesPage(SettingsPage):
 
     def build_top(self):
         # (2026-11-30, Zerikferil; the user: Hardcore stays one fixed rule set) say so where the switches are
-        tk.Label(self.body, text="Iron, Steel, Silver and Randomized characters play by their mode's own rules: "
+        tk.Label(self.body, text="Iron, Steel, Silver, Randomized and Era characters play by their mode's own rules: "
                  "these settings are for your other characters.", bg=BG, fg=GOLD, font=(UI_FONT, 9), anchor="w",
                  justify="left").pack(fill="x", pady=(6, 0))
         row = tk.Frame(self.body, bg=BG)
