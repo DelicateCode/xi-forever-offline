@@ -31,13 +31,20 @@ SETTINGS_FILE = "hardcore.json"
 STATE_FILE = "hardcore_state.json"
 RELAY = "https://chat.xiforever.com"
 
-MODES = {1: "Iron", 2: "Steel", 3: "Silver", 4: "Randomized"}
-KEYS = {1: "iron", 2: "steel", 3: "silver", 4: "random"}
+MODES = {1: "Iron", 2: "Steel", 3: "Silver", 4: "Randomized", 6: "Era"}
+KEYS = {1: "iron", 2: "steel", 3: "silver", 4: "random", 6: "era"}
+# (2026-12-14, Era mode step P1) Era = 6: 5 is taken, it is the rates row of a Randomized permadeath character in
+# hardcore_profiles.lua. An Era character plays by the era's rules (level cap 75, 1x rates, no Trusts, no auction house,
+# bazaars, trades or delivery box, nothing from bot players). At this step the rules are only kept on the player's own
+# PC and nobody checks them, so every label must say so: ERA_LABEL, never "verified".
+ERA = 6
+ERA_LABEL = "Era rules (self-reported)"
 # (2026-12-01, the user: "i have rates ready for permadeath random") a Randomized character made with permadeath plays at
 # its own build (rate-profiles\\random mode permadeath.txt, kept in hardcore_profiles.json as "random_perma"); without
 # it, the Randomized one
 PERMA_KEY = "random_perma"
 HARDCORE = (1, 2, 3)                 # 4 = Randomized is not hardcore (auction house, trades, normal deaths)
+NO_TRADE = HARDCORE + (ERA,)         # no auction house, bazaars, trades or delivery box (Era is not hardcore: normal deaths)
 LOCK_DAYS = 7
 NAME_RE = re.compile(r"^[A-Za-z]{3,15}$")
 JOB_COLUMNS = ("war", "mnk", "whm", "blm", "rdm", "thf", "pld", "drk", "bst", "brd", "rng", "sam", "nin", "drg", "smn",
@@ -66,7 +73,15 @@ OWN_CHOICES = ("bots", "bots_roster", "bots_online", "bots_growth", "bots_pass_l
 CHAR_RULES = ("spell_scrolls",)
 # the user's rules, whatever a profile file says: Steel and Silver never teleport
 FIXED = {2: {"main.HOMEPOINT_TELEPORT": 0, "main.ENABLE_SURVIVAL_GUIDE": 0},
-         3: {"main.HOMEPOINT_TELEPORT": 0, "main.ENABLE_SURVIVAL_GUIDE": 0}}
+         3: {"main.HOMEPOINT_TELEPORT": 0, "main.ENABLE_SURVIVAL_GUIDE": 0},
+         # Era: 1x, level cap 75 and no Trust quests, whatever the profile file says
+         ERA: {"map.EXP_RATE": 1.0, "map.DROP_RATE_MULTIPLIER": 1.0, "map.MOB_GIL_MULTIPLIER": 1.0, "map.ALL_MOBS_GIL_BONUS": 0,
+               "map.SKILLUP_CHANCE_MULTIPLIER": 1.0, "map.BLUE_LEARN_MULTIPLIER": 1.0, "map.CRAFT_CHANCE_MULTIPLIER": 1.0,
+               "map.CRAFT_HQ_CHANCE_MULTIPLIER": 1.0, "map.FISHING_SKILL_MULTIPLIER": 1.0, "main.GIL_RATE": 1.0,
+               "main.TABS_RATE": 1.0, "main.TM_CARD_DROP_RATE": 1.0, "main.TM_CASKET_CARD_RATE": 1.0, "main.TM_GIL_RATE": 1.0,
+               "main.TM_PRICE_RATE": 1.0, "main.DIG_SKILL_RATE": 1.0, "main.ASSAULT_POINT_RATE": 1.0,
+               "main.EXP_RATE": 1.0, "main.ROE_EXP_RATE": 1.0, "map.CAPACITY_RATE": 1.0, "main.NPC_SELL_RATE": 1.0,
+               "main.FAME_RATE": 1.0, "main.SPARKS_RATE": 1.0, "main.MAX_LEVEL": 75, "main.ENABLE_TRUST_QUESTS": 0}}
 
 # (2026-12-11, Hurami) settings added to the launcher after the mode profiles were built, so no profile names them and
 # a PLAY HARDCORE session kept the player's own value. Decided per mode; a key not listed for a mode stays the player's
@@ -81,6 +96,7 @@ SESSION_EXTRAS = {
     3: {"main.SQUAD_FALLEN_RECALL": 0, "main.AF_UPGRADE_MIDNIGHT": 1, "dyna_currency_ah": False},
     4: {"main.AF_UPGRADE_MIDNIGHT": 1},
     "perma": {"main.SQUAD_FALLEN_RECALL": 0, "main.AF_UPGRADE_MIDNIGHT": 1},
+    ERA: {"main.SQUAD_FALLEN_RECALL": 0, "main.AF_UPGRADE_MIDNIGHT": 0, "dyna_currency_ah": False},
 }
 
 RULES = {
@@ -98,10 +114,18 @@ RULES = {
         "Its own auction house (stock rotates, prices swing 20% more); trading, any party",
         "Normal deaths, or permadeath if you choose it when you make the character (it falls like Silver)",
         "Squad spells of level 18 and up come from scrolls (always on, whatever the Rates switch says)"],
+    ERA: [ERA_LABEL + ": kept on your own PC, nobody checks them yet", "Level cap 75 and every rate at 1x, in every world",
+          "No Trusts: your party is bot players and squad mates that come as characters",
+          "No auction house, bazaars, trades or delivery box", "Bot players hand you no items or gil", "Normal deaths"],
 }
 
 
 # ---------------------------------------------------------------- profiles and settings
+def label(mode):
+    """The mode's name as it is shown: an Era character's always says its rules are self-reported."""
+    return ERA_LABEL if mode == ERA else MODES.get(mode, "?")
+
+
 def _read_json(path, default):
     try:
         with open(path, encoding="utf-8") as handle:
@@ -170,7 +194,7 @@ def session_rates(kit, rates, mode, perma=False):
         out[key] = value
     for key, value in SESSION_EXTRAS.get("perma" if (mode == 4 and perma) else mode, {}).items():
         out[key] = value
-    if mode in HARDCORE:
+    if mode in NO_TRADE:
         out["ah_sim"] = False                 # nobody here may use the auction house anyway (Randomized may: it keeps it)
     return out
 
@@ -187,7 +211,7 @@ def _lua_value(value):
 
 def profiles_lua(kit):
     lines = ["-- Written by the XI: Forever Offline launcher (HARDCORE) at every PLAY, from hardcore_profiles.json. Do not edit.",
-             "-- The character rates of each hardcore mode (1 = Iron, 2 = Steel, 3 = Silver); custom/late/hardcore.lua reads it.",
+             "-- The character rates of each mode (1 = Iron, 2 = Steel, 3 = Silver, 4 = Randomized, 6 = Era); custom/late/hardcore.lua reads it.",
              "return {"]
     for mode, rates in profiles(kit).items():
         parts = []
@@ -537,6 +561,8 @@ def step_down(conn, charid):
             new = 0
         elif mode == 4:
             raise RuntimeError("A Randomized character stays Randomized.")
+        elif mode == ERA:
+            raise RuntimeError("An Era character stays Era.")
         else:
             raise RuntimeError("That character is not hardcore.")
         conn.commit()

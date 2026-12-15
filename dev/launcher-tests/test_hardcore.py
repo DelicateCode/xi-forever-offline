@@ -43,6 +43,31 @@ try:
         check(hc.session_rates(tmp, {"spell_scrolls": False}, mode)["spell_scrolls"] is False and p[mode].get("spell_scrolls") is True,
               f"mode {mode}: the world keeps your own Spells from scrolls (off); the profile's (on) goes to the character")
 
+    # (2026-12-14, Era mode step P1) Era, mode 6: 1x, level cap 75, no Trust quests, no auction house; the label says
+    # the rules are self-reported, never "verified"
+    check(hc.ERA == 6 and hc.MODES[6] == "Era" and hc.KEYS[6] == "era" and 5 not in hc.MODES,
+          "Era is mode 6 (5 is the Randomized permadeath rates row)")
+    check(hc.label(6) == "Era rules (self-reported)" and hc.label(1) == "Iron"
+          and not any("verified" in t.lower() for t in [hc.ERA_LABEL] + hc.RULES[6]) and hc.ERA_LABEL in hc.RULES[6][0],
+          "Era's label reads 'Era rules (self-reported)' and nothing says verified")
+    check(6 not in hc.HARDCORE and 6 in hc.NO_TRADE and 4 not in hc.NO_TRADE, "Era is not hardcore, but has no auction house or trades")
+    check(all(p[6][k] == 1.0 for k in hc.CHAR_KEYS if k.startswith("map.") and k != "map.ALL_MOBS_GIL_BONUS")
+          and p[6]["map.ALL_MOBS_GIL_BONUS"] == 0 and p[6]["main.GIL_RATE"] == 1.0 and p[6]["main.MAX_LEVEL"] == 75
+          and p[6]["main.ENABLE_TRUST_QUESTS"] == 0, "Era profile: every rate 1x, level cap 75, no Trust quests")
+    era = hc.session_rates(tmp, dict(mine, **{"main.MAX_LEVEL": 99, "main.ENABLE_TRUST_QUESTS": 1, "map.DROP_RATE_MULTIPLIER": 4.0}), 6)
+    check(era["map.EXP_RATE"] == 1.0 and era["map.DROP_RATE_MULTIPLIER"] == 1.0 and era["main.MAX_LEVEL"] == 75
+          and era["main.ENABLE_TRUST_QUESTS"] == 0 and era["ah_sim"] is False and era["bots_online"] == 42 and era["own_thing"] == 7,
+          "PLAY ERA: 1x, cap 75, no Trust quests, auction house simulator off; your bot choices and other rules kept")
+    ek2 = os.path.join(tmp, "erakit")
+    os.makedirs(ek2)
+    with open(os.path.join(ek2, "hardcore_profiles.json"), "w") as f:
+        json.dump({"era": {"rates": {"map.EXP_RATE": 9.0, "main.MAX_LEVEL": 99}}}, f)
+    check(hc.profiles(ek2)[6]["map.EXP_RATE"] == 1.0 and hc.profiles(ek2)[6]["main.MAX_LEVEL"] == 75
+          and "['map.EXP_RATE'] = 1," in hc.profiles_lua(ek2).split("[6]")[1],
+          "Era: a changed profile file can't raise the rates or the cap")
+    check("session = 6" in hc.world_lua(tmp, session=6) and "session = 0" in hc.world_lua(tmp, session=5),
+          "world lua: an Era session is told to the server; 5 is no mode")
+
     hc.add_pending(tmp, server, "Steely", 2)
     hc.add_pending(tmp, server, "steely", 3)
     check(len(hc.settings(tmp)["pending"]) == 1 and hc.settings(tmp)["pending"][0]["mode"] == 3, "pending: one per name, last wins")
@@ -52,6 +77,11 @@ try:
     text = open(os.path.join(folder, "hardcore_profiles.lua")).read()
     check("['map.EXP_RATE'] = 2.5" in text and "['main.HOMEPOINT_TELEPORT'] = 0" in text and "bots" not in text, "profiles lua: character keys only")
     check(text.count("['spell_scrolls'] = true") == 5, "profiles lua: every mode (and Randomized permadeath, row 5) carries its Spells from scrolls rule")
+    check("[6] = { ['map.EXP_RATE'] = 1, ['map.DROP_RATE_MULTIPLIER'] = 1," in text and "MAX_LEVEL" not in text,
+          "profiles lua: Era's row is [6], 1x, character keys only (the cap is the server's own rule)")
+    hc.add_pending(tmp, server, "Eraline", 6, perma=True, rsquad=True)
+    check("name = 'Eraline', mode = 6 }" in hc.pending_lua(tmp), "pending: an Era character waits for its first log in as mode 6")
+    hc.forget_pending(tmp, ["Eraline"])
     wtext = open(os.path.join(folder, "hardcore_world.lua")).read()
     check("hub = true" in wtext and "Hurami\\'s World" in wtext, "world lua")
 
@@ -198,8 +228,18 @@ try:
                    (62, "[HC]Mode", 4), (62, "[HC]Dead", old),
                    (63, "[HC]Mode", 4), (63, "[HC]Perma", 1), (63, "[HC]Dead", old + 7 * 86400)])
     db.commit()
+    db.executemany("INSERT INTO chars VALUES(?, ?, ?)", [(64, 1000, "Eraold")])
+    db.executemany("INSERT INTO char_vars VALUES(?, ?, ?)", [(64, "[HC]Mode", 6), (64, "[HC]Dead", old)])
+    db.commit()
     gone = hc.expire_fallen(db)
     check(sorted(gone) == ["Perma", "Silv"], "fallen: Silver and permadeath Randomized go after 7 days, not a normal Randomized or a recent fall")
+    check("Eraold" not in gone, "fallen: an Era character has normal deaths and is never deleted")
+    try:
+        hc.step_down(db, 64)
+        stayed = False
+    except RuntimeError as e:
+        stayed = "stays Era" in str(e)
+    check(stayed, "an Era character can't step down")
     # (2026-12-05) NaturalGhast's character editor: a hardcore character it changed becomes a regular character
     ek = os.path.join(tmp, "editkit")
     os.makedirs(os.path.join(ek, "backups"))

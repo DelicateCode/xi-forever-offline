@@ -278,9 +278,12 @@ def face_path(c):
 
 # ------------------------------------------------------------------ the looks: every launcher theme, every kind of character
 # kind: "regular", "iron", "steel", "silver", "random" (the Hardcore modes, [HC]Mode 1-4) or "dualbox" (the second window)
-KINDS = ("regular", "iron", "steel", "silver", "random", "dualbox")
-HC_KEYS = {1: "iron", 2: "steel", 3: "silver", 4: "random"}
-KIND_LABEL = {"regular": "", "iron": "IRON", "steel": "STEEL", "silver": "SILVER", "random": "RANDOMIZED", "dualbox": "2ND WINDOW"}
+# (2026-12-14, Era mode step P1) "era" = [HC]Mode 6. Its ribbon always says the rules are self-reported; it has no shield
+# and no border of its own yet (a regular card's colours, set under METALS).
+KINDS = ("regular", "iron", "steel", "silver", "random", "era", "dualbox")
+HC_KEYS = {1: "iron", 2: "steel", 3: "silver", 4: "random", 6: "era"}
+KIND_LABEL = {"regular": "", "iron": "IRON", "steel": "STEEL", "silver": "SILVER", "random": "RANDOMIZED", "dualbox": "2ND WINDOW",
+              "era": "ERA RULES (SELF-REPORTED)"}
 # each look's border colours per kind: (light, dark, accent for the name and the sparks)
 METALS = {
     "playoffline": {
@@ -316,6 +319,8 @@ METALS = {
               "steel": ((176, 210, 240), (52, 96, 150), (120, 170, 220)), "silver": ((252, 248, 236), (78, 48, 30), (236, 176, 52)),
               "random": ((220, 236, 200), (70, 120, 60), (170, 210, 140)), "dualbox": ((168, 216, 240), (58, 132, 204), (255, 204, 60))},
 }
+for _look in METALS.values():
+    _look.setdefault("era", _look["regular"])
 # each look's colours round the picture: card top, card bottom, the panel under the name, the small text
 LOOK_PANELS = {
     "playoffline": ((75, 113, 145), (31, 56, 78), (28, 51, 72, 242), (212, 232, 246)),

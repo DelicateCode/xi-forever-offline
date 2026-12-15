@@ -167,7 +167,7 @@ def _restart_with(app, slot=None, name=None, mode=0, then=None, waited=0, perma=
         return
     app.autologin_slot = slot
     app.autologin_name = name
-    app.hardcore_mode = mode if mode in (1, 2, 3, 4) else 0
+    app.hardcore_mode = mode if mode in (1, 2, 3, 4, 6) else 0
     app.hardcore_perma = bool(perma) and mode == 4      # (2026-12-01) its own rates (launcher_hardcore.session_rates)
     app.start()
     if then:
@@ -278,7 +278,9 @@ def _second_after_main(app, slot, name, waited=0):
 # the steps of CREATE A CHARACTER: (title, lines, kind, mark) for each choice
 KIND_CHOICES = [("normal", "Normal", ["Your own rules,", "any job, any time"], "regular", "plus"),
                 ("hardcore", "Hardcore", ["Iron, Steel or Silver:", "locked rates, earn", "everything yourself"], "steel", None),
-                ("random", "Randomized", ["Fate rolls looks", "and jobs; you pick", "only the name"], "random", None)]
+                ("random", "Randomized", ["Fate rolls looks", "and jobs; you pick", "only the name"], "random", None),
+                # (2026-12-14, Era mode step P1) the rules are kept on your own PC only: the card says so
+                ("era", "Era", ["Cap 75, 1x, no Trusts", "or trades. Era rules", "(self-reported)"], "era", None)]
 MODE_CHOICES = [(1, "Iron", ["No auction house", "or trades.", "Deaths are normal"], "iron", None),
                 (2, "Steel", ["Knocked out: the job", "goes back to", "level 1"], "steel", None),
                 (3, "Silver", ["PERMADEATH", "Knocked out:", "gone for good"], "silver", None)]
@@ -462,7 +464,7 @@ class CardScreen(tk.Toplevel):
         self.app.autologin_slot = int(c["slot"])
         self.app.autologin_name = c.get("name")
         mode = int(c.get("hc") or 0)
-        self.app.hardcore_mode = mode if mode in (1, 2, 3, 4) else 0      # its mode's rules, as PLAY HARDCORE did
+        self.app.hardcore_mode = mode if mode in (1, 2, 3, 4, 6) else 0      # its mode's rules, as PLAY HARDCORE did
         self.app.hardcore_perma = bool(c.get("perma")) and mode == 4     # (2026-12-01) permadeath Randomized: its own rates
         second = self.second_pick
         if second is not None and self.mode_clash(second, self.app.hardcore_mode):
@@ -476,11 +478,11 @@ class CardScreen(tk.Toplevel):
     # a card takes only that card's mode (hardcore.lua), the second window's character too: refuse the mismatch here
     def mode_clash(self, c, session_mode):
         mode = int(c.get("hc") or 0)
-        mode = mode if mode in (1, 2, 3, 4) else 0
+        mode = mode if mode in (1, 2, 3, 4, 6) else 0
         if mode == int(session_mode or 0):
             return False
         names = {0: "a regular character", 1: "an Iron character", 2: "a Steel character", 3: "a Silver character",
-                 4: "a Randomized character"}
+                 4: "a Randomized character", 6: "an Era character"}
         messagebox.showinfo(c.get("name") or "Second window",
                             "%s is %s, and this session is for %s. Hardcore and Randomized characters only play in a "
                             "session of their own mode, so both windows need the same kind of character."
@@ -540,6 +542,9 @@ class CardScreen(tk.Toplevel):
             elif v == "random":
                 self.choice["mode"] = 4
                 self.go("perma")
+            elif v == "era":
+                self.choice["mode"] = 6
+                self.go_window()
             else:
                 self.choice["mode"] = 0
                 self.go_window()
@@ -593,7 +598,7 @@ class CardScreen(tk.Toplevel):
         mode = self.choice["mode"]
         self.clear()
         self.back_btn.pack(side="right", padx=8)
-        title = {1: "IRON", 2: "STEEL", 3: "SILVER", 4: "RANDOMIZED"}[mode]
+        title = {1: "IRON", 2: "STEEL", 3: "SILVER", 4: "RANDOMIZED", 6: hc.ERA_LABEL.upper()}[mode]
         if mode == 4 and self.choice.get("perma"):
             title = "RANDOMIZED - PERMADEATH"
         self.heading.configure(text=title)
@@ -907,7 +912,7 @@ class Card:
         self.w, self.h = cc.CARD
         if render is not None:
             self.colours = cc.spark_colours({"dualbox": c["kind"] == "dualbox", "hc": {"iron": 1, "steel": 2, "silver": 3,
-                                                                                       "random": 4}.get(c["kind"], 0)})
+                                                                                       "random": 4, "era": 6}.get(c["kind"], 0)})
         else:
             self.colours = cc.spark_colours(c)                # the sparks match the card's border
         self.canvas = tk.Canvas(parent, width=self.w, height=self.h, bg=DARK, highlightthickness=0, cursor="hand2")
