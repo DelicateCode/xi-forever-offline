@@ -7,28 +7,22 @@
 
 local M = {}
 
--- Crystalboy device item ID required in main inventory.
+-- Crystalboy device item ID (in any of the bags below).
 M.CRYSTAL_BOY = 8100
 
--- Only the main inventory bag counts for playability.
-M.BAGS = { 0 }
+-- (2026-12-15, Hurami) the games are found in any bag: inventory, Mog Safe, Storage, Mog Locker, Mog Satchel, Mog Sack,
+-- Mog Case, Mog Safe 2 and the eight Mog Wardrobes (the app counts them the same way). Not the temporary items bag (3).
+M.BAGS = { 0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 }
 
 -- Cartridge registry.
 -- Each entry maps an FFXI item ID to one or more accepted ROM header titles.
 -- Titles are normalized before comparison, so spacing/case/punctuation do not matter.
 M.list = {
-    [8101] = { name = 'Jueno Recollection I', titles = { 'SEIKEN DENSETSU', 'FINAL FANTASY ADV', 'FF ADVENTURE', 'MYSTIC QUEST', 'JUENO LEG 1JUNO', }, },
-    [8102] = { name = 'Jueno Recollection II', titles = { 'SAGA', 'JUENO LEG 2JUNO', }, },
-    [8103] = { name = 'Jueno Recollection III', titles = { 'SAGA2 DX', 'SAGA2', 'JUENO LEG 3JUNO', }, },
-    [8104] = { name = 'Jueno Recollection IV', titles = { 'SAGA3 DX', 'SAGA3', 'JUENO LEG 4JUNO', }, },
-    -- Horro's Visit (the Dragon Quest X event): handed out and sold by the slimes.
-    [8105] = {name = 'Dragonland I', titles = {'DRAGONLAND 1',},},
-    [8106] = {name = 'Dragonland II', titles = { 'DRAGONLAND 2', }, },
-    [8107] = {name = 'Dragonland III', titles = { 'DRAGONLAND 3', }, },
-    [8108] = {name = 'Dragonland IV', titles = { 'DRAGONLAND 4', }, },
-    [8109] = {name = 'Dragonland V',   titles = { 'DRAGONLAND 5', }, },  
-    -- Forever XI Duel: our own fighting game.
+    -- (2026-12-14, Hurami) the games: Forever XI Duel (Part II), Flappy Moogle (Part III), Forever Folk (Part IV).
+    -- Legend of Jueno (8101-8104) and Dragonland (8105-8109) no longer ship; their items stay, with no game to play.
     [8110] = { name = 'Duel Recollection', titles = { 'FOREVER XI DUEL', }, },
+    [8111] = { name = 'Moogle Recollection', titles = { 'FLAPPY MOOGLE', }, },
+    [8112] = { name = 'Folk Recollection', titles = { 'FOREVERFOLKN GB', }, },
 }
 
 --- True if the item ID is the Crystalboy device.

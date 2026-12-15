@@ -55,7 +55,10 @@ Each comes from its official release page and keeps its own license.
 | Gambatte (libretro core, used by Crystal Boy) | the Gambatte and libretro authors | GPL v2 |
 | dgVoodoo | Dege | see its site |
 | ReShade | crosire and contributors | see its site |
-| [FFXI-DLSS5-Clarity](https://github.com/OpMoonRise2/FFXI-DLSS5-Clarity) (DLSS 5 page download, unchanged; its bundled tools keep their own licenses, and the two NVIDIA DLLs are the player's own) | OpMoonRise2 | MIT (OptiScaler settings: GPL v3) |
+| [FFXI-DLSS5-Clarity](https://github.com/OpMoonRise2/FFXI-DLSS5-Clarity) (DLSS 5 page download, unchanged; its bundled tools keep their own licenses. On Windows the two NVIDIA DLLs are the player's own; on Linux the launcher downloads them, see the next rows) | OpMoonRise2 | MIT (OptiScaler settings: GPL v3) |
+| [DLSS5-Feeder](https://github.com/jlrouzies-fr/DLSS5-Feeder) 1.17.0 (Linux: downloaded as built by [Hurami89/DLSS5-Feeder](https://github.com/Hurami89/DLSS5-Feeder), with its pull request 162 for Wine, a fix to it, and a helper restart that can be asked for from outside) | Jean-Laurent Rouzies | MIT |
+| `nvngx_dlss.dll` (Linux: downloaded from [NVIDIA/DLSS](https://github.com/NVIDIA/DLSS)) and `nvngx_dlssnr.dll` (Linux: downloaded from [RankFTW/rhi-repo](https://github.com/RankFTW/rhi-repo), a third-party host; RTX 20/30/40 cards get its modified build) | NVIDIA | NVIDIA's license; never part of our downloads |
+| `d3dcompiler_47.dll` (Linux, DLSS 5 only: taken from Microsoft's Windows SDK download into the game's Proton prefix) | Microsoft | Microsoft's redistributable terms |
 | [Ollama](https://ollama.com) and the chosen AI model (optional) | Ollama; the model's authors | their own terms |
 
 ## Our own work
@@ -154,6 +157,12 @@ song that plays and who made it.
   Shantotto, Ajido-Marujido, Apururu, the Tarutaru and Mithra, the mages, a Cardian, Mandragora, Dhalmel and Yagudo, and
   the pictures of Kupipi, the Star Onion Brigade, the Starlight Celebration and a Windurst street), © SQUARE ENIX. The
   wood, lacquer, stars and lettering are original; the captions are our own words.
+
+## Starlight Celebration launcher theme
+
+- [Merit’s 2019 Starlight tour](https://kasoukuukan.com/2019/12/22/ff11-seibousai-2019-tree/) on メリ爺のゲーム万歳 supplied the six game screenshots of San d’Oria, Bastok and Windurst. FINAL FANTASY XI © SQUARE ENIX CO., LTD. All Rights Reserved. [Individual images and build notes](art-src/starlight/README.md).
+- The courier, music box and nine menu icons are AI-generated pixel illustrations. `art-src/scripts/star_art.py` uses the project’s bitmap lettering, mode shields and crystal renderer, plus Galmuri11 by Lee Minseo (quiple) under the SIL Open Font License.
+- **A Starlight to Remember** by **J-NULL × NOX** is the Starlight theme song and is also in VanaSync’s Launcher Themes collection.
 
 ## Crystal Boy mini games
 
