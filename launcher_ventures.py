@@ -248,6 +248,23 @@ def _weapon_skill(cur, squad_id, job):
     return int(rows.get(0) or 0)
 
 
+ERA_MODE = 6       # [HC]Mode of an Era character (launcher_hardcore.ERA)
+
+
+def is_era(conn, char):
+    """Is the character with this name an Era character? False when the database can't say."""
+    try:
+        cur = conn.cursor()
+        try:
+            row = A._one(cur, "SELECT v.value FROM chars c JOIN char_vars v ON v.charid = c.charid AND v.varname = ? "
+                              "WHERE c.charname = ?", ("[HC]Mode", char))
+        finally:
+            cur.close()
+        return bool(row) and int(row[0] or 0) == ERA_MODE
+    except Exception:
+        return False
+
+
 def build_roster(conn):
     cur = conn.cursor()
     try:
@@ -266,6 +283,10 @@ def build_roster(conn):
             except Exception:
                 mode = None
             random_squad = bool(mode) and int(mode[0] or 0) == 4
+            # (2026-12-14, Era mode step P1, the user: "Stick to Era") an Era character earns everything itself: its
+            # squad is not sent on ventures (no exp, gil or items without a fight), so it is left off the roster
+            if bool(mode) and int(mode[0] or 0) == ERA_MODE:
+                continue
             # (2026-12-03, Hasuko: "They don't know.") a permadeath character that has fallen (Silver, or Randomized made
             # with permadeath) rests on the memorial: its squad can't be sent on ventures from the app any more
             try:
@@ -1078,6 +1099,16 @@ class Relay:
             except ValueError:
                 return {"error": "The launcher did not understand that."}
             body = {"id": fields[2], "char": char, "slots": slots, "camp": fields[4], "hours": hours}
+            try:
+                conn = self.connect()
+                try:
+                    era = is_era(conn, char)
+                finally:
+                    conn.close()
+            except Exception:
+                era = False
+            if era:
+                return {"error": f"{char} is an Era character: Era squads don't go on ventures (everything is earned in a fight)."}
             self.refresh_rosters(force=True)
             at_hub = self.use_hub()
             busy = self._busy_elsewhere(char, slots, at_hub)
