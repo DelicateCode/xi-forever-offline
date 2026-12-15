@@ -176,6 +176,24 @@ local function pick(a, b)                           -- (hr, value) or (value) fr
     return a;
 end
 
+-- (1.8, 2026-12-15) where the game draws a character: its model's own place (the actor's +0x34: x, height, y),
+-- taken while it agrees with the entity's place. The entity's place lags behind the model while it walks, so the
+-- Era shield drifted away from a walking name. (The same read as xihq's target mark.)
+local MODEL_POS = 0x34;
+local function drawn_place(ent, index, x, y, z)
+    local ok, mx, mz, my = pcall(function()
+        local actor = ent:GetActorPointer(index);
+        if actor == nil or actor == 0 then return nil; end
+        local rf = ashita.memory.read_float;
+        return rf(actor + MODEL_POS), rf(actor + MODEL_POS + 4), rf(actor + MODEL_POS + 8);
+    end);
+    if ok and type(mx) == 'number' and type(my) == 'number' and type(mz) == 'number' and mx == mx and my == my and mz == mz
+        and math.abs(mx - x) < 1.5 and math.abs(my - y) < 1.5 and math.abs(mz - z) < 4 then
+        return mx, my, mz;
+    end
+    return x, y, z;
+end
+
 local function project(x, y, z)
     local dev = get_device();
     if dev == nil then return nil; end
@@ -414,6 +432,7 @@ ashita.events.register('d3d_present', 'hcicons_present', function()
                     local x = ent:GetLocalPositionX(index);
                     local y = ent:GetLocalPositionY(index);
                     local z = ent:GetLocalPositionZ(index);
+                    x, y, z = drawn_place(ent, index, x, y, z);
                     local dist = math.sqrt((x - mx) ^ 2 + (y - my) ^ 2);
                     if dist <= S.range then
                         local size = math.floor(44 - math.min(dist, 30) * 0.7);           -- 44 px close, 23 px at 30 yalms
