@@ -627,7 +627,9 @@ EDITOR_SEEN = "hardcore-editor-seen.json"
 def strip_edited(conn, kit, backup_dir=None, bot_base=21000000):
     """Iron / Steel / Silver characters the editor changed become regular characters (no shield, regular rules), in one
     step, as stepping down to a regular character does (own XITrove items join the account's trove). A fallen Silver
-    stays fallen; Randomized (not a hardcore mode) is left alone. Run with the world stopped. Returns [(name, mode)]."""
+    stays fallen; Randomized (not a hardcore mode) is left alone. An edited Era character becomes a regular one too:
+    "Era rules" is only a claim, and an edited character can't make it (2026-12-15). Run with the world stopped.
+    Returns [(name, mode)]."""
     folder = backup_dir or os.path.join(kit, "backups")
     seen_path = os.path.join(kit, EDITOR_SEEN)
     seen = set(_read_json(seen_path, []) or [])
@@ -643,8 +645,9 @@ def strip_edited(conn, kit, backup_dir=None, bot_base=21000000):
         if _all(cur, "SELECT 1 FROM accounts_sessions LIMIT 1"):
             return []                                   # someone is logged in: the world runs, try at the next PLAY
         rows = _all(cur, "SELECT c.charid, c.charname, v.value FROM chars c JOIN char_vars v ON v.charid = c.charid "
-                         "AND v.varname = '[HC]Mode' WHERE v.value BETWEEN 1 AND 3 AND c.accid > 0 AND c.accid < ?",
-                    (bot_base,))
+                         "AND v.varname = '[HC]Mode' WHERE (v.value BETWEEN 1 AND 3 OR v.value = ?) AND c.accid > 0 "
+                         "AND c.accid < ?",
+                    (ERA, bot_base))
         marked = {int(r[0]) for r in _all(cur, "SELECT charid FROM char_vars WHERE varname = '[HC]Edited' AND value > 0")}
         hardcore = set()
         for charid, name, mode in rows:
