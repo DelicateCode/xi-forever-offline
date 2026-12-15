@@ -17,7 +17,7 @@
      Magic Fruit) and job abilities (Cover, Accomplice, Collaborator, Martyr, Devotion, Shikikoyo, Healing Waltz,
      Healing Ruby) get the "NPC" target, so the game lets you aim them at a squad mate (the game's spell and ability
      tables in ROM\\118\\114.DAT; client-patches\\spell_targets.json).
-  7. Mode titles: the four game-mode titles (Iron, Steel, Silver, Randomized) in empty slots 1078 - 1081 of the game's
+  7. Mode titles: the game-mode titles (Iron, Steel, Silver, Randomized, Era) in empty slots 1078 - 1082 of the game's
      English title list (ROM\\180\\78.DAT), so the title the server puts on those characters has a name.
   8. Mode marks: the four mode shields and XI: Forever's own new-player "?" in the game's icon sheet ("ustats" in
      ROM\\0\\1.DAT and three more copies), the marks the game draws beside a name (client-patches\\mode_marks.json).
@@ -539,7 +539,7 @@ def spell_targets(kit, game, log=print):
 TITLE_FILE = ("ROM", "180", "78.DAT")
 TITLE_ENTRY = 0x100
 MODE_TITLES = {1078: "Forged in Solitude", 1079: "Tempered by Ruin", 1080: "Bearer of a Single Flame",
-               1081: "Altana's Wild Card"}
+               1081: "Altana's Wild Card", 1082: "Keeper of the Bygone Age"}       # (2026-12-15) 1082: Era
 
 
 def _title_text(data, title_id):

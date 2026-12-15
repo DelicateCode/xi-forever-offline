@@ -1,9 +1,11 @@
 --[[
-hcicons 1.6  (XI: Forever Offline, 2026-11-23; 1.6 2026-11-24: the game's own copy of "!hcicons" is hidden too)
+hcicons 1.8  (XI: Forever Offline, 2026-11-23; 1.6 2026-11-24: the game's own copy of "!hcicons" is hidden too;
+1.8 2026-12-15: Era characters get their shield too, the hourglass, which the add-on draws beside the name itself)
 Since 1.5 the game itself draws the mode's shield beside the name (the launcher puts the shields in the game's own
 icon sheet, and the server shows them like the bazaar mark), so this add-on no longer draws over names by default.
 It keeps the party-list column below, and "/hcicons names plate" or "/hcicons names float" brings back its own
-drawing (beside the name or floating over the head). The old text:
+drawing (beside the name or floating over the head). Era (1.8) has no mark of the game's own (every free one is taken),
+so the add-on always draws the Era shield beside an Era character's name, whatever "names" says. The old text:
 Shows the mode's icon beside the name of every Iron, Steel, Silver and Randomized character near you, where the
 game's own bazaar and seeking-party icons sit, always on (the shields in this add-on's icons folder: iron.png,
 steel.png, silver.png, random.png). The one you target gets a frame in its mode's colour; Random's shield slowly
@@ -35,8 +37,8 @@ Nothing is sent anywhere but your own world's server.
 
 addon.name    = 'hcicons';
 addon.author  = 'XI: Forever Offline';
-addon.version = '1.7';
-addon.desc    = 'Icons over the heads of Iron, Steel, Silver and Randomized characters.';
+addon.version = '1.8';
+addon.desc    = 'Icons over the heads of Iron, Steel, Silver, Randomized and Era characters.';
 addon.link    = 'https://xiforever.com';
 
 require('common');
@@ -56,8 +58,10 @@ local MODES = {
     [2] = { text = 'STEEL',  fill = { 0.16, 0.30, 0.52, 0.92 }, edge = { 0.60, 0.76, 0.96, 1.0 } },
     [3] = { text = 'SILVER', fill = { 0.46, 0.06, 0.08, 0.92 }, edge = { 0.94, 0.94, 0.98, 1.0 } },
     [4] = { text = 'RANDOM', fill = { 0.30, 0.16, 0.56, 0.92 }, edge = { 0.86, 0.76, 1.00, 1.0 } },
+    [6] = { text = 'ERA',    fill = { 0.36, 0.20, 0.08, 0.92 }, edge = { 0.98, 0.82, 0.48, 1.0 } },
 };
-local FILES = { [1] = 'iron', [2] = 'steel', [3] = 'silver', [4] = 'random' };
+local FILES = { [1] = 'iron', [2] = 'steel', [3] = 'silver', [4] = 'random', [6] = 'era' };
+local ERA = 6;                                       -- the server's [HC]Mode for Era (5 is not a mode of its own)
 local ICON_SIZE = 34;
 
 local S = { on = true, known = {}, ask_at = 0, height = 2.4, warned = false, range = 45,
@@ -121,7 +125,7 @@ local function read_line(text)
     end
     for name, mode in body:gmatch('([A-Za-z]+)=(%d)') do
         mode = tonumber(mode);
-        S.known[name:lower()] = (mode and mode >= 1 and mode <= 4) and mode or nil;
+        S.known[name:lower()] = mode and MODES[mode] ~= nil and mode or nil;
     end
     return true;
 end
@@ -230,7 +234,8 @@ local function random_tint()
 end
 
 -- the icon: a soft glow in the mode's colour, a shadow, the shield, a slow float. Closer = bigger; far away it fades.
-local GLOW = { [1] = { 0.80, 0.82, 0.88 }, [2] = { 0.45, 0.70, 1.00 }, [3] = { 1.00, 0.30, 0.32 }, [4] = { 0.85, 0.60, 1.00 } };
+local GLOW = { [1] = { 0.80, 0.82, 0.88 }, [2] = { 0.45, 0.70, 1.00 }, [3] = { 1.00, 0.30, 0.32 }, [4] = { 0.85, 0.60, 1.00 },
+               [6] = { 0.98, 0.80, 0.42 } };
 
 local function icon(list, x, y, mode, size, alpha, targeted)
     local tex = texture(mode);
@@ -379,6 +384,10 @@ ashita.events.register('d3d_present', 'hcicons_present', function()
     end
     if not S.on or imgui == nil or (next(S.known) == nil and not S.party_moving) then return; end
     local drawNames = S.names == 'plate' or S.names == 'float';
+    local eraHere = false;                           -- (1.8) Era's shield is always drawn by the add-on
+    for _, known in pairs(S.known) do
+        if known == ERA then eraHere = true; end
+    end
     local ok, problem = pcall(function()
         local ent = mem():GetEntity();
         local list = imgui.GetForegroundDrawList and imgui.GetForegroundDrawList() or imgui.GetBackgroundDrawList();
@@ -391,11 +400,11 @@ ashita.events.register('d3d_present', 'hcicons_present', function()
         local mx, my = 0, 0;
         if me then mx, my = ent:GetLocalPositionX(me), ent:GetLocalPositionY(me); end
         local target = target_index();
-        for index = 0x400, drawNames and 0x6FF or 0x3FF do
+        for index = 0x400, (drawNames or eraHere) and 0x6FF or 0x3FF do
             local name = ent:GetName(index);
             if name ~= nil and name ~= '' then
                 local mode = S.known[name:lower()];
-                if mode ~= nil and ent:GetRenderFlags0(index) ~= 0 then
+                if mode ~= nil and (drawNames or mode == ERA) and ent:GetRenderFlags0(index) ~= 0 then
                     -- FFXI's world: x, height (negative is up), y
                     local x = ent:GetLocalPositionX(index);
                     local y = ent:GetLocalPositionY(index);
@@ -408,7 +417,7 @@ ashita.events.register('d3d_present', 'hcicons_present', function()
                         if sx ~= nil then
                             local drawn = false;
                             local done, result;
-                            if S.names == 'plate' then
+                            if S.names ~= 'float' then
                                 done, result = pcall(plate_icon, list, sx, sy, mode, alpha, name, index == target);
                             else
                                 done, result = pcall(icon, list, sx, sy, mode, size, alpha, index == target);

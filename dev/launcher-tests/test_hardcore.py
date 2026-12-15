@@ -166,7 +166,19 @@ try:
     data = open(os.path.join(game, "ROM", "180", "78.DAT"), "rb").read()
     check(first and lc._title_text(data, 1081) == "Altana's Wild Card" and lc._title_text(data, 1077) == "Eternal Master",
           "mode titles written into slots 1078 - 1081, the rest untouched")
+    check(lc._title_text(data, 1082) == "Keeper of the Bygone Age" and lc._title_text(data, 1083) == "",
+          "the Era title in slot 1082 (2026-12-15)")
     check(lc.mode_titles(tmp, game) is None, "mode titles: nothing to do the second time")
+    # a game whose list got the four older titles before Era came: only Era's is added
+    at = 0x40 + 1082 * lc.TITLE_ENTRY
+    old = bytearray(data)
+    old[at:at + lc.TITLE_ENTRY] = lc._title_entry("")
+    with open(os.path.join(game, "ROM", "180", "78.DAT"), "wb") as handle:
+        handle.write(bytes(old))
+    added = lc.mode_titles(tmp, game)
+    data = open(os.path.join(game, "ROM", "180", "78.DAT"), "rb").read()
+    check(added and "Keeper of the Bygone Age" in added and "Forged" not in added and lc._title_text(data, 1082) == "Keeper of the Bygone Age",
+          "an older title list gets only the Era title")
     # the mode marks go into an icon sheet laid out like the game's ("ustats" in ROM/0/1.DAT)
     import shutil as _sh
     os.makedirs(os.path.join(game, "ROM", "0"))
