@@ -65,6 +65,21 @@ try:
     check(hc.profiles(ek2)[6]["map.EXP_RATE"] == 1.0 and hc.profiles(ek2)[6]["main.MAX_LEVEL"] == 75
           and "['map.EXP_RATE'] = 1," in hc.profiles_lua(ek2).split("[6]")[1],
           "Era: a changed profile file can't raise the rates or the cap")
+    # (2026-12-15) the Era world: the 75 era, locked, whatever your own rules say
+    comfy = dict(mine, **{"main.MOUNTS": 1, "main.HOMEPOINT_TELEPORT": 1, "full_bags": True, "modern_stacks": True,
+                          "map.BASE_SPEED": 50, "main.ENABLE_WOTG": 1, "main.JEUNO_OP_WARP": 1, "bots_pass_loot": True,
+                          "spell_scrolls": False})
+    era = hc.session_rates(tmp, comfy, 6)
+    check(era["main.MOUNTS"] == 0 and era["main.HOMEPOINT_TELEPORT"] == 0 and era["main.ENABLE_SURVIVAL_GUIDE"] == 0
+          and era["full_bags"] is False and era["modern_stacks"] is False and era["map.BASE_SPEED"] == 40
+          and era["main.ENABLE_WOTG"] == 0 and era["main.JEUNO_OP_WARP"] == 0 and era["era_exp"] is True,
+          "PLAY ERA: no mounts, warps, full bags or modern stacks; era speed, era content, era exp tables")
+    check(era["bots_pass_loot"] is False and era["bots_online"] == 42 and era["spell_scrolls"] is False,
+          "PLAY ERA: bots lot on drops like players; your other bot choices and your own Spells from scrolls stay")
+    with open(os.path.join(ek2, "hardcore_profiles.json"), "w") as f:
+        json.dump({"era": {"rates": {"main.MOUNTS": 1, "full_bags": True}}}, f)
+    check(hc.profiles(ek2)[6]["main.MOUNTS"] == 0 and hc.profiles(ek2)[6]["full_bags"] is False,
+          "Era: a changed profile file can't bring mounts or full bags back")
     check("session = 6" in hc.world_lua(tmp, session=6) and "session = 0" in hc.world_lua(tmp, session=5),
           "world lua: an Era session is told to the server; 5 is no mode")
 
@@ -76,7 +91,7 @@ try:
     folder = os.path.join(server, "modules", "custom", "lua")
     text = open(os.path.join(folder, "hardcore_profiles.lua")).read()
     check("['map.EXP_RATE'] = 2.5" in text and "['main.HOMEPOINT_TELEPORT'] = 0" in text and "bots" not in text, "profiles lua: character keys only")
-    check(text.count("['spell_scrolls'] = true") == 5, "profiles lua: every mode (and Randomized permadeath, row 5) carries its Spells from scrolls rule")
+    check(text.count("['spell_scrolls'] = true") == 6, "profiles lua: every mode (Randomized permadeath row 5, Era row 6) carries its Spells from scrolls rule")
     check("[6] = { ['map.EXP_RATE'] = 1, ['map.DROP_RATE_MULTIPLIER'] = 1," in text and "MAX_LEVEL" not in text,
           "profiles lua: Era's row is [6], 1x, character keys only (the cap is the server's own rule)")
     hc.add_pending(tmp, server, "Eraline", 6, perma=True, rsquad=True)
