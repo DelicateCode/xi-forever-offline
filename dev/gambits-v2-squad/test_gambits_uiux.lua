@@ -91,6 +91,42 @@ local sent, clock, prefs = {}, 100, {}
 local api = { now = function() return clock end, queue_command = function(l) sent[#sent + 1] = l end, addon_data = DATA,
               get_pref = function(k) return prefs[k] end, set_pref = function(k, v) prefs[k] = v end }
 M.init(api)
+-- (2026-12-15, code review of r175) "Enemy is family": a comment once ended its line early and hid ten families
+do
+    local have, dup = {}, {}
+    for _, f in ipairs(M.FAMILY_ORDER or {}) do
+        if have[f] then dup[#dup + 1] = f end
+        have[f] = true
+    end
+    local miss = {}
+    for _, f in ipairs({ 'AHRIMAN', 'HECTEYES', 'IMP', 'SKELETON', 'GHOST', 'CORSE', 'HOUND', 'DOOMED', 'QUTRUB', 'SHADOW', 'BAT',
+        'FLOCK_BAT', 'BIRD', 'COCKATRICE', 'HIPPOGRYPH' }) do
+        if not have[f] then miss[#miss + 1] = f end
+    end
+    check(#miss == 0 and #dup == 0, 'enemy families: none missing, none twice: missing ' .. table.concat(miss, ' ') .. '; twice ' .. table.concat(dup, ' '))
+end
+
+-- (0.4.58, 2026-12-16, Discord mark devlin) "Ability (the mate's): is ready" (JA_READY): its texts, and offered only when the
+-- server's catalog has it (a late choice: an older server still shows "is on cooldown")
+do
+    check(M.cond_text('JA_READY', 'SNEAK_ATTACK') == 'Sneak Attack is ready', 'JA_READY text - ' .. tostring(M.cond_text('JA_READY', 'SNEAK_ATTACK')))
+    check(M.cond_short('JA_READY', 'SNEAK_ATTACK') == 'Sneak Attack ready', 'JA_READY short - ' .. tostring(M.cond_short('JA_READY', 'SNEAK_ATTACK')))
+    check(M.SUBJECTLESS.JA_READY == true, 'JA_READY takes no subject')
+    local cd = nil
+    for _, subj in ipairs(M.SUBJECTS) do
+        if subj.key == 'COOLDOWN' then
+            cd = subj
+        end
+    end
+    local ready = nil
+    for _, op in ipairs(cd and cd.ops or {}) do
+        if op[2] == 'JA_READY' then
+            ready = op
+        end
+    end
+    check(cd ~= nil and cd.ops[1][2] == 'JA_ON_COOLDOWN' and ready ~= nil and ready.late == true,
+        'COOLDOWN: "is on cooldown" first, "is ready" a late choice')
+end
 local S = M._S
 S.server = { version = 6, maxRules = 32, maxLine = 120, maxChunks = 64 }
 local function parsed(lines)

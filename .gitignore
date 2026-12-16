@@ -6,6 +6,8 @@
 # ---- project files ----
 !/.gitignore
 !/README.md
+!/README-MACOS.md
+!/launcher_macos.py
 !/CREDITS.md
 !/LICENSE
 !/config.example.json
@@ -44,6 +46,7 @@
 # the newer look (2026-11): the pages, their controls, and where each setting goes
 !/launcher_pages.py
 !/launcher_widgets.py
+!/launcher_dialogs.py
 !/launcher_settings.py
 !/launcher_gamepad.py
 !/launcher_theme.py
@@ -57,6 +60,8 @@
 # (2026-12-12) the crystal WORLD, RULES and OPTIONS pages
 !/launcher_crystal.py
 !/launcher_crystal_options.py
+!/launcher_crystal_squad.py
+!/launcher_crystal_system.py
 !/launcher_hd.py
 !/launcher_hd_gui.py
 # Stinkshell, the online chat room (off by default; its relay is dev/stinkshell/stinkshell_relay.py)
@@ -142,6 +147,8 @@
 !/Create Desktop Shortcut.bat
 !/make-shortcut.ps1
 !/build_release.ps1
+# (2026-12-15) the standard library list for both release builds
+!/build_stdlist.py
 # the one-file installer (XI Forever Offline Setup.exe): its script and its build
 !/build_installer.ps1
 !/build_versioninfo.ps1

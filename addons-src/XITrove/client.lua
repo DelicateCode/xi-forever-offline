@@ -1981,6 +1981,14 @@ function C.new(deps)
         end
     end
 
+    -- (2026-12-15, Discord Jaymz: "800 catfish to post to AH and can't stop it unless I log out") the Stop button while a
+    -- run goes: nothing more is sent; the one under way finishes as usual
+    function M.stop_batch()
+        if S.batch ~= nil then
+            batch_stop('Stopped by you.')
+        end
+    end
+
     local step_batch
     step_batch = function()
         local b = S.batch
@@ -2193,7 +2201,9 @@ function C.new(deps)
         local plan = { itemId = sel.itemId, slots = {}, total = 0, skipped = 0 }
         for _, row in ipairs(cat.rows) do
             if row.itemId == sel.itemId then
-                if row.signed or row.extra or row.unknown or row.corrupt then
+                -- (2026-12-15, Discord Jaymz) a row with data of its own may still go up when it is a charged item with every
+                -- charge left (a Mighty Ring at 50/50): only the server can read that, so it decides and refuses the rest
+                if row.signed or row.unknown or row.corrupt then
                     plan.skipped = plan.skipped + 1
                 else
                     plan.slots[#plan.slots + 1] = { row = row.id, count = row.qty }

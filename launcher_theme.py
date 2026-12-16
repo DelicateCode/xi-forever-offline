@@ -365,9 +365,12 @@ def load_font(look):
         try:
             if os.name == "nt":
                 added += 1 if ctypes.windll.gdi32.AddFontResourceExW(path, 0x10, 0) else 0     # FR_PRIVATE: this program only, until it closes
+            elif sys.platform == "darwin":
+                import launcher_macos
+                added += int(launcher_macos.register_font(path))
             else:
-                import ctypes.util
-                library = ctypes.CDLL(ctypes.util.find_library("fontconfig") or "libfontconfig.so.1")
+                from ctypes.util import find_library
+                library = ctypes.CDLL(find_library("fontconfig") or "libfontconfig.so.1")
                 library.FcConfigAppFontAddFile.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
                 added += 1 if library.FcConfigAppFontAddFile(None, os.fsencode(path)) else 0
         except Exception:
@@ -661,6 +664,10 @@ class Player:
                     return False
                 return True
             percent = str(int(max(0.0, min(1.0, volume)) * 100))
+            if sys.platform == "darwin":
+                self.proc = subprocess.Popen(["/usr/bin/afplay", "-v", str(int(percent) / 100), path],
+                                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return True
             for command in (["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", "-volume", percent], ["mpv", "--no-video", "--really-quiet", "--volume=" + percent],
                             ["mpg123", "-q", "-f", str(int(32768 * max(0.0, min(1.0, volume))))],
                             ["cvlc", "--play-and-exit", "--quiet", "--gain=%.2f" % max(0.0, min(1.0, volume))]):

@@ -203,6 +203,31 @@ def clean_market(raw):
             "items": items, "names": names, **_market_details(raw)}
 
 
+def merge_market(have, part):
+    """(2026-12-15) adds a later part of the same auction house snapshot: its item lines (no line twice, MARKET_LINES at
+    most), their sales, details, item sizes and names."""
+    seen = {(r[0], r[1]) for r in have.get("on") or []}
+    on = have.setdefault("on", [])
+    for r in part.get("on") or []:
+        if len(on) >= MARKET_LINES:
+            break
+        if (r[0], r[1]) not in seen:
+            seen.add((r[0], r[1]))
+            on.append(r)
+    sold = {(r[0], r[1]) for r in have.get("sold") or []}
+    have.setdefault("sold", []).extend(r for r in part.get("sold") or [] if (r[0], r[1]) not in sold)
+    have["sold"] = have["sold"][:MARKET_LINES]
+    for key in ("items", "names", "info", "stats"):
+        if part.get(key):
+            box = have.setdefault(key, {})
+            for k, v in part[key].items():
+                if k not in box and len(box) < MARKET_LINES * 2:
+                    box[k] = v
+    if part.get("hist"):
+        have["hist"] = (have.get("hist") or []) + part["hist"]
+        have["hist"] = have["hist"][:MARKET_LINES * 3]
+
+
 def _market_details(raw):
     """(2026-12-11, Dragus: the app's auction house by category) info[id] = [AH category, level, jobs as bits], hist =
     the last sales [item, stack, price, when], stats[id] = one line for gear. A launcher from before sends none: the
@@ -482,15 +507,58 @@ class Armory:
             return any(any(r and r[0] == item_id for b in rec["card"].get("bags") or [] for r in b.get("items") or [])
                        for rec in self.cards.values())
 
+    KNOWN_KEEP_S = 120
+
+    def known_items(self):
+        """Every item id a picture may be fetched for: craft items, worn gear (also squad mates' and tools), what is on a
+        world's auction house and what is in a character's bags. Built at most every KNOWN_KEEP_S seconds."""
+        now = time.time()
+        known = getattr(self, "_known", None)
+        if known is not None and now < known[1]:
+            return known[0]
+        with self.lock:
+            known = getattr(self, "_known", None)
+            if known is not None and now < known[1]:
+                return known[0]
+            ids = set(self.craft_items)
+            for rec in self.cards.values():
+                card = rec["card"]
+                ids.update(e.get("id") for e in card.get("equip", []) or [])
+                ids.update(card.get("tools") or [])
+                for m in card.get("squad", []) or []:
+                    ids.update(e.get("id") for e in m.get("equip", []) or [])
+                for b in card.get("bags") or []:
+                    ids.update(r[0] for r in b.get("items") or [] if r)
+            for m in self.markets.values():
+                for k in (m or {}).get("items") or {}:
+                    try:
+                        ids.add(int(k))
+                    except (TypeError, ValueError):
+                        pass
+            ids.discard(None)
+            self._known = (frozenset(ids), now + self.KNOWN_KEEP_S)
+            return self._known[0]
+
+    # (2026-12-15, Hurami: the Forever gear showed no picture in the app's fishing) our own items' pictures, taken from the
+    # game's patched item records (ROM/286/73.DAT, the Forever Pole's payload): FFXIAH has none for them and sends a blank.
+    OWN_ICONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "item_icons")
+
     def icon(self, item_id):
         """The item's 32x32 PNG, or None."""
+        own = os.path.join(self.OWN_ICONS, "%d.png" % item_id)
+        if os.path.exists(own):
+            with open(own, "rb") as handle:
+                return handle.read()
         folder = os.path.join(self.folder, "icons")
         path = os.path.join(folder, "%d.png" % item_id)
         if os.path.exists(path):
             with open(path, "rb") as handle:
                 return handle.read()
         # (2026-12-09, app 2.0) and items on a world's auction house or in a character's bags, for the app's Market
-        if item_id not in self.craft_items and not self.worn(item_id) and not self.on_market(item_id):
+        # (2026-12-15, the hub stuck: pairing timed out) asked from a set built at most every KNOWN_KEEP_S seconds, not by
+        # going through every card's bags under the lock for each picture: the app's Market asks for hundreds of them, and
+        # with 1,351 cards that held the lock so long that pairing, syncs and the character list all timed out.
+        if item_id not in self.known_items():
             return None
         try:
             req = urllib.request.Request(self.ICON_URL.format(item_id), headers={"User-Agent": "XIForeverOffline-Armory/1"})
@@ -600,6 +668,16 @@ class Armory:
             if mk:
                 self.markets[owner] = mk
                 self._write(self._market_path(owner), mk)
+            # (2026-12-15, Dragus and Leith: "only 10-15 body pieces", "stacks don't show") one request takes 512 KB, so a
+            # well-stocked auction house comes as its first part (above) and then the rest in parts like this one. A part
+            # goes onto the snapshot with the same "at"; an older launcher never sends any.
+            more = body.get("market_more")
+            if isinstance(more, dict):
+                part = clean_market(more)
+                have = self.market(owner)
+                if part and have and part.get("at") == have.get("at"):
+                    merge_market(have, part)
+                    self._write(self._market_path(owner), have)
             for name in (body.get("remove") or [])[:40]:
                 key = str(name).lower()
                 if self.state["names"].get(key) == owner:
@@ -1373,6 +1451,13 @@ def main():
     ap.add_argument("--static", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "static"))
     args = ap.parse_args()
     arm = Armory(args.data)
+    # (2026-12-15) "kill -USR1 <pid>" writes every thread's stack to the journal: what holds the lock when the hub sticks
+    try:
+        import faulthandler
+        import signal
+        faulthandler.register(signal.SIGUSR1, all_threads=True)
+    except (ImportError, AttributeError, ValueError):
+        pass
     server = ThreadingHTTPServer((args.host, args.port), make_handler(arm, args.static))
     server.daemon_threads = True
     print(f"armory on {args.host}:{args.port}, {len(arm.cards)} characters", flush=True)
