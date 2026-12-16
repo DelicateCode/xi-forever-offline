@@ -17,6 +17,7 @@ too) and sends back what it caught with portable fishing; the launcher takes tha
                                (2026-12-03) Craftzilla sends its crafting the same way: {"craft": {"n", "made", "used", "skills", "gil"}}
   GET  /armory/api/fish        (launcher key)  -> {"reports": [...]}     the launcher applies them, then:
   POST /armory/api/fish/done   (launcher key)  {"ids": [...]}
+  /armory/cb, /armory/api/cb, /cb/save, /cb/pc, /cb/pending, /cb/done: the Crystal Boy in the app (crystalboy_hub.py)
   GET  /armory/api/list?q=&page=               public characters (summary)
   GET  /armory/api/c/<Name>?k=                 one public / link-only card (no gil, no bait, no owner data)
   GET  /armory/health
@@ -51,6 +52,16 @@ try:                                        # (2026-12-10) recruits' merits, set
 except Exception as _e:                     # (the rest of the armory keeps working without it)
     recruit_merits_hub = None
     print("recruits' merits off:", _e, flush=True)
+try:                                        # (2026-12-14) the Crystal Boy in the app: saves and play time with the PC
+    import crystalboy_hub
+except Exception as _e:
+    crystalboy_hub = None
+    print("crystal boy cross-save off:", _e, flush=True)
+try:                                        # (2026-12-15) gear changes from the app's Me tab (the game does them)
+    import app_gear_hub
+except Exception as _e:                     # (the rest of the armory keeps working without it)
+    app_gear_hub = None
+    print("app gear changes off:", _e, flush=True)
 try:                                        # (2026-12-12) the app's tackle box, shared between a player's devices
     import tackle_hub
 except Exception as _e:                     # (the rest of the armory keeps working without it)
@@ -190,6 +201,31 @@ def clean_market(raw):
                                                    "AH_TAX_RATE_STACKS", "AH_MAX_FEE", "AH_LIST_LIMIT")
                      if isinstance(fees.get(k), (int, float))},
             "items": items, "names": names, **_market_details(raw)}
+
+
+def merge_market(have, part):
+    """(2026-12-15) adds a later part of the same auction house snapshot: its item lines (no line twice, MARKET_LINES at
+    most), their sales, details, item sizes and names."""
+    seen = {(r[0], r[1]) for r in have.get("on") or []}
+    on = have.setdefault("on", [])
+    for r in part.get("on") or []:
+        if len(on) >= MARKET_LINES:
+            break
+        if (r[0], r[1]) not in seen:
+            seen.add((r[0], r[1]))
+            on.append(r)
+    sold = {(r[0], r[1]) for r in have.get("sold") or []}
+    have.setdefault("sold", []).extend(r for r in part.get("sold") or [] if (r[0], r[1]) not in sold)
+    have["sold"] = have["sold"][:MARKET_LINES]
+    for key in ("items", "names", "info", "stats"):
+        if part.get(key):
+            box = have.setdefault(key, {})
+            for k, v in part[key].items():
+                if k not in box and len(box) < MARKET_LINES * 2:
+                    box[k] = v
+    if part.get("hist"):
+        have["hist"] = (have.get("hist") or []) + part["hist"]
+        have["hist"] = have["hist"][:MARKET_LINES * 3]
 
 
 def _market_details(raw):
@@ -413,6 +449,8 @@ class Armory:
         self.ventures = ventures_hub.Ventures(folder, self.lock) if ventures_hub else None
         self.recruits = recruit_merits_hub.RecruitMerits(folder, self.lock) if recruit_merits_hub else None
         self.tackle = tackle_hub.Tackle(folder, self.lock) if tackle_hub else None
+        self.crystalboy = crystalboy_hub.CrystalBoy(folder, self.lock) if crystalboy_hub else None
+        self.gear = app_gear_hub.AppGear(folder, self.lock) if app_gear_hub else None
         self.tetra = None
         os.makedirs(os.path.join(folder, "cards"), exist_ok=True)
         os.makedirs(os.path.join(folder, "market"), exist_ok=True)
@@ -470,15 +508,58 @@ class Armory:
             return any(any(r and r[0] == item_id for b in rec["card"].get("bags") or [] for r in b.get("items") or [])
                        for rec in self.cards.values())
 
+    KNOWN_KEEP_S = 120
+
+    def known_items(self):
+        """Every item id a picture may be fetched for: craft items, worn gear (also squad mates' and tools), what is on a
+        world's auction house and what is in a character's bags. Built at most every KNOWN_KEEP_S seconds."""
+        now = time.time()
+        known = getattr(self, "_known", None)
+        if known is not None and now < known[1]:
+            return known[0]
+        with self.lock:
+            known = getattr(self, "_known", None)
+            if known is not None and now < known[1]:
+                return known[0]
+            ids = set(self.craft_items)
+            for rec in self.cards.values():
+                card = rec["card"]
+                ids.update(e.get("id") for e in card.get("equip", []) or [])
+                ids.update(card.get("tools") or [])
+                for m in card.get("squad", []) or []:
+                    ids.update(e.get("id") for e in m.get("equip", []) or [])
+                for b in card.get("bags") or []:
+                    ids.update(r[0] for r in b.get("items") or [] if r)
+            for m in self.markets.values():
+                for k in (m or {}).get("items") or {}:
+                    try:
+                        ids.add(int(k))
+                    except (TypeError, ValueError):
+                        pass
+            ids.discard(None)
+            self._known = (frozenset(ids), now + self.KNOWN_KEEP_S)
+            return self._known[0]
+
+    # (2026-12-15, Hurami: the Forever gear showed no picture in the app's fishing) our own items' pictures, taken from the
+    # game's patched item records (ROM/286/73.DAT, the Forever Pole's payload): FFXIAH has none for them and sends a blank.
+    OWN_ICONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "item_icons")
+
     def icon(self, item_id):
         """The item's 32x32 PNG, or None."""
+        own = os.path.join(self.OWN_ICONS, "%d.png" % item_id)
+        if os.path.exists(own):
+            with open(own, "rb") as handle:
+                return handle.read()
         folder = os.path.join(self.folder, "icons")
         path = os.path.join(folder, "%d.png" % item_id)
         if os.path.exists(path):
             with open(path, "rb") as handle:
                 return handle.read()
         # (2026-12-09, app 2.0) and items on a world's auction house or in a character's bags, for the app's Market
-        if item_id not in self.craft_items and not self.worn(item_id) and not self.on_market(item_id):
+        # (2026-12-15, the hub stuck: pairing timed out) asked from a set built at most every KNOWN_KEEP_S seconds, not by
+        # going through every card's bags under the lock for each picture: the app's Market asks for hundreds of them, and
+        # with 1,351 cards that held the lock so long that pairing, syncs and the character list all timed out.
+        if item_id not in self.known_items():
             return None
         try:
             req = urllib.request.Request(self.ICON_URL.format(item_id), headers={"User-Agent": "XIForeverOffline-Armory/1"})
@@ -588,6 +669,16 @@ class Armory:
             if mk:
                 self.markets[owner] = mk
                 self._write(self._market_path(owner), mk)
+            # (2026-12-15, Dragus and Leith: "only 10-15 body pieces", "stacks don't show") one request takes 512 KB, so a
+            # well-stocked auction house comes as its first part (above) and then the rest in parts like this one. A part
+            # goes onto the snapshot with the same "at"; an older launcher never sends any.
+            more = body.get("market_more")
+            if isinstance(more, dict):
+                part = clean_market(more)
+                have = self.market(owner)
+                if part and have and part.get("at") == have.get("at"):
+                    merge_market(have, part)
+                    self._write(self._market_path(owner), have)
             for name in (body.get("remove") or [])[:40]:
                 key = str(name).lower()
                 if self.state["names"].get(key) == owner:
@@ -1016,7 +1107,9 @@ def not_found():
 
 
 # ---------------------------------------------------------------------------------------------------- HTTP
-TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".ttf": "font/ttf", ".css": "text/css"}
+TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".ttf": "font/ttf", ".css": "text/css",
+         ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm": "application/wasm",
+         ".gbc": "application/octet-stream"}
 
 
 def make_handler(arm, static):
@@ -1079,6 +1172,33 @@ def make_handler(arm, static):
                     return self.send(404, b"not found", "text/plain")
                 with open(full, "rb") as handle:
                     return self.send(200, handle.read(), TYPES[os.path.splitext(full)[1]], "public, max-age=86400")
+            # (2026-12-14) the Crystal Boy player the app shows (static/cb: the page, the emulator and the three games)
+            if path == "/armory/cb" or path.startswith("/armory/cb/"):
+                rel = unquote(path[len("/armory/cb/"):]) if path.startswith("/armory/cb/") else "index.html"
+                if not re.fullmatch(r"[A-Za-z0-9_.-]+\.(html|js|wasm|css|png|gbc)", rel):
+                    return self.send(404, b"not found", "text/plain")
+                full = os.path.join(static, "cb", rel)
+                if not os.path.isfile(full):
+                    return self.send(404, b"not found", "text/plain")
+                with open(full, "rb") as handle:
+                    return self.send(200, handle.read(), TYPES[os.path.splitext(full)[1]],
+                                     "no-cache" if rel.endswith((".html", ".js")) else "public, max-age=3600")
+            if path in ("/armory/api/cb", "/armory/api/cb/save", "/armory/api/cb/pending"):
+                if not arm.crystalboy:
+                    return self.reply(503, {"error": "The Crystal Boy is not running on this server yet."})
+                if path == "/armory/api/cb/pending":
+                    owner = self.owner()
+                    return self.reply(200, arm.crystalboy.pending(owner)) if owner else self.reply(403, {"error": "no key"})
+                phone = self.phone()
+                owner = phone and arm.owner_of_phone(phone)
+                if not owner:
+                    return self.reply(403, {"error": "This phone is not paired. Pair it from the launcher's Characters page."})
+                if path == "/armory/api/cb":
+                    return self.reply(200, arm.crystalboy.phone(owner, arm.owner_names(owner)))
+                char = arm.own_character(owner, qs.get("char", [""])[0])
+                if not char:
+                    return self.reply(200, {"error": "not one of your characters"})
+                return self.reply(200, arm.crystalboy.get_save(owner, char, qs.get("title", [""])[0]))
             m = re.fullmatch(r"/armory/i/(\d{1,5})\.png", path)
             if m:
                 data = arm.icon(int(m.group(1)))
@@ -1115,6 +1235,19 @@ def make_handler(arm, static):
                 if not owner:
                     return self.reply(403, {"error": "This phone is not paired. Pair it from the launcher's Characters page."})
                 return self.reply(200, arm.me(owner))
+            if path == "/armory/api/gear":
+                # (2026-12-15) what one character and its squad mates wear and could wear, as the game last wrote it,
+                # and the changes made in the app that wait for the game (app_gear_hub.py)
+                if not arm.gear:
+                    return self.reply(503, {"error": "Gear changes from the app are not running on this server yet."})
+                phone = self.phone()
+                owner = phone and arm.owner_of_phone(phone)
+                if not owner:
+                    return self.reply(403, {"error": "This phone is not paired. Pair it from the launcher's Characters page."})
+                char = arm.own_character(owner, qs.get("char", [""])[0])
+                if not char:
+                    return self.reply(200, {"error": "not one of your characters"})
+                return self.reply(200, arm.gear.phone(owner, char))
             if path == "/armory/api/tackle":
                 # (2026-12-12) the app's tackle box of one character, the same on every paired device (tackle_hub.py)
                 if not arm.tackle:
@@ -1186,6 +1319,27 @@ def make_handler(arm, static):
                 if path == "/armory/api/tm/move":
                     return self.reply(200, arm.tetra.move(phone, body))
                 return self.reply(200, arm.tetra.leave(phone, body))
+            if path.startswith("/armory/api/gear/"):
+                # (2026-12-15) gear changes from the app: the launcher sends what the game wrote and takes the wishes
+                # (its key); the paired phone makes a wish. The game itself carries a wish out (app_gear_hub.py).
+                if not arm.gear:
+                    return self.reply(503, {"error": "Gear changes from the app are not running on this server yet."})
+                what = path[len("/armory/api/gear/"):]
+                if what in ("sheet", "taken"):
+                    owner = self.owner()
+                    if not owner:
+                        return self.reply(403, {"error": "no key"})
+                    return self.reply(200, arm.gear.sheet(owner, body) if what == "sheet" else arm.gear.taken(owner, body))
+                if what == "wish":
+                    phone = self.phone()
+                    owner = phone and arm.owner_of_phone(phone)
+                    if not owner:
+                        return self.reply(403, {"error": "This phone is not paired."})
+                    char = arm.own_character(owner, body.get("char"))
+                    if not char:
+                        return self.reply(200, {"error": "not one of your characters"})
+                    return self.reply(200, arm.gear.wish(owner, char, body))
+                return self.reply(404, {"error": "unknown"})
             if path.startswith("/armory/api/recruits/"):
                 # (2026-12-10) recruits' merits: the launcher sends the sheets and takes the wishes (its key); the
                 # paired phone makes a wish. The game itself carries a wish out (recruit_merits_hub.py).
@@ -1246,6 +1400,24 @@ def make_handler(arm, static):
                 if path == "/armory/api/unpair":
                     return self.reply(200, arm.unpair(owner))
                 return self.reply(200, arm.reports_done(owner, body.get("ids")))
+            if path in ("/armory/api/cb", "/armory/api/cb/pc", "/armory/api/cb/done"):
+                if not arm.crystalboy:
+                    return self.reply(503, {"error": "The Crystal Boy is not running on this server yet."})
+                if path != "/armory/api/cb":
+                    owner = self.owner()
+                    if not owner:
+                        return self.reply(403, {"error": "no key"})
+                    if path == "/armory/api/cb/pc":
+                        return self.reply(200, arm.crystalboy.pc(owner, body, arm.owner_names(owner)))
+                    return self.reply(200, arm.crystalboy.done(owner, body))
+                phone = self.phone()
+                owner = phone and arm.owner_of_phone(phone)
+                if not owner:
+                    return self.reply(403, {"error": "This phone is not paired."})
+                char = arm.own_character(owner, body.get("char"))
+                if not char:
+                    return self.reply(200, {"error": "not one of your characters"})
+                return self.reply(200, arm.crystalboy.phone_save(owner, char, body))
             if path == "/armory/api/tackle":
                 if not arm.tackle:
                     return self.reply(503, {"error": "The shared tackle box is not running on this server yet."})
@@ -1280,6 +1452,13 @@ def main():
     ap.add_argument("--static", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "static"))
     args = ap.parse_args()
     arm = Armory(args.data)
+    # (2026-12-15) "kill -USR1 <pid>" writes every thread's stack to the journal: what holds the lock when the hub sticks
+    try:
+        import faulthandler
+        import signal
+        faulthandler.register(signal.SIGUSR1, all_threads=True)
+    except (ImportError, AttributeError, ValueError):
+        pass
     server = ThreadingHTTPServer((args.host, args.port), make_handler(arm, args.static))
     server.daemon_threads = True
     print(f"armory on {args.host}:{args.port}, {len(arm.cards)} characters", flush=True)

@@ -726,11 +726,20 @@ def sync(cfg, kit=HERE, log=print, names=None, for_phone=False):
             # (2026-12-14, Dragus) trimmed to what the armory takes (512 KB): a bigger request was dropped without a word
             import launcher_market as mk
             sent = mk.fit(market)
-            if len(sent.get("on") or []) < len(market.get("on") or []):
-                log(f"Auction house for your phone: {len(sent['on'])} of {len(market['on'])} lines sent (the most offered ones).")
             got = call(data, "/armory/api/sync", {"cards": [], "market": sent})
             if got.get("error"):
                 log(f"The auction house was not sent to your phone ({got['error']}).")
+            elif len(sent.get("on") or []) < len(market.get("on") or []):
+                # (2026-12-15, Dragus and Leith) the lines that didn't fit go in more parts of the same snapshot
+                more = mk.rest_parts(market, sent)
+                for part in more:
+                    got = call(data, "/armory/api/sync", {"cards": [], "market_more": part})
+                    if got.get("error"):
+                        log(f"The rest of the auction house was not sent to your phone ({got['error']}).")
+                        break
+                else:
+                    if more:
+                        log(f"Auction house for your phone: the other {len(market['on']) - len(sent['on'])} lines sent in {len(more)} more parts.")
         except Exception as e:
             log(f"The auction house was not sent to your phone ({e}).")
     data = load(kit)
@@ -1242,6 +1251,16 @@ def _main(argv):
                 sync(cfg, for_phone=True)
             except (OSError, RuntimeError, urllib.error.URLError, ValueError) as e:
                 print(f"phone cards: not updated ({e})", file=sys.stderr)
+            # (2026-12-14) the Crystal Boy in the app: its saves and play time in, the PC's saves out
+            try:
+                import launcher_crystalboy_sync as cbs
+                conn = connect(cfg)
+                try:
+                    cbs.sync(cfg, conn, home_characters(conn), call, load(), log=print)
+                finally:
+                    conn.close()
+            except Exception as e:
+                print(f"Crystal Boy saves: not synced ({e})", file=sys.stderr)
         elif what == "pair":
             print(pair())
         elif what == "unpair":

@@ -51,3 +51,17 @@ tab of each repo):
 If a workflow fails, its Linux files are missing from that release: Linux players' update check then says the Linux
 files aren't there yet, and Windows players are not affected. Run it again by hand: Actions > the workflow > Run workflow
 (type the tag).
+
+## Experimental Mac builds
+
+Use **Publish update** as usual. The version tag starts **Apple preview** on GitHub Actions.
+The workflow builds the Apple silicon launcher and server from the paired tags. After the startup tests pass
+and the kit release is published, it attaches the two updater packages, a combined player download, its
+checksum and finally `SHA256SUMS-macos.txt`. Players with an older Mac preview can then accept the update.
+Test releases require **Get test builds**. The [Mac download page](https://xiforever.com/#mac) follows
+completed full releases and keeps a working preview available during a build.
+
+If upload fails, rerun the failed job so it can compare and reuse the same artifacts. A different build of
+the same version can produce different checksums. The workflow never overwrites files. Set the repository
+variable `XIFO_MAC_RELEASES=false` before tagging to pause Mac uploads. Manual and branch runs only produce
+Actions artifacts. The iPhone job produces developer materials only. See the [testing guide](README-MACOS.md).

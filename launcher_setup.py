@@ -19,6 +19,7 @@ import zipfile
 # XIFO_TEST_PLATFORM=windows: the stand-in tests check the Windows paths on a Linux machine
 IS_WINDOWS = os.name == "nt" or os.environ.get("XIFO_TEST_PLATFORM") == "windows"
 IS_LINUX = sys.platform.startswith("linux") and not IS_WINDOWS
+IS_MAC = sys.platform == "darwin"
 NO_WINDOW = 0x08000000 if IS_WINDOWS else 0
 MARIADB_SERIES = "11.4"                                # long-term support series
 MARIADB_API = "https://downloads.mariadb.org/rest-api/mariadb/{series}/latest"
@@ -231,7 +232,15 @@ def unpack_package(path, dest):
         unpack_single_folder_tar(path, dest)
 
 
+def _db_base(mariadb_dir):
+    if IS_MAC:
+        from launcher_macos import mariadb_base
+        return mariadb_base(mariadb_dir)
+    return mariadb_dir
+
+
 def mariadb_exe(mariadb_dir, name):
+    mariadb_dir = _db_base(mariadb_dir)
     if IS_WINDOWS:
         return os.path.join(mariadb_dir, "bin", name + ".exe")
     for folder in ("bin", "scripts"):                       # Linux tarball: mariadb-install-db is in scripts/
@@ -256,6 +265,8 @@ def mariadb_env(mariadb_dir):
         launcher_linux.fix_frozen_environment(env)
     except ImportError:
         pass
+    if IS_MAC:
+        return env
     libs = [os.path.join(mariadb_dir, "lib")]
     if env.get("LD_LIBRARY_PATH"):
         libs.append(env["LD_LIBRARY_PATH"])
@@ -405,7 +416,7 @@ def init_mariadb(mariadb_dir, root_password, port, run=subprocess.run, data=None
     else:   # Linux: root starts with no password; set_root_password() gives it one once the server runs
         base = no_space_path(mariadb_dir)          # (the script can't take paths with spaces)
         cmd = mariadb_cmd(base, "mariadb-install-db") + [
-            f"--basedir={base}", f"--datadir={os.path.join(base, os.path.basename(data))}", "--auth-root-authentication-method=normal",
+            f"--basedir={_db_base(base)}", f"--datadir={os.path.join(base, os.path.basename(data))}", "--auth-root-authentication-method=normal",
             "--skip-test-db", "--loose-innodb-buffer-pool-size-max=2G"] + (["--user=root"] if _as_root() else [])   # (passed on to the server: see start_mariadb)
     result = run(cmd, capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW,
                  **({} if IS_WINDOWS else {"env": mariadb_env(mariadb_dir), "cwd": base}))
@@ -481,11 +492,14 @@ def start_mariadb(mariadb_dir, port, popen=subprocess.Popen, wait=30, _retry=Tru
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.settimeout(0.3)
         if s.connect_ex(("127.0.0.1", int(port))) == 0:
+            if IS_MAC:
+                import launcher_macos
+                launcher_macos.verify_database(data or os.path.join(mariadb_dir, "data"), port)
             return None
     if data is not None:
         _retry = False
     data = data or os.path.join(mariadb_dir, "data")
-    linux = [] if IS_WINDOWS else [f"--basedir={mariadb_dir}", f"--socket={socket_path(mariadb_dir, port)}",
+    linux = [] if IS_WINDOWS else [f"--basedir={_db_base(mariadb_dir)}", f"--socket={socket_path(mariadb_dir, port)}",
                                    f"--pid-file={os.path.join(data, 'mariadb.pid')}",
                                    f"--log-error={os.path.join(data, 'mariadb.err')}",
                                    # (2026-11-23, ザックス: "Cannot map innodb_buffer_pool_size_max=8388608m") newer 11.4 builds
@@ -505,6 +519,9 @@ def start_mariadb(mariadb_dir, port, popen=subprocess.Popen, wait=30, _retry=Tru
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             s.settimeout(0.3)
             if s.connect_ex(("127.0.0.1", int(port))) == 0:
+                if IS_MAC:
+                    import launcher_macos
+                    launcher_macos.verify_database(data, port, proc.pid)
                 return proc
         if getattr(proc, "poll", None) and proc.poll() is not None:
             break                                     # it stopped already (its .err says why): no use waiting
@@ -883,6 +900,7 @@ OWN_ADDONS = ("Gambits", "autobox", "followme", "servermenu", "squadpanel", "sti
               "worldmonitor",  # (2026-12-04, the user) kenny-wong's World monitor in game (/wm): copied, not started (off by default)
               "craftzilla", # (2026-12-03) Craftzilla in the game (/craftzilla): Biscuit crafts with what is in your bags: copied, not started (off by default; the Addons page turns it on)
               "discordpresence",  # (2026-12-10, Zadagast) Discord Rich Presence (/drp): copied, and switched on once (ONCE_ADDONS, below)
+              "dlss5",      # (2026-12-14, Zadagast) DLSS 5's look in one window (/dlss5): copied; PLAY starts it while DLSS 5 is on (launcher_dlss5.sync_addon)
               "XITrove")    # (XITrove M3) copied, not started here: PLAY loads it while XITrove is on (see above)
 STOCK_ADDONS = ("distance", "fps", "move", "timestamp", "tparty", "checker", "drawdistance", "allmaps")
 STOCK_PLUGINS = ("minimap",)
@@ -1173,6 +1191,16 @@ def run_setup(kit, choices, tp, log=print, fetch=None, run=subprocess.run, popen
         log("Setup again: your world, characters and settings are kept.")
     ashita, server, mdb = choices["ashita_dir"], choices["server_dir"], choices["mariadb_dir"]
 
+    if IS_MAC:
+        import launcher_macos
+        launcher_macos.preflight(mdb)
+        os.makedirs(mdb, mode=0o700, exist_ok=True)
+        if valid_server(server):
+            launcher_macos.verify_server(server)
+            from launcher_update import installed_version
+            tag = installed_version(kit)
+            if tag and installed_version(server) != tag:
+                raise RuntimeError(f"Please select the Apple silicon server for {tag} to match this launcher.")
     log("1/9 Final Fantasy XI...")
     game = choices.get("game", "existing")      # copy | existing | official (launcher_game.py)
     extra_cfg, drop_cfg = {}, []
@@ -1252,7 +1280,16 @@ def run_setup(kit, choices, tp, log=print, fetch=None, run=subprocess.run, popen
     if not valid_server(server):
         try:
             tp.install(items["server"], kit, ashita, fetch=fetch, log=log, server=server)
+            if IS_MAC:
+                launcher_macos.verify_server(server)
+                from launcher_update import installed_version
+                tag = installed_version(kit)
+                if tag and installed_version(server) != tag:
+                    raise RuntimeError("The downloaded server version does not match the Mac launcher.")
         except Exception as problem:
+            if IS_MAC:
+                raise RuntimeError(f"Mac server download failed ({problem}). For a preview, choose the unpacked "
+                                   "server for this kit version in the Server field.") from problem
             if not IS_WINDOWS and "no file matching" in str(problem):
                 # (Sunie, 2026-11-18) the Linux server is built on GitHub after each release and arrives about 40 minutes
                 # later; until then the release has only the Windows files
@@ -1267,7 +1304,7 @@ def run_setup(kit, choices, tp, log=print, fetch=None, run=subprocess.run, popen
     for iid in ("ashita", "xiloader"):
         if not tp.status(items[iid], kit, ashita)[0]:
             tp.install(items[iid], kit, ashita, fetch=fetch, log=log)
-    if not IS_WINDOWS:
+    if IS_LINUX:
         log("   Proton (runs the game on Linux, about 550 MB)...")
         for iid in ("umu", "proton"):
             if iid in items and not tp.status(items[iid], kit, ashita)[0]:
@@ -1330,7 +1367,7 @@ def run_setup(kit, choices, tp, log=print, fetch=None, run=subprocess.run, popen
             except OSError as again:
                 raise RuntimeError(mariadb_by_hand(folder, again)) from again
         unpack_package(path, mdb)
-    if not IS_WINDOWS:
+    if IS_LINUX:
         still = fill_missing_libs(mdb, os.path.join(kit, *COMPAT_LIBS), log=log)
         if still:
             raise RuntimeError("MariaDB can't run on this Linux: it is missing " + ", ".join(still) + ". Please post "
@@ -1400,12 +1437,12 @@ def run_setup(kit, choices, tp, log=print, fetch=None, run=subprocess.run, popen
             "db_name": DB_NAME, "db_user": DB_USER, "db_pass": keys["xi"], "db_port": keys["port"],
             "game_user": choices["login"], "game_pass": choices["password"],
             "mariadb_dir": mdb, "mariadb_service": "", "world": choices["world"], **extra_cfg})
-    if not IS_WINDOWS:                                    # the game's own Windows folder in Proton (PLAY tries again)
+    if not IS_WINDOWS and not (IS_MAC and launcher_macos.native_host()):
         import launcher_linux as ll
         try:
             ll.prepare_prefix(kit, cfg, log=log)
         except Exception as problem:
-            log(f"Proton isn't ready yet ({problem}). PLAY tries again; send logs/proton-setup.log if it keeps failing.")
+            log(f"{'Wine' if IS_MAC else 'Proton'} isn't ready yet ({problem}). PLAY tries again; send logs/proton-setup.log if it keeps failing.")
     if extra_cfg.get("game_update_needed"):
         log("One more step before your first PLAY: log in to PlayOnline once with your Square Enix account (a free "
             "trial works) so it can update the game. The launcher shows you how when it opens.")

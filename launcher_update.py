@@ -27,9 +27,14 @@ NO_WINDOW = 0x08000000 if IS_WINDOWS else 0
 KIT_ASSET = r"^xi-forever-offline-v.+-win64\.zip$" if IS_WINDOWS else r"^xi-forever-offline-v.+-linux-x64\.tar\.gz$"
 SERVER_ASSET = (r"^xi-forever-offline-server-v.+-win64\.zip$" if IS_WINDOWS
                 else r"^xi-forever-offline-server-v.+-linux-x64\.tar\.gz$")
+IS_MAC = sys.platform == "darwin"
+if IS_MAC:
+    import launcher_macos
+    KIT_ASSET, SERVER_ASSET = launcher_macos.KIT, launcher_macos.SERVER
+
 # from the server's tools/dbtool.py (player_data); read again from the server folder when it is there
 PLAYER_DATA = ("account_ip_record accounts accounts_banned accounts_files accounts_friends accounts_messages accounts_profile "
-               "accounts_totp auction_house_items auction_house audit_bazaar audit_chat audit_dbox audit_gm audit_trade audit_vendor "
+               "accounts_totp auction_house_items auction_house audit_bazaar audit_chat audit_craft audit_dbox audit_gm audit_trade audit_vendor "
                "char_blacklist char_chocobos char_effects char_equip char_equip_saved char_exp char_fishing_contest_history char_flags "
                "char_history char_inventory char_jobs char_job_points char_look char_merit char_monstrosity char_pet char_points "
                "char_profile char_skills char_spells char_stats char_storage char_style char_unlocks char_vars char_world_passes chars "
@@ -71,9 +76,14 @@ def newest_release(repo, test_builds, fetch, pattern=None):
 def check(kit, server, test_builds, fetch):
     """{"kit": {...}, "server": {...}} each with installed, newest (tag), notes, release, and newer (bool)."""
     out = {}
+    if IS_MAC:
+        import launcher_thirdparty as tp
+        releases = json.loads(fetch(tp.API + KIT_REPO + "/releases?per_page=30"))
+        pair = launcher_macos.paired_release(releases, test_builds,
+                                           [installed_version(p) for p in (kit, server) if p])
     for key, repo, folder in (("kit", KIT_REPO, kit), ("server", SERVER_REPO, server)):
         have = installed_version(folder) if folder else None
-        release = newest_release(repo, test_builds, fetch, KIT_ASSET if key == "kit" else SERVER_ASSET)
+        release = pair if IS_MAC else newest_release(repo, test_builds, fetch, KIT_ASSET if key == "kit" else SERVER_ASSET)
         tag = release.get("tag_name") if release else None
         # (2026-11-23, Ryan: "Launcher: you have ?" after an update stopped halfway, and Update now did nothing) a players'
         # launcher (the built program) with no VERSION.txt is a copy that lost it: the newest one is offered. A copy
@@ -136,6 +146,10 @@ def prune_db_backups(kit, keep=3, log=print):
 def _download(release, pattern, kit, fetch, log, what):
     assets = {a["name"]: a["browser_download_url"] for a in release.get("assets", [])}
     names = [n for n in assets if re.search(pattern, n)]
+    if IS_MAC:
+        if not launcher_macos.complete(release):
+            raise RuntimeError("The matched Mac launcher and server downloads are not ready.")
+        names = [n for n in names if n in launcher_macos.names(release["tag_name"])]
     if not names:
         raise RuntimeError(f"The {what} release {release.get('tag_name')} has no download" +
                            ("." if IS_WINDOWS else " for Linux yet (the Linux files are added a while after the "
@@ -144,7 +158,10 @@ def _download(release, pattern, kit, fetch, log, what):
     log(f"Downloading {name}...")
     wanted = None
     sums_name = "SHA256SUMS.txt" if IS_WINDOWS else "SHA256SUMS-linux.txt"
-    if sums_name in assets:
+    if IS_MAC:
+        sums = fetch(assets[launcher_macos.SUMS]).decode("utf-8", "replace")
+        wanted = launcher_macos.checksum(sums, name)
+    elif sums_name in assets:
         sums = fetch(assets[sums_name]).decode("utf-8", "replace")
         wanted = next((line.split()[0].lower() for line in sums.splitlines() if line.strip().endswith(name)), None)
     folder = os.path.join(kit, "downloads", "updates")

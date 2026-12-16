@@ -10,10 +10,20 @@ import launcher_gamepad as gp
 import launcher_revamped as rv
 
 IS_WINDOWS = os.name == "nt"
+IS_MAC = sys.platform == "darwin"
+WINE_NAME = "Wine" if IS_MAC else "Proton"
+if IS_MAC:
+    import launcher_macos
 UI_FONT, MONO_FONT = core.ui_fonts()
 linux = None
 if not IS_WINDOWS:          # Linux / Steam Deck: the game runs through Proton (launcher_linux.py)
     import launcher_linux as linux
+
+try:        # (2026-12-15) every question and message box in the launcher's own look (launcher_dialogs.py)
+    import launcher_dialogs as dialogs
+    dialogs.install()
+except Exception:  # the desktop's own boxes, as before
+    dialogs = None
 
 try:
     import launcher_squad as sq
@@ -1386,9 +1396,14 @@ class SquadTab(tk.Frame):
             return
         try:
             recmeritsgui.open_dialog(self, dict(BG=BG, PANEL=PANEL, PANEL2=PANEL2, FG=FG, DIM=DIM, GOLD=GOLD, ACCENT=ACCENT, UI_FONT=UI_FONT),
-                                     self.cfg.get("server_dir", ""), charid, self.char_var.get())
+                                     self.cfg.get("server_dir", ""), charid, self.char_var.get(), self.own_merits_used)
         except Exception as problem:
             self.say("The recruits' merits could not be opened: %s" % problem)
+
+    def own_merits_used(self):
+        """(2026-12-14) does a mate's own merit count? Not while yours replace them (Rules > Squad > Squad perks)."""
+        var = getattr(getattr(self.winfo_toplevel(), "rates_tab", None), "squad_perk_ownerMerits", None)
+        return var is None or not var.get()
 
     def backup_squad(self):
         charid = self.charid()
@@ -1856,8 +1871,9 @@ class RatesTab(tk.Frame):
         self.buff_range = tk.StringVar(value=rates.get("buff_range", "retail") if rates.get("buff_range") in core.BUFF_RANGES else "retail")
         ttk.Combobox(inner, values=list(core.BUFF_RANGES), state="readonly", textvariable=self.buff_range, width=8).grid(
             row=R[40], column=1, padx=6, pady=2)
-        # (2026-12-11, Squadmates V2 step 5) shown on the Rules page (launcher_settings.py squad_perks), kept here
-        self.squad_perks = tk.StringVar(value=rates.get("squad_perks") if rates.get("squad_perks") in core.SQUAD_PERKS else "comforts")
+        # (2026-12-14) the squad mates' perks, a switch each: shown on the Rules page (launcher_settings.py), kept here
+        for key in core.SQUAD_PERK_KEYS:
+            setattr(self, key, tk.BooleanVar(value=bool(rates.get(key, True))))
         self.squad_aggro = tk.BooleanVar(value=bool(rates.get("squad_aggro", False)))   # (2026-12-11) monsters notice squad mates
         # One time per server: once a PLAY has used it, the switch is gone for good
         self.head_start_done = bool(rates.get("bots_head_start_done", False))
@@ -1939,6 +1955,7 @@ class RatesTab(tk.Frame):
         self.short_quest_waits = tk.BooleanVar(value=rates.get("short_quest_waits", True))
         self.dyna_currency_ah = tk.BooleanVar(value=rates.get("dyna_currency_ah", False))   # (2026-12-08, Torvo) RULES > Comforts (launcher_pages shows it)
         self.pankration = tk.BooleanVar(value=bool(rates.get("pankration", True)))   # (2026-12-12) RULES > Expansions (launcher_pages shows it); it was missing, so the newer pages fell back to the classic ones
+        self.defense_skillups_always = tk.BooleanVar(value=rates.get("defense_skillups_always", False))
         self.gear_scaling_sync = tk.BooleanVar(value=rates.get("gear_scaling_sync", False))   # (2026-12-07, UnNamedKiller) RULES > Comforts (launcher_pages shows it)
         tk.Checkbutton(inner, text="Short quest waits: Chocobo's Wounds 1 minute between feedings (era: a game day each), "
                        "Forge Your Destiny 1 hour at the forge (era: three game days), Aht Urhgan missions about 1 minute "
@@ -2048,6 +2065,13 @@ class RatesTab(tk.Frame):
         name = self.preset.get()
         if not name:
             return
+        # The three Rules cards include switches as well as numbers. Their builds already exclude world population.
+        import launcher_presets
+        if name in launcher_presets.NAMES:
+            current = self.collect()
+            # Avoid firing traces (such as the player's explicit training dummy choice) on unchanged switches.
+            self.apply_values({k: v for k, v in core.RATE_PRESETS[name].items() if current.get(k) != v})
+            return
         values = core.apply_preset(self.collect(), name)
         for fid, var in self.vars.items():
             var.set(str(values.get(fid)))
@@ -2061,11 +2085,11 @@ class RatesTab(tk.Frame):
         return next((k for k, v in self.EVENTS_LABELS.items() if v == label), "date")
 
     BOOL_KEYS = ("all_crafts", "ah_sim", "era_exp", "conquest_sim", "crowds", "crowds_chat", "crowds_chat_ai", "crowds_field",
-                 "bots", "squad_chat", "full_bags", "modern_stacks", "spell_scrolls", "squad_keep_gear", "training_dummies", "bots_pass_loot", "squad_all_gear", "short_quest_waits", "gear_scaling_sync", "dyna_currency_ah", "weddings",
-                 "event_harvest", "event_starlight", "event_egg_hunt", "event_horro", "event_doll") + tuple(core.EXTRAS_KEYS)
+                 "bots", "squad_chat", "full_bags", "modern_stacks", "spell_scrolls", "squad_keep_gear", "training_dummies", "bots_pass_loot", "squad_all_gear", "short_quest_waits", "gear_scaling_sync", "defense_skillups_always", "dyna_currency_ah", "weddings",
+                 "event_harvest", "event_starlight", "event_egg_hunt", "event_horro", "event_doll", "squad_aggro", "squad_chat_written") + tuple(core.EXTRAS_KEYS) + tuple(core.SQUAD_PERK_KEYS)
     TEXT_KEYS = (("crowds_per_zone", "crowds_size"), ("crowds_chat_amount", "crowds_chat_amount"),
                  ("crowds_field_parties", "crowds_field_parties"), ("bots_roster", "bots_roster"), ("bots_online", "bots_online"),
-                 ("bots_growth", "bots_growth"), ("buff_range", "buff_range"), ("squad_perks", "squad_perks"),
+                 ("bots_growth", "bots_growth"), ("buff_range", "buff_range"),
                  ("squad_call_cooldown", "squad_call_cooldown"))
 
     def apply_values(self, values):
@@ -2166,8 +2190,8 @@ class RatesTab(tk.Frame):
         rates["bots_growth"] = growth if growth in ("off", "realistic", "fast") else "realistic"
         buff = self.buff_range.get()
         rates["buff_range"] = buff if buff in core.BUFF_RANGES else "retail"
-        perks = self.squad_perks.get()
-        rates["squad_perks"] = perks if perks in core.SQUAD_PERKS else "comforts"
+        for key in core.SQUAD_PERK_KEYS:
+            rates[key] = bool(getattr(self, key).get())
         rates["squad_aggro"] = bool(self.squad_aggro.get())
         for key, var, lo, hi, default in (("bots_roster", self.bots_roster, 0, core.BOTS_ROSTER_MAX, 100),
                                           ("bots_online", self.bots_online, 0, core.BOTS_ONLINE_MAX, 50)):
@@ -2193,6 +2217,7 @@ class RatesTab(tk.Frame):
         rates["squad_all_gear"] = bool(self.squad_all_gear.get())
         rates["short_quest_waits"] = bool(self.short_quest_waits.get())
         rates["gear_scaling_sync"] = bool(self.gear_scaling_sync.get())
+        rates["defense_skillups_always"] = bool(self.defense_skillups_always.get())
         rates["dyna_currency_ah"] = bool(self.dyna_currency_ah.get())
         rates["weddings"] = bool(self.weddings.get())
         rates["pankration"] = bool(self.pankration.get())   # (2026-12-12) set on the Rules page
@@ -2893,7 +2918,7 @@ class UpdatesTab(tk.Frame):
         except Exception:
             pass
         self.buttons = []
-        if linux is not None:
+        if linux is not None and not IS_MAC:
             self.build_linux()
         self.contributor = app.cfg.get("contributor")       # a team member's GitHub name, once they signed in (contributor mode)
         if self.player:
@@ -3272,7 +3297,20 @@ class UpdatesTab(tk.Frame):
             size = ""
         text = (f"XI: Forever Offline {newest} is out." + (f" Download: {size}." if size else "") + f"\n\n{notes[:900]}\n\nUpdate now? "
                 "Your settings, characters and squad mates are kept, and your database is saved first.")
-        if linux is not None and linux.in_game_mode():      # (2026-12-04, mark devlin) Game Mode: asked in the launcher's window
+        game_mode = linux is not None and linux.in_game_mode()
+        if dialogs is not None:   # (2026-12-15) the version as the heading, the size on its own, all of the notes (they scroll)
+            try:
+                yes = dialogs.ask("Update available", f"{notes}\n\nYour settings, characters and squad mates are kept, and "
+                                  "your database is saved first.", [("Not now", False), ("Update now", True)],
+                                  kind="question", cancel=False, parent=self, heading=f"XI: Forever Offline {newest} is out",
+                                  note=f"Download: {size}" if size else None, inside=game_mode)
+            except Exception:
+                yes = None                         # (the box could not be drawn: asked the usual way below)
+            if yes is not None:
+                if yes:
+                    self.player_update()
+                return
+        if game_mode:      # (2026-12-04, mark devlin) Game Mode: asked in the launcher's window
             if linux.ask_in_window(self.winfo_toplevel(), "Update available", text[:700]):
                 self.player_update()
             return
@@ -4072,7 +4110,10 @@ class App(tk.Tk):
         if IS_WINDOWS:
             self.gfx_tab = GfxModTab(tabs, HERE, self.cfg)
             tabs.add(self.gfx_tab, text="  Shaders  ")
-            # (2026-12-10) DLSS 5 through FFXI-DLSS5-Clarity: the player picks the card and the two NVIDIA files (launcher_dlss5.py)
+        # (2026-12-10) DLSS 5 through FFXI-DLSS5-Clarity: the player picks the card and the two NVIDIA files (launcher_dlss5.py).
+        # (2026-12-13, Zadagast) on Linux too: launcher_dlss5_linux.py installs it, Proton loads it (launcher_linux.game_env)
+        self.dlss5_tab = None
+        if not IS_MAC:  # NVIDIA RTX hardware only.
             try:
                 import launcher_dlss5
                 self.dlss5_tab = launcher_dlss5.build_tab(
@@ -4195,6 +4236,12 @@ class App(tk.Tk):
         try:                                           # (2026-12-12) Graphics, Addons, Theme...: categories of the Options page
             import launcher_crystal_options
             name = launcher_crystal_options.redirect(self, name)
+        except Exception:
+            pass
+        try:                                           # (2026-12-15) Squad, and Settings, Logs, About...: the crystal pages
+            import launcher_crystal_squad
+            import launcher_crystal_system
+            name = launcher_crystal_system.redirect(self, launcher_crystal_squad.redirect(self, name))
         except Exception:
             pass
         index = getattr(self, "page_index", {}).get(name)
@@ -4547,6 +4594,9 @@ class App(tk.Tk):
     def install_download(self, item):
         if item["source"]["type"] == "page":
             self.open_url(item["source"]["url"])
+            if IS_MAC and item["id"] == "ollama":
+                self.say("Install Ollama for Mac, then download the AI model.")
+                return
             self.say(f"{item['name']}: opened its download page. Unpack it into {os.path.join(self.ashita or '', 'addons')}.")
             return
         if self.dl_busy:
@@ -4933,6 +4983,15 @@ class App(tk.Tk):
             self.rates = launcher_hardcore_gui.before_play(self, self.rates)
         except Exception as e:
             self.say(f"Hardcore: {e}")
+        self.dlss5_kept = {}
+        try:                                   # (2026-12-13, Zadagast) DLSS 5 on: no chat AI on the card, for this session
+            import launcher_dlss5              # only (rates.json above stays your own; see launcher_dlss5.session_rates)
+            self.rates, self.dlss5_kept = launcher_dlss5.session_rates(HERE, self.rates)
+            if self.dlss5_kept:
+                self.say("DLSS 5 is on: squad and crowd chat use written lines this session (the chat AI would take the "
+                         "card's memory DLSS 5 needs).")
+        except Exception as e:
+            self.say(f"DLSS 5: {e}")
         if self.graphics_tab is not None:
             self.graphics = self.graphics_tab.collect()
             try:
@@ -5374,6 +5433,11 @@ class App(tk.Tk):
                 launcher_setup.enable_hcicons(cfg["ashita_dir"], cfg.get("ashita_boot", "phoenixsolo.ini"), log=self.say)
             except Exception as e:
                 self.say(f"Could not turn the hardcore badges on ({e}) - starting anyway.")
+            try:                              # (2026-12-14, Zadagast) the /dlss5 window: with the game while DLSS 5 is on
+                import launcher_dlss5
+                launcher_dlss5.sync_addon(HERE, cfg["ashita_dir"], cfg.get("ashita_boot", "phoenixsolo.ini"), log=self.say)
+            except Exception as e:
+                self.say(f"Could not set up the /dlss5 window ({e}) - starting anyway.")
             try:                              # era game files an FFXI update wrote over (Yumainai, Altair 2026-11-19)
                 for line in launcher_setup.check_era_dats(HERE, cfg.get("ffxi_client_dir", ""), log=self.say):
                     self.say(line)
@@ -5437,12 +5501,16 @@ class App(tk.Tk):
         except Exception as e:
             self.say(f"Hardcore: the character editor check was skipped ({e}).")
 
-        if linux is not None and self.ashita:  # Linux: the game's Windows folder in Proton (made/registered once)
-            self.say("Getting Proton ready...")
+        self.native_client = bool(IS_MAC and not getattr(self, "pending_visit", None)
+                                  and not getattr(self, "world_only", False) and launcher_macos.native_host())
+        if self.native_client or (IS_MAC and getattr(self, "world_only", False) and not getattr(self, "pending_visit", None)):
+            self.check()  # No Windows game environment is needed.
+        elif linux is not None and self.ashita:
+            self.say(f"Getting {WINE_NAME} ready...")
             linux.prepare_prefix(HERE, cfg, log=self.say)
             try:
                 if self.scripts is not None and linux.ensure_wine_plugins(self.scripts):
-                    self.say("Turned on Ashita's winefix plugin (smoother play under Proton).")
+                    self.say(f"Turned on Ashita's winefix plugin (smoother play under {WINE_NAME}).")
                 boot = os.path.join(self.ashita, "config", "boot", cfg.get("ashita_boot", core.DEFAULT_BOOT))
                 if bool(cfg.get("linux_sandbox")) != core.polplugin_on(boot, "sandbox"):
                     linux.set_sandbox(boot, cfg, bool(cfg.get("linux_sandbox")))
@@ -5462,6 +5530,14 @@ class App(tk.Tk):
                              "settings (FFXI config) work again.")
             except Exception as e:
                 self.say(f"Could not check Ashita's Sandbox ({e}).")
+        if self.ashita:                       # (2026-12-16, SGRxii) a Japanese game stays Japanese under the Sandbox
+            try:
+                import launcher_game as lg
+                if lg.sync_sandbox_language(self.ashita, str(cfg.get("pol_lang") or "").upper()):
+                    self.say("Ashita's Sandbox: PlayOnline language set to match your game "
+                             f"({str(cfg.get('pol_lang') or 'US').upper()}).")
+            except Exception as e:
+                self.say(f"Could not set the Sandbox's game language ({e}).")
 
         visit, self.pending_visit = getattr(self, "pending_visit", None), None
         if visit is not None:                 # co-op: play in a friend's world; none of our own servers start
@@ -5502,7 +5578,7 @@ class App(tk.Tk):
             self.rates["bots_head_start"], self.rates["bots_head_start_done"] = False, True
             self.rates_tab.head_start_done = True
             try:
-                core.save_rates(HERE, self.rates)
+                core.save_rates(HERE, dict(self.rates, **getattr(self, "dlss5_kept", {})))   # your own AI choices, not this session's
             except OSError:
                 pass
             self.say("Bot head start: on. The starting bots get a few months of history as they log in.")
@@ -5591,7 +5667,9 @@ class App(tk.Tk):
         if getattr(self, "world_only", False):
             self.run_world_only()
             return
-        if self.ashita:
+        if self.native_client:
+            launcher_macos.play_native(HERE, cfg, self.check, self.say)
+        elif self.ashita:
             self.launch_ashita()
         else:
             self.launch_plain()
@@ -5807,7 +5885,7 @@ class App(tk.Tk):
             except Exception as e:
                 self.say(f"Could not apply the graphics settings ({e}) - starting with the boot file as it is.")
         self.apply_gamepad()
-        self.say("Starting the game through Ashita and Proton...")
+        self.say(f"Starting the game through Ashita and {WINE_NAME}...")
         alog = open(os.path.join(LOGS, "ashita.log"), "wb")
         self.logfiles.append(alog)
         boot = getattr(self, "launch_boot", None) or cfg.get("ashita_boot", core.DEFAULT_BOOT)
@@ -5822,12 +5900,15 @@ class App(tk.Tk):
         start, limit = time.time(), cfg.get("game_start_seconds", 300)     # the first start can download Proton's runtime
         while not core.is_running("xiloader"):
             self.check()
-            if self.game_proc.poll() is not None:
+            # Unlike umu, Wine can return from Ashita-cli before its child xiloader is visible.
+            if self.game_proc.poll() is not None and (not IS_MAC or time.time() - start > 15):
+                if IS_MAC:
+                    raise RuntimeError("Ashita closed before xiloader started. See logs/ashita.log and logs/proton-setup.log.")
                 raise RuntimeError("The game closed before it started (Proton said it was done).\n\nAshita / Proton said:\n"
                                    + core.tail(os.path.join(LOGS, "ashita.log"))
                                    + "\n\nTurn on 'Write Proton logs' on SYSTEM > Linux and send logs/steam-*.log with the report.")
             if time.time() - start > limit:
-                raise RuntimeError("The game loader never started.\n\nAshita / Proton said:\n" + core.tail(os.path.join(LOGS, "ashita.log")))
+                raise RuntimeError(f"The game loader never started.\n\nAshita / {WINE_NAME} said:\n" + core.tail(os.path.join(LOGS, "ashita.log")))
             self.say_status(f"Starting the game... {int(time.time() - start)} seconds")
             time.sleep(1)
         self.say("Game is running in your friend's world." if getattr(self, "visit_mode", False)
@@ -6374,8 +6455,11 @@ class App(tk.Tk):
         # "xi_connect stopped unexpectedly" in that other window.
         if self.stop_requested:
             core.kill("xiloader")
-            if linux is not None:
-                linux.stop_game(HERE)
+            if linux is not None and not getattr(self, "native_client", False):
+                try:
+                    linux.stop_game(HERE)
+                except (OSError, RuntimeError, subprocess.SubprocessError) as problem:
+                    self.say(f"Could not close {WINE_NAME}: {problem}")
         if getattr(self, "conquest_ticked", False):
             self.run_conquest("stamp")                         # the session is over: note the time so the tally is not repeated
             self.conquest_ticked = False
@@ -6676,10 +6760,14 @@ class SetupWizard(tk.Tk):
 
     def page_folders_linux(self):
         self.clear("1. Where things are")
-        self.text("This sets up everything here: the game files, the game add-on loader (Ashita), Proton (runs the "
+        self.text("Apple silicon preview. See README-MACOS.md for Homebrew and Wine requirements. "
+                  "XIFO_HOST64 selects XI on Anything for local play. Hub visits need Wine and Ashita." if IS_MAC else
+                  "This sets up everything here: the game files, the game add-on loader (Ashita), Proton (runs the "
                   "Windows game on Linux), the game server and a small database. It takes a while and needs an internet "
                   "connection for the downloads (about 2 GB).")
-        self.text("FINAL FANTASY XI: choose its SquareEnix folder (the one with PlayOnlineViewer and FINAL FANTASY XI in it). "
+        self.text("Select your own updated SquareEnix folder with PlayOnlineViewer and FINAL FANTASY XI. "
+                  "For testing, use a new install and a disposable character." if IS_MAC else
+                  "FINAL FANTASY XI: choose its SquareEnix folder (the one with PlayOnlineViewer and FINAL FANTASY XI in it). "
                   "It can come from a Windows PC (inside PlayOnline in Program Files, copied to a USB stick or this machine), "
                   "or from the game installed on this machine: the Steam version, or the official installer from "
                   "playonline.com run through Proton or Wine. An older game is brought up to date by the launcher at PLAY.", fg=FG)
@@ -6694,7 +6782,8 @@ class SetupWizard(tk.Tk):
         self.folder_row("Game folder", self.ffxi, "The SquareEnix folder (or the FINAL FANTASY XI folder next to "
                         "PlayOnlineViewer).")
         self.folder_row("Ashita", self.ashita, "A new folder is fine: Ashita is downloaded from its official release.")
-        self.folder_row("Server", self.server, "A new folder is fine: the ready-made Linux server is downloaded.")
+        self.folder_row("Server", self.server, "Select the unpacked Apple silicon server from the same preview." if IS_MAC else
+                        "A new folder is fine: the ready-made Linux server is downloaded.")
         self.text(f"The database is kept in {self.mariadb_dir}." +
                   (" Steam Deck found: the world starts small and the game uses the Deck's screen size." if self.deck else ""))
 
@@ -6932,7 +7021,13 @@ def main():
         elevate_and_exit()
     if os.name == "nt" and not one_launcher_only():
         return
-    if linux is not None and not one_launcher_only_linux():
+    try:
+        if linux is not None and not one_launcher_only_linux():
+            return
+    except OSError:
+        if not IS_MAC:
+            raise
+        messagebox.showerror("XI: Forever Offline", "Extract the full kit to a writable folder on your Mac before opening it.")
         return
     try:                                          # the launcher copy the last update moved aside (it has closed now)
         import launcher_update
@@ -7031,7 +7126,8 @@ def database_time_limit():
 
 
 def crystal_menus():
-    """(2026-12-12) WORLD, RULES and OPTIONS in the crystal menu look (launcher_crystal.py, launcher_crystal_options.py).
+    """(2026-12-12) WORLD, RULES and OPTIONS in the crystal menu look (launcher_crystal.py, launcher_crystal_options.py), and
+    (2026-12-15) SQUADS and SYSTEM (launcher_crystal_squad.py, launcher_crystal_system.py).
     Without them (or when they fail) the usual pages stay; the reason goes to logs\\crystal-menus.log."""
     try:
         import launcher_crystal

@@ -362,7 +362,7 @@ def open_tool(info, kit=None, server_dir=None, version=None):
         elif sys.platform.startswith("win"):
             os.startfile(target)            # noqa: (Windows only)
         else:
-            subprocess.Popen(["xdg-open", target])
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", target])
     except OSError as problem:
         return str(problem)
     return None
@@ -1153,7 +1153,7 @@ def build_tab(parent, kit, app, colours, fonts):
             if sys.platform.startswith("win"):
                 os.startfile(folder)        # noqa
             else:
-                subprocess.Popen(["xdg-open", folder])
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", folder])
         except OSError:
             pass
 

@@ -2,6 +2,81 @@
 
 Newest first. The launcher shows this file on SYSTEM > Patch notes; the same notes go to #patch-notes on Discord.
 
+## v0.4.29 · 16 December 2026
+
+### New
+• Mac preview (experimental): from this update the Apple silicon build is made with every release, and Mac players get updates in the launcher. Testers wanted: https://xiforever.com/#mac
+• New squad mates go into Assault, Nyzul Isle, Salvage and Aht Urhgan mission areas with you when you qualify. Thanks Soldier3rdclass and Yenkei.
+• New squad mates at 75 earn limit points while you are below 75, as under Level Sync. Thanks Albe.
+• Renaming a squad mate now renames its New mate body too (at its next log in). Thanks Munro.
+• Squad camp by wildcabbagepatch: a pull priority list, any camp percentage in Squads menu 1.82, mates keep their target and fight on away from camp, and resting mates are cured.
+• Squad by wildcabbagepatch: ask a mate for a weapon skill or a recast in party chat (/p <mate> <weapon skill>), "everyone", "party" and "us" mean the whole squad, presets remember each mate's Rule Set, and a never list for auto-equip (!squad autoequip never).
+• Gambits 0.4.58 by wildcabbagepatch: the condition Ability is ready, a rule's start set (Fast Cast or Snapshot gear for the start of a cast or shot), gear sets under Level Sync, Best Enspell falls back to the next element, and a bot's Best weapon skill goes by estimated damage.
+• Launcher: pop-ups in the Crystal look (Zadagast), and SQUADS, SYSTEM and Mods in the crystal style that also fits narrow windows and big text (DelicateCode).
+• XITrove 0.5.8: a Stop button for Sell on AH, Store all and Withdraw all. Thanks Jaymz. A charged item with every charge left can go on the auction house from the trove.
+• Crystal Boy: Hex Pop is Part V of the Gobbiebag (Part V finishers get it too), and Crystal Boy items held in the trove count as owned.
+• XIFO app: the whole auction house comes across in parts, stacks too. Thanks Dragus and Leith.
+
+### Fixes
+• A Japanese game stays Japanese when Ashita's Sandbox is on. Thanks SGRxii.
+• Bot characters (New mates' bodies and bot players) no longer show the New Adventurer mark. Thanks jamiehavok.
+• Your own chocobo stops at dungeon zone lines like other mounts. Thanks Josh.
+• Steel and Silver keep the wardrobe slots they earned from Phoenix's wardrobe rewards. Thanks datadecay.
+• Engetsuto +1 and Nobushi Kyahan have their Store TP, and Ceres' Spica its Cure potency. Thanks blitz.
+• Ported characters: Transformations is put right at log in. Thanks Kiltnodi.
+• 4-1 The Magicite: Muckvix names the Yagudo Torch. Thanks Hasuko.
+• A change of area is not counted as a fall, and a New squad mate's support job has its level at once.
+• Monster item drops keep an even split in an even drop group.
+• DLSS 5 Remove gets past a changed settings file in Clarity's folder. Thanks Wizardmanguy.
+• World Monitor 2.76 starts from the release build again.
+• Armory: Forever gear shows its own pictures, and pairing no longer times out on big bags.
+
+## v0.4.28 · 15 December 2026
+
+### New
+• Mac testers wanted! Try the experimental Apple silicon build at https://xiforever.com/#mac with a fresh world and a test character. Tell us how setup, themes, add-ons and Hub visits work on your Mac.
+• Hardcore: a job that reaches level 75 is safe. A knock-out on that job costs Steel no levels and Silver or Randomized permadeath no life. Each job has to reach 75 on its own.
+• Randomized: the random squad now fills all 18 slots, and a character with empty slots gets them filled once at its next log in.
+• Crystal Boy: the Crystal Boy and its game cartridges count in any bag (Mog Safe, Storage, Locker, Satchel, Sack, Case and the wardrobes), in game and in the XIFO app. Outside your inventory, open it with /cb.
+• New squad mates are citizens of your nation, not always San d'Oria, and new mates are made with your nation. Thanks Mechachu.
+• XIFO app: change your own gear and your squad mates' gear from the Me tab (with the next app update; the launcher passes the change on at PLAY).
+
+### Fixes
+• With the Profile open, part of a squad mate's stats no longer prints to the chat every 5 seconds. Thanks Jaymz.
+• Hardcore: New squad mates that had learned spells without the scrolls (before v0.4.27) lose them once, until the squad learns the scroll. Thanks Zerikferil.
+• Dynamis: New squad mates follow you in with your time instead of being sent back to the city mid-fight. Thanks Syfin.
+• XITrove: works while you rest, and in a party fight it only waits while you are engaged or a monster is going for you (thanks Jaymz). Iron, Steel and Silver can no longer list on the auction house from the trove (thanks Zerikferil).
+• Squads menu: the Light Crossbow and the level-1 bolts can be given to mates of every job. Thanks Zerikferil.
+• Squad food: Pear Crepe is a mage food, and Roast Mushroom joins the healer foods. Thanks Jaymz.
+• Auto-equip weighs a nuker's enmity less than its INT, so a Black Mage takes the Baron's Chapeau at 20. Thanks Jaymz.
+• Randomized: a monster claimed by a bot player in your party drops random loot too.
+• Horro's Visit: bot players in your party are gooed up with you, so they can catch slimes.
+• Dynamis - Xarcabard: the Satellites no longer drop Goads. Thanks shamwow_guy.
+• Auction house: Puppetmaster attachments sell at HorizonXI's prices, not the NPC shop's.
+
+## v0.4.27 · 14 December 2026
+
+### New
+• Starlight Celebration theme with JØ's song A Starlight to Remember, on for everyone until 31 December, then your own theme comes back. A Starlight moogle loading screen too.
+• Gear swaps for New squad mates by wildcabbagepatch: name one of your gear sets in a rule, or for In a fight, Out of a fight or Resting. A faster Gear page in Squads menu 1.81.
+• Squad perks one by one: a launcher switch for each perk.
+• Level Sync gear scaling: gear scales to the synced level and keeps its effects (a switch, off by default).
+• XITrove 0.5.7: Withdraw all, Store everything, and Sell on AH straight from the trove.
+• Mods page in the launcher: install and update mods from GitHub, with backups and undo.
+• DLSS 5 on Linux (Zadagast and Roachclip): one Install button, and the look in game with /dlss5.
+• VanaSync 0.13.0 by JØ: six Melodies of Forever battle sets, Chains of Creation complete (8 of 8).
+• Crystal Boy: Forever Folk (Part IV), Flappy Moogle (Part III), Forever XI Duel build 15, and saves shared with the XIFO app.
+• Skills view in the Squads menu Profile (MQ1995), and a Rules switch for the era's defensive skill-ups.
+
+### Fixes
+• Squadmates V2 by wildcabbagepatch: Yellow Liquid, food, a mate dismissed while knocked out, Thief abilities, pullers, Hardcore trades, and a cast on a mate's pet now ends. Thanks Jaymz and Quaiton.
+• Max MP merits count on every job again.
+• Ventures: mates stop at your limit-break cap (thanks Yurial), and their exp goes to the job they went out on (thanks blitz).
+• Crossbow Bolts for every job again (thanks JazzyJ), and two identical rings both equip (thanks Zerikferil).
+• Long NPC lines wrap instead of being cut off. Thanks Hexblood.
+• Auction house: later gear stays out with out-of-era off (thanks tealeah_); crafting torques count as tool gear (thanks Pochy).
+• Hardcore and Randomized keep your own squad chat choice. Thanks CoronaCyrus.
+
 ## v0.4.26 · 14 December 2026
 
 ### New
