@@ -11,7 +11,10 @@ of DISPLAYING its member stacks, and every member stays its own stack with its o
          unknown or damaged, not in use. Only plain stacks of the same item are ever shown as one line.
 
   V.category(resource)                 -> category key of an item resource (the game's own item type and flags)
-  V.build(stacks, { search, category, sort, group, expanded = { [group key] = true } })
+  V.gear(resource)                     -> { jobs, level, slots } of a weapon or armor, else nil (stack.gear)
+  V.job_options(myJob, myLevel)        -> the job drop-down: Any job, My job (WAR 37), WAR, MNK, ...
+  V.build(stacks, { search, category, sort, group, expanded = { [group key] = true },
+                    job = 'any' | 'mine' | 'THF', myJob, myLevel, slot = key of V.SLOTS })
         -> entries, stats
      entry = { kind = 'stack', stack = s }                                    one stack
            | { kind = 'group', key, id, name, cat, qty (sum), members = { s, ... }, open = bool }   equal plain stacks
@@ -56,6 +59,60 @@ local function has_flag(flags, bit)
     return math.floor(flags / bit) % 2 == 1
 end
 
+-- (2026-12-16, Ryusajin's suggestion) gear for a job, a level and a slot. The game's own item data: Jobs has bit n set
+-- for job n (WAR = 1), Slots bit n for equipment slot n (as squadtrade and squad.lua number them), Level is the level
+-- the item needs. Only weapons and armor have them; while any of these filters is set, nothing else is shown.
+V.JOBS = { 'WAR', 'MNK', 'WHM', 'BLM', 'RDM', 'THF', 'PLD', 'DRK', 'BST', 'BRD', 'RNG', 'SAM', 'NIN', 'DRG', 'SMN', 'BLU', 'COR', 'PUP' }
+
+V.JOB_ID = {}
+for i, name in ipairs(V.JOBS) do
+    V.JOB_ID[name] = i
+end
+
+V.SLOTS = {
+    { key = 'all', label = 'All slots' },
+    { key = 'weapons', label = 'Weapons', bits = { 0, 1, 2, 3 } },
+    { key = 'main', label = 'Main', bits = { 0 } },
+    { key = 'sub', label = 'Sub', bits = { 1 } },
+    { key = 'ranged', label = 'Ranged', bits = { 2 } },
+    { key = 'ammo', label = 'Ammo', bits = { 3 } },
+    { key = 'head', label = 'Head', bits = { 4 } },
+    { key = 'body', label = 'Body', bits = { 5 } },
+    { key = 'hands', label = 'Hands', bits = { 6 } },
+    { key = 'legs', label = 'Legs', bits = { 7 } },
+    { key = 'feet', label = 'Feet', bits = { 8 } },
+    { key = 'neck', label = 'Neck', bits = { 9 } },
+    { key = 'waist', label = 'Waist', bits = { 10 } },
+    { key = 'ears', label = 'Earrings', bits = { 11, 12 } },
+    { key = 'rings', label = 'Rings', bits = { 13, 14 } },
+    { key = 'back', label = 'Back', bits = { 15 } },
+}
+
+V.SLOT_BITS = {}
+for _, o in ipairs(V.SLOTS) do
+    V.SLOT_BITS[o.key] = o.bits
+end
+
+local function has_bit(mask, n)
+    return math.floor((tonumber(mask) or 0) / (2 ^ n)) % 2 == 1
+end
+
+-- the job choices of a list: anyone, "my job" (main job and level, as `job` and `level` are given; left out when
+-- unknown), then every job by name
+function V.job_options(job, level)
+    local options = { { key = 'any', label = 'Any job' } }
+    job, level = tonumber(job), tonumber(level)
+    if job ~= nil and job >= 1 and level ~= nil and level >= 1 then
+        options[#options + 1] = { key = 'mine', label = string.format('My job (%s %d)', V.JOBS[job] or ('job ' .. job), level) }
+    end
+
+    for i, name in ipairs(V.JOBS) do
+        options[#options + 1] = { key = name, label = name }
+    end
+
+    return options
+end
+
 -- weapon / armor / usable / scroll / crystal / material / furnishing / other, from the item resource of the game
 -- a numeric field of an item resource. The game gives its resources as userdata (Ashita's IItem), tests and other
 -- callers may give a table: both are read the same way, and whatever cannot be read is simply not there.
@@ -88,6 +145,69 @@ function V.category(res)
     end
 
     return 'other'
+end
+
+-- { jobs, level, slots } of a weapon or a piece of armor, from its item resource; nil for anything else
+function V.gear(res)
+    local holds = type(res)
+    if holds ~= 'table' and holds ~= 'userdata' and holds ~= 'cdata' then
+        return nil
+    end
+
+    local kind = field(res, 'Type') or 0
+    if kind ~= V.TYPE.WEAPON and kind ~= V.TYPE.ARMOR then
+        return nil
+    end
+
+    return { jobs = field(res, 'Jobs') or 0, level = field(res, 'Level') or 0, slots = field(res, 'Slots') or 0 }
+end
+
+-- the gear part of a list's options: { job = job number or nil, level = highest level or nil, bits = slot bits or nil }
+-- (nil: no gear filter). opts.job: 'any' / nil, 'mine' (with opts.myJob, opts.myLevel) or a job's name ('THF'); opts.slot: a key
+-- of V.SLOTS.
+local function gear_filter(opts)
+    local job, level = nil, nil
+    if opts.job == 'mine' then
+        job, level = tonumber(opts.myJob), tonumber(opts.myLevel)
+        if job == nil or level == nil then
+            job, level = nil, nil -- (the character's job is not known yet: no filter rather than an empty list)
+        end
+    elseif V.JOB_ID[opts.job] ~= nil then
+        job = V.JOB_ID[opts.job]
+    end
+
+    local bits = V.SLOT_BITS[opts.slot or 'all']
+    if job == nil and bits == nil then
+        return nil
+    end
+
+    return { job = job, level = level, bits = bits }
+end
+
+local function fits(gear, want)
+    if gear == nil then
+        return false
+    end
+
+    if want.job ~= nil and not has_bit(gear.jobs, want.job) then
+        return false
+    end
+
+    if want.level ~= nil and (gear.level or 0) > want.level then
+        return false
+    end
+
+    if want.bits ~= nil then
+        for _, n in ipairs(want.bits) do
+            if has_bit(gear.slots, n) then
+                return true
+            end
+        end
+
+        return false
+    end
+
+    return true
 end
 
 local function lower(text)
@@ -151,12 +271,14 @@ function V.build(stacks, opts)
     opts = opts or {}
     local needle = V.needle(opts.search)
     local category = (opts.category ~= nil and opts.category ~= 'all') and opts.category or nil
+    local want = gear_filter(opts)
     local stats = { stacks = 0, total = #(stacks or {}), groups = 0 }
 
-    -- 1. what passes the search and the category
+    -- 1. what passes the search, the category and the gear filter (s.gear: V.gear of the stack's item)
     local shown = {}
     for _, s in ipairs(stacks or {}) do
-        if (category == nil or s.cat == category) and (needle == '' or string.find(lower(s.name), needle, 1, true) ~= nil) then
+        if (category == nil or s.cat == category) and (needle == '' or string.find(lower(s.name), needle, 1, true) ~= nil)
+            and (want == nil or fits(s.gear, want)) then
             shown[#shown + 1] = s
         end
     end

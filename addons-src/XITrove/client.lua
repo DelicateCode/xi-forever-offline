@@ -7,6 +7,7 @@ from the game comes in through `deps`, so the same code runs in the tests.
     now        = function() -> seconds (monotonic),
     time       = function() -> os.time(),
     send       = function(line),                 -- queue one chat line ("/say !trove ...")
+    channel_send = function(bytes) -> bool,      -- optional (0.5.9): hand the add-on channel packet to the game
     input_open = function() -> bool,             -- the chat input is open (never send then)
     character  = function() -> name or nil,      -- the logged-in character
     engaged    = function() -> bool or nil,      -- optional: only to ask the server again when it changes
@@ -58,6 +59,23 @@ C.DEFAULTS = {
     statusMax   = 30.0,
     hideEcho    = true,
     direct      = true,  -- a plain stack is moved without asking the server about it first (it checks the transfer itself)
+    -- (0.5.9) s between two add-on channel packets (no chat line, no chat gap). The server takes at most one 0x1F0 packet
+    -- per character in 200 ms (rate_limiter.cpp, PACKET_RATE_LIMITS) and drops one that comes sooner - also when the
+    -- other one was the Squads menu's: every 0x1F0 the game sends counts (channel_seen).
+    -- (0.6.2, owner: "maxa snabbheten") 0.25 instead of 0.4: a deposit the limit still drops is found and sent again by
+    -- itself (autoResend), so the wide margin no longer pays for itself; under 0.2 the server would drop every other one
+    channelGap  = 0.25,
+    -- (0.6.2) Store all, Store everything and Withdraw all send up to 12 stacks in ONE request (putm / takem: each stack
+    -- still its own transfer on the server). false: one stack per request, as before.
+    multi       = true,
+    channelLost = 2,     -- (0.5.9) requests sent as the packet that got no answer before chat lines are used again
+    replanWait  = 1.0,   -- (0.5.9) seconds Store all waits before it reads the inventory again after a "stale" refusal
+    -- (0.6.1, owner on DEV 2026-12-16: Store all stopped at 14 of 80, "Rate-limiting packet (0x1f0)" in the map log) a
+    -- transfer the server says it never received (status: not found) is sent again by itself - the same request id and
+    -- words, as "Send again" sends it, so it can never be carried out twice - at most this many times, this long after
+    -- the answer; Store all waits meanwhile and then goes on. After that the buttons, as before.
+    autoResend  = 2,
+    resendWait  = 0.6,
 }
 
 local B36 = '0123456789abcdefghijklmnopqrstuvwxyz'
@@ -80,12 +98,51 @@ function C.isPlace(n)
     return n == 0 or (n >= 1 and n <= 18) or (n >= 101 and n <= 118)
 end
 
+-- (0.6.2) several stacks in one request (protocol.lua "several stacks"): at most this many, and what each stack of
+-- such a record is, read from its words - the same in memory and in a note read back from disk.
+--   putm  args = { base, src, "<slot>x<itemId>x<qty>", ... }      takem args = { base, itemId, "<row>x<qty>", ... }
+-- -> { { slot, itemId, qty } | { row, itemId, qty }, ... } or nil when a word is not one
+C.MULTI_MAX = 12
+function C.parts(r)
+    local out = {}
+    for i = 3, #r.args do
+        local w = tostring(r.args[i])
+        if r.op == 'putm' then
+            local s, item, q = string.match(w, '^(%d+)x(%d+)x(%d+)$')
+            s, item, q = tonumber(s), tonumber(item), tonumber(q)
+            if s == nil or s < 1 or s > 80 or item == nil or item < 1 or item > 65534 or q == nil or q < 1 then
+                return nil
+            end
+
+            out[#out + 1] = { slot = s, itemId = item, qty = q }
+        else
+            local row, q = string.match(w, '^(%d+)x(%d+)$')
+            row, q = tonumber(row), tonumber(q)
+            local item = tonumber(r.args[2])
+            if row == nil or row < 1 or q == nil or q < 1 or item == nil or item < 1 or item > 65534 then
+                return nil
+            end
+
+            out[#out + 1] = { row = row, itemId = item, qty = q }
+        end
+    end
+
+    return #out >= 1 and #out <= C.MULTI_MAX and out or nil
+end
+
 -- a record read back from disk is checked like any other input
 local function valid_record(r, char, scope)
     if type(r) ~= 'table' or r.v ~= 2 or r.char ~= char or type(scope) ~= 'string' or r.scope ~= scope or type(r.reqid) ~= 'string' or not string.match(r.reqid, '^[%w_%-]+$')
-        or #r.reqid > 32 or (r.op ~= 'put' and r.op ~= 'take' and r.op ~= 'merge' and r.op ~= 'move' and r.op ~= 'list') or type(r.args) ~= 'table'
+        or #r.reqid > 32 or (r.op ~= 'put' and r.op ~= 'take' and r.op ~= 'merge' and r.op ~= 'move' and r.op ~= 'list' and r.op ~= 'putm' and r.op ~= 'takem')
+        or type(r.args) ~= 'table'
         or (r.op == 'merge' and #r.args ~= 1) or (r.op == 'move' and #r.args ~= 6)
-        or (r.op ~= 'merge' and r.op ~= 'move' and (#r.args < 4 or #r.args > 6)) then
+        or ((r.op == 'putm' or r.op == 'takem') and (#r.args < 3 or #r.args > 2 + C.MULTI_MAX or #r.reqid > 29))
+        or (r.op ~= 'merge' and r.op ~= 'move' and r.op ~= 'putm' and r.op ~= 'takem' and (#r.args < 4 or #r.args > 6)) then
+        return false
+    end
+
+    -- (0.6.2) several stacks in one request: every stack word must read as one (C.parts)
+    if (r.op == 'putm' or r.op == 'takem') and C.parts(r) == nil then
         return false
     end
 
@@ -144,7 +201,7 @@ function C.new(deps)
     -- Timing counters for "/trove perf" (performance 1.2). Numbers only, kept in memory, nothing is written or sent.
     --   ops[op] = { n, wait (s in the queue before the line went out), answer (s from the line to the complete answer),
     --               maxWait, maxAnswer, lines (answer lines), maxLines }
-    M.D = { ops = {}, transfers = 0, kept = 0, loads = 0, lastTransfer = nil, lastLoad = nil, lastSelect = nil, direct = 0, armed = 0, refused = {} }
+    M.D = { ops = {}, transfers = 0, kept = 0, loads = 0, lastTransfer = nil, lastLoad = nil, lastSelect = nil, direct = 0, armed = 0, refused = {}, lost = {} }
     -- when the add-on's last line went out, when another command was last seen, when the area was entered (for the
     -- record of lines the game refused; times only)
     local T = { own = nil, other = nil, area = nil }
@@ -173,6 +230,9 @@ function C.new(deps)
             bagMode = nil,        -- the character's own choice "mates use their bags" (shown only)
             bagInfo = nil,        -- how full the bag shown is: { slot, name, used, capacity }
             bagsOff = nil,        -- this server has no squad bags (the code it answered): not offered in this session
+            chan = nil,           -- (0.5.9) the add-on channel: nil not known (chat lines), true the server takes the packet, false it does not
+            chanAsked = false,    -- ...asked once per world and character, after the first "info"
+            lastPacket = -1000,   -- ...when the last request went out as the packet
             src = 0,              -- (2026-12-10) where the left list comes from: 0 inventory, 5 Mog Satchel, 6 Mog Sack, 7 Mog Case
             srcs = nil,           -- ...the open bags the server takes a deposit from (its "srcs" answer); nil = not known yet
             srcsOff = nil,        -- ...this server takes deposits from the inventory only (the code it answered)
@@ -342,7 +402,7 @@ function C.new(deps)
 
     -- ------------------------------------------------------------ what the answers mean
     local refresh_info, refresh_page, mark_unresolved, catalog_seed, scope_lost, refresh_bags
-    local refresh_sources, batch_stop -- (2026-12-10: other bags, Store all)
+    local refresh_sources, batch_stop, run_done -- (2026-12-10: other bags, Store all; 0.6.3: the run's time)
 
     -- the first `n` of a list (the one page the window shows without the whole-trove reading)
     local function first(rows, n)
@@ -427,6 +487,7 @@ function C.new(deps)
             S.infoGap = cfg.infoEvery
             if r.ok then
                 adopt_scope(r.scope)
+                M.ask_channel()
                 local was = S.avail
                 S.avail, S.info = nil, r
                 -- (2026-12-03 evening) the server says whether this world has squad bags (level 3): below it nothing
@@ -546,6 +607,30 @@ function C.new(deps)
 
             say('No answer from the server. Press Refresh to try again.', 'bad')
         end)
+    end
+
+    -- (0.5.9) Does the server take requests as the add-on channel packet? Asked once (only when the game can send the
+    -- packet at all), after the server has named itself. Until it says yes - and on any other answer, or none - every
+    -- request is a chat line as before. Only how a line gets to the server changes: the same words, the same command,
+    -- the same checks there, one request in flight.
+    function M.ask_channel()
+        if S.chanAsked or S.chan ~= nil or deps.channel_send == nil then
+            return
+        end
+
+        S.chanAsked = true
+        enqueue('chan', {}, 'read', function(r)
+            S.chan = r.ok == true and r.version == 1
+        end, function()
+            S.chan = false
+        end)
+    end
+
+    -- (0.5.9) the game sent an add-on channel packet (any add-on's, this one's too): the next one of ours waits the gap
+    function M.channel_seen()
+        if S ~= nil then
+            S.lastPacket = math.max(S.lastPacket or -1000, now())
+        end
     end
 
     function M.refresh()
@@ -821,6 +906,7 @@ function C.new(deps)
         return 'x' .. base36((deps.time or os.time)()) .. '-' .. base36(a) .. base36(b) .. '-' .. base36(S.tagSeq)
     end
     M.new_reqid = new_reqid
+    M.parts = C.parts -- (0.6.2: the window says how many stacks a request of several carries)
 
     local function save_pending()
         local ok, saved = pcall(deps.store.save, S.char, S.pending)
@@ -904,7 +990,14 @@ function C.new(deps)
             say(code == 'nomerge' and P.message('nomerge') or 'This server cannot merge stacks. Nothing was changed.', 'bad')
         end
 
-        if p ~= nil then
+        -- (2026-12-16, owner on DEV: Store all right after Withdraw all stopped at the second stack) the inventory moved
+        -- under the run: the game joined the partial stacks the withdrawal had left (81 + 60 -> 99 + 42) between the
+        -- question and the deposit, so the server refused a slot that no longer held what the game had shown. Nothing
+        -- moved. Store all waits a moment, reads the inventory again and goes on with what is there now - at most
+        -- twice in a run, so a real difference between the game and the server still stops it as before.
+        local b = S.batch
+        local replan = code == 'stale' and p ~= nil and p.op == 'put' and b ~= nil and not b.ah and not b.take and (b.replans or 0) < 2
+        if p ~= nil and not replan then
             -- what this refusal teaches about the stack or the item (see "selecting" below)
             if p.direct and (code == 'stale' or code == 'gone') then
                 S.noDirect[p.op == 'put' and direct_key(p.src, p.slot, p.itemId) or ('t' .. tostring(p.row))] = true
@@ -918,7 +1011,10 @@ function C.new(deps)
             end
         end
 
-        if S.batch ~= nil then
+        if replan then
+            b.replans, b.replan, b.waitUntil = (b.replans or 0) + 1, true, now() + cfg.replanWait
+            say('The inventory changed. Store all reads it again...', 'muted')
+        elseif S.batch ~= nil then
             batch_stop(P.message(code)) -- (Store all: the first refusal stops the rest)
         end
 
@@ -938,12 +1034,158 @@ function C.new(deps)
         refresh_info()
     end
 
+    -- (0.6.2) several stacks in one request, settled: `done` = the server's answers for stacks 1..#done (in order), then
+    -- `stop` (the stack it refused, the rest was not tried) or nothing. Each stack counts and patches the list exactly as
+    -- a single transfer of it would; a refusal is handled as the refusal of that one stack (resolved_refused).
+    local function resolved_multi(done, stop, confirmedLater)
+        local p = S.pending
+        local parts = C.parts(p) or {}
+        local single = p.op == 'putm' and 'put' or 'take'
+        clear_pending()
+        S.sel, S.confirm = nil, nil
+        local kept, qty, items = true, 0, {}
+        for i, r in ipairs(done) do
+            local part = parts[i]
+            if part == nil then
+                break
+            end
+
+            local one = { op = single, itemId = part.itemId, qty = part.qty, slot = part.slot or 0, row = part.row or 0, plain = true,
+                          direct = true, bag = 0, src = p.src or 0 }
+            if S.batch ~= nil then
+                S.batch.stored, S.batch.qty = S.batch.stored + 1, S.batch.qty + part.qty
+            end
+
+            qty, items[part.itemId] = qty + part.qty, true
+            if kept then
+                local okPatch, patched = pcall(catalog_patch, one, r, confirmedLater)
+                kept = okPatch and patched == true
+            end
+
+            if not kept then
+                pcall(catalog_note, one, r)
+            end
+
+            M.D.transfers, M.D.direct = M.D.transfers + 1, M.D.direct + 1
+            M.D.kept = M.D.kept + (kept and 1 or 0)
+        end
+
+        if #done > 0 then
+            local kinds = 0
+            for _ in pairs(items) do
+                kinds = kinds + 1
+            end
+
+            say(string.format('%s %d stack%s (%d x %s)%s.', single == 'put' and 'Stored' or 'Withdrew', #done, #done == 1 and '' or 's', qty,
+                kinds == 1 and name_of(parts[1].itemId) or 'items', confirmedLater and ' (confirmed by the server)' or ''), 'ok')
+        end
+
+        if p.startedAt ~= nil then
+            M.D.lastTransfer = { op = p.op, seconds = now() - p.startedAt, kept = kept, later = confirmedLater == true, direct = true, stacks = #done }
+        end
+
+        if stop ~= nil and parts[stop.at] ~= nil then
+            -- the refused stack, as if it had gone alone (Store all reads the inventory again after "stale", stops after
+            -- anything else; the item or the slot is remembered as a single refusal would be)
+            local part = parts[stop.at]
+            S.pending = { op = single, itemId = part.itemId, qty = part.qty, slot = part.slot or 0, row = part.row or 0, direct = true, bag = 0,
+                          src = p.src or 0, scope = p.scope, char = p.char }
+            if not kept then
+                refresh_info()
+                refresh_page()
+            end
+
+            return resolved_refused(stop.code)
+        end
+
+        if not kept then
+            refresh_info()
+            refresh_page()
+        end
+    end
+
     local send_transfer
 
     local function ask_status()
         local p = S.pending
         if p == nil or busy_with('stat') then
             return
+        end
+
+        if p.op == 'putm' or p.op == 'takem' then
+            -- (0.6.2) several stacks: what became of each id. The server carries them out in order, so the ones it has are
+            -- 1..k. All of them: done. Fewer: what it has counts once the rest is sent again (the same request: what it
+            -- has is answered from its log) or cancelled (voidm) - exactly as for one stack.
+            local parts = C.parts(p) or {}
+            return enqueue('statm', { p.reqid, #parts }, 'stat', function(r)
+                if S.pending ~= p then
+                    return
+                end
+
+                if r.ok and #r.list == #parts then
+                    local found, gap, odd = {}, false, false
+                    for i, s in ipairs(r.list) do
+                        local part = parts[i]
+                        if s.reqid ~= P.multi_id(p.reqid, i) then
+                            odd = true
+                        elseif s.found then
+                            if gap or s.op ~= (p.op == 'putm' and 'put' or 'take') or s.qty ~= part.qty or (part.row ~= nil and s.row ~= part.row) then
+                                odd = true
+                            end
+
+                            found[#found + 1] = s
+                        else
+                            gap = true
+                        end
+                    end
+
+                    if odd then
+                        p.state = 'conflict'
+                        save_pending()
+                        say('The server holds a different transfer under this request. Transfers stay stopped; nothing more was sent.', 'bad')
+                        if S.batch ~= nil then
+                            batch_stop('The last stacks need you.')
+                        end
+                    elseif #found == #parts or p.voided == true then
+                        -- (all carried out; or the rest was just cancelled: what was carried out counts, the rest never will)
+                        local cancelled = #parts - #found
+                        resolved_multi(found, nil, true)
+                        if cancelled > 0 then
+                            say(string.format('%d stack%s cancelled; nothing of %s was moved.', cancelled, cancelled == 1 and '' or 's',
+                                cancelled == 1 and 'it' or 'them'), 'muted')
+                        end
+                    else
+                        p.state = 'absent'
+                        save_pending()
+                        if p.lostPacket == true and (p.resends or 0) < cfg.autoResend then
+                            p.resends, p.resendAt, p.lostPacket = (p.resends or 0) + 1, now() + cfg.resendWait, nil
+                            say('The server did not receive those stacks; they are sent again...', 'muted')
+                        else
+                            p.resendAt = nil
+                            say(string.format('The server has %d of these %d stacks. Send them again or cancel the rest.', #found, #parts), 'warn')
+                            if S.batch ~= nil then
+                                batch_stop('The server did not receive the last stacks.')
+                            end
+                        end
+                    end
+                elseif r.ok then
+                    p.checks = (p.checks or 0) + 1
+                    p.nextCheck = now() + math.min(cfg.statusMax, cfg.statusEvery * 2 ^ (p.checks - 1))
+                else
+                    p.checks = (p.checks or 0) + 1
+                    p.nextCheck = now() + math.min(cfg.statusMax, cfg.statusEvery * 2 ^ (p.checks - 1))
+                    say('Transfer status is uncertain. ' .. P.message(r.code) .. ' Checking again shortly.', 'warn')
+                    if r.code == 'epoch' then
+                        scope_lost()
+                    end
+                end
+            end, function()
+                if S.pending == p then
+                    p.checks = (p.checks or 0) + 1
+                    p.nextCheck = now() + math.min(cfg.statusMax, cfg.statusEvery * 2 ^ (p.checks - 1))
+                    say('Transfer status is uncertain. The server did not answer; checking again shortly.', 'warn')
+                end
+            end, true)
         end
 
         enqueue('stat', { p.reqid }, 'stat', function(r)
@@ -959,11 +1201,25 @@ function C.new(deps)
                     p.state = 'conflict'
                     save_pending()
                     say('The server holds a different transfer under this request. Transfers stay stopped; nothing more was sent.', 'bad')
+                    if S.batch ~= nil then
+                        batch_stop('The last stack needs you.')
+                    end
                 end
             elseif r.ok then
                 p.state = 'absent'
                 save_pending()
-                say('The server has not received that transfer. Send it again or cancel it.', 'warn')
+                if p.lostPacket == true and (p.resends or 0) < cfg.autoResend then
+                    -- (0.6.1) lost on the way (most often the server's limit of one add-on packet per 200 ms, when the
+                    -- Squads menu sent one in the same moment): the same request goes again by itself
+                    p.resends, p.resendAt, p.lostPacket = (p.resends or 0) + 1, now() + cfg.resendWait, nil
+                    say('The server did not receive that transfer; it is sent again...', 'muted')
+                else
+                    p.resendAt = nil
+                    say('The server has not received that transfer. Send it again or cancel it.', 'warn')
+                    if S.batch ~= nil then
+                        batch_stop('The server did not receive the last stack.')
+                    end
+                end
             else
                 p.checks = (p.checks or 0) + 1
                 p.nextCheck = now() + math.min(cfg.statusMax, cfg.statusEvery * 2 ^ (p.checks - 1))
@@ -990,10 +1246,9 @@ function C.new(deps)
         p.state, p.checks, p.nextCheck = 'unresolved', 0, now() + cfg.statusFirst
         save_pending()
         say('Transfer status is uncertain. Checking the server before allowing another transfer.', 'warn')
-        if S.batch ~= nil then
-            -- (Store all: nothing more goes while one is uncertain)
-            batch_stop('The last stack is being checked with the server.')
-        end
+        -- (Store all: nothing more goes while one is uncertain. 0.6.1: it waits - step_batch sends nothing while a
+        -- transfer is pending - and goes on once the server has said what became of it; a refusal, a conflict or a
+        -- transfer that still did not arrive after the resends stops it, and its Stop button stops it any time)
     end
 
     send_transfer = function()
@@ -1003,11 +1258,33 @@ function C.new(deps)
                 return
             end
 
-            if r.ok then
+            if r.ok and (p.op == 'putm' or p.op == 'takem') then
+                -- (0.6.2) each answered stack must be the one asked for, under its own id
+                local parts = C.parts(p) or {}
+                local right = r.count == #parts
+                for i, one in ipairs(r.done or {}) do
+                    right = right and one.reqid == P.multi_id(p.reqid, i) and one.qty == parts[i].qty and (parts[i].row == nil or one.row == parts[i].row)
+                end
+
+                if right then
+                    resolved_multi(r.done, r.stop, false)
+                else
+                    mark_unresolved()
+                end
+            elseif r.ok then
                 if r.reqid == p.reqid and r.op == p.op then
                     resolved_done(r, false)
                 else
                     mark_unresolved() -- an answer for something else: do not believe it
+                end
+            elseif r.code == 'badreq' and (p.op == 'putm' or p.op == 'takem') and p.state == 'sent' then
+                -- (0.6.2) a server from before "several stacks" refuses the whole request: nothing was carried out. From now
+                -- on one stack per request; the run goes on from the first stack of this request.
+                S.multiOff = true
+                local from = p.batchFrom
+                clear_pending()
+                if S.batch ~= nil and from ~= nil then
+                    S.batch.next = from
                 end
             elseif P.UNCERTAIN[r.code] then
                 mark_unresolved()
@@ -1036,6 +1313,9 @@ function C.new(deps)
 
         if record.op == 'merge' then
             say('Merging stacks...', 'muted')
+        elseif record.op == 'putm' or record.op == 'takem' then
+            local n = #(C.parts(record) or {})
+            say(string.format('%s %d stacks...', record.op == 'putm' and 'Storing' or 'Withdrawing', n), 'muted')
         else
             say((record.op == 'put' and 'Storing ' or (record.op == 'move' and 'Moving ' or (record.op == 'list' and 'Putting up ' or 'Withdrawing '))) .. record.qty .. ' x ' .. name_of(record.itemId) .. '...', 'muted')
         end
@@ -1960,10 +2240,11 @@ function C.new(deps)
     end
 
     local function batch_text(b)
-        local text = string.format('%s %d of %d stack%s (%d x %s)', b.ah and 'Put up' or (b.take and 'Withdrew' or 'Stored'), b.stored, #b.slots, #b.slots == 1 and '' or 's',
+        local n = (b.done or 0) + #b.slots -- (after Store all read the inventory again: the stored ones and what was left)
+        local text = string.format('%s %d of %d stack%s (%d x %s)', b.ah and 'Put up' or (b.take and 'Withdrew' or 'Stored'), b.stored, n, n == 1 and '' or 's',
             b.qty, b.itemId and name_of(b.itemId) or 'items')
         if b.itemId == nil then
-            text = string.format('Stored %d of %d stack%s', b.stored, #b.slots, #b.slots == 1 and '' or 's')
+            text = string.format('%s %d of %d stack%s', b.take and 'Withdrew' or 'Stored', b.stored, n, n == 1 and '' or 's')
         end
         if b.skipped > 0 then
             text = text .. string.format('; %d left out (not a plain stack, or changed meanwhile)', b.skipped)
@@ -1972,12 +2253,22 @@ function C.new(deps)
         return text .. '.'
     end
 
+    -- (0.6.3) the whole run for "/trove perf": stacks, requests, seconds from the start to the end
+    run_done = function(b, stopped)
+        if b ~= nil and b.startedAt ~= nil then
+            M.D.lastRun = { what = b.picked and (b.take and 'withdraw of picked' or 'store of picked') or (b.ah and 'auction listing' or (b.take and 'Withdraw all' or 'Store all')),
+                            stacks = b.stored, requests = b.requests or 0, seconds = now() - b.startedAt, stopped = stopped and true or false }
+        end
+    end
+
     -- the run stops: what is under way is finished by the ordinary recovery, nothing more is sent
     batch_stop = function(reason)
         local b = S.batch
         S.batch = nil
+        run_done(b, true)
         if b ~= nil then
-            say((b.ah and 'Auction listing' or (b.take and 'Withdraw all' or 'Store all')) .. ' stopped. ' .. batch_text(b) .. (reason and (' ' .. reason) or ''), 'bad')
+            say((b.picked and (b.take and 'Withdrawing the picked stacks' or 'Storing the picked stacks')
+                or (b.ah and 'Auction listing' or (b.take and 'Withdraw all' or 'Store all'))) .. ' stopped. ' .. batch_text(b) .. (reason and (' ' .. reason) or ''), 'bad')
         end
     end
 
@@ -1989,6 +2280,74 @@ function C.new(deps)
         end
     end
 
+    -- (0.6.2) may this run send several stacks in one request? The trove only (a squad bag keeps one stack per
+    -- request), and not once the server said it cannot.
+    local function multi_on(b)
+        return cfg.multi == true and S.multiOff == nil and b.bag == 0 and S.bag == 0 and not b.ah
+    end
+
+    -- does a request with these words fit in one line - in the add-on channel packet when that is used (it carries
+    -- "!trove " and the line, at most CHANNEL_MAX characters), else in a chat line (P.MAX_LINE, checked by P.body)?
+    local function multi_fits(op, args)
+        local body = P.body('zzzzzz', op, args, S.scopeFresh and S.scope or nil)
+        if body == nil then
+            return false
+        end
+
+        if S.chan == true and deps.channel_send ~= nil then
+            return #(P.COMMAND .. ' ' .. body) <= P.CHANNEL_MAX
+        end
+
+        return true
+    end
+
+    local function multi_base()
+        S.tagSeq = S.tagSeq + 1
+        return 'm' .. base36(rnd(2176782336)) .. base36(rnd(2176782336)) .. base36(S.tagSeq % 1296)
+    end
+
+    -- takes stacks from the run while they fit in one request; -> the record, or nil when fewer than two fit (the
+    -- run then sends the next one alone, as before). `word(one)` is a stack's word; `ok(one)` whether it can go now.
+    local function multi_record(b, op, head, word, ok)
+        local base = multi_base()
+        local args = { base, head }
+        local from, taken = b.next, {}
+        local at = b.next
+        while at <= #b.slots and #taken < C.MULTI_MAX do
+            local one = b.slots[at]
+            local good, w = ok(one)
+            if good == 'stop' then
+                break -- (0.6.3: a withdrawal of picked rows names one item per request; the next item starts the next one)
+            elseif good then
+                args[#args + 1] = w
+                if not multi_fits(op, args) then
+                    args[#args] = nil
+                    break
+                end
+
+                taken[#taken + 1] = one
+            else
+                b.skipped = b.skipped + 1
+            end
+
+            at = at + 1
+        end
+
+        if #taken < 2 then
+            -- (back to where it was: the stacks looked at are looked at again by the one-at-a-time path)
+            b.skipped = b.skipped - ((at - from) - #taken)
+            return nil
+        end
+
+        b.next = at
+        local qty = 0
+        for _, one in ipairs(taken) do
+            qty = qty + (one.count or 0)
+        end
+
+        return { reqid = base, op = op, args = args, qty = qty, batchFrom = from }
+    end
+
     local step_batch
     step_batch = function()
         local b = S.batch
@@ -1996,6 +2355,7 @@ function C.new(deps)
             return
         end
 
+        b.startedAt = b.startedAt or now()
         if S.bag ~= b.bag then
             return batch_stop('The place on the right changed.')
         end
@@ -2028,11 +2388,35 @@ function C.new(deps)
         end
 
         if b.take then
+            if b.next <= #b.slots and multi_on(b) then
+                -- (0.6.3) picked rows may be of several items: one request takes the rows of one item
+                local head = b.slots[b.next].itemId or b.itemId
+                local record = multi_record(b, 'takem', head, nil, function(row)
+                    if (row.itemId or b.itemId) ~= head then
+                        return 'stop'
+                    end
+
+                    return true, string.format('%dx%d', row.row, row.count)
+                end)
+                if record ~= nil then
+                    local first = b.slots[record.batchFrom]
+                    record.itemId, record.row, record.slot, record.bag = head, first.row, 0, 0
+                    b.requests = (b.requests or 0) + 1
+                    S.sel = nil
+                    if begin_transfer(record) then
+                        return
+                    end
+
+                    return batch_stop()
+                end
+            end
+
             if b.next <= #b.slots then
                 local row = b.slots[b.next]
                 b.next = b.next + 1
-                local sel = { side = 'trove', row = row.row, itemId = b.itemId, count = row.count, qty = row.count, flags = row.flags }
+                local sel = { side = 'trove', row = row.row, itemId = row.itemId or b.itemId, count = row.count, qty = row.count, flags = row.flags }
                 S.sel = sel
+                b.requests = (b.requests or 0) + 1
                 if start_take(sel) then
                     return
                 end
@@ -2041,8 +2425,55 @@ function C.new(deps)
             end
 
             S.batch, S.sel = nil, nil
+            run_done(b)
             say(batch_text(b), 'ok')
             return
+        end
+
+        if b.replan then
+            if now() < (b.waitUntil or 0) then
+                return
+            end
+
+            -- the item's plain stacks as the inventory holds them now; the stacks already stored stay counted
+            b.replan, b.waitUntil = false, nil
+            local okMax, max = pcall(deps.inventory.max, b.src)
+            local left = {}
+            for slot = 1, (okMax and type(max) == 'number') and max or 0 do
+                local ok, item = pcall(deps.inventory.get, slot, b.src)
+                -- (0.6.3) a run of picked stacks reads again only the slots that were picked, with the item they held
+                if ok and plain_stack(item) and (b.itemId == nil or item.id == b.itemId) and (b.pick == nil or b.pick[slot] == item.id)
+                    and S.refused[item.id] == nil and not S.noDirect[direct_key(b.src, slot, item.id)] then
+                    left[#left + 1] = { slot = slot, count = item.count, id = item.id }
+                end
+            end
+
+            b.slots, b.next, b.done = left, 1, b.stored
+        end
+
+        if b.next <= #b.slots and multi_on(b) then
+            local firstSlot
+            local record = multi_record(b, 'putm', b.src, nil, function(one)
+                local ok, item = pcall(deps.inventory.get, one.slot, b.src)
+                if ok and plain_stack(item) and item.id == (one.id or b.itemId) and not S.noDirect[direct_key(b.src, one.slot, item.id)] then
+                    one.count = item.count -- (what the game shows now goes in the word)
+                    firstSlot = firstSlot or one.slot
+                    return true, string.format('%dx%dx%d', one.slot, item.id, item.count)
+                end
+
+                return false
+            end)
+            if record ~= nil then
+                local parts = C.parts(record)
+                record.itemId, record.slot, record.row, record.bag, record.src = parts[1].itemId, firstSlot, 0, 0, b.src
+                b.requests = (b.requests or 0) + 1
+                S.sel = nil
+                if begin_transfer(record) then
+                    return
+                end
+
+                return batch_stop()
+            end
         end
 
         while b.next <= #b.slots do
@@ -2053,6 +2484,7 @@ function C.new(deps)
                 local sel = { side = 'inv', slot = one.slot, src = b.src, id = item.id, count = item.count, extra = item.extra, flags = item.flags,
                               qty = item.count }
                 S.sel = sel
+                b.requests = (b.requests or 0) + 1
                 if start_put(sel) then
                     return
                 end
@@ -2065,6 +2497,7 @@ function C.new(deps)
 
         -- all done
         S.batch, S.sel = nil, nil
+        run_done(b)
         say(batch_text(b) .. ((b.merge and b.stored > 0) and ' Merging stacks...' or ''), 'ok')
         if b.merge and b.stored > 0 and S.mergeOff == nil then
             S.mergeAfter = { untilAt = now() + 20 }
@@ -2183,6 +2616,138 @@ function C.new(deps)
                     bag = S.bag, merge = false }
         step_batch()
         return true
+    end
+
+    -- (0.6.3, owner 2026-12-16: "like a spreadsheet: shift click to mark several, ctrl click for separate items, then
+    -- drag them all") the stacks the player picked go over as one run, as Store everything / Withdraw all would move
+    -- them (several stacks per request where the server can), but only those. No question: dropping them is the yes.
+    -- Only plain stacks go (a stack with data of its own stays and is counted as left out), as in every other run.
+    local function start_picked(b)
+        S.sel, S.confirm, S.armed, S.allAsk, S.takeAsk, S.mergeAsk = nil, nil, nil, nil, nil, nil
+        S.batch = b
+        step_batch()
+        return true
+    end
+
+    -- slots: the picked inventory slots of the bag shown on the left
+    function M.store_picked(slots)
+        local why = blocked()
+        if why then
+            say(why, 'bad')
+            return false
+        elseif S.batch ~= nil then
+            say('A batch is under way.', 'muted')
+            return false
+        elseif cfg.direct ~= true then
+            return false
+        end
+
+        local src, list, seen = S.src or 0, {}, {}
+        for _, slot in ipairs(slots or {}) do
+            if type(slot) == 'number' and not seen[slot] then
+                seen[slot] = true
+                list[#list + 1] = slot
+            end
+        end
+        table.sort(list)
+
+        local picked, pick, skipped = {}, {}, 0
+        for _, slot in ipairs(list) do
+            local ok, item = pcall(deps.inventory.get, slot, src)
+            if ok and plain_stack(item) and S.refused[item.id] == nil and not S.noDirect[direct_key(src, slot, item.id)] then
+                picked[#picked + 1] = { slot = slot, count = item.count, id = item.id }
+                pick[slot] = item.id
+            else
+                skipped = skipped + 1
+            end
+        end
+
+        if #picked == 0 then
+            say('None of the picked stacks can go this way: only plain stacks are moved together.', 'muted')
+            return false
+        end
+
+        return start_picked({ itemId = nil, src = src, slots = picked, next = 1, stored = 0, qty = 0, skipped = skipped, bag = S.bag,
+                              merge = S.bag == 0, picked = true, pick = pick })
+    end
+
+    -- rows: the ids of the picked trove rows (a group line counts as all its rows); one item after the other, at most
+    -- as many stacks as there are free inventory slots
+    function M.withdraw_picked(rows)
+        local why = blocked()
+        if why then
+            say(why, 'bad')
+            return false
+        elseif S.batch ~= nil then
+            say('A batch is under way.', 'muted')
+            return false
+        end
+
+        local cat = S.cat
+        if cfg.direct ~= true or not (cat.on and cat.loaded and not cat.loading and not cat.failed and cat.build == nil) or type(cat.rev) ~= 'number'
+            or S.pageRev ~= cat.rev or busy_with('cat') then
+            say('The trove list is still being read.', 'muted')
+            return false
+        end
+
+        local want = {}
+        for _, id in ipairs(rows or {}) do
+            want[id] = true
+        end
+
+        -- the picked rows, those of one item together (in the order the items first appear in the list)
+        local order, byItem, skipped = {}, {}, 0
+        for _, row in ipairs(cat.rows) do
+            if want[row.id] then
+                want[row.id] = nil
+                if row.signed or row.extra or row.unknown or row.corrupt or row.fresh or S.noDirect['t' .. tostring(row.id)] or S.refused[row.itemId] ~= nil then
+                    skipped = skipped + 1
+                else
+                    if byItem[row.itemId] == nil then
+                        byItem[row.itemId] = {}
+                        order[#order + 1] = row.itemId
+                    end
+
+                    local l = byItem[row.itemId]
+                    l[#l + 1] = { row = row.id, count = row.qty, flags = row.flags, itemId = row.itemId }
+                end
+            end
+        end
+
+        for _ in pairs(want) do
+            skipped = skipped + 1 -- (a row that is no longer in the list)
+        end
+
+        local picked = {}
+        for _, itemId in ipairs(order) do
+            for _, one in ipairs(byItem[itemId]) do
+                picked[#picked + 1] = one
+            end
+        end
+
+        local okMax, max = pcall(deps.inventory.max, 0)
+        if okMax and type(max) == 'number' then
+            local free = 0
+            for slot = 1, max do
+                local ok, item = pcall(deps.inventory.get, slot, 0)
+                if ok and (item == nil or item.id == nil or item.id == 0) then
+                    free = free + 1
+                end
+            end
+
+            while #picked > free do
+                table.remove(picked)
+                skipped = skipped + 1
+            end
+        end
+
+        if #picked == 0 then
+            say(skipped > 0 and 'None of the picked stacks can go this way: no free inventory slot, or not a plain stack.' or 'Nothing is picked.', 'muted')
+            return false
+        end
+
+        return start_picked({ take = true, itemId = #order == 1 and order[1] or nil, slots = picked, next = 1, stored = 0, qty = 0, skipped = skipped,
+                              bag = S.bag, merge = false, picked = true })
     end
 
     -- (2026-12-14) Sell on the AH: every plain row of the selected trove item, after one question with the prices.
@@ -2422,18 +2987,23 @@ function C.new(deps)
     end
 
     -- the server said it never saw the transfer: send the very same request again (same request id, same words)
-    function M.retry_pending()
+    function M.retry_pending(auto)
         local p = S.pending
         if p == nil or p.state ~= 'absent' then
             return false
         end
 
-        local why = blocked(true)
+        local why = blocked(true, auto == true) -- (0.6.1: a resend by itself belongs to the Store all under way)
         if why then
             say(why, 'bad')
+            p.resendAt = nil
+            if auto and S.batch ~= nil then
+                batch_stop('The last stack could not be sent again.')
+            end
             return false
         end
 
+        p.resendAt = nil
         p.state = 'sent'
         if not save_pending() then
             p.state = 'absent'
@@ -2461,6 +3031,40 @@ function C.new(deps)
 
         p.state = 'voiding'
         say('Cancelling the transfer on the server...', 'muted')
+        if p.op == 'putm' or p.op == 'takem' then
+            -- (0.6.2) every id of the request: each is cancelled unless it was carried out. Then the server is asked what
+            -- became of each, and what was carried out counts (ask_status, p.voided)
+            local parts = C.parts(p) or {}
+            enqueue('voidm', { p.reqid, #parts }, 'stat', function(r)
+                if S.pending ~= p then
+                    return
+                end
+
+                local right = r.ok and #r.list == #parts
+                for i, v in ipairs(right and r.list or {}) do
+                    right = right and v.reqid == P.multi_id(p.reqid, i)
+                end
+
+                if right then
+                    p.voided = true -- (memory only: a note read back is cancelled again, which changes nothing twice)
+                    mark_unresolved()
+                    p.nextCheck = now()
+                else
+                    p.state = 'absent'
+                    say('The server did not confirm the cancellation, so the transfer is kept.' .. (r.ok and '' or (' ' .. P.message(r.code))), 'warn')
+                    if not r.ok and r.code == 'epoch' then
+                        scope_lost()
+                    end
+                end
+            end, function()
+                if S.pending == p then
+                    p.state = 'absent'
+                    say('The server did not confirm the cancellation, so the transfer is kept. Try again.', 'warn')
+                end
+            end, true)
+            return true
+        end
+
         enqueue('void', { p.reqid }, 'stat', function(r)
             if S.pending ~= p then
                 return
@@ -2690,12 +3294,33 @@ function C.new(deps)
         end
     end
 
-    local function send(job)
+    -- the packet for a request that may go as the add-on channel packet, else nil (a chat line)
+    local function channel_bytes(job)
+        if S.chan ~= true or deps.channel_send == nil then
+            return nil
+        end
+
+        return P.channel_bytes(string.match(job.line, '^/say%s+(.*)$') or job.line)
+    end
+
+    local function send(job, bytes)
         local t = now()
-        S.owned[job.line] = t
-        job.said = string.match(job.line, '^/say%s+(.*)$') or job.line
-        S.said[job.said] = t
-        S.lastChat = t
+        if bytes ~= nil then
+            -- (0.5.9) the add-on channel: not typed, so never refused by the game, never echoed, no chat gap
+            local okC, sent = pcall(deps.channel_send, bytes)
+            if not okC or sent ~= true then
+                S.chan = false -- (the game would not take the packet: chat lines from now on; this request waits its turn there)
+                return
+            end
+
+            S.lastPacket, job.channel = t, true
+        else
+            S.owned[job.line] = t
+            job.said = string.match(job.line, '^/say%s+(.*)$') or job.line
+            S.said[job.said] = t
+            S.lastChat = t
+        end
+
         job.state, job.sentAt, job.lastLineAt = 'sent', t, nil
         job.firstSentAt = job.firstSentAt or t
         job.sinceOwn, job.sinceOther, job.sinceArea = T.own and (t - T.own) or nil, T.other and (t - T.other) or nil, T.area and (t - T.area) or nil
@@ -2705,7 +3330,11 @@ function C.new(deps)
         end
 
         S.stats.sent = S.stats.sent + 1
-        deps.send(job.line)
+        if bytes == nil then
+            deps.send(job.line)
+        else
+            S.stats.channel = (S.stats.channel or 0) + 1
+        end
     end
 
     local function on_character(name)
@@ -2759,6 +3388,30 @@ function C.new(deps)
         if cur and not S.paused and (cur.state == 'sent' or cur.state == 'accepted')
             and t - (cur.lastLineAt or cur.sentAt) > cfg.timeout then
             S.stats.timeouts = S.stats.timeouts + 1
+            -- (0.6.3) what timed out, for "/trove perf": the request's kind, packet or chat line, and how much of its
+            -- answer had come (none: the request or the whole answer was lost; some: the rest of the answer was)
+            local lost = M.D.lost
+            lost[#lost + 1] = { op = cur.op, channel = cur.channel and true or false, lines = cur.state == 'accepted' and (cur.asm and cur.asm.count or 0) or 0,
+                                after = t - (cur.firstSentAt or cur.sentAt) }
+            if #lost > 10 then
+                table.remove(lost, 1)
+            end
+
+            if cur.channel and cur.state == 'sent' then
+                -- (0.5.9) not one line of an answer to a packet (dropped by the server's rate limit, or the channel does
+                -- not work here): after a few, chat lines again for this world and character
+                S.chanLost = (S.chanLost or 0) + 1
+                if S.chanLost >= cfg.channelLost then
+                    S.chan = false
+                end
+                -- (0.6.1) the transfer itself went as the packet and not one line came back: if the server then says it
+                -- never received it, the packet was dropped (the server's rate limit discards it; it is never handled
+                -- later, unlike a chat line that is late), so it may be sent again by itself. Kept in memory only: a
+                -- note read back from disk is never sent again without the player.
+                if cur.kind == 'mut' and S.pending ~= nil and S.pending.state == 'sent' then
+                    S.pending.lostPacket = true
+                end
+            end
             unanswered(cur)
         end
 
@@ -2770,6 +3423,8 @@ function C.new(deps)
             else
                 refresh_info() -- first: is this still the world and character the transfer was made in?
             end
+        elseif p and p.state == 'absent' and p.resendAt ~= nil and t >= p.resendAt and not S.paused and S.scopeFresh then
+            M.retry_pending(true) -- (0.6.1) the server said it never received it: the same request again, by itself
         end
 
         -- (the regular look at the server waits while the player has a stack selected and ready: the line it takes
@@ -2845,9 +3500,15 @@ function C.new(deps)
         end
 
         cur = S.cur
-        if cur and cur.state == 'ready' and not S.paused and t >= S.resumeAt and t - S.lastChat >= S.gap
-            and not (deps.input_open and deps.input_open()) then
-            send(cur)
+        if cur and cur.state == 'ready' and not S.paused and t >= S.resumeAt then
+            local bytes = channel_bytes(cur)
+            if bytes ~= nil then
+                if t - S.lastPacket >= cfg.channelGap then
+                    send(cur, bytes)
+                end
+            elseif t - S.lastChat >= S.gap and not (deps.input_open and deps.input_open()) then
+                send(cur)
+            end
         end
     end
 
@@ -3006,12 +3667,25 @@ function C.new(deps)
         local st = S.stats
         out[#out + 1] = string.format('lines sent %d, answers %d, timeouts %d, damaged answers %d, lines the game refused %d', st.sent, st.answers,
             st.timeouts, st.spoiled, st.refused)
-        for _, op in ipairs({ 'info', 'rows', 'page', 'inv', 'item', 'put', 'take', 'merge', 'stat', 'void' }) do
+        for _, op in ipairs({ 'info', 'rows', 'page', 'inv', 'item', 'put', 'take', 'putm', 'takem', 'merge', 'stat', 'statm', 'void', 'voidm' }) do
             local e = D.ops[op]
             if e and e.n > 0 then
-                out[#out + 1] = string.format('%s x%d: waited %.2f s (most %.2f), answered in %.2f s (most %.2f), %d answer lines at most', op, e.n,
-                    e.wait / e.n, e.maxWait, e.answer / e.n, e.maxAnswer, e.maxLines)
+                out[#out + 1] = string.format('%s x%d: waited %.2f s (most %.2f), answered in %.2f s (most %.2f), %d answer lines at most%s', op, e.n,
+                    e.wait / e.n, e.maxWait, e.answer / e.n, e.maxAnswer, e.maxLines,
+                    -- (0.6.3) several stacks per request: one answer line per stack and one closing line
+                    (op == 'putm' or op == 'takem') and string.format(', about %.1f stacks per request', (e.lines - e.n) / e.n) or '')
             end
+        end
+
+        local r = D.lastRun
+        if r then
+            out[#out + 1] = string.format('last run (%s): %d stacks in %d requests, %.1f s from the start to the end%s', r.what, r.stacks, r.requests, r.seconds,
+                r.stopped and ' (stopped)' or '')
+        end
+
+        for i, lost in ipairs(D.lost) do
+            out[#out + 1] = string.format('timeout %d: %s as %s, %s after %.1f s', i, lost.op, lost.channel and 'a packet' or 'a chat line',
+                lost.lines > 0 and string.format('%d answer line%s came, then nothing', lost.lines, lost.lines == 1 and '' or 's') or 'not one answer line came', lost.after)
         end
 
         local l = D.lastLoad
@@ -3050,7 +3724,10 @@ function C.new(deps)
 
     function M.diag_reset()
         M.D.ops, M.D.transfers, M.D.kept, M.D.loads, M.D.lastTransfer, M.D.lastLoad, M.D.lastSelect = {}, 0, 0, 0, nil, nil, nil
-        M.D.direct, M.D.armed, M.D.refused, M.D.merges = 0, 0, {}, 0
+        M.D.direct, M.D.armed, M.D.refused, M.D.merges, M.D.lost, M.D.lastRun = 0, 0, {}, 0, {}, nil
+        -- (0.6.4, owner's r186 screenshot: "lines sent 95" after a reset) the line counters start over too
+        local st = S.stats
+        st.sent, st.answers, st.spoiled, st.timeouts, st.refused, st.ignored = 0, 0, 0, 0, 0, 0
     end
 
     return M

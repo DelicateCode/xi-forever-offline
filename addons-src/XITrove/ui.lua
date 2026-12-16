@@ -6,7 +6,8 @@ server checks every request again.
 
   ui.init({ imgui, theme, client, protocol, view, xifo (xifo_ui), inventory = { max, get }, item_name = function(id),
             item = function(id), icon = function(id) -> texture or nil (optional), prefs = table (optional),
-            on_prefs = function() (optional: prefs changed), on_theme = function(name) (optional) })
+            on_prefs = function() (optional: prefs changed), on_theme = function(name) (optional),
+            own_button = function() -> bool, on_own_button = function(on) (optional, 0.6.0: the "Own button" tick) })
   ui.draw()
 
 (1.1) Both lists can be searched by name, filtered by the game's item categories and sorted; equal plain stacks are
@@ -98,9 +99,31 @@ local function child(id, size, fn)
     end)
 end
 
+local function text_size(text)
+    if g().CalcTextSize then
+        local ok, a, b = pcall(g().CalcTextSize, text)
+        if ok then
+            if type(a) == 'table' then
+                a, b = a[1] or a.x, a[2] or a.y
+            end
+
+            if tonumber(a) and tonumber(a) > 0 then
+                return tonumber(a), tonumber(b) or s(14)
+            end
+        end
+    end
+
+    return #text * s(7), s(14)
+end
+
 -- a button that is inert (and looks it) when `enabled` is false
 local function button(label, enabled, colors, w)
     local clicked = false
+    if w ~= nil then
+        -- (0.6.1, owner: "Store everythi") never narrower than its own text: a larger font or another theme cut it off
+        local shown = string.match(label, '^(.-)##') or label
+        w = math.max(w, math.ceil(text_size(shown) + s(12))) -- (the same room the search's x is given)
+    end
     local disable = (not enabled) and g().BeginDisabled ~= nil
     if disable then
         g().BeginDisabled(true)
@@ -139,6 +162,26 @@ end
 
 local function category_of(id)
     return A.view.category(resource(id))
+end
+
+-- jobs, level and slots of a weapon or armor (nil for anything else): for the gear filter
+local function gear_of(id)
+    return A.view.gear and A.view.gear(resource(id)) or nil
+end
+
+-- the character's main job and its level, or nil while the game does not say
+local function my_job()
+    if A.player_job == nil then
+        return nil
+    end
+
+    local ok, job, level = pcall(A.player_job)
+    job, level = ok and tonumber(job) or nil, ok and tonumber(level) or nil
+    if job == nil or job < 1 or level == nil or level < 1 then
+        return nil
+    end
+
+    return job, level
 end
 
 -- a tooltip that never reads its text as a format
@@ -289,9 +332,119 @@ local function start_drag(side, stack)
         return
     end
 
-    U.drag = { side = side, slot = stack.slot, row = stack.row, id = stack.id, qty = stack.qty, name = stack.name, place = A.client.S.bag,
-               src = A.client.S.src or 0 }
+    if stack.multi then
+        -- (0.6.3) the picked stacks, dragged together
+        U.drag = { side = side, multi = true, keys = stack.keys, n = stack.n, id = stack.id, name = string.format('%d picked stacks', stack.n),
+                   place = A.client.S.bag, src = A.client.S.src or 0 }
+    else
+        U.drag = { side = side, slot = stack.slot, row = stack.row, id = stack.id, qty = stack.qty, name = stack.name, place = A.client.S.bag,
+                   src = A.client.S.src or 0 }
+    end
     U.dropMove, U.note = nil, nil
+end
+
+-- ------------------------------------------------------------------ picking several stacks (0.6.3)
+-- (owner 2026-12-16: "like a spreadsheet: shift click to mark several, ctrl click for separate items, then drag them
+-- all") Ctrl+click adds a stack to the picked ones or takes it out again; Shift+click picks every stack from the last
+-- one clicked to this one, in the order the list shows now. A closed group line stands for all its stacks. A stack in
+-- use (equipped, in the bazaar) cannot be picked. A plain click, Esc, or another bag or place shown ends the picking.
+-- Dragging any picked stack drags them all: dropped on the other list, they go over as one run (several stacks per
+-- request), through the client's store_picked / withdraw_picked - the same checks as Store all / Withdraw all.
+U.pick = { inv = nil, trove = nil } -- per list: { keys = { [stack key] = true }, n, anchor = stack key, at = the bag or place shown }
+
+-- the modifier keys held now (Ashita's ImGui: GetIO().KeyCtrl / KeyShift); both false where ImGui does not say
+local function mods()
+    local im = g()
+    if im.GetIO == nil then
+        return false, false
+    end
+
+    local ok, ctrl, shift = pcall(function()
+        local io = im.GetIO()
+        return io ~= nil and io.KeyCtrl == true, io ~= nil and io.KeyShift == true
+    end)
+    if not ok then
+        return false, false
+    end
+
+    return ctrl, shift
+end
+
+-- what a list shows now: the bag on the left, the place on the right (picks are only good for what they were made in)
+local function place_of(side)
+    local S = A.client.S
+    return side == 'inv' and ('src' .. tostring(S.src or 0)) or ('bag' .. tostring(S.bag or 0))
+end
+
+-- the picks of a list, or nil (dropped when the list shows another bag or place now)
+local function picks(side)
+    local p = U.pick[side]
+    if p ~= nil and p.at ~= place_of(side) then
+        U.pick[side] = nil
+        return nil
+    end
+
+    return p
+end
+
+-- may stacks be picked at all? (the client can move picked stacks, and ImGui says which keys are held)
+local function can_pick()
+    return A.client.store_picked ~= nil and A.client.withdraw_picked ~= nil and g().GetIO ~= nil
+end
+
+local function pick_count(p)
+    local n = 0
+    for _ in pairs(p.keys) do
+        n = n + 1
+    end
+
+    p.n = n
+    return n
+end
+
+-- "3 picked" beside a list's heading while stacks are picked there
+local function picked_count(side)
+    local p = picks(side)
+    if p ~= nil and (p.n or 0) > 0 then
+        same()
+        colored(c().gold, string.format('%d picked', p.n))
+        tip('Drag one of them to move them all. Ctrl+click picks or unpicks one, Shift+click a range; a plain click or Esc ends the picking.')
+    end
+end
+
+-- picked inventory stacks dropped on the place shown: stored as one run
+local function drop_store_picked(d)
+    local S = A.client.S
+    U.pick.inv = nil
+    if (S.src or 0) ~= (d.src or 0) or S.bag ~= d.place then
+        note('The lists show another place now. Nothing was sent.')
+        return
+    end
+
+    local slots = {}
+    for key in pairs(d.keys) do
+        slots[#slots + 1] = tonumber(string.match(key, '^i(%d+)$'))
+    end
+
+    table.sort(slots)
+    A.client.store_picked(slots)
+end
+
+-- picked stored stacks dropped on the inventory: taken out as one run
+local function drop_take_picked(d)
+    U.pick.trove = nil
+    if A.client.S.bag ~= d.place then
+        note('The list shows another place now. Nothing was sent.')
+        return
+    end
+
+    local rows = {}
+    for key in pairs(d.keys) do
+        rows[#rows + 1] = tonumber(string.match(key, '^t(%d+)$'))
+    end
+
+    table.sort(rows)
+    A.client.withdraw_picked(rows)
 end
 
 -- the inventory (or bag) stack in `slot` is still the one that was dragged (nothing moved it meanwhile), and the left
@@ -423,6 +576,17 @@ end
 
 -- what a release over `target` would do, as words; nil when nothing
 local function drop_words(d, target, label)
+    if d.multi then
+        -- (0.6.3) picked stacks go between the two lists only (a Move to another place stays one stack at a time)
+        if d.side == 'inv' and target == 'trove' then
+            return string.format('Release to store the %d picked stacks', d.n)
+        elseif d.side == 'trove' and target == 'inv' then
+            return string.format('Release to take the %d picked stacks out', d.n)
+        end
+
+        return nil
+    end
+
     if d.side == 'inv' and target == 'trove' then
         return 'Release to store it'
     elseif d.side == 'trove' and target == 'inv' then
@@ -444,9 +608,9 @@ local function ghost(d, words)
     scoped(function() g().EndTooltip() end, function()
         icon(d.id, s(24))
         same()
-        colored(c().gold, string.format('%s x%d', d.name or name_of(d.id), d.qty or 1))
-        colored(words and c().ok or c().muted, words or (d.side == 'inv' and 'Drop it on the list on the right'
-            or 'Drop it on your inventory, or on a place below'))
+        colored(c().gold, d.multi and d.name or string.format('%s x%d', d.name or name_of(d.id), d.qty or 1))
+        colored(words and c().ok or c().muted, words or (d.multi and (d.side == 'inv' and 'Drop them on the list on the right' or 'Drop them on your inventory')
+            or (d.side == 'inv' and 'Drop it on the list on the right' or 'Drop it on your inventory, or on a place below')))
     end)
 end
 
@@ -467,6 +631,10 @@ local function finish_drag()
 
         if not drag_allowed() then
             note(A.client.blocked() or 'A transfer is still being checked. Nothing was sent.')
+        elseif d.multi and target == 'trove' then
+            drop_store_picked(d)
+        elseif d.multi and target == 'inv' then
+            drop_take_picked(d)
         elseif target == 'trove' then
             drop_deposit(d)
         elseif target == 'inv' then
@@ -489,23 +657,6 @@ end
 -- ------------------------------------------------------------------ the two lists
 -- search field, category and order of one list. Returns the options for view.build.
 -- width and height of a text as this ImGui draws it now (font and UI scale included); an estimate where it cannot say
-local function text_size(text)
-    if g().CalcTextSize then
-        local ok, a, b = pcall(g().CalcTextSize, text)
-        if ok then
-            if type(a) == 'table' then
-                a, b = a[1] or a.x, a[2] or a.y
-            end
-
-            if tonumber(a) and tonumber(a) > 0 then
-                return tonumber(a), tonumber(b) or s(14)
-            end
-        end
-    end
-
-    return #text * s(7), s(14)
-end
-
 -- the width a drop-down needs to show its longest entry in full, with room between the text and its arrow
 local function combo_width(options)
     local widest, height = 0, s(14)
@@ -528,7 +679,7 @@ local function toolbar_layout(w)
     local searchMin = s(120)
     local one = searchMin + s(2) + clearW + gap + catW + gap + sortW
     if w >= one then
-        return { rows = 1, searchW = w - (one - searchMin), catW = catW, sortW = sortW, gap = gap }
+        return { rows = 1, searchW = w - (one - searchMin), catW = catW, sortW = sortW, gap = gap, clearW = clearW }
     end
 
     local room = w - gap
@@ -541,17 +692,14 @@ local function toolbar_layout(w)
         sortW = room - catW
     end
 
-    return { rows = 2, searchW = math.max(s(60), w - s(2) - clearW), catW = catW, sortW = sortW, gap = gap }
+    return { rows = 2, searchW = math.max(s(60), w - s(2) - clearW), catW = catW, sortW = sortW, gap = gap, clearW = clearW }
 end
 
--- the height the controls of one list take beyond the first row
+-- the height the controls of one list take beyond the first row (the gear row is always there)
 local function toolbar_extra(layout)
-    if layout.rows < 2 then
-        return 0
-    end
-
     local _, th = text_size('Ag')
-    return math.ceil(th + s(12))
+    local row = math.ceil(th + s(12))
+    return layout.rows < 2 and row or row * 2
 end
 
 local function toolbar(side, layout)
@@ -574,7 +722,7 @@ local function toolbar(side, layout)
 
     tip('Shows the items whose name contains this text.')
     same(s(2))
-    if button('x##xt-clear-' .. side, (state.search[1] or '') ~= '') then
+    if button('x##xt-clear-' .. side, (state.search[1] or '') ~= '', nil, layout.clearW) then -- (0.6.1: the width the row below counts on)
         state.search[1] = ''
     end
 
@@ -595,21 +743,88 @@ local function toolbar(side, layout)
     end
 
     tip('The order of the list.')
+
+    -- (2026-12-16, Ryusajin) gear for a job, a level and a slot, on a row of its own
+    local job, level = my_job()
+    local jobs = A.view.job_options and A.view.job_options(job, level) or nil
+    if jobs ~= nil and A.view.SLOTS ~= nil then
+        -- (0.6.1, owner: "this can be tidied") in the columns of the row above: the job under the search field and its
+        -- x, the slot under the two drop-downs, so both rows end at the same edge and part at the same place
+        local jobW, slotW
+        if layout.rows < 2 then
+            jobW, slotW = layout.searchW + s(2) + (layout.clearW or 0), layout.catW + layout.gap + layout.sortW
+        else
+            jobW, slotW = layout.catW, layout.sortW
+        end
+        local picked = combo('xt-job-' .. side, pref(side .. '_job', 'any'), jobs, jobW)
+        if picked then
+            set_pref(side .. '_job', picked)
+        end
+
+        tip('Shows only weapons and armor this job can wear. My job: your main job, up to its level.')
+        same(layout.gap)
+        local slot = combo('xt-slot-' .. side, pref(side .. '_slot', 'all'), A.view.SLOTS, slotW)
+        if slot then
+            set_pref(side .. '_slot', slot)
+        end
+
+        tip('Shows only weapons and armor for this slot.')
+    end
 end
 
 -- what one list shows now: its search text, category, order and opened groups (for view.build)
 local function list_options(side)
     local state = L[side]
+    local job, level = my_job()
     return { search = state.search[1], category = pref(side .. '_cat', 'all'), sort = pref(side .. '_sort', 'order'),
-             group = true, expanded = state.expanded }
+             group = true, expanded = state.expanded, job = pref(side .. '_job', 'any'), myJob = job, myLevel = level,
+             slot = pref(side .. '_slot', 'all') }
 end
 
 -- One list. entries: from view.build. selectedKey: the key of the selected stack. Returns the stack that was clicked
 -- (a click on a group opens or closes it and, when it opens, picks its first stack), then the stack whose drag began
--- this frame and the stack that was double-clicked (DD1; a group line is neither dragged nor double-clicked).
+-- this frame and the stack that was double-clicked (DD1; a group line is not double-clicked; 0.6.1: dragged, it moves its first stack).
 local function list(id, side, entries, selectedKey, h)
     local clicked, dragged, doubled
     local dragging = can_drag() and U.drag == nil
+    -- (0.6.3) picking several stacks: what is picked, the order of the lines that can be picked, the click with a key held
+    local pickOn = can_pick()
+    local p = pickOn and picks(side) or nil
+    if p ~= nil and g().IsKeyPressed and rawget(_G, 'ImGuiKey_Escape') and g().IsKeyPressed(rawget(_G, 'ImGuiKey_Escape')) then
+        U.pick[side], p = nil, nil
+    end
+
+    local order, pickClick, dragPicked = {}, nil, false
+    local function keys_of(e)
+        local out = {}
+        if e.kind == 'group' then
+            if not e.open then
+                for _, member in ipairs(e.members) do
+                    if not member.dim then
+                        out[#out + 1] = member.key
+                    end
+                end
+            end
+        elseif not e.stack.dim then
+            out[1] = e.stack.key
+        end
+
+        return out
+    end
+
+    local function is_picked(keys)
+        if p == nil then
+            return false
+        end
+
+        for _, k in ipairs(keys) do
+            if p.keys[k] then
+                return true
+            end
+        end
+
+        return false
+    end
     local flags = 0
     for _, name in ipairs({ 'ImGuiTableFlags_RowBg', 'ImGuiTableFlags_BordersInnerH', 'ImGuiTableFlags_ScrollY', 'ImGuiTableFlags_SizingStretchProp' }) do
         flags = flags + (rawget(_G, name) or 0)
@@ -634,7 +849,7 @@ local function list(id, side, entries, selectedKey, h)
                         key = e.key
                         label = (e.open and '- ' or '+ ') .. e.name
                         qty = 'x' .. e.qty
-                        note = string.format('%d stacks of this item, %d in all. Click to %s them. Each stack is moved on its own.', #e.members, e.qty,
+                        note = string.format('%d stacks of this item, %d in all. Click to %s them. Drag this line to move one stack at a time.', #e.members, e.qty,
                             e.open and 'hide' or 'show')
                         selected = false
                         if not e.open then
@@ -658,13 +873,44 @@ local function list(id, side, entries, selectedKey, h)
                         icon(stack.id, size)
                     end
 
+                    local unitKeys = pickOn and keys_of(e) or {}
+                    if #unitKeys > 0 then
+                        order[#order + 1] = unitKeys
+                    end
+
+                    local picked = is_picked(unitKeys)
+                    selected = selected or picked
                     g().TableSetColumnIndex(1)
                     A.theme.with_colors(g(), { { 'ImGuiCol_Text', dim and c().muted or nil } }, function()
                         if g().Selectable(label .. '##' .. id .. key, selected, span) then
-                            clicked = e
+                            local ctrl, shift = false, false
+                            if pickOn then
+                                ctrl, shift = mods()
+                            end
+
+                            if (ctrl or shift) and #unitKeys > 0 then
+                                pickClick = { at = #order, ctrl = ctrl, shift = shift }
+                            elseif not (ctrl or shift) then
+                                clicked = e
+                                U.pick[side], p = nil, nil -- (a plain click ends the picking)
+                            end
                         end
 
-                        if e.kind ~= 'group' then
+                        if picked and dragging and g().IsItemActive() and g().IsMouseDragging(0, s(6)) then
+                            dragPicked = true
+                        end
+
+                        if e.kind == 'group' then
+                            -- (0.6.1, owner) a group line can be dragged too: it moves one of its stacks (the first that
+                            -- can go), so a drag needs no opening of the group; drag it again for the next stack
+                            if dragging and dragged == nil and g().IsItemActive() and g().IsMouseDragging(0, s(6)) then
+                                for _, member in ipairs(e.members) do
+                                    if dragged == nil and not member.dim then
+                                        dragged = member
+                                    end
+                                end
+                            end
+                        else
                             if dragging and dragged == nil and g().IsItemActive() and g().IsMouseDragging(0, s(6)) then
                                 dragged = stack
                             end
@@ -682,6 +928,66 @@ local function list(id, side, entries, selectedKey, h)
             end)
         end
     end)
+
+    -- (0.6.3) a click with Ctrl (one line in or out) or Shift (every line from the last one clicked to this one)
+    if pickClick ~= nil then
+        local q = picks(side) or { keys = {}, n = 0, at = place_of(side) }
+        if (q.n or 0) == 0 and selectedKey ~= nil then
+            -- the stack selected the plain way is the first one picked (as in a spreadsheet)
+            for _, keys in ipairs(order) do
+                if #keys == 1 and keys[1] == selectedKey then
+                    q.keys[selectedKey], q.anchor = true, selectedKey
+                end
+            end
+        end
+
+        local unit = order[pickClick.at]
+        if pickClick.shift then
+            local from = pickClick.at
+            for i, keys in ipairs(order) do
+                for _, k in ipairs(keys) do
+                    if k == q.anchor then
+                        from = i
+                    end
+                end
+            end
+
+            if not pickClick.ctrl then
+                q.keys = {}
+            end
+
+            for i = math.min(from, pickClick.at), math.max(from, pickClick.at) do
+                for _, k in ipairs(order[i]) do
+                    q.keys[k] = true
+                end
+            end
+
+            q.anchor = q.anchor or unit[1]
+        else
+            local all = true
+            for _, k in ipairs(unit) do
+                all = all and q.keys[k] == true
+            end
+
+            for _, k in ipairs(unit) do
+                q.keys[k] = (not all) or nil
+            end
+
+            q.anchor = unit[1]
+        end
+
+        U.pick[side] = pick_count(q) > 0 and q or nil
+    end
+
+    -- (0.6.3) a picked line dragged: all the picked stacks go (two or more; one alone is dragged as before)
+    if dragged ~= nil and dragPicked and p ~= nil and (p.n or 0) >= 2 then
+        local keys = {}
+        for k in pairs(p.keys) do
+            keys[k] = true
+        end
+
+        dragged = { multi = true, keys = keys, n = p.n, id = dragged.id }
+    end
 
     if clicked == nil then
         return nil, dragged, doubled
@@ -724,7 +1030,7 @@ local function inventory_stacks()
             -- use. A stack whose own data the client does not give is never taken for plain.
             local plain = busy == nil and item.extra == NO_DATA
             stacks[#stacks + 1] = { key = 'i' .. slot, slot = slot, id = item.id, name = name_of(item.id), qty = tonumber(item.count) or 0,
-                                    cat = category_of(item.id), plain = plain, order = slot, dim = busy ~= nil,
+                                    cat = category_of(item.id), gear = gear_of(item.id), plain = plain, order = slot, dim = busy ~= nil,
                                     marked = item.extra ~= nil and item.extra ~= NO_DATA,
                                     tip = busy and ('This item is ' .. busy .. '.') or nil }
         end
@@ -766,6 +1072,7 @@ local function inventory_panel(w, h)
     same()
     colored(c().secondary, string.format('%d / %d', used, max))
     shown_count('inv')
+    picked_count('inv')
     local layout = toolbar_layout(w)
     toolbar('inv', layout)
     local entries, stats = A.view.build(stacks, list_options('inv'))
@@ -804,6 +1111,7 @@ local function trove_stacks(rows)
         stacks[#stacks + 1] = {
             key = 't' .. tostring(row.id), row = row, id = row.itemId, name = name, qty = tonumber(row.qty) or 0,
             cat = row.unknown and 'other' or category_of(row.itemId), order = row.id,
+            gear = (not row.unknown) and gear_of(row.itemId) or nil,
             -- plain: the server marks nothing on this row (not signed, no own data, known, undamaged)
             plain = not (row.signed or row.extra or row.unknown or row.corrupt or row.fresh),
             marked = row.signed == true or row.extra == true, dim = row.unknown or row.corrupt,
@@ -832,17 +1140,27 @@ local function trove_panel(w, h)
     end
 
     local total = S.info and tonumber(S.info.used) or nil
+    local room = S.info and tonumber(S.info.capacity) or nil
     if A.client.where then
-        local _, _, usedHere = A.client.where()
-        total = tonumber(usedHere)
+        local _, _, usedHere, capHere = A.client.where()
+        total, room = tonumber(usedHere), tonumber(capHere)
     end
 
+    -- (0.6.1, owner: "this can be tidied") the same header as the inventory's: the name, then used / room ("31 / 3000";
+    -- the trove's room grows with the nation rank), so both sides read alike
+    local countText
     if complete then
-        colored(c().secondary, string.format('%d stack%s', #rows, #rows == 1 and '' or 's'))
+        countText = room and string.format('%d / %d', #rows, room) or string.format('%d stack%s', #rows, #rows == 1 and '' or 's')
+        colored(c().secondary, countText)
+        if room then
+            tip(string.format('%d of the %d stacks this place holds are used.', #rows, room))
+        end
     elseif cat and cat.failed then
-        colored(c().bad, string.format('%d of %s read. Press Refresh.', #rows, total and tostring(total) or '?'))
+        countText = string.format('%d of %s read. Press Refresh.', #rows, total and tostring(total) or '?')
+        colored(c().bad, countText)
     else
-        colored(c().gold, string.format('Reading %d of %s...', #rows, total and tostring(total) or '?'))
+        countText = string.format('Reading %d of %s...', #rows, total and tostring(total) or '?')
+        colored(c().gold, countText)
         tip('The whole trove is being read from the server. Until that is done, the list, the search and the order cover only what has been read.')
     end
 
@@ -851,8 +1169,12 @@ local function trove_panel(w, h)
     if cat ~= nil and A.client.check_merge ~= nil then
         local verdict, text, est = A.client.check_merge()
         if verdict ~= 'off' then
-            same(s(10))
-            if button('Merge stacks##xt-merge', verdict == 'ok' and A.client.blocked() == nil) then
+            -- (0.6.1) at the right edge of the panel, so the header reads as the inventory's does
+            local label = 'Merge stacks'
+            local btnW = math.ceil(text_size(label) + s(16))
+            local usedW = text_size(placeName) + s(6) + text_size(countText)
+            same(math.max(s(10), math.floor(w - usedW - btnW - s(2))))
+            if button(label .. '##xt-merge', verdict == 'ok' and A.client.blocked() == nil, nil, btnW) then
                 A.client.merge()
             end
 
@@ -880,6 +1202,7 @@ local function trove_panel(w, h)
     end
 
     shown_count('trove')
+    picked_count('trove')
     local layout = toolbar_layout(w)
     toolbar('trove', layout)
     L.trove.shown = nil
@@ -1015,6 +1338,13 @@ end
 -- (DD1) while a row is dragged the details say where it can go; a stored row gets a strip of the other places
 local function drag_details()
     local d = U.drag
+    if d.multi then
+        -- (0.6.4, owner's r186 screenshot) picked stacks: their number, and no strip of places (a Move stays one stack)
+        colored(c().gold, d.side == 'inv' and string.format('Drop them on the list on the right to store the %d picked stacks.', d.n)
+            or string.format('Drop them on your inventory to take the %d picked stacks out.', d.n))
+        return
+    end
+
     colored(c().gold, d.side == 'inv' and 'Drop it on the list on the right to store it.' or 'Drop it on your inventory to take it out.')
     if d.side ~= 'trove' or not (g().GetItemRectMin and g().GetItemRectMax) then
         return
@@ -1048,9 +1378,15 @@ local function details(invEntries, troveEntries)
 
     if p ~= nil then
         -- one transfer whose outcome is not known yet: nothing else may be sent
+        -- (0.6.2) several stacks in one request: how many, not the first stack's item
+        local parts = (p.op == 'putm' or p.op == 'takem') and A.client.parts and A.client.parts(p) or nil
         colored(c().gold, p.op == 'merge' and 'Merging stacks'
+            or (parts ~= nil and string.format('%s %d stacks (%d in all)', p.op == 'putm' and 'Storing' or 'Withdrawing', #parts, p.qty or 0))
             or ((p.op == 'put' and 'Storing ' or (p.op == 'move' and 'Moving ' or 'Withdrawing ')) .. p.qty .. ' x ' .. name_of(p.itemId)))
-        if p.state == 'absent' then
+        if p.state == 'absent' and p.resendAt ~= nil then
+            -- (0.6.1) the server never received it: the client sends the same request again by itself in a moment
+            colored(c().muted, 'The server did not receive it; sending it again...')
+        elseif p.state == 'absent' then
             if button('Send again##xt-retry', true, primary()) then
                 A.client.retry_pending()
             end
@@ -1068,6 +1404,19 @@ local function details(invEntries, troveEntries)
             colored(c().muted, 'No other transfer can start until the server has answered.')
         else
             colored(c().muted, 'Waiting for the server...')
+        end
+
+        -- (0.6.1) Store all waits for this stack and then goes on: its progress and its Stop stay in reach
+        local b = S.batch
+        if b ~= nil and A.client.stop_batch then
+            colored(c().secondary, string.format('%s all waits here: %d of %d stacks so far.', b.ah and 'Put up' or (b.take and 'Withdraw' or 'Store'),
+                b.stored, (b.done or 0) + #b.slots))
+            same(s(12))
+            if button('Stop##xt-batchstop-wait', true, nil, s(70)) then
+                A.client.stop_batch()
+            end
+
+            tip('Sends nothing more after this stack. The stack under way is still checked with the server.')
         end
 
         return
@@ -1468,6 +1817,17 @@ function U.draw()
         if picked and picked ~= A.theme.name then
             A.on_theme(picked)
         end
+    end
+
+    -- (0.6.0) XITrove's own small Trove button (the Squads | Gambits launcher has a Trove half as well)
+    if A.own_button and A.on_own_button and g().Checkbox then
+        same(s(12))
+        local box = { A.own_button() == true }
+        if g().Checkbox('Own button##xt-ownbutton', box) then
+            A.on_own_button(box[1] == true)
+        end
+
+        tip('A small Trove button of its own: drag it to move it. The Squads | Gambits launcher has a Trove half too (Options there).')
     end
 
     if S.char == nil or S.avail ~= nil then

@@ -20,6 +20,7 @@ local P = {}
 P.VERSION   = 2
 P.PREFIX    = 'XT1'
 P.SCOPED    = { put = true, take = true, stat = true, void = true, rows = true, merge = true, list = true, -- requests that must carry the scope
+                putm = true, takem = true, statm = true, voidm = true, -- (0.6.2) several stacks in one request
                 brows = true, bput = true, btake = true, bmove = true }
 -- Squad bags: the same four requests, asked about the bag of the squad mate in a slot (1-18) instead of the trove.
 -- The client keeps asking "rows", "item", "put" and "take"; P.wire names the request that goes out.
@@ -753,6 +754,123 @@ decode.void = function(lines)
     end
 
     return r
+end
+
+-- (0.6.2, owner 2026-12-16: "maxa snabbheten") several stacks in one request (the server's xitrove.lua, "several
+-- stacks"): putm / takem carry up to MULTI_MAX stacks; stack i is its own transfer with request id <base>-<i>.
+--   ok|put or take|<base>-<i>|...   for each stack carried out, in order
+--   mstop|<i>|<code>|<detail>       the stack that was refused (the rest was not tried)
+--   mdone|<carried out>|<stacks>
+-- statm / voidm: one "stat" / "void" line per id, <base>-1 .. <base>-n. A server from before this answers err|badreq.
+P.MULTI_MAX = 12
+
+function P.multi_id(base, i)
+    return base .. '-' .. i
+end
+
+local function multi(op)
+    return function(lines)
+        local last = lines[#lines]
+        if last == nil or last.kind ~= 'mdone' or #last.fields ~= 2 then
+            return nil
+        end
+
+        local carried, count = num(last.fields[1], 0, P.MULTI_MAX), num(last.fields[2], 1, P.MULTI_MAX)
+        if carried == nil or count == nil or carried > count then
+            return nil
+        end
+
+        local r = { ok = true, done = {}, count = count }
+        for i = 1, carried do
+            local one = transfer({ lines[i] })
+            if one == nil or one.op ~= op then
+                return nil
+            end
+
+            r.done[i] = one
+        end
+
+        local rest = #lines - 1 - carried
+        if rest == 1 then
+            local f = lines[carried + 1]
+            if f.kind ~= 'mstop' or #f.fields ~= 3 or num(f.fields[1], 1, count) ~= carried + 1 or not string.match(f.fields[2], '^[a-z]+$') or #f.fields[2] > 16 then
+                return nil
+            end
+
+            r.stop = { at = carried + 1, code = f.fields[2] }
+        elseif rest ~= 0 or carried ~= count then
+            return nil
+        end
+
+        return r
+    end
+end
+
+decode.putm, decode.takem = multi('put'), multi('take')
+
+local function each(one)
+    return function(lines)
+        if #lines < 1 or #lines > P.MULTI_MAX then
+            return nil
+        end
+
+        local r = { ok = true, list = {} }
+        for i, line in ipairs(lines) do
+            local x = one({ line })
+            if x == nil then
+                return nil
+            end
+
+            r.list[i] = x
+        end
+
+        return r
+    end
+end
+
+decode.statm, decode.voidm = each(decode.stat), each(decode.void)
+
+-- (0.5.9) the add-on channel: "chan" -> chan|<version>. Version 1: the server takes requests as the add-on channel
+-- packet (0x1F0, src/map/packets/c2s/0x1f0_addon_channel.h), not only as chat lines; 0: it does not. A server from
+-- before this answers err|badreq, and the addon keeps typing its lines.
+decode.chan = function(lines)
+    local f = lines[1] and lines[1].fields
+    if #lines ~= 1 or lines[1].kind ~= 'chan' or #f ~= 1 then
+        return nil
+    end
+
+    local version = num(f[1], 0, 255)
+    if version == nil then
+        return nil
+    end
+
+    return { ok = true, version = version }
+end
+
+-- The add-on channel packet: [id][size][sync 2][version 1][reserved 3][text ... NUL][pad to 4], the bytes the game's
+-- packet manager is handed (the Squads menu builds the same, servermenu.lua channelBytes). The size byte is the dword
+-- count times two plus the ninth bit of the id; the game fills in the sync bytes. `text` is what would follow "/say "
+-- ("!trove 2 ..."). nil when it does not fit (the server reads at most CHANNEL_MAX characters): such a line is typed.
+P.CHANNEL_ID, P.CHANNEL_MAX = 0x1F0, 120
+function P.channel_bytes(text)
+    text = tostring(text or '')
+    if text == '' or #text > P.CHANNEL_MAX or string.find(text, '%c') then
+        return nil
+    end
+
+    local size = math.ceil((8 + #text + 1) / 4) * 4
+    local b = {}
+    for i = 1, size do
+        b[i] = 0
+    end
+
+    b[1], b[2] = P.CHANNEL_ID % 256, (math.floor(P.CHANNEL_ID / 256) % 2) + (size / 4) * 2
+    b[5] = 1
+    for i = 1, #text do
+        b[8 + i] = string.byte(text, i)
+    end
+
+    return b
 end
 
 -- A complete answer for a request `op` -> { ok = true, ... } | { ok = false, code, detail } | nil (not an answer to that)

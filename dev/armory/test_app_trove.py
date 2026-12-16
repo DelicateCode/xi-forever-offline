@@ -121,6 +121,64 @@ class AppTrovePut(unittest.TestCase):
         self.assertEqual(sorted(r[0] for r in cur.execute("SELECT quantity FROM warehouse_item WHERE itemid = 17386")), [1, 1, 1])
 
 
+class AppTroveRankRoom(unittest.TestCase):
+    """(2026-12-16) the trove's size by the highest nation rank, as xitrove.cpp troveCapacityFor: the app's room follows it."""
+
+    def ranked(self, mode=0, ranks=((1, 1, 1, 1),), reached=None):
+        conn = world(mode)
+        conn.execute("CREATE TABLE char_profile (charid INTEGER, rank_sandoria INTEGER, rank_bastok INTEGER, rank_windurst INTEGER)")
+        conn.executemany("INSERT INTO char_profile VALUES (?, ?, ?, ?)", ranks)
+        if reached is not None:
+            conn.execute("ALTER TABLE warehouse_account ADD COLUMN rank_reached INTEGER")
+            conn.execute("UPDATE warehouse_account SET rank_reached = ?", (reached,))
+        return conn.cursor()
+
+    def test_room_by_rank(self):
+        self.assertEqual(T.room_for(self.ranked(), 1000, "", 0, 1000, True), 1200)                       # rank 1
+        self.assertEqual(T.room_for(self.ranked(ranks=((1, 1, 6, 2),)), 1000, "", 0, 1000, True), 2200)   # any nation counts
+        self.assertEqual(T.room_for(self.ranked(ranks=((1, 10, 10, 10),)), 1000, "", 0, 1000, True), 3000)
+        self.assertEqual(T.room_for(self.ranked(ranks=((1, 12, 1, 1),)), 1000, "", 0, 1000, True), 3000)  # never past rank 10
+        self.assertEqual(T.room_for(self.ranked(ranks=((1, 10, 1, 1),)), 1000, "", 0, 1000, False), 1000)  # switched off
+        self.assertEqual(T.room_for(self.ranked(ranks=((1, 10, 1, 1),)), 1000, "", 7, 1000, True), 7)      # the account's own size wins
+        self.assertEqual(T.room_for(self.ranked(ranks=((1, 2, 1, 1),)), 1000, "", 0, 2500, True), 2500)    # never below the configured size
+
+    def test_reached_rank_is_kept(self):
+        # a character started over (ranks back to 1), the account had reached 7: the server keeps 2400, so does the app
+        self.assertEqual(T.room_for(self.ranked(reached=7), 1000, "", 0, 1000, True), 2400)
+        # a database from before the column: only the characters' ranks
+        self.assertEqual(T.room_for(self.ranked(ranks=((1, 3, 1, 1),)), 1000, "", 0, 1000, True), 1600)
+        # no char_profile table at all (an older stand-in): rank 1
+        self.assertEqual(T.room_for(world().cursor(), 1000, "", 0, 1000, True), 1200)
+
+    def test_hardcore_own_rank_only(self):
+        cur = self.ranked(mode=1, ranks=((1, 2, 1, 1), (2, 10, 10, 10)), reached=10)
+        cur.execute("INSERT INTO chars (charid, accid, charname, timecreated) VALUES (2, 1000, 'Other', 5)")
+        self.assertEqual(T.room_for(cur, 1000, "1:5", 0, 1000, True), 1400)       # its own rank 2, not the account's 10
+
+    def test_put_uses_it(self):
+        cur = self.ranked()
+        self.assertEqual(T.put(cur, 1, 4401, 30, 12, "rep-1", "f4401", 7), 12)                       # off: 7 stacks, one more fits
+        cur = self.ranked()
+        self.assertEqual(T.put(cur, 1, 4401, 30, 12, "rep-1", "f4401", 7, rank_sizes=True), 30)      # on: 1200 at rank 1
+
+    def test_switch_from_the_settings(self):
+        import tempfile
+        root = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, root)
+        d = os.path.join(root, "server", "settings", "default")
+        os.makedirs(d)
+        self.assertFalse(T.rank_sizes_on(root))                                   # no settings: a server from before
+        with open(os.path.join(d, "main.lua"), "w") as f:
+            f.write("xi.settings.main = {\n    XITROVE_CAPACITY = 1000,\n}\n")
+        self.assertFalse(T.rank_sizes_on(root))                                   # the key is not there: before the rank sizes
+        with open(os.path.join(d, "main.lua"), "w") as f:
+            f.write("    XITROVE_RANK_CAPACITY        = true,  -- ...\n")
+        self.assertTrue(T.rank_sizes_on(root))
+        with open(os.path.join(root, "server", "settings", "main.lua"), "w") as f:
+            f.write("    XITROVE_RANK_CAPACITY = false,\n")
+        self.assertFalse(T.rank_sizes_on(root))                                   # the install's own setting wins
+
+
 class AppTroveExtraBytes(unittest.TestCase):
     """(2026-12-13, Hasuko, Amikron) XITrove calls a stack with anything but 24 extra bytes invalid ("corrupt") and never
     hands it out: what the app puts in must carry them, and what it put in before is mended at PLAY."""

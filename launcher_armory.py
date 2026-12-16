@@ -898,11 +898,12 @@ def deliver(cur, charid, name, stacks, sender, storage=True, trove=None, seq="f"
             room = int(getattr(_core, "XITROVE_CAPACITY", 1000))
         except Exception:
             room = 1000
+        by_rank = app_trove.rank_sizes_on()             # (2026-12-16) the trove's size by nation rank, as the server
         # (a failure in here stops the whole report, as app_trove.take's does: the caller rolls back and the report is
         #  taken again at the next PLAY, so nothing is ever in the trove and in the delivery box at once)
         for item in sorted(stacks):
             if item in sizes and not int(flags.get(item, 0)) & (RARE | EX):
-                went = app_trove.put(cur, charid, item, stacks[item], sizes[item], trove, f"{seq}{item}", room)
+                went = app_trove.put(cur, charid, item, stacks[item], sizes[item], trove, f"{seq}{item}", room, rank_sizes=by_rank)
                 stacks[item] -= went
                 last_trove[0] += went
         stacks = {i: n for i, n in stacks.items() if n > 0}

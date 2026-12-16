@@ -146,11 +146,69 @@ def take(cur, charid, item, count, report_id, seq):
     return taken
 
 
-def put(cur, charid, item, count, stack, report_id, seq, capacity=None):
+# (2026-12-16, wildcabbagepatch) the trove grows with the highest nation rank the account ever reached, as xitrove.cpp
+# troveCapacityFor: 1000 + 200 per rank (1200 at rank 1, 3000 at rank 10), never below the configured size, and an
+# account's own warehouse_account.capacity (not 0) still wins. A hardcore character's own trove follows its own rank.
+RANK_TROVE_BASE, RANK_TROVE_STEP, RANK_MAX, MAX_CAPACITY = 1000, 200, 10, 65535
+
+
+def rank_sizes_on(kit=HERE):
+    """The server's XITROVE_RANK_CAPACITY: settings/main.lua first, then settings/default/main.lua. Not in either (a
+    server from before the rank sizes): off, so the room stays the configured size the server also uses."""
+    import re
+    for rel in (("server", "settings", "main.lua"), ("server", "settings", "default", "main.lua")):
+        try:
+            with open(os.path.join(kit, *rel), encoding="utf-8", errors="replace") as f:
+                m = re.search(r"(?m)^\s*XITROVE_RANK_CAPACITY\s*=\s*(true|false)\b", f.read())
+        except OSError:
+            continue
+        if m:
+            return m.group(1) == "true"
+    return False
+
+
+def _rank_of(cur, accid, owner):
+    """The rank the server sizes this trove by: a hardcore character's own (owner '<charid>:<created>'), else the highest
+    of warehouse_account.rank_reached and every character of the account (any of the three nations). 0 = unknown."""
+    best = 0
+    try:
+        if owner:
+            rows = _rows(cur, "SELECT rank_sandoria, rank_bastok, rank_windurst FROM char_profile WHERE charid = ?",
+                         (int(owner.split(":")[0]),))
+        else:
+            rows = _rows(cur, "SELECT p.rank_sandoria, p.rank_bastok, p.rank_windurst FROM chars c "
+                              "JOIN char_profile p ON p.charid = c.charid WHERE c.accid = ?", (accid,))
+        for r in rows:
+            best = max([best] + [int(x or 0) for x in r])
+    except Exception:
+        pass
+    if not owner:
+        try:
+            reached = _rows(cur, "SELECT rank_reached FROM warehouse_account WHERE accid = ?", (accid,))
+            if reached:
+                best = max(best, int(reached[0][0] or 0))
+        except Exception:                                       # (a database from before the column)
+            pass
+    return min(best, RANK_MAX)
+
+
+def room_for(cur, accid, owner, own_capacity, configured, rank_sizes):
+    """How many stacks this trove may hold, as the server counts them."""
+    if int(own_capacity or 0):
+        return int(own_capacity)
+    configured = int(configured or 1000)
+    if not rank_sizes:
+        return configured
+    rank = max(1, _rank_of(cur, accid, owner))
+    return min(MAX_CAPACITY, max(configured, RANK_TROVE_BASE + RANK_TROVE_STEP * rank))
+
+
+def put(cur, charid, item, count, stack, report_id, seq, capacity=None, rank_sizes=False):
     """(2026-12-12, FalconX51; Hurami: "straight to the trove for those that have it") Puts up to `count` plain pieces
     of an item into this character's trove: the plain stacks of it that are not full are filled first (lowest row first),
     the rest starts new stacks of `stack` while the trove has room (warehouse_account.capacity, 0 = `capacity`, the
-    server default). Returns how many went in; the caller sends the rest home the old way.
+    server default, or with `rank_sizes` the size by nation rank: room_for). Returns how many went in; the caller
+    sends the rest home the old way.
     As take(): only while the servers are stopped, in the caller's transaction, never into a locked account; every stack
     changed or made bumps the account's revision and leaves a warehouse_log row, op 'app', params dir=in.
     report_id + seq make the request ids, so the same report is never stored twice."""
@@ -165,7 +223,7 @@ def put(cur, charid, item, count, stack, report_id, seq, capacity=None):
     lock = _rows(cur, lock_sql, (accid,))
     if not lock or (lock[0][0] or ""):
         return 0
-    room = int(lock[0][2] or 0) or int(capacity or 1000)
+    room = room_for(cur, accid, owner, lock[0][2], capacity, rank_sizes)
     base = "app" + hashlib.sha1(str(report_id).encode("utf-8")).hexdigest()[:16]
     if _rows(cur, "SELECT 1 FROM warehouse_log WHERE accid = ? AND reqid LIKE ?", (accid, f"{base}-{seq}-%"[:32])):
         return 0                                                # (this report's items are in the trove already)
