@@ -22,6 +22,8 @@ USER_AGENT = "XI-Forever-Offline-launcher"
 API = "https://api.github.com/repos/"
 # XIFO_TEST_PLATFORM=windows: the stand-in tests check the Windows paths on a Linux machine
 PLATFORM = "windows" if (os.name == "nt" or os.environ.get("XIFO_TEST_PLATFORM") == "windows") else "linux"
+if sys.platform == "darwin":
+    PLATFORM = "macos"
 NO_WINDOW = 0x08000000 if PLATFORM == "windows" else 0
 
 
@@ -91,7 +93,19 @@ def for_channel(items, kit, test_builds=None):
 
 def load_manifest(kit, platform=None, test_builds=None):
     with open(os.path.join(kit, "thirdparty.json"), encoding="utf-8-sig") as handle:
-        return for_channel(for_platform(json.load(handle)["items"], platform), kit, test_builds)
+        items = for_channel(for_platform(json.load(handle)["items"], platform), kit, test_builds)
+    if (platform or PLATFORM) == "macos":
+        from launcher_update import installed_version
+        import launcher_macos
+        for item in items:
+            if item["id"] == "server":
+                # Initial setup fetches the exact partner for the kit, even if a tag just changed.
+                tag = installed_version(kit)
+                if tag:
+                    item["source"]["tag"] = tag
+                    item["source"]["asset"] = "^" + re.escape(launcher_macos.names(tag)[1]) + "$"
+                item["source"]["prereleases"] = bool(test_builds_on(kit) if test_builds is None else test_builds)
+    return items
 
 
 def state_path(kit):
@@ -136,7 +150,9 @@ def _kit_dir():
 def find_ollama(kit=None):
     """ollama(.exe) from PATH or where its installer puts it (Linux: the install folder's ollama/bin), or None."""
     found = shutil.which("ollama")
-    if PLATFORM == "linux":
+    if PLATFORM == "macos":
+        guesses = ("/Applications/Ollama.app/Contents/Resources/ollama", "/opt/homebrew/bin/ollama", "/usr/local/bin/ollama")
+    elif PLATFORM == "linux":
         guesses = (os.path.join(kit or _kit_dir(), "ollama", "bin", "ollama"),)
     else:
         guesses = (os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Ollama", "ollama.exe"),
@@ -513,7 +529,18 @@ def resolve(item, fetch=_get):
     kind = source["type"]
     if kind == "github_release":
         tag = source.get("tag", "latest")
-        if tag == "latest" and (source.get("prereleases") or channel_of(item) == "beta"):
+        if source.get("mac_pair"):
+            import launcher_macos
+            if tag == "latest":
+                releases = json.loads(fetch(API + source["repo"] + "/releases?per_page=30"))
+                release = launcher_macos.paired_release(releases, source.get("prereleases"))
+            else:
+                release = json.loads(fetch(API + source["repo"] + "/releases/tags/" + tag))
+            if (not release or release.get("draft") or not launcher_macos.complete(release)
+                    or (tag != "latest" and tag != release.get("tag_name"))):
+                raise RuntimeError("No matching Mac server and launcher have been published yet.")
+            source = dict(source, asset="^" + re.escape(launcher_macos.names(release["tag_name"])[1]) + "$")
+        elif tag == "latest" and (source.get("prereleases") or channel_of(item) == "beta"):
             # GitHub's releases/latest skips pre-releases: take the newest published one, test builds included
             releases = [r for r in json.loads(fetch(API + source["repo"] + "/releases?per_page=20")) if not r.get("draft")]
             if not releases:
@@ -556,6 +583,8 @@ def resolve(item, fetch=_get):
                 parts = line.split()
                 if len(parts) >= 2 and os.path.basename(parts[-1].lstrip("*")) == name:
                     digest = parts[0].lower()
+            if source.get("mac_pair"):
+                digest = launcher_macos.checksum(sums, name)
             if not digest:
                 raise RuntimeError(f"{item['name']}: {name} is not listed in {source['sha256sums']}")
         # every checksum there is for this file: the author's list, GitHub's own record of the upload (the "digest" it

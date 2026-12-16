@@ -9,6 +9,7 @@ except Exception:
 # XIFO_TEST_PLATFORM=windows: the stand-in tests check the Windows paths on a Linux machine
 IS_WINDOWS = os.name == "nt" or os.environ.get("XIFO_TEST_PLATFORM") == "windows"
 IS_LINUX = sys.platform.startswith("linux") and not IS_WINDOWS
+IS_MAC = sys.platform == "darwin"
 NO_WINDOW = 0x08000000 if IS_WINDOWS else 0    # Windows: start a process without a console window (0 elsewhere: Popen refuses it)
 SERVERS = ["xi_connect", "xi_world", "xi_search", "xi_profile", "xi_map"]
 MANAGED_SCRIPT = "xiforever.txt"          # the Ashita script the launcher owns on a new install
@@ -29,6 +30,8 @@ def ui_fonts():
     (Tk would otherwise pick something odd for the missing Segoe UI)."""
     if IS_WINDOWS:
         return "Segoe UI", "Consolas"
+    if IS_MAC:
+        return "Helvetica Neue", "Menlo"
     families = set()
     try:
         out = subprocess.run(["fc-list", ":", "family"], capture_output=True, text=True, errors="replace", timeout=5).stdout
@@ -128,7 +131,7 @@ def kill_tree(proc):
         return
     if os.name == "nt":
         _run(["taskkill", "/PID", str(proc.pid), "/T", "/F"])
-    elif IS_LINUX:
+    elif IS_LINUX or IS_MAC:
         import launcher_linux
         launcher_linux.kill_tree(proc.pid)
     try:
@@ -141,7 +144,7 @@ def kill_tree(proc):
 def kill_stray_helpers():
     """At PLAY: helpers an earlier launcher left running (packaged exe with --run), except the game-copy helper,
     which puts PlayOnline's settings back when the game closes."""
-    if IS_LINUX:
+    if IS_LINUX or IS_MAC:
         import launcher_linux
         exe = os.path.basename(sys.executable) if FROZEN else ""
         launcher_linux.stop_pids(launcher_linux.pids_where(
@@ -163,6 +166,8 @@ def clean_stale_unpack_folders(temp_dir=None, min_age=600, now=None):
     177 of them (about 40 MB each) in a week. Removed here at launcher start and at PLAY: our own folders only (they
     hold the mariadb package), older than min_age, and only when no program still uses them (Windows: the folder can
     be renamed only when nothing inside is open; Linux: no process maps a file from it). Returns how many went."""
+    if IS_MAC:  # No /proc/maps to exclude other helpers still using their PyInstaller folders.
+        return 0
     if not FROZEN and temp_dir is None:
         return 0
     import tempfile, time as _time

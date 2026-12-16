@@ -52,6 +52,8 @@ MAX_TRIES = 2                                   # starts an updated world gets b
 RESTART_CODE = 75                               # the program's exit code for "start me again" (after an update)
 STUCK_CODE = 78                                 # ...and for "do not start me again: a person has to look first"
 SUMS_NAME = "SHA256SUMS.txt" if os.name == "nt" else "SHA256SUMS-linux.txt"
+if sys.platform == "darwin":
+    from launcher_macos import SUMS as SUMS_NAME
 NO_WINDOW = core.NO_WINDOW
 
 

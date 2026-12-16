@@ -51,3 +51,10 @@ tab of each repo):
 If a workflow fails, its Linux files are missing from that release: Linux players' update check then says the Linux
 files aren't there yet, and Windows players are not affected. Run it again by hand: Actions > the workflow > Run workflow
 (type the tag).
+
+## Apple preview
+
+The independent Apple preview workflow builds the Apple silicon launcher and server from the paired tags,
+checks the add-on inventory and prepares a developer patch for standalone iOS. A manual run accepts an existing
+server tag and the selected kit branch. Run artifacts stay in Actions by default. See [the Apple preview guide](README-MACOS.md)
+for device tests, release opt-in and the limits of each client.

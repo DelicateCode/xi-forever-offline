@@ -14,6 +14,7 @@ PlayOnline and FINAL FANTASY XI are registered inside that prefix only, from the
 its Sandbox plugin (config/sandbox/sandbox.registry.ini). So there is no administrator prompt and no switching of the
 registry before and after playing, as there is on Windows.
 """
+import hashlib
 import json
 import os
 import re
@@ -75,9 +76,73 @@ def fix_frozen_environment(env=None):
             env.pop(name, None)
 
 
-# ----- processes (/proc) -----
+# ----- processes (Linux /proc, macOS psutil) -----
+IS_MAC = sys.platform == "darwin"
+
+
+class _MacPid(int):
+    """Keep the process identity from discovery through SIGTERM and SIGKILL, even if the PID is reused."""
+    def __new__(cls, proc):
+        pid = int.__new__(cls, proc.pid)
+        pid.process = proc
+        return pid
+
+
+def _mac_live(proc):
+    import psutil
+    uid = os.getuid()
+    ids = proc.uids()
+    return (proc.pid > 1 and proc.pid != os.getpid() and ids.real == ids.effective == uid
+            and proc.is_running() and proc.status() != psutil.STATUS_ZOMBIE)
+
+
+def _mac_from_kit(proc, exe, argv, kit):
+    """Find processes from this install even after they have lost their parent launcher."""
+    import launcher_core as core
+    name = os.path.basename(exe)
+    if name in core.SERVERS:
+        return os.path.realpath(exe) == os.path.realpath(os.path.join(kit, "server", name))
+    if any(matches(image, name, argv) for image in ("xiloader", "Ashita-cli", "pol")):
+        prefix = proc.environ().get("WINEPREFIX")
+        return bool(prefix) and os.path.realpath(prefix) == os.path.realpath(prefix_path(kit))
+    if os.path.realpath(exe) != os.path.realpath(sys.executable):
+        return False
+    if core.FROZEN:
+        return True
+    args = argv[2:] if argv[1:2] == ["-u"] else argv[1:]
+    return bool(args) and os.path.isabs(args[0]) and os.path.realpath(args[0]) in (
+        os.path.realpath(os.path.join(kit, "launcher_gui.pyw")),
+        os.path.realpath(os.path.join(kit, "squad-chat", "squad_chat.py")))
+
+
+def _mac_table():
+    """Current user's launcher children and this kit's detached servers, helpers and Wine clients."""
+    import psutil
+    import launcher_core as core
+    rows, roots = [], {os.getpid()}
+    for pid in psutil.pids():
+        if pid <= 1 or pid == os.getpid():
+            continue
+        try:
+            proc = psutil.Process(pid)
+            if not _mac_live(proc):
+                continue
+            ppid, exe, argv = proc.ppid(), proc.exe(), proc.cmdline()
+            rows.append((_MacPid(proc), ppid, os.path.basename(exe), argv))
+            if ppid != os.getpid() and _mac_from_kit(proc, exe, argv, core.KIT_DIR):
+                roots.add(pid)
+        except (OSError, psutil.Error):              # exited or inaccessible
+            continue
+    keep = roots.copy()
+    for root in roots:
+        keep.update(descendants(root, rows))
+    return [row for row in rows if row[0] in keep]
+
+
 def _proc_table():
     """[(pid, ppid, comm, argv)] for every process we can see."""
+    if IS_MAC:
+        return _mac_table()
     out = []
     try:
         names = os.listdir("/proc")
@@ -110,6 +175,12 @@ def matches(image, comm, argv):
     """A process is `image` (xi_map, xiloader...) when its short name or its program file is that name. Wine shows a
     Windows program as e.g. 'xiloader.exe' (short names are cut at 15 letters)."""
     wanted = _names_for(image)
+    if IS_MAC:
+        # Wine may put the whole Windows path in argv[0], or after the Wine loader. Never split at spaces.
+        if comm.lower() in wanted:
+            return True
+        count = 2 if comm.lower() in ("wine", "wine64", "wine-preloader", "wine64-preloader") else 1
+        return any(re.split(r"[\\/]", arg.strip('"'))[-1].lower() in wanted for arg in argv[:count])
     if comm.lower() in {name[:15] for name in wanted}:
         return True
     if argv:
@@ -145,6 +216,15 @@ def descendants(pid, table=None):
 
 
 def signal_pids(pids, sig):
+    if IS_MAC:
+        import psutil
+        for pid in pids:
+            try:
+                if isinstance(pid, _MacPid) and _mac_live(pid.process):
+                    pid.process.send_signal(sig)    # checks for PID reuse again
+            except (OSError, psutil.Error):
+                pass
+        return
     for pid in pids:
         try:
             os.kill(pid, sig)
@@ -153,6 +233,12 @@ def signal_pids(pids, sig):
 
 
 def alive(pid):
+    if IS_MAC:
+        import psutil
+        try:
+            return _mac_live(pid.process if isinstance(pid, _MacPid) else psutil.Process(pid))
+        except (OSError, ValueError, psutil.Error):
+            return False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -169,6 +255,11 @@ def alive(pid):
 def stop_pids(pids, grace=4.0, sleep=time.sleep):
     """SIGTERM, then SIGKILL whatever is still there after `grace` seconds."""
     pids = [p for p in pids if p != os.getpid()]
+    if IS_MAC:
+        # A raw PID (e.g. from a lock file) must belong to the same install before it can be signalled.
+        raw = {p for p in pids if not isinstance(p, _MacPid)}
+        if raw:
+            pids = [p for p in pids if isinstance(p, _MacPid)] + [p for p, *_ in _mac_table() if p in raw]
     signal_pids(pids, signal.SIGTERM)
     waited = 0.0
     while waited < grace and any(alive(p) for p in pids):
@@ -179,6 +270,12 @@ def stop_pids(pids, grace=4.0, sleep=time.sleep):
 
 def kill_tree(pid, grace=4.0):
     """Stops a process and everything it started (the packaged helpers are a starter and the real program)."""
+    if IS_MAC:
+        table = _mac_table()
+        root = next((p for p, *_ in table if p == pid), None)
+        if root is not None:
+            stop_pids([root] + descendants(root, table), grace)
+        return
     stop_pids([pid] + descendants(pid), grace)
 
 
@@ -299,6 +396,9 @@ def game_env(kit, cfg, base=None):
     """The environment for umu: our prefix, our Proton, umu's runtime inside the install folder."""
     env = dict(os.environ if base is None else base)
     fix_frozen_environment(env)
+    if IS_MAC:
+        import launcher_macos
+        return launcher_macos.wine_env(kit, env, VC_OVERRIDES)
     proton = installed_proton(kit, cfg.get("proton_version"))
     if not proton:
         raise RuntimeError("Proton is not installed yet: run the setup again, or OPTIONS > Get more > GE-Proton.")
@@ -350,7 +450,11 @@ def game_env(kit, cfg, base=None):
 def run_windows(kit, cfg, args, cwd=None, log_file=None, wait=True, timeout=None, popen=subprocess.Popen):
     """Runs a Windows program (or a Wine tool such as regedit) through umu in our prefix. wait=False returns the
     process; otherwise its exit code."""
-    cmd = umu_command(kit, args)
+    if IS_MAC:
+        import launcher_macos
+        cmd = launcher_macos.command(args)
+    else:
+        cmd = umu_command(kit, args)
     proc = popen(cmd, cwd=cwd or kit, env=game_env(kit, cfg), stdin=subprocess.DEVNULL,
                  stdout=log_file or subprocess.DEVNULL, stderr=subprocess.STDOUT if log_file else subprocess.DEVNULL,
                  start_new_session=True)
@@ -479,8 +583,12 @@ def ensure_vc_runtime(kit, cfg, log=print, run=None, fetch=None):
     function" (2026-11-27, Xcthol, GE-Proton11-11). Returns True when it was installed now; a failure is only logged,
     PLAY goes on with Wine's own runtime, and the next PLAY tries again."""
     stamp = os.path.join(prefix_path(kit), VC_STAMP)
+    if IS_MAC:
+        import launcher_macos
     if os.path.isfile(stamp):
-        return False
+        if not IS_MAC or launcher_macos.ashita_runtime(prefix_path(kit)):
+            return False
+        log("The 32-bit Visual C++ libraries for Ashita are missing. Retrying installation.")
     run = run or (lambda args, **kw: run_windows(kit, cfg, args, **kw))
     import launcher_thirdparty as tp
     exe = os.path.join(kit, "downloads", "vc_redist.x86.exe")
@@ -490,7 +598,10 @@ def ensure_vc_runtime(kit, cfg, log=print, run=None, fetch=None):
         os.makedirs(os.path.join(kit, "logs"), exist_ok=True)
         with open(os.path.join(kit, "logs", "proton-setup.log"), "ab") as out:
             code = run([exe, "/install", "/quiet", "/norestart"], log_file=out, timeout=900)
-        if code not in (0, None, 1638, 3010):      # 1638: a newer one is already there; 3010: wants a restart
+        if IS_MAC and not launcher_macos.ashita_runtime(prefix_path(kit)):
+            raise RuntimeError("32-bit Visual C++ libraries were not found in this Wine folder. Lua add-ons may fail")
+        # POSIX process status retains only the low byte. On a Mac, also require the installed x86 files.
+        if code not in (0, None, 1638, 3010) and not (IS_MAC and code in (1638 & 255, 3010 & 255)):
             raise RuntimeError(f"its installer ended with code {code}")
     except Exception as problem:
         log(f"The Visual C++ runtime could not be installed ({problem}); Wine's own is used. PLAY tries again next time.")
@@ -509,6 +620,8 @@ def prepare_dlss5(kit, cfg, log=print, fetch=None):
     """(2026-12-13, Zadagast) Proton as DLSS 5 needs it while it is installed (launcher_dlss5_linux.prepare_proton: Wine's
     own names hidden from dgVoodoo, Microsoft's shader compiler in the prefix), and as it came once it is removed.
     At every PLAY, before anything runs in the prefix: a Proton update brings its own files back."""
+    if IS_MAC:
+        return
     proton = installed_proton(kit, cfg.get("proton_version"))
     installed = os.path.isfile(os.path.join(kit, DLSS5_STATE))
     if not installed:
@@ -540,6 +653,10 @@ def prefix_state(kit):
 
 def wanted_state(kit, cfg):
     paths = game_paths(cfg, kit)
+    if IS_MAC:
+        import launcher_macos
+        return {"paths": paths, "wine": launcher_macos.runtime_id(),
+                "registry": hashlib.sha256(sandbox_registry_text(cfg.get("ashita_dir", "")).encode()).hexdigest()}
     return {"paths": paths, "proton": os.path.basename(installed_proton(kit, cfg.get("proton_version")) or ""),
             "registry": len(sandbox_registry_text(cfg.get("ashita_dir", "")))}
 
@@ -551,23 +668,32 @@ def prepare_prefix(kit, cfg, log=print, run=None, fetch=None):
     run = run or (lambda args, **kw: run_windows(kit, cfg, args, **kw))
     want = wanted_state(kit, cfg)
     prepare_dlss5(kit, cfg, log=log, fetch=fetch)
-    if prefix_state(kit) == want and os.path.isdir(os.path.join(prefix_path(kit), "drive_c")):
+    regedit = os.path.join(prefix_path(kit), "drive_c", "windows", "syswow64", "regedit.exe")
+    if (prefix_state(kit) == want and os.path.isdir(os.path.join(prefix_path(kit), "drive_c"))
+            and (not IS_MAC or os.path.isfile(regedit))):
         return ensure_vc_runtime(kit, cfg, log=log, run=run, fetch=fetch)
     os.makedirs(prefix_path(kit), exist_ok=True)
     os.makedirs(os.path.join(kit, "logs"), exist_ok=True)
     with open(os.path.join(kit, "logs", "proton-setup.log"), "ab") as out:
         if not os.path.isdir(os.path.join(prefix_path(kit), "drive_c")):
-            log("Making the game's Windows folder (Proton's first start downloads its runtime, a few minutes)...")
+            log("Creating a private Wine folder..." if IS_MAC else
+                "Making the game's Windows folder (Proton's first start downloads its runtime, a few minutes)...")
             code = run(["createprefix"], log_file=out, timeout=1800)
+            if IS_MAC and (code not in (0, None) or not os.path.isdir(os.path.join(prefix_path(kit), "drive_c"))):
+                raise RuntimeError(f"Wine could not create the game folder (code {code}). See logs/proton-setup.log.")
             if not os.path.isdir(os.path.join(prefix_path(kit), "drive_c")):
                 raise RuntimeError(f"Proton could not make the game's Windows folder (code {code}); see logs/proton-setup.log.")
+        if IS_MAC and not os.path.isfile(regedit):
+            raise RuntimeError("Ashita needs 32-bit Wine support. Select a macOS Wine build with WoW64. "
+                               "The private Wine folder has no 32-bit regedit.exe.")
         log("Registering PlayOnline and FINAL FANTASY XI inside it...")
         reg = os.path.join(prefix_path(kit), REGISTRY_FILE)
         with open(reg, "w", encoding="utf-16", newline="") as handle:
             handle.write(registry_file_text(sandbox_registry_text(cfg.get("ashita_dir", "")), want["paths"]))
-        regedit = os.path.join(prefix_path(kit), "drive_c", "windows", "syswow64", "regedit.exe")
         tool = regedit if os.path.isfile(regedit) else "regedit"        # 32-bit regedit: the game is 32-bit
         code = run([tool, "/S", windows_path(reg)], log_file=out, timeout=300)
+        if IS_MAC and code not in (0, None):
+            raise RuntimeError(f"Wine could not run the 32-bit registry import (code {code}). Check WoW64 and logs/proton-setup.log.")
         if code not in (0, None):
             raise RuntimeError(f"Registering the game in Proton failed (code {code}); see logs/proton-setup.log.")
     with open(os.path.join(prefix_path(kit), PREFIX_STAMP), "w", encoding="utf-8") as handle:
@@ -596,6 +722,9 @@ def game_running(proc=None):
 
 def stop_game(kit):
     """Ends every program in our prefix (wineserver -k through Proton's own wine)."""
+    if IS_MAC:
+        import launcher_macos
+        return launcher_macos.stop_game(kit)
     for pid in pids_named("xiloader") + pids_named("Ashita-cli"):
         signal_pids([pid], signal.SIGTERM)
     proton = installed_proton(kit)
@@ -802,6 +931,9 @@ def open_path(path, popen=subprocess.Popen):
     """A folder, file or web page in the desktop's own program (xdg-open)."""
     env = dict(os.environ)
     fix_frozen_environment(env)
+    if IS_MAC:
+        return popen(["/usr/bin/open", path], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
     opener = shutil.which("xdg-open") or shutil.which("gio")
     if not opener:
         raise RuntimeError("No program to open it with (xdg-open is missing).")

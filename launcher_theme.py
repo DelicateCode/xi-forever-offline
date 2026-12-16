@@ -661,6 +661,10 @@ class Player:
                     return False
                 return True
             percent = str(int(max(0.0, min(1.0, volume)) * 100))
+            if sys.platform == "darwin":
+                self.proc = subprocess.Popen(["/usr/bin/afplay", "-v", str(int(percent) / 100), path],
+                                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return True
             for command in (["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", "-volume", percent], ["mpv", "--no-video", "--really-quiet", "--volume=" + percent],
                             ["mpg123", "-q", "-f", str(int(32768 * max(0.0, min(1.0, volume))))],
                             ["cvlc", "--play-and-exit", "--quiet", "--gain=%.2f" % max(0.0, min(1.0, volume))]):

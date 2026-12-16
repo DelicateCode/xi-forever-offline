@@ -57,8 +57,12 @@ def main(argv):
     parser.add_argument("version")
     parser.add_argument("--out", default=os.path.join(HERE, "dist", "kit"))
     parser.add_argument("--list", action="store_true")
-    parser.add_argument("--platform", choices=("windows", "linux"), default="windows" if os.name == "nt" else "linux")
+    parser.add_argument("--platform", choices=("windows", "linux", "macos"),
+                        default="windows" if os.name == "nt" else "macos" if sys.platform == "darwin" else "linux")
     args = parser.parse_args(argv)
+    if args.platform == "macos":
+        import launcher_macos
+        launcher_macos.names(args.version)
     files = [f for f in tracked() if os.path.isfile(os.path.join(HERE, *f.split("/")))]
     if args.platform == "linux":
         files += [f for f in linux_extras() if f not in files]
@@ -67,6 +71,9 @@ def main(argv):
     if not os.path.isfile(exe):
         raise SystemExit(f"{exe_name} is missing: run " + (".\\build_release.ps1" if args.platform == "windows"
                                                           else "./build_release.sh") + " first.")
+    if args.platform == "macos":
+        # A stale Linux binary has the same name.
+        subprocess.run(["lipo", exe, "-verify_arch", "arm64"], check=True)
     changed = subprocess.run(["git", "-C", HERE, "status", "--porcelain", "--untracked-files=no"], capture_output=True,
                              text=True, env=dict(os.environ, GIT_OPTIONAL_LOCKS="0")).stdout.splitlines()
     if changed:
@@ -77,8 +84,8 @@ def main(argv):
         return 0
     commit = subprocess.run(["git", "-C", HERE, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     os.makedirs(args.out, exist_ok=True)
-    if args.platform == "linux":
-        return write_linux(args, files, exe, commit)
+    if args.platform != "windows":
+        return write_unix(args, files, exe, commit)
     name = f"xi-forever-offline-{args.version}-win64.zip"
     target = os.path.join(args.out, name)
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
@@ -100,9 +107,14 @@ def main(argv):
     return 0
 
 
-def write_linux(args, files, exe, commit):
-    """The Linux download: a .tar.gz (the launcher and the shell scripts keep their run permission)."""
-    name = f"xi-forever-offline-{args.version}-linux-x64.tar.gz"
+def write_unix(args, files, exe, commit):
+    """The Linux or Mac download: a .tar.gz (the launcher and the shell scripts keep their run permission)."""
+    mac = args.platform == "macos"
+    if mac:
+        import launcher_macos
+        name = launcher_macos.names(args.version)[0]
+    else:
+        name = f"xi-forever-offline-{args.version}-linux-x64.tar.gz"
     target = os.path.join(args.out, name)
 
     def clean(info):
@@ -116,6 +128,11 @@ def write_linux(args, files, exe, commit):
         for rel in files:
             archive.add(os.path.join(HERE, *rel.split("/")), TOP + rel, recursive=False, filter=clean)
         archive.add(exe, TOP + LINUX_EXE, recursive=False, filter=clean)
+        if mac:
+            command = b'#!/bin/sh\ncd "$(dirname "$0")" || exit 1\nexec ./XI-Forever-Offline "$@"\n'
+            entry = tarfile.TarInfo(TOP + "Start XI Forever Offline.command")
+            entry.size, entry.mode = len(command), 0o755
+            archive.addfile(entry, io.BytesIO(command))
         data = f"XI: Forever Offline {args.version}\ncommit {commit}\n".encode()
         info = tarfile.TarInfo(TOP + "VERSION.txt")
         info.size, info.mtime, info.mode = len(data), int(time.time()), 0o644
@@ -124,9 +141,12 @@ def write_linux(args, files, exe, commit):
     with open(target, "rb") as handle:
         for block in iter(lambda: handle.read(1 << 20), b""):
             digest.update(block)
-    with open(os.path.join(args.out, "SHA256SUMS-linux.txt"), "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(f"{digest.hexdigest()}  {name}\n{digest.hexdigest()}  {LINUX_ONE_CLICK}\n")
-    print(f"Wrote {target} ({os.path.getsize(target) / 1e6:.0f} MB) and SHA256SUMS-linux.txt.")
+    sums = launcher_macos.SUMS if mac else "SHA256SUMS-linux.txt"
+    with open(os.path.join(args.out, sums), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(f"{digest.hexdigest()}  {name}\n")
+        if not mac:
+            handle.write(f"{digest.hexdigest()}  {LINUX_ONE_CLICK}\n")
+    print(f"Wrote {target} ({os.path.getsize(target) / 1e6:.0f} MB) and {sums}.")
     return 0
 
 

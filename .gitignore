@@ -6,6 +6,8 @@
 # ---- project files ----
 !/.gitignore
 !/README.md
+!/README-MACOS.md
+!/launcher_macos.py
 !/CREDITS.md
 !/LICENSE
 !/config.example.json
