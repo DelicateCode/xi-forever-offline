@@ -42,23 +42,76 @@ class CrystalSystemPage(co.CrystalOptionsPage):
         pass
 
     # ----- the categories -----
+    # (2026-12-16, players: the GM options were gone) the Settings page is shown one section at a time (launcher_pages.
+    # SystemSections: Updates, GM and testing, Steam Deck / Linux, Team); the categories are the same list the old row of
+    # SYSTEM buttons showed (launcher_pages.system_chips), each section its own category
+    SECTION_WORDS = {"updates": "Your game folder, the game file check, setup again, and updates.",
+                     "gm": "A GM account for testing, GM graphics and commands, a character made GM, the database backed up.",
+                     "linux": "What this PC needs to run the game and the launcher.",
+                     "team": "Publishing updates, your team's updates, and keeping the server up to date."}
+
     def make_categories(self):
         real = self.real_pages()
-        return [(name, blurb, ["@" + key]) for key, name, blurb, page in CATS if page in real]
+        app = self.app
+        try:
+            chips = pages.system_chips(app) if getattr(app, "system_sections", None) is not None else []
+        except Exception:
+            chips = []
+        if not chips:
+            return [(name, blurb, ["@" + key]) for key, name, blurb, page in CATS if page in real]
+        by_page = {p: (k, n, b) for k, n, b, p in CATS}
+        found = []
+        for name, kind, which in chips:
+            if kind == "section":
+                found.append((name, self.SECTION_WORDS.get(which, ""), ["@sec:" + which]))
+            elif name in by_page and name in real:
+                key, label, blurb = by_page[name]
+                found.append((label, blurb, ["@" + key]))
+        return found
+
+    def refresh_categories(self):
+        """The Settings sections are made after this page: once they exist the categories are made again, once."""
+        if getattr(self, "_sections_seen", False) or getattr(self.app, "system_sections", None) is None:
+            return False
+        self._sections_seen = True
+        shown = self.categories[self.cat][2] if self.categories else None
+        self.categories = self.make_categories()
+        self.cat = next((i for i, c in enumerate(self.categories) if c[2] == shown), 0)
+        self.cat_first = 0
+        self.size = (0, 0)                         # drawn again in full
+        return True
+
+    def layout(self):
+        self.refresh_categories()
+        super().layout()
+
+    def section_of(self, key):
+        return key[4:] if key.startswith("sec:") else None
 
     def page_of(self, key):
+        if self.section_of(key) is not None:
+            return self.real_pages().get("Settings")
         return self.real_pages().get(dict((k, p) for k, _n, _b, p in CATS).get(key, ""))
 
     def special_count(self, part):
         key = part[1:]
         if key == "notes":
             return len(self.notes_versions())
+        section = self.section_of(key)
+        if section is not None:
+            parts = getattr(self.app.system_sections, "parts", {}).get(section, [])
+            return sum(1 for widget, _info in parts for x in [widget] + list(co.descendants(widget)) if isinstance(x, INPUTS))
         page = self.page_of(key)
         return sum(1 for x in co.descendants(page) if isinstance(x, INPUTS)) if page is not None else 0
 
     def show_page(self, page):
-        """Opens the category of a usual page name (app.go("Logs") and the like)."""
+        """Opens the category of a usual page name (app.go("Logs") and the like); Settings opens on its section shown
+        now (another page may have picked one, e.g. "gm" for the database backup's output)."""
+        if self.refresh_categories() and self.winfo_ismapped():
+            self.layout()
         keys = [k for k, _n, _b, p in CATS if p == page]
+        if page == "Settings" and getattr(self.app, "system_sections", None) is not None:
+            keys = ["sec:" + str(self.app.system_sections.now)] + keys
         for index, (_name, _blurb, parts) in enumerate(self.categories):
             if parts[0][1:] in keys:
                 if self.size[0]:
@@ -73,6 +126,12 @@ class CrystalSystemPage(co.CrystalOptionsPage):
             self.part_notes(width)
             return
         page = self.page_of(key)
+        section = self.section_of(key)
+        if section is not None:                     # that section of the Settings page shown, then read like a page
+            try:
+                self.app.system_sections.show(section)
+            except Exception:
+                pass
         if page is not None:
             self.real_widgets(page, width, skip=self.page_title(page))
 
