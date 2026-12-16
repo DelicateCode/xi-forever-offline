@@ -419,6 +419,19 @@ W.type('/addon load autobox'); W.run(6)
 io.write('KNOWN LIMITATION (E4, not counted): second window\'s autobox running, main window loads autobox by hand after AUTO was left on: ',
     engineOn(W) and 'your rules run while the menu shows OFF (not fixed)' or 'off', '\n')
 
+section('a command the player types pauses the engine; one another addon sends does not (issue #26)')
+d = freshDir()
+W = session(d, { startupEngine = true }); W.run(4)
+local T = W.engine.env.Gambits._test
+local function send(command, injected) W.engine.handlers.command({ command = command, blocked = false, injected = injected }) end
+W.run(2, true)
+send('/ja "Provoke" <t>', true)
+check(not T.E.player_chat_active(), 'an addon\'s command (injected) does not count as the player typing')
+send('/ja "Provoke" <t>', false)
+check(T.E.player_chat_active(), 'a typed command still pauses the engine')
+W.run(2, true)
+check(not T.E.player_chat_active(), 'the pause after a typed command ends')
+
 io.write(string.format('\npassed %d, failed %d (dispatch delay %.2f s)\n', passed, failed, DELAY))
 for i = 1, run do rmtree(root .. 'install' .. i) end
 os.exit(failed == 0 and 0 or 1)

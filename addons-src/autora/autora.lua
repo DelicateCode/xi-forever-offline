@@ -1,5 +1,5 @@
 --[[
-autora 1.0  (XI: Forever Offline, 2026-11-23; suggested by JØ)
+autora 1.1  (XI: Forever Offline, 2026-11-23; suggested by JØ)
 Auto ranged attack. Three modes:
   Manual       nothing automatic: shoot with /ra yourself (the default)
   Auto         keeps shooting while you are engaged and have a ranged weapon or ammo on
@@ -7,14 +7,19 @@ Auto ranged attack. Three modes:
 
   /autora                 show or hide the small mode bar
   /autora manual | auto | hate
-  /autora delay <sec>     the pause after each shot (default 0.5)
+  /autora delay <sec>     the pause after each shot (default 0.5; never shorter than the game's own wait, about 2 s)
 It only sends /ra <t>, the same command you could type. It waits for each shot to finish, holds while you move,
 cast or use an item, and pauses a few seconds when the game says the target is out of range or out of sight.
+1.1 (issue #30, AssortedGoods): no more 6-second stalls between shots. After a shot the game refuses the next one for
+about 2 s (0.8 s putting the weapon away + main.RANGED_ATTACK_FREE_PHASE_DELAY, 1200 ms on this kit); a /ra sent
+sooner was answered "You must wait longer" (basic message 94), which this did not know, so it sat out its 6-second
+safety wait. Now the pause is at least SHOT_GAP, message 94 retries half a second later, and a /ra the game never
+answers is given up after 3 s instead of 6 (a shot that did start still gets 10 s, for slow weapons).
 ]]
 
 addon.name    = 'autora';
 addon.author  = 'XI: Forever Offline';
-addon.version = '1.0';
+addon.version = '1.1';
 addon.desc    = 'Auto ranged attack: Manual, Auto, or Auto until the monster turns on you.';
 addon.link    = '';
 
@@ -137,9 +142,12 @@ local function moving()
     return t - S.movedAt < 0.4;
 end
 
+-- The game's own wait after a shot lands (0.8 s weapon away + the 1.2 s free phase on this kit), see the 1.1 note above
+local SHOT_GAP = 2.0;
+
 local function shoot()
     AshitaCore:GetChatManager():QueueCommand(1, '/ra <t>');
-    S.busy, S.busyUntil = true, now() + 6;
+    S.busy, S.busyUntil = true, now() + 3;          -- the game answers within moments: a start, or a message
 end
 
 -- Holding fire in "Until hate": the monster's last action was on you (forgotten after 10 s without news)
@@ -211,6 +219,7 @@ local function actionPacket(data)
 end
 
 local INTERRUPTED = 28787;
+local WAIT_LONGER = 94;                                                -- "You must wait longer to perform that action."
 -- "Out of range", "can't see", "too far away", "can't use that ranged weapon" and similar: pause instead of spamming
 local PAUSE_MESSAGES = { [4] = true, [5] = true, [12] = true, [16] = true, [17] = true, [78] = true, [217] = true, [218] = true };
 
@@ -219,9 +228,9 @@ local function onAction(a)
     if a.actor == me then
         if a.category == 12 then                                       -- a shot starts (or was interrupted)
             if a.param == INTERRUPTED then S.busy = false; S.nextAt = now() + 1.5;
-            else S.busy, S.busyUntil = true, now() + 6; end
+            else S.busy, S.busyUntil = true, now() + 10; end
         elseif a.category == 2 then                                    -- a shot landed
-            S.busy = false; S.nextAt = now() + S.delay;
+            S.busy = false; S.nextAt = now() + math.max(S.delay, SHOT_GAP);
         elseif a.category == 8 or a.category == 9 then                 -- you began a spell or an item
             if a.param == INTERRUPTED then S.busy = false; S.nextAt = now() + 0.5;
             else S.busy, S.busyUntil = true, now() + 12; end
@@ -250,6 +259,8 @@ ashita.events.register('packet_in', 'autora_packet_in', function (e)
         local actor, message = uint(e.data, 4, 4), uint(e.data, 24, 2);
         if actor == myId() and message and PAUSE_MESSAGES[message % 32768] and S.mode ~= 'manual' then
             S.busy = false; S.nextAt = now() + 3;
+        elseif actor == myId() and message and message % 32768 == WAIT_LONGER and S.mode ~= 'manual' then
+            S.busy = false; S.nextAt = now() + 0.5;                    -- too soon: try again shortly
         end
     elseif e.id == 0x00A or e.id == 0x00B then
         S.hate, S.busy = {}, false;
