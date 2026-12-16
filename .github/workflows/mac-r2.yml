@@ -1,0 +1,106 @@
+name: Mac preview revision 2
+on:
+  push:
+    branches: ["codex/mac-player-layout-v0.4.28"]
+permissions:
+  contents: read
+env:
+  ARCHIVE: XI-Forever-Offline-v0.4.28-macos-arm64-preview.tar.gz
+jobs:
+  updater:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: dev/update-tests
+      - name: Test temporary repository updates with Git for Windows
+        run: python -B dev/update-tests/test_server_merge_prep.py
+
+  layout:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: dev/macos-tests
+      - name: Refresh only the checked UI and instructions in the original preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install mariadb
+          url=https://github.com/Hurami89/xi-forever-offline/releases/download/mac-preview-v0.4.28
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/original.tar.gz" "$url/$ARCHIVE"
+          mkdir -p dist
+          cd "$RUNNER_TEMP"
+          echo '2f514e8d7b1b4a5f0b6fc9e92a4f721d23616df372d447ffc3894545f5a81b20  original.tar.gz' | shasum -a 256 -c -
+          root='XI Forever Offline Mac Preview v0.4.28'
+          tar -xzf original.tar.gz
+          for f in launcher_pages.py launcher_theme.py launcher_macos.py PATCH-NOTES.md README-MACOS.md; do
+            test -f "$root/$f"
+            cp "$GITHUB_WORKSPACE/$f" "$root/$f"
+          done
+          printf 'XI: Forever Offline v0.4.28\ncommit %s\nMac preview revision 2\n' "$GITHUB_SHA" > "$root/VERSION.txt"
+          test -x "$root/Start XI Forever Offline.command"
+          test -x "$root/Check Ashita Add-ons.command"
+          test -x "$root/server/xi_map"
+          find "$root" -type f -print0 | COPYFILE_DISABLE=1 tar -czf "$GITHUB_WORKSPACE/dist/$ARCHIVE" --null -T -
+          cd "$GITHUB_WORKSPACE/dist"
+          shasum -a 256 "$ARCHIVE" | tee SHA256SUMS-preview.txt
+      - name: Test the actual player download with an isolated configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/mac-look.XXXXXX")"
+          cd "$work"
+          mkdir kit home
+          tar --exclude 'XI Forever Offline Mac Preview v0.4.28/server/*' --strip-components 1 -xzf "$GITHUB_WORKSPACE/dist/$ARCHIVE" -C kit
+          cd kit
+          export HOME="$work/home" XIFO_SCREENSHOTS="$GITHUB_WORKSPACE/mac-look"
+          ./XI-Forever-Offline --run "$GITHUB_WORKSPACE/dev/macos-tests/mac_look.py"
+          test -s "$XIFO_SCREENSHOTS/checks.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-r2-screens
+          path: mac-look/*
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-r2-download
+          path: dist/*
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+  share:
+    runs-on: ubuntu-latest
+    needs: [layout, updater]
+    timeout-minutes: 10
+    if: github.repository == 'Hurami89/xi-forever-offline'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-r2-download
+      - name: Keep the first test available and share the revised Mac build separately
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$(sha256sum "$ARCHIVE")" = "$(cat SHA256SUMS-preview.txt)"
+          cat SHA256SUMS-preview.txt
+          cat > notes.md <<'NOTES'
+          **Apple silicon Mac testers wanted** · macOS 15 or later
+
+          [Setup and feedback](https://xiforever.com/#mac)
+
+          Revision 2 fits the navigation bar on smaller displays, loads the 8-Bit font and links to the tester guide from Play. The launcher and server stay on v0.4.28. Existing testers can use a fresh folder for revision 2 or wait for the next in-app update.
+
+          Download the **macos-arm64-preview.tar.gz** file below. Bring your own updated game files with PlayOnline Viewer, Homebrew and Wine with 32-bit support. This experimental preview is not notarized. Use a new test world and a disposable character. Please report your results for login, saving, themes, Ashita add-ons and Hub visits.
+          NOTES
+          gh release create mac-preview-v0.4.28-r2 --target "$GITHUB_SHA" --prerelease --latest=false --title "Mac player test v0.4.28 · Experimental revision 2" --notes-file notes.md "$ARCHIVE" SHA256SUMS-preview.txt
