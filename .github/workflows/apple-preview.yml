@@ -143,7 +143,8 @@ jobs:
           done
           exit 1
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: compiler-cache
         with:
           path: ~/.cache/xifo-ccache
           key: xifo-mac15-${{ github.sha }}
@@ -152,18 +153,30 @@ jobs:
         working-directory: server
         run: |
           git submodule update --init --depth 1 navmeshes ximeshes
-          brew install mariadb zeromq luajit ninja openssl@3 ccache
+          brew install mariadb zeromq luajit ninja openssl@3 ccache fast_float
           python -m pip install jinja2 jsonschema ruamel.yaml psutil bcrypt pillow certifi
 
+      - name: Make floating-point commands compatible with macOS 15
+        run: python dev/macos-tests/prepare_server.py --build-checkout server
+
       - name: Compile all five server programs
+        id: compile
         working-directory: server
         run: |
           export CCACHE_DIR="$HOME/.cache/xifo-ccache" CCACHE_MAXSIZE=1500M
+          export CPLUS_INCLUDE_PATH="$(brew --prefix fast_float)/include"
           cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release \
             -DENABLE_IPO=OFF -DCACHE_OPTION=ccache -DPCH_ENABLE=OFF -DTRACY_ENABLE=OFF -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DPython_EXECUTABLE="$(command -v python)" \
             -DCMAKE_PREFIX_PATH="$(brew --prefix mariadb);$(brew --prefix openssl@3);$(brew --prefix)"
           cmake --build build --parallel 3 --target xi_connect xi_world xi_search xi_profile xi_map
+
+      - name: Save compiled objects even when a later translation unit fails
+        uses: actions/cache/save@v4
+        if: ${{ !cancelled() && steps.compiler-cache.outputs.cache-hit != 'true' && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure') }}
+        with:
+          path: ~/.cache/xifo-ccache
+          key: xifo-mac15-${{ github.sha }}
 
       - name: Package the Apple silicon server and verify the archive
         run: |
