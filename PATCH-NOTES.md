@@ -2,6 +2,35 @@
 
 Newest first. The launcher shows this file on SYSTEM > Patch notes; the same notes go to #patch-notes on Discord.
 
+## v0.4.29 · 16 December 2026
+
+### New
+• Mac preview (experimental): from this update the Apple silicon build is made with every release, and Mac players get updates in the launcher. Testers wanted: https://xiforever.com/#mac
+• New squad mates go into Assault, Nyzul Isle, Salvage and Aht Urhgan mission areas with you when you qualify. Thanks Soldier3rdclass and Yenkei.
+• New squad mates at 75 earn limit points while you are below 75, as under Level Sync. Thanks Albe.
+• Renaming a squad mate now renames its New mate body too (at its next log in). Thanks Munro.
+• Squad camp by wildcabbagepatch: a pull priority list, any camp percentage in Squads menu 1.82, mates keep their target and fight on away from camp, and resting mates are cured.
+• Squad by wildcabbagepatch: ask a mate for a weapon skill or a recast in party chat (/p <mate> <weapon skill>), "everyone", "party" and "us" mean the whole squad, presets remember each mate's Rule Set, and a never list for auto-equip (!squad autoequip never).
+• Gambits 0.4.58 by wildcabbagepatch: the condition Ability is ready, a rule's start set (Fast Cast or Snapshot gear for the start of a cast or shot), gear sets under Level Sync, Best Enspell falls back to the next element, and a bot's Best weapon skill goes by estimated damage.
+• Launcher: pop-ups in the Crystal look (Zadagast), and SQUADS, SYSTEM and Mods in the crystal style that also fits narrow windows and big text (DelicateCode).
+• XITrove 0.5.8: a Stop button for Sell on AH, Store all and Withdraw all. Thanks Jaymz. A charged item with every charge left can go on the auction house from the trove.
+• Crystal Boy: Hex Pop is Part V of the Gobbiebag (Part V finishers get it too), and Crystal Boy items held in the trove count as owned.
+• XIFO app: the whole auction house comes across in parts, stacks too. Thanks Dragus and Leith.
+
+### Fixes
+• A Japanese game stays Japanese when Ashita's Sandbox is on. Thanks SGRxii.
+• Bot characters (New mates' bodies and bot players) no longer show the New Adventurer mark. Thanks jamiehavok.
+• Your own chocobo stops at dungeon zone lines like other mounts. Thanks Josh.
+• Steel and Silver keep the wardrobe slots they earned from Phoenix's wardrobe rewards. Thanks datadecay.
+• Engetsuto +1 and Nobushi Kyahan have their Store TP, and Ceres' Spica its Cure potency. Thanks blitz.
+• Ported characters: Transformations is put right at log in. Thanks Kiltnodi.
+• 4-1 The Magicite: Muckvix names the Yagudo Torch. Thanks Hasuko.
+• A change of area is not counted as a fall, and a New squad mate's support job has its level at once.
+• Monster item drops keep an even split in an even drop group.
+• DLSS 5 Remove gets past a changed settings file in Clarity's folder. Thanks Wizardmanguy.
+• World Monitor 2.76 starts from the release build again.
+• Armory: Forever gear shows its own pictures, and pairing no longer times out on big bags.
+
 ## v0.4.28 · 15 December 2026
 
 ### New
