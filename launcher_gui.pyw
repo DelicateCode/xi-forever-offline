@@ -10,6 +10,10 @@ import launcher_gamepad as gp
 import launcher_revamped as rv
 
 IS_WINDOWS = os.name == "nt"
+IS_MAC = sys.platform == "darwin"
+WINE_NAME = "Wine" if IS_MAC else "Proton"
+if IS_MAC:
+    import launcher_macos
 UI_FONT, MONO_FONT = core.ui_fonts()
 linux = None
 if not IS_WINDOWS:          # Linux / Steam Deck: the game runs through Proton (launcher_linux.py)
@@ -2914,7 +2918,7 @@ class UpdatesTab(tk.Frame):
         except Exception:
             pass
         self.buttons = []
-        if linux is not None:
+        if linux is not None and not IS_MAC:
             self.build_linux()
         self.contributor = app.cfg.get("contributor")       # a team member's GitHub name, once they signed in (contributor mode)
         if self.player:
@@ -4108,17 +4112,19 @@ class App(tk.Tk):
             tabs.add(self.gfx_tab, text="  Shaders  ")
         # (2026-12-10) DLSS 5 through FFXI-DLSS5-Clarity: the player picks the card and the two NVIDIA files (launcher_dlss5.py).
         # (2026-12-13, Zadagast) on Linux too: launcher_dlss5_linux.py installs it, Proton loads it (launcher_linux.game_env)
-        try:
-            import launcher_dlss5
-            self.dlss5_tab = launcher_dlss5.build_tab(
-                tabs, HERE,
-                lambda: core.gfx_find_target(self.cfg.get("gfxmod_target", ""), self.cfg.get("ashita_dir", "")),
-                lambda: self.graphics_tab.collect() if self.graphics_tab is not None else self.graphics,
-                {"bg": BG, "panel": PANEL, "panel2": PANEL2, "fg": FG, "dim": DIM, "accent": ACCENT, "bad": RED},
-                (UI_FONT, MONO_FONT))
-            tabs.add(self.dlss5_tab, text="  DLSS 5  ")
-        except Exception as e:      # never let it stop the launcher
-            print("DLSS 5 page not shown:", e)
+        self.dlss5_tab = None
+        if not IS_MAC:  # NVIDIA RTX hardware only.
+            try:
+                import launcher_dlss5
+                self.dlss5_tab = launcher_dlss5.build_tab(
+                    tabs, HERE,
+                    lambda: core.gfx_find_target(self.cfg.get("gfxmod_target", ""), self.cfg.get("ashita_dir", "")),
+                    lambda: self.graphics_tab.collect() if self.graphics_tab is not None else self.graphics,
+                    {"bg": BG, "panel": PANEL, "panel2": PANEL2, "fg": FG, "dim": DIM, "accent": ACCENT, "bad": RED},
+                    (UI_FONT, MONO_FONT))
+                tabs.add(self.dlss5_tab, text="  DLSS 5  ")
+            except Exception as e:      # never let it stop the launcher
+                print("DLSS 5 page not shown:", e)
 
         # (2026-12-14, Hurami and 35Mill_) Mods: mods made by players register here (mods/<id>/mod.json); the launcher warns
         # before an update a mod doesn't support yet and reapplies a mod after one (launcher_mods.py)
@@ -4588,6 +4594,9 @@ class App(tk.Tk):
     def install_download(self, item):
         if item["source"]["type"] == "page":
             self.open_url(item["source"]["url"])
+            if IS_MAC and item["id"] == "ollama":
+                self.say("Install Ollama for Mac, then download the AI model.")
+                return
             self.say(f"{item['name']}: opened its download page. Unpack it into {os.path.join(self.ashita or '', 'addons')}.")
             return
         if self.dl_busy:
@@ -5492,12 +5501,16 @@ class App(tk.Tk):
         except Exception as e:
             self.say(f"Hardcore: the character editor check was skipped ({e}).")
 
-        if linux is not None and self.ashita:  # Linux: the game's Windows folder in Proton (made/registered once)
-            self.say("Getting Proton ready...")
+        self.native_client = bool(IS_MAC and not getattr(self, "pending_visit", None)
+                                  and not getattr(self, "world_only", False) and launcher_macos.native_host())
+        if self.native_client or (IS_MAC and getattr(self, "world_only", False) and not getattr(self, "pending_visit", None)):
+            self.check()  # No Windows game environment is needed.
+        elif linux is not None and self.ashita:
+            self.say(f"Getting {WINE_NAME} ready...")
             linux.prepare_prefix(HERE, cfg, log=self.say)
             try:
                 if self.scripts is not None and linux.ensure_wine_plugins(self.scripts):
-                    self.say("Turned on Ashita's winefix plugin (smoother play under Proton).")
+                    self.say(f"Turned on Ashita's winefix plugin (smoother play under {WINE_NAME}).")
                 boot = os.path.join(self.ashita, "config", "boot", cfg.get("ashita_boot", core.DEFAULT_BOOT))
                 if bool(cfg.get("linux_sandbox")) != core.polplugin_on(boot, "sandbox"):
                     linux.set_sandbox(boot, cfg, bool(cfg.get("linux_sandbox")))
@@ -5517,6 +5530,14 @@ class App(tk.Tk):
                              "settings (FFXI config) work again.")
             except Exception as e:
                 self.say(f"Could not check Ashita's Sandbox ({e}).")
+        if self.ashita:                       # (2026-12-16, SGRxii) a Japanese game stays Japanese under the Sandbox
+            try:
+                import launcher_game as lg
+                if lg.sync_sandbox_language(self.ashita, str(cfg.get("pol_lang") or "").upper()):
+                    self.say("Ashita's Sandbox: PlayOnline language set to match your game "
+                             f"({str(cfg.get('pol_lang') or 'US').upper()}).")
+            except Exception as e:
+                self.say(f"Could not set the Sandbox's game language ({e}).")
 
         visit, self.pending_visit = getattr(self, "pending_visit", None), None
         if visit is not None:                 # co-op: play in a friend's world; none of our own servers start
@@ -5646,7 +5667,9 @@ class App(tk.Tk):
         if getattr(self, "world_only", False):
             self.run_world_only()
             return
-        if self.ashita:
+        if self.native_client:
+            launcher_macos.play_native(HERE, cfg, self.check, self.say)
+        elif self.ashita:
             self.launch_ashita()
         else:
             self.launch_plain()
@@ -5862,7 +5885,7 @@ class App(tk.Tk):
             except Exception as e:
                 self.say(f"Could not apply the graphics settings ({e}) - starting with the boot file as it is.")
         self.apply_gamepad()
-        self.say("Starting the game through Ashita and Proton...")
+        self.say(f"Starting the game through Ashita and {WINE_NAME}...")
         alog = open(os.path.join(LOGS, "ashita.log"), "wb")
         self.logfiles.append(alog)
         boot = getattr(self, "launch_boot", None) or cfg.get("ashita_boot", core.DEFAULT_BOOT)
@@ -5877,12 +5900,15 @@ class App(tk.Tk):
         start, limit = time.time(), cfg.get("game_start_seconds", 300)     # the first start can download Proton's runtime
         while not core.is_running("xiloader"):
             self.check()
-            if self.game_proc.poll() is not None:
+            # Unlike umu, Wine can return from Ashita-cli before its child xiloader is visible.
+            if self.game_proc.poll() is not None and (not IS_MAC or time.time() - start > 15):
+                if IS_MAC:
+                    raise RuntimeError("Ashita closed before xiloader started. See logs/ashita.log and logs/proton-setup.log.")
                 raise RuntimeError("The game closed before it started (Proton said it was done).\n\nAshita / Proton said:\n"
                                    + core.tail(os.path.join(LOGS, "ashita.log"))
                                    + "\n\nTurn on 'Write Proton logs' on SYSTEM > Linux and send logs/steam-*.log with the report.")
             if time.time() - start > limit:
-                raise RuntimeError("The game loader never started.\n\nAshita / Proton said:\n" + core.tail(os.path.join(LOGS, "ashita.log")))
+                raise RuntimeError(f"The game loader never started.\n\nAshita / {WINE_NAME} said:\n" + core.tail(os.path.join(LOGS, "ashita.log")))
             self.say_status(f"Starting the game... {int(time.time() - start)} seconds")
             time.sleep(1)
         self.say("Game is running in your friend's world." if getattr(self, "visit_mode", False)
@@ -6429,8 +6455,11 @@ class App(tk.Tk):
         # "xi_connect stopped unexpectedly" in that other window.
         if self.stop_requested:
             core.kill("xiloader")
-            if linux is not None:
-                linux.stop_game(HERE)
+            if linux is not None and not getattr(self, "native_client", False):
+                try:
+                    linux.stop_game(HERE)
+                except (OSError, RuntimeError, subprocess.SubprocessError) as problem:
+                    self.say(f"Could not close {WINE_NAME}: {problem}")
         if getattr(self, "conquest_ticked", False):
             self.run_conquest("stamp")                         # the session is over: note the time so the tally is not repeated
             self.conquest_ticked = False
@@ -6731,10 +6760,14 @@ class SetupWizard(tk.Tk):
 
     def page_folders_linux(self):
         self.clear("1. Where things are")
-        self.text("This sets up everything here: the game files, the game add-on loader (Ashita), Proton (runs the "
+        self.text("Apple silicon preview. See README-MACOS.md for Homebrew and Wine requirements. "
+                  "XIFO_HOST64 selects XI on Anything for local play. Hub visits need Wine and Ashita." if IS_MAC else
+                  "This sets up everything here: the game files, the game add-on loader (Ashita), Proton (runs the "
                   "Windows game on Linux), the game server and a small database. It takes a while and needs an internet "
                   "connection for the downloads (about 2 GB).")
-        self.text("FINAL FANTASY XI: choose its SquareEnix folder (the one with PlayOnlineViewer and FINAL FANTASY XI in it). "
+        self.text("Select your own updated SquareEnix folder with PlayOnlineViewer and FINAL FANTASY XI. "
+                  "For testing, use a new install and a disposable character." if IS_MAC else
+                  "FINAL FANTASY XI: choose its SquareEnix folder (the one with PlayOnlineViewer and FINAL FANTASY XI in it). "
                   "It can come from a Windows PC (inside PlayOnline in Program Files, copied to a USB stick or this machine), "
                   "or from the game installed on this machine: the Steam version, or the official installer from "
                   "playonline.com run through Proton or Wine. An older game is brought up to date by the launcher at PLAY.", fg=FG)
@@ -6749,7 +6782,8 @@ class SetupWizard(tk.Tk):
         self.folder_row("Game folder", self.ffxi, "The SquareEnix folder (or the FINAL FANTASY XI folder next to "
                         "PlayOnlineViewer).")
         self.folder_row("Ashita", self.ashita, "A new folder is fine: Ashita is downloaded from its official release.")
-        self.folder_row("Server", self.server, "A new folder is fine: the ready-made Linux server is downloaded.")
+        self.folder_row("Server", self.server, "Select the unpacked Apple silicon server from the same preview." if IS_MAC else
+                        "A new folder is fine: the ready-made Linux server is downloaded.")
         self.text(f"The database is kept in {self.mariadb_dir}." +
                   (" Steam Deck found: the world starts small and the game uses the Deck's screen size." if self.deck else ""))
 
@@ -6987,7 +7021,13 @@ def main():
         elevate_and_exit()
     if os.name == "nt" and not one_launcher_only():
         return
-    if linux is not None and not one_launcher_only_linux():
+    try:
+        if linux is not None and not one_launcher_only_linux():
+            return
+    except OSError:
+        if not IS_MAC:
+            raise
+        messagebox.showerror("XI: Forever Offline", "Extract the full kit to a writable folder on your Mac before opening it.")
         return
     try:                                          # the launcher copy the last update moved aside (it has closed now)
         import launcher_update
