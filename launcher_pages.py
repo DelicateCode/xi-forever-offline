@@ -1063,6 +1063,22 @@ class LogsPage(w.ScrollPage):
         bar.pack(fill="x", pady=(8, 2))
         w.button(bar, "Open logs folder", lambda: app.open_dir(G.LOGS), small=True).pack(side="left")
 
+        # (2026-12-16, Sethy's R0 report: the runs that failed were already overwritten by the next PLAY) one zip for the
+        # devs: the logs folder, the end of the map server's own log and the newest crash (launcher_logbundle)
+        trouble = w.Card(self.body, "Troubleshooting")
+        trouble.pack(fill="x", pady=(10, 0))
+        trouble.note("When a dev asks for your logs, press Bundle logs for the devs. It makes one zip and opens its folder: "
+                     "drag that zip into Discord.", wrap=980)
+        bar = tk.Frame(trouble.body, bg=PANEL)
+        bar.pack(fill="x", pady=(4, 2))
+        self.bundle_btn = w.button(bar, "Bundle logs for the devs", self.make_bundle, primary=True, small=True)
+        self.bundle_btn.pack(side="left", padx=(0, 8))
+        w.button(bar, "Open reports folder", lambda: app.open_dir(os.path.join(G.HERE, "reports")),
+                 small=True).pack(side="left")
+        self.bundle_said = tk.Label(trouble.body, text="", bg=PANEL, fg=DIM, font=(UI_FONT, 9), anchor="w",
+                                    justify="left", wraplength=980)
+        self.bundle_said.pack(fill="x", pady=(2, 0))
+
         # the links that sat beside PLAY: PLAY's character screen does all three; these open them directly
         more = w.Card(self.body, "Characters and windows")
         more.pack(fill="x", pady=(10, 0))
@@ -1085,6 +1101,52 @@ class LogsPage(w.ScrollPage):
         if not sys.platform.startswith("win"):      # (2026-11-30, odqahn; the user: Linux only) for another game client
             w.button(bar, "Start the world only (for another game client)", app.start_world_only, small=True).pack(side="left")
         self.tick()
+
+    def make_bundle(self):
+        """Bundle logs for the devs: the zip is made in the background, then its folder opens with it selected."""
+        if getattr(self, "bundling", False):
+            return
+        import threading
+        import launcher_logbundle as lb
+        app = self.app
+        self.bundling, done = True, {}
+        self.bundle_said.configure(text="Making the bundle...", fg=DIM)
+
+        def work():
+            try:
+                done["result"] = lb.make_bundle(G.HERE, app.cfg.get("server_dir", os.path.join(G.HERE, "server")),
+                                                logs_dir=G.LOGS)
+            except Exception as e:
+                done["error"] = e
+
+        def wait():
+            if "result" not in done and "error" not in done:
+                self.after(150, wait)
+                return
+            self.bundling = False
+            if "error" in done:
+                self.bundle_said.configure(text=f"The bundle could not be made: {done['error']}", fg=GOLD)
+                app.say(f"Log bundle: could not be made ({done['error']})")
+                return
+            path, _notes = done["result"]
+            size = os.path.getsize(path) / (1024 * 1024)
+            name = os.path.basename(path)
+            app.say(f"Log bundle made: {path} ({size:.1f} MB)")
+            if lb.in_game_mode():               # Steam Deck Game Mode: no file manager to open, no Discord to drag into
+                self.bundle_said.configure(text=f"Made {name} ({size:.1f} MB) in {os.path.dirname(path)}. "
+                                                "Switch to Desktop Mode to send it.", fg=FG)
+                return
+            self.bundle_said.configure(text=f"Made {name} ({size:.1f} MB). Its folder is open: drag it into Discord.", fg=FG)
+            try:
+                lb.show_in_folder(path)
+            except Exception:
+                try:
+                    app.open_dir(os.path.dirname(path))
+                except Exception:
+                    self.bundle_said.configure(text=f"Made {name} ({size:.1f} MB) in {os.path.dirname(path)}.", fg=FG)
+
+        threading.Thread(target=work, daemon=True).start()
+        self.after(150, wait)
 
     def tick(self):
         """Twice a second: the lights' colours and whatever the activity log has gained."""
