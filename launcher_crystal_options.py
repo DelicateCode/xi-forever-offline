@@ -866,7 +866,7 @@ class CrystalOptionsPage(cr.CrystalPage):
         self.toggle(right, mid, value, lambda: self.act(flip), enabled=on, tag=tag)
 
     def r_slider(self, label, var, lo, hi, step, integer, unit, tip, save=None):
-        y, mid, tag, right = self.row(label, tip, 270)
+        y, mid, tag, right = self.row(label, tip, 290)   # (2026-12-16) the slider with its - and + (launcher_crystal.slider)
         if save is not None and not getattr(var, "_crystal_saving", False):
             var.trace_add("write", lambda *_a: save())
             var._crystal_saving = True
