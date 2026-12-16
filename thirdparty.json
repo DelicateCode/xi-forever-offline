@@ -57,6 +57,15 @@
         "settings/network.lua"
       ],
       "check": "xi_map.exe",
+      "macos": {
+        "source": {
+          "repo": "Hurami89/xi-forever-offline",
+          "mac_pair": true,
+          "asset": "^xi-forever-offline-server-v[0-9][A-Za-z0-9.+_-]*-macos-arm64\\.tar\\.gz$",
+          "sha256sums": "SHA256SUMS-macos.txt"
+        },
+        "check": "xi_map"
+      },
       "linux": {
         "source": {
           "asset": "^xi-forever-offline-server-.+-linux-x64\\.tar\\.gz$",
@@ -734,6 +743,13 @@
     },
     {
       "id": "ollama",
+      "macos": {
+        "note": "Install Ollama for Mac separately before downloading the AI model.",
+        "source": {
+          "type": "page",
+          "url": "https://ollama.com/download/mac"
+        }
+      },
       "name": "Ollama (local AI)",
       "author": "Ollama",
       "license": "MIT",

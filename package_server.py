@@ -1,6 +1,8 @@
 """Makes the prebuilt server package for players: xi-forever-offline-server-<version>-win64.zip + SHA256SUMS.txt
 (Windows), or xi-forever-offline-server-<version>-linux-x64.tar.gz + SHA256SUMS-linux.txt (Linux; built by the
 GitHub workflow .github/workflows/linux-release.yml in the server repo).
+The Apple silicon test build uses --platform macos and keeps Homebrew libraries external.
+It writes xi-forever-offline-server-<version>-macos-arm64.tar.gz and SHA256SUMS-macos.txt.
 
 Run on the dev PC after building the server (Rebuild server.bat):
     python package_server.py v0.1.0              writes dist\\ in this kit folder
@@ -28,7 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PROGRAMS = ["xi_connect.exe", "xi_world.exe", "xi_search.exe", "xi_profile.exe", "xi_map.exe"]
 DLLS = ["libcrypto-3-x64.dll", "libluajit_64.dll", "libmariadb64.dll", "libssl-3-x64.dll", "libzmq_64.dll"]
 LINUX_PROGRAMS = [p[:-4] for p in PROGRAMS]
-SUMS = {"windows": "SHA256SUMS.txt", "linux": "SHA256SUMS-linux.txt"}
+SUMS = {"windows": "SHA256SUMS.txt", "linux": "SHA256SUMS-linux.txt", "macos": "SHA256SUMS-macos.txt"}
 # Linux: libraries every system has (glibc and the compiler's runtime). Everything else the programs load is copied
 # into lib/ beside them (they look there first: built with -DXI_PORTABLE_LINUX=ON, RPATH $ORIGIN/lib).
 SYSTEM_LIBS = ("linux-vdso", "ld-linux", "libc.so", "libm.so", "libdl.so", "libpthread.so", "librt.so", "libresolv.so",
@@ -143,15 +145,32 @@ def file_list(server, platform="windows", lib=None):
     return files, warnings
 
 
+def check_macos_programs(server):
+    """Reject a stale Linux or Intel build before labelling the package for Apple silicon."""
+    for name in LINUX_PROGRAMS:  # The same five executable names on both Unix platforms.
+        path = os.path.abspath(os.path.join(server, name))
+        if os.path.islink(path) or not os.access(path, os.X_OK):
+            raise RuntimeError(f"{name} must be a regular executable.")
+        try:
+            arches = subprocess.check_output(["lipo", "-archs", path], text=True).split()
+        except (OSError, subprocess.CalledProcessError) as problem:
+            raise RuntimeError(f"Cannot check {name} with lipo. Build on a Mac with Xcode installed.") from problem
+        if "arm64" not in arches:
+            raise RuntimeError(f"{name} has no arm64 slice. Build the Apple silicon server first.")
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("version", help="the release tag, for example v0.1.0")
     parser.add_argument("--server", help="the server folder (default: server_dir in config.json)")
     parser.add_argument("--out", default=os.path.join(HERE, "dist"))
     parser.add_argument("--list", action="store_true", help="only show what would be packaged")
-    parser.add_argument("--platform", choices=("windows", "linux"), default="windows" if os.name == "nt" else "linux")
+    default = "windows" if os.name == "nt" else "macos" if sys.platform == "darwin" else "linux"
+    parser.add_argument("--platform", choices=("windows", "linux", "macos"), default=default)
     parser.add_argument("--bundle-libs", action="store_true", help="(Linux always bundles the libraries; kept for old scripts)")
     args = parser.parse_args(argv)
+    if args.platform == "macos" and not re.fullmatch(r"v[0-9]+(?:\.[0-9]+)+(?:[-+][A-Za-z0-9.-]+)?", args.version):
+        parser.error("Expected a release tag, for example v0.4.28.")
     server = args.server
     if not server:
         with open(os.path.join(HERE, "config.json"), encoding="utf-8-sig") as handle:
@@ -162,6 +181,8 @@ def main(argv):
         lib = os.path.join(tempfile.mkdtemp(prefix="xifo-libs-"), "lib")
         print("Bundled libraries: " + ", ".join(bundle_libs(server, lib)))
     files, warnings = file_list(server, args.platform, lib)
+    if args.platform == "macos":
+        check_macos_programs(server)
     size = sum(os.path.getsize(p) for p, _ in files)
     for warning in warnings:
         print("WARNING:", warning)
@@ -176,8 +197,9 @@ def main(argv):
     os.makedirs(args.out, exist_ok=True)
     folder = f"xi-forever-offline-server-{args.version}/"
     version_text = f"XI: Forever Offline server {args.version}\ncommit {commit}\n"
-    if args.platform == "linux":
-        name = f"xi-forever-offline-server-{args.version}-linux-x64.tar.gz"
+    if args.platform in ("linux", "macos"):
+        suffix = "macos-arm64" if args.platform == "macos" else "linux-x64"
+        name = f"xi-forever-offline-server-{args.version}-{suffix}.tar.gz"
         target = os.path.join(args.out, name)
         write_tar(target, files, folder, version_text)
     else:

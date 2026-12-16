@@ -1,0 +1,397 @@
+# The publisher pushes the server tag before the kit tag. Run from the kit so both
+# tags exist. Manual runs may test a kit branch against an existing server tag.
+name: Apple preview
+
+on:
+  push:
+    branches: ["codex/apple-preview-v*"]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      server_tag:
+        description: "Existing server tag to test with the selected kit branch (e.g. v0.4.28)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - id: version
+        env:
+          INPUT_TAG: ${{ inputs.server_tag }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" = workflow_dispatch ]]; then
+            SERVER_TAG="$INPUT_TAG"
+          elif [[ "$GITHUB_REF_TYPE" = tag ]]; then
+            SERVER_TAG="$GITHUB_REF_NAME"
+          else
+            SERVER_TAG="${GITHUB_REF_NAME#codex/apple-preview-}"
+          fi
+          if [[ ! "$SERVER_TAG" =~ ^v[0-9]+(\.[0-9]+)+([-+][A-Za-z0-9.-]+)?$ ]]; then
+            echo "::error::Expected a release tag such as v0.4.28."
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" == tag && "$SERVER_TAG" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::Tagged kit and server versions must agree."
+            exit 1
+          fi
+          echo "tag=$SERVER_TAG" >> "$GITHUB_OUTPUT"
+
+  launcher:
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      SERVER_TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - run: test "$(uname -m)" = arm64
+      - name: Check out the triggering kit revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+
+      - name: Install dependencies for the launcher
+        run: |
+          brew install mariadb
+          python -m pip install psutil bcrypt pillow certifi
+      - name: Build and check the packaged Mac launcher
+        run: |
+          python -m unittest discover -s dev/macos-tests
+          PYTHON=python bash build_release.sh
+          ./XI-Forever-Offline --run "$PWD/dev/macos-tests/smoke_ui.py"
+
+      - name: Check the current Ashita inventory with the packaged launcher
+        run: |
+          mkdir reports
+          python -m unittest discover -s dev/apple-tests -p 'test_wine_addons.py'
+          python dev/apple-tests/audit_addons.py --json reports/Apple-Addons.json --markdown reports/Apple-Addons.md
+          python dev/apple-tests/xia.py --mac-manifest --out reports/mac-manifest.json
+          ./XI-Forever-Offline --run "$PWD/dev/apple-tests/wine_addons.py" --artifacts reports --out reports/mac-plan.json
+      - name: Package matching add-on checks for both fresh installs and in-app updates
+        run: python package_kit.py "$SERVER_TAG" --platform macos --out dist/kit --mac-reports reports
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-addon-tests
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            reports/Apple-Addons.json
+            reports/Apple-Addons.md
+            reports/mac-manifest.json
+            reports/mac-plan.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-launcher
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+          path: dist/kit/*
+
+  server:
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    env:
+      SERVER_TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - run: test "$(uname -m)" = arm64
+      - name: Check out the triggering kit revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check out the matching server tag
+        uses: actions/checkout@v4
+        with:
+          repository: Hurami89/xi-forever-offline-server
+          ref: refs/tags/${{ env.SERVER_TAG }}
+          path: server
+          persist-credentials: false
+
+
+      - name: Select a compiler with the server's C++23 features
+        run: |
+          for app in /Applications/Xcode_26*.app /Applications/Xcode.app; do
+            test -d "$app" || continue
+            export DEVELOPER_DIR="$app/Contents/Developer"
+            if printf '%s\n' '#include <ranges>' '#include <vector>' 'int main(){std::vector<int> a; auto v=std::views::zip(a,a); auto b=a|std::ranges::to<std::vector>();}' | xcrun clang++ -std=c++23 -x c++ -fsyntax-only -; then
+              echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+              xcodebuild -version
+              exit 0
+            fi
+          done
+          exit 1
+
+      - uses: actions/cache/restore@v4
+        id: compiler-cache
+        with:
+          path: ~/.cache/xifo-ccache
+          key: xifo-mac15-${{ github.sha }}
+          restore-keys: xifo-mac15-
+      - name: Install build dependencies and fetch the two public mesh submodules
+        working-directory: server
+        run: |
+          git submodule update --init --depth 1 navmeshes ximeshes
+          brew install mariadb zeromq luajit ninja openssl@3 ccache fast_float
+          python -m pip install jinja2 jsonschema ruamel.yaml psutil bcrypt pillow certifi
+
+      - name: Make floating-point commands compatible with macOS 15
+        run: python dev/macos-tests/prepare_server.py --build-checkout server
+
+      - name: Compile all five server programs
+        id: compile
+        working-directory: server
+        run: |
+          export CCACHE_DIR="$HOME/.cache/xifo-ccache" CCACHE_MAXSIZE=1500M
+          export CPLUS_INCLUDE_PATH="$(brew --prefix fast_float)/include"
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_IPO=OFF -DCACHE_OPTION=ccache -DPCH_ENABLE=OFF -DTRACY_ENABLE=OFF -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DPython_EXECUTABLE="$(command -v python)" \
+            -DCMAKE_PREFIX_PATH="$(brew --prefix mariadb);$(brew --prefix openssl@3);$(brew --prefix)"
+          cmake --build build --parallel 3 --target xi_connect xi_world xi_search xi_profile xi_map
+
+      - name: Save compiled objects even when a later translation unit fails
+        uses: actions/cache/save@v4
+        if: ${{ !cancelled() && steps.compiler-cache.outputs.cache-hit != 'true' && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure') }}
+        with:
+          path: ~/.cache/xifo-ccache
+          key: xifo-mac15-${{ github.sha }}
+
+      - name: Package the Apple silicon server and verify the archive
+        run: |
+          python package_server.py "$SERVER_TAG" --platform macos --server server --out dist
+          (cd dist && shasum -a 256 -c SHA256SUMS-macos.txt)
+          {
+            echo "Kit commit $GITHUB_SHA"
+            echo "Server $SERVER_TAG $(git -C server rev-parse HEAD)"
+            sw_vers
+            brew list --versions mariadb zeromq luajit openssl@3
+            otool -L server/xi_connect server/xi_world server/xi_search server/xi_profile server/xi_map
+          } > dist/macos-build.txt
+
+      - name: Start a fresh database and the five packaged servers and wait for the map
+        run: |
+          testdir=$(mktemp -d /tmp/xifo-mac.XXXXXXXX)
+          tar -xzf "dist/xi-forever-offline-server-$SERVER_TAG-macos-arm64.tar.gz" -C "$testdir"
+          # An existing empty work directory skips the Unix smoke test's copy
+          # step. The Mac launcher runs Homebrew binaries against fresh data.
+          mkdir -p "$testdir/run/mariadb"
+          export XIFO_MARIADB_PREFIX="$(brew --prefix mariadb)"
+          python dev/linux-tests/check_server_package.py \
+            "$testdir/xi-forever-offline-server-$SERVER_TAG" "$XIFO_MARIADB_PREFIX" "$testdir/run"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-server
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+          path: dist/*
+
+  addons:
+    needs: version
+    env:
+      SERVER_TAG: ${{ needs.version.outputs.tag }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check out the matching server tag
+        uses: actions/checkout@v4
+        with:
+          repository: Hurami89/xi-forever-offline-server
+          ref: refs/tags/${{ env.SERVER_TAG }}
+          path: server
+          persist-credentials: false
+
+      - name: Inventory the add-ons from the triggering commit
+        run: |
+          python -m unittest discover -s dev/apple-tests
+          python dev/apple-tests/audit_addons.py --json Apple-Addons.json --markdown Apple-Addons.md
+      - name: Check the iOS offline metadata against the desktop server tag
+        run: |
+          python dev/apple-tests/ios_offline.py --server server --tag "$SERVER_TAG" --out ios-offline.json
+          python dev/apple-tests/ios_offline.py --server server --tag "$SERVER_TAG" --verify ios-offline.json
+      - name: Read the reviewed client sources for the standalone iOS adapter
+        uses: actions/checkout@v4
+        with:
+          repository: ff-on-anything/xi-on-anything
+          ref: 2da86cf81f9ae51a4909f313636a15cd1f41974b
+          path: upstream
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /platforms/ios/ios_main.c
+            /host/signin/lsb_login.c
+            /LICENSE
+      - name: Check the standalone iOS patch and build the add-on test kit
+        run: |
+          python dev/apple-tests/xia.py --client upstream --out XI-Apple-Tests.zip
+          unzip -p XI-Apple-Tests.zip standalone-ios.patch | git -C upstream apply --check -
+          unzip -tq XI-Apple-Tests.zip
+          python dev/apple-tests/wine_addons.py --out mac-plan.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apple-addon-tests
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            ios-offline.json
+            mac-plan.json
+            Apple-Addons.json
+            Apple-Addons.md
+            XI-Apple-Tests.zip
+
+  preview:
+    runs-on: ubuntu-latest
+    needs: [version, launcher, server]
+    env:
+      SERVER_TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-launcher
+          path: dist/kit
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-server
+          path: dist
+      - name: Assemble one test download from the checked Mac packages
+        run: |
+          mv dist/kit/*.tar.gz dist/
+          cat dist/kit/SHA256SUMS-macos.txt >> dist/SHA256SUMS-macos.txt
+          (cd dist && sha256sum -c SHA256SUMS-macos.txt)
+          python3 dev/macos-tests/assemble_preview.py "$SERVER_TAG" --dist dist --out dist/preview
+          (cd dist/preview && sha256sum -c SHA256SUMS-preview.txt)
+          cp dist/macos-build.txt README-MACOS.md dist/preview/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XI-Forever-Offline-Mac-Test-${{ env.SERVER_TAG }}
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+          path: dist/preview/*
+
+  publish-mac:
+    name: Attach experimental Mac downloads
+    # The Windows publisher creates this release. Never publish a branch or manual build.
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted && vars.XIFO_MAC_RELEASES != 'false'
+    needs: preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    concurrency: mac-release-${{ github.ref }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-launcher
+          path: kit
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-server
+          path: server
+      - uses: actions/download-artifact@v4
+        with:
+          name: XI-Forever-Offline-Mac-Test-${{ github.ref_name }}
+          path: preview
+      - name: Verify the Mac packages and upload the updater checksum last
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -I - <<'PY'
+          import hashlib, json, os, subprocess, time
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+
+          def release(command, *args, check=True):
+              return subprocess.run(["gh", "release", command, tag, "--repo", repo, *args],
+                                    stdout=subprocess.PIPE, check=check)
+
+          def digest(path):
+              with path.open("rb") as stream:
+                  return hashlib.file_digest(stream, "sha256").hexdigest()
+
+          kit = Path("kit", f"xi-forever-offline-{tag}-macos-arm64.tar.gz")
+          server = Path("server", f"xi-forever-offline-server-{tag}-macos-arm64.tar.gz")
+          preview = Path("preview", f"XI-Forever-Offline-{tag}-macos-arm64-preview.tar.gz")
+          sums = Path("SHA256SUMS-macos.txt")
+          preview_sums = preview.with_name("SHA256SUMS-preview.txt")
+          files = [kit, server, preview, preview_sums, sums]
+          hashes = {path: digest(path) for path in (kit, server, preview)}
+          for path in (kit, server, preview):
+              manifest = preview_sums if path == preview else path.with_name(sums.name)
+              if manifest.read_bytes() != f"{hashes[path]}  {path.name}\n".encode():
+                  raise SystemExit(f"Unexpected checksum or file name for {path.name}")
+          sums.write_bytes(server.with_name(sums.name).read_bytes() + kit.with_name(sums.name).read_bytes())
+          hashes.update({sums: digest(sums), preview_sums: digest(preview_sums)})
+
+          # Wait for precisely this release, including a test release if the publisher chose one.
+          for attempt in range(120):
+              result = release("view", "--json", "tagName,isDraft,assets", check=False)
+              info = json.loads(result.stdout) if result.returncode == 0 else {}
+              if info.get("tagName") == tag and info.get("isDraft") is False:
+                  break
+              time.sleep(30)
+          else:
+              raise SystemExit(f"No published kit release for {tag} after one hour")
+
+          # Resume a failed job only when every existing asset is byte-identical.
+          existing = {asset["name"]: asset for asset in info["assets"]}
+          for path in files:
+              if path.name not in existing:
+                  continue
+              previous = existing[path.name].get("digest")
+              if not previous:
+                  with TemporaryDirectory() as tmp:
+                      copy = Path(tmp, path.name)
+                      release("download", "--pattern", path.name, "--output", str(copy))
+                      previous = "sha256:" + digest(copy)
+              if previous != "sha256:" + hashes[path]:
+                  raise SystemExit(f"Conflicting release asset {path.name}. No files uploaded.")
+
+          for path in files:
+              if path.name not in existing:
+                  label = "#Experimental Mac preview (Apple silicon)" if path == preview else ""
+                  release("upload", str(path) + label)
+                  print(f"Attached {path.name} to {tag}")
+          PY
