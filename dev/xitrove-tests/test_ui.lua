@@ -62,6 +62,20 @@ local function mock()
         m.maxColors = math.max(m.maxColors, m.colors)
     end
 
+    -- (0.6.0) the "Own button" tick: m.checks[label] = what it showed; a click (m.click) flips it
+    m.checks = {}
+    function g.Checkbox(label, box)
+        count()
+        assert(type(label) == 'string' and type(box) == 'table', 'Checkbox arguments')
+        m.checks[label] = box[1]
+        if hit(label) then
+            box[1] = not box[1]
+            return true
+        end
+
+        return false
+    end
+
     function g.PopStyleColor(k)
         m.colors = m.colors - (k or 1)
         m.underflow = m.underflow or m.colors < 0
@@ -250,6 +264,11 @@ local function mock()
             if not (name == 'InputTextWithHint' and m.noHint) then
                 placed(label)
             end
+            if name == 'Button' then -- (0.6.1) a button's own width, when ui.lua gives one
+                local size = ...
+                m.buttonW = m.buttonW or {}
+                m.buttonW[label] = type(size) == 'table' and tonumber(size[1]) or nil
+            end
 
             return inner(label, ...)
         end
@@ -379,7 +398,7 @@ local INVENTORY = { [1] = { id = 4098, count = 12, flags = 0 }, [2] = { id = 165
 
 -- the item resources of the stand-in game (Type and Flags as the game has them: view.lua's categories)
 local RESOURCE = {
-    [4096] = { Type = 8 }, [4097] = { Type = 8 }, [4098] = { Type = 8 }, [16535] = { Type = 4 }, [10775] = { Type = 5, MaxCharges = 3 },
+    [4096] = { Type = 8 }, [4097] = { Type = 8 }, [4098] = { Type = 8 }, [16535] = { Type = 4, Jobs = 2 ^ 6, Level = 50, Slots = 1 }, [10775] = { Type = 5, MaxCharges = 3 },
     [4381] = { Type = 7, Flags = 0x0200 }, [671] = { Type = 1 }, [4609] = { Type = 7, Flags = 0x0280 },
 }
 
@@ -399,7 +418,8 @@ local function frame(c, m, inventory, more)
         inventory = { max = function() return 30 end, get = function(slot) return (inventory or INVENTORY)[slot] end },
         item_name = function(id) return 'item' .. id end,
         item = more.item or function(id) return RESOURCE[id] or {} end,
-        icon = more.icon, prefs = more.prefs, on_theme = more.themed,
+        icon = more.icon, prefs = more.prefs, on_theme = more.themed, player_job = more.player_job,
+        own_button = more.own_button, on_own_button = more.on_own_button,
     })
     local token = Theme.push(m.g)
     local ok, err = pcall(UI.draw)
@@ -449,6 +469,23 @@ do
     check(Theme.times({ 0.9, 0.5, 0.1, 0.7 }, 1.25)[1] == 1.0 and Theme.times({ 0.9, 0.5, 0.1, 0.7 }, 1.25)[4] == 0.7, 'times()')
 end
 
+section('(0.6.0) the "Own button" tick')
+do
+    local c, m = client(), mock()
+    check(frame(c, m) and m.balanced() and m.checks['Own button##xt-ownbutton'] == nil, 'no tick unless XITrove.lua offers it')
+    local on, told = false, {}
+    local more = { own_button = function() return on end, on_own_button = function(v) told[#told + 1] = v; on = v end }
+    m = mock()
+    check(frame(c, m, nil, more) and m.balanced() and m.checks['Own button##xt-ownbutton'] == false, 'offered: shown, not ticked')
+    m = mock()
+    m.click = 'Own button'
+    check(frame(c, m, nil, more) and told[1] == true and on == true, 'a click turns it on')
+    m = mock()
+    check(frame(c, m, nil, more) and m.checks['Own button##xt-ownbutton'] == true, 'and it shows ticked')
+    m = mock()
+    m.click = 'Own button'
+    check(frame(c, m, nil, more) and told[2] == false and on == false, 'a second click turns it off')
+end
 section('states of the window')
 do
     -- logged out
@@ -924,7 +961,7 @@ do
 
     check(table.concat(shown, ',') == 'Classic,Squad,Crimson*' and picked == 'squad', 'picker: ' .. table.concat(shown, ',') .. ' -> ' .. tostring(picked))
     c, m = client(), mock()
-    check(frame(c, m) and #m.combos == 4, 'without a theme handler there is no theme picker: ' .. #m.combos .. ' drop-downs') -- (2 lists x category, order)
+    check(frame(c, m) and #m.combos == 8, 'without a theme handler there is no theme picker: ' .. #m.combos .. ' drop-downs') -- (2 lists x category, order, job, slot)
     Theme.set('classic')
 end
 
@@ -997,7 +1034,7 @@ do
 
     local c, m = client({ rows = rows }), mock()
     check(frame(c, m, inv) and labels(m) == 'item4098,item16535,item4381,item4096,item4096,item16535,item4381', 'as stored: ' .. labels(m))
-    check(#m.inputs == 2 and #m.combos == 4, 'a search field, a category and an order for each list')
+    check(#m.inputs == 2 and #m.combos == 8, 'a search field, a category, an order, a job and a slot for each list')
 
     -- typing into the inventory's search field narrows the inventory only
     c, m = client({ rows = rows }), mock()
@@ -1057,7 +1094,36 @@ do
     end
 
     check(offered == #View.CATEGORIES, 'categories offered: ' .. offered)
-end
+
+    -- (2026-12-16) gear for a job, a level and a slot: 16535 is a THF dagger of level 50 for the main hand
+    prefs = { trove_job = 'THF' }
+    c, m = client({ rows = rows }), mock()
+    check(frame(c, m, inv, { prefs = prefs }) and labels(m) == 'item4098,item16535,item4381,item4096,item16535', 'the trove shows THF gear only: ' .. labels(m))
+    prefs = { trove_job = 'WHM' }
+    c, m = client({ rows = rows }), mock()
+    check(frame(c, m, inv, { prefs = prefs }) and m.has('No stored item matches.'), 'no WHM gear stored')
+    prefs = { inv_job = 'mine', inv_slot = 'main' }
+    c, m = client({ rows = rows }), mock()
+    check(frame(c, m, inv, { prefs = prefs, player_job = function() return 6, 37 end }) and #m.rows() == 3, 'THF 37 cannot wear the level 50 dagger yet: ' .. labels(m))
+    c, m = client({ rows = rows }), mock()
+    check(frame(c, m, inv, { prefs = prefs, player_job = function() return 6, 75 end }) and string.sub(labels(m), 1, 10) == 'item16535,', 'THF 75 can: ' .. labels(m))
+    c, m = client({ rows = rows }), mock()
+    check(frame(c, m, inv, { prefs = prefs, player_job = function() error('not logged in') end }) and m.balanced(), 'a job the game does not give: no error')
+    -- the job drop-down offers "My job" with the job and level
+    c, m = client({ rows = rows }), mock()
+    m.open = '##xt-job-inv'
+    frame(c, m, inv, { player_job = function() return 6, 37 end })
+    local mine = false
+    for _, sel in ipairs(m.selectables) do
+        mine = mine or (sel.inCombo and sel.label:match('^My job %(THF 37%)') ~= nil)
+    end
+
+    check(mine, 'My job (THF 37) is offered')
+    c, m = client({ rows = rows }), mock()
+    m.open, m.click = '##xt-slot-trove', 'Rings'
+    prefs = {}
+    frame(c, m, inv, { prefs = prefs })
+    check(prefs.trove_slot == 'rings', 'picked a slot: ' .. tostring(prefs.trove_slot))end
 
 section('(1.1b) categories with item resources as the game gives them (userdata, real types and flags)')
 do
@@ -1157,6 +1223,20 @@ do
 
             check(searchW >= 60, what .. ' ' .. side .. ': a search field one can type in: ' .. tostring(searchW))
             check(m.sameLine['##xt-sort-' .. side] == true, what .. ' ' .. side .. ': the order stands beside the category')
+            -- (0.6.1, owner: "this can be tidied") the job and slot row in the columns of the row above: it ends at the
+            -- same edge and parts at the same place
+            local jobW, slotW = m.widths['##xt-job-' .. side], m.widths['##xt-slot-' .. side]
+            local clearW = m.buttonW and m.buttonW['x##xt-clear-' .. side]
+            if jobW ~= nil and slotW ~= nil then
+                if twoRows then
+                    check(jobW == catW and slotW == sortW, string.format('%s %s: job and slot under category and order (%d/%d, %d/%d)', what, side, jobW, catW, slotW, sortW))
+                else
+                    check(clearW ~= nil and jobW == searchW + 2 + clearW and slotW == catW + 6 + sortW,
+                        string.format('%s %s: job under search and x, slot under the two drop-downs (%d = %d + 2 + %s, %d = %d + 6 + %d)', what, side,
+                            jobW, searchW, tostring(clearW), slotW, catW, sortW))
+                end
+            end
+
             if twoRows then
                 -- the search has its own row; the two drop-downs share the next one and do not run out of the panel
                 check(searchW >= panel - 40 and catW + sortW + 6 <= panel + 1,
@@ -1287,7 +1367,7 @@ do
     -- complete: all 45 stacks are listed, no page buttons
     local c, m = client({ info = info, rows = many(20), more = true, cat = { on = true, loaded = true, loading = false, rows = many(45), got = 45 } }), mock()
     check(frame(c, m, {}) and m.balanced() and #m.rows() == 45, 'all stacks listed: ' .. #m.rows())
-    check(m.has('45 stacks') and m.button('>') == nil and m.button('<') == nil and not m.has('Page 1'), 'no pages')
+    check(m.has('45 / 1000') and m.button('>') == nil and m.button('<') == nil and not m.has('Page 1'), 'no pages')
     -- a search covers all of them
     m = mock()
     m.type = { ['##xt-find-trove'] = 'item4045' }
@@ -1307,11 +1387,11 @@ do
     -- a newer reading under way: the last complete one stays on screen
     c, m = client({ info = info, rows = many(20), more = true,
                     cat = { on = true, loaded = true, loading = true, rows = many(45), got = 20, build = { rows = many(20), rev = 4 } } }), mock()
-    check(frame(c, m, {}) and #m.rows() == 45 and m.has('45 stacks'), 'the complete list stays while it is read again')
+    check(frame(c, m, {}) and #m.rows() == 45 and m.has('45 / 1000'), 'the complete list stays while it is read again')
     -- nothing stored
     c, m = client({ info = { used = 0, capacity = 1000, rev = 1, canTransfer = true, block = '', locked = '' },
                     cat = { on = true, loaded = true, loading = false, rows = {}, got = 0 } }), mock()
-    check(frame(c, m, {}) and m.has('Nothing stored yet.') and m.has('0 stacks'), 'empty')
+    check(frame(c, m, {}) and m.has('Nothing stored yet.') and m.has('0 / 1000'), 'empty')   -- (0.6.1: used / room, as the inventory)
 end
 
 section('(1.1) layout')
@@ -1555,6 +1635,35 @@ do
     frame(c, m, nil, { keep = true })
     check(c.called('select_inventory') == nil and c.called('deposit') ~= nil, 'the selected stack: Deposit with its quantity, no new selection')
 
+    -- (0.6.1, owner) a group line dragged (not opened): it moves its first stack, one stack per drag
+    do
+        local NONE = string.rep('0', 48)
+        local inv = { [3] = { id = 4381, count = 12, flags = 0, extra = NONE }, [7] = { id = 4381, count = 12, flags = 0, extra = NONE } }
+        reset()
+        c, m = client({ rows = ROWS }), dragMock()
+        m.active, m.dragging = '+ item4381', true
+        check(frame(c, m, inv) and m.balanced() and UI.drag ~= nil and UI.drag.side == 'inv' and UI.drag.slot == 3 and UI.drag.qty == 12,
+            'a closed group line dragged: its first stack is dragged (slot ' .. tostring(UI.drag and UI.drag.slot) .. ')')
+        m = dragMock()
+        m.mouse, m.released = { 400, 100 }, true
+        check(frame(c, m, inv, { keep = true }) and m.balanced() and c.called('select_inventory') ~= nil and c.called('select_inventory').arg == 3
+            and c.called('deposit') ~= nil and UI.drag == nil, 'released on the trove: that one stack is stored')
+    end
+
+    -- (0.6.1, owner: "Store everythi") a button is never narrower than its own text, whatever the font
+    do
+        local c2 = client({ rows = ROWS })
+        c2.check_store_everything = function() return 'ok', nil, { slots = { 1, 2 } } end
+        c2.store_everything = function() end
+        for _, cw in ipairs({ 7, 9, 12 }) do
+            local m2 = mock()
+            m2.charW = cw
+            frame(c2, m2)
+            local w = m2.buttonW and m2.buttonW['Store everything##xt-everything']
+            check(w ~= nil and w >= #'Store everything' * cw + 8, string.format('Store everything fits its text at %d px a letter: %s', cw, tostring(w)))
+        end
+    end
+
     -- released on the list it came from: nothing
     reset()
     c, m = client({ rows = ROWS }), dragMock()
@@ -1724,6 +1833,166 @@ do
         m.mouse, m.failAt = { 420, 360 }, at
         frame(c, m, nil, { keep = true })
         check(m.balanced(), 'unbalanced after a failure at call ' .. at)
+    end
+
+    -- (0.6.3, owner: "shift click to mark several, ctrl click for separate items, then drag them all")
+    do
+        local INV = { [1] = { id = 4098, count = 12, flags = 0 }, [2] = { id = 16535, count = 1, flags = 5 }, [4] = { id = 4096, count = 3, flags = 0 },
+                      [6] = { id = 4097, count = 5, flags = 0 } }
+        local function pickClient(state)
+            local pc = client(state)
+            for _, name in ipairs({ 'store_picked', 'withdraw_picked' }) do
+                pc[name] = function(a)
+                    pc.calls[#pc.calls + 1] = { name = name, arg = a }
+                    return true
+                end
+            end
+            return pc
+        end
+        local function keyMock(ctrl, shift)
+            local km = dragMock()
+            km.down = false
+            km.g.GetIO = function() return { KeyCtrl = ctrl == true, KeyShift = shift == true } end
+            return km
+        end
+        local function picked(side)
+            return UI.pick[side] and UI.pick[side].n or 0
+        end
+
+        reset()
+        UI.pick.inv, UI.pick.trove = nil, nil
+        c = pickClient({ rows = ROWS })
+        m = keyMock(true)
+        m.click = 'item4098##xt-invi1'
+        check(frame(c, m, INV) and m.balanced() and picked('inv') == 1 and c.called('select_inventory') == nil, 'Ctrl+click picks a stack (no plain selection)')
+        m = keyMock(true)
+        m.click = 'item4097##xt-invi6'
+        check(frame(c, m, INV, { keep = true }) and picked('inv') == 2, 'Ctrl+click picks another one')
+        m = keyMock()
+        check(frame(c, m, INV, { keep = true }) and m.has('2 picked'), 'the heading says 2 picked')
+        m = keyMock(true)
+        m.click = 'item4097##xt-invi6'
+        check(frame(c, m, INV, { keep = true }) and picked('inv') == 1, 'Ctrl+click on a picked one unpicks it')
+        m = keyMock(false, true)
+        m.click = 'item4098##xt-invi1'
+        check(frame(c, m, INV, { keep = true }) and picked('inv') == 3 and UI.pick.inv.keys.i4 and UI.pick.inv.keys.i6 and not UI.pick.inv.keys.i2,
+            'Shift+click picks the range from the last click, without the equipped item: ' .. picked('inv'))
+
+        -- a picked one dragged: all three go, as one run
+        m = keyMock()
+        m.down, m.active, m.dragging = true, 'item4096##xt-invi4', true
+        check(frame(c, m, INV, { keep = true }) and UI.drag ~= nil and UI.drag.multi and UI.drag.n == 3, 'dragging a picked stack drags the three')
+        m = keyMock()
+        m.down, m.mouse = true, { 400, 100 }
+        check(frame(c, m, INV, { keep = true }) and m.has('Release to store the 3 picked stacks') and m.has('3 picked stacks'), 'the ghost says so')
+        m = keyMock()
+        m.down, m.mouse, m.released = true, { 400, 100 }, true
+        check(frame(c, m, INV, { keep = true }) and m.balanced(), 'the release: draw')
+        local call = c.called('store_picked')
+        check(call ~= nil and #call.arg == 3 and call.arg[1] == 1 and call.arg[2] == 4 and call.arg[3] == 6 and c.called('deposit') == nil and UI.pick.inv == nil,
+            'released on the trove: store_picked(1, 4, 6), the picks end')
+
+        -- a plain click ends the picking and selects as before
+        reset()
+        c = pickClient({ rows = ROWS })
+        m = keyMock(true)
+        m.click = 'item4098##xt-invi1'
+        frame(c, m, INV)
+        m = keyMock()
+        m.click = 'item4096##xt-invi4'
+        check(frame(c, m, INV, { keep = true }) and UI.pick.inv == nil and c.called('select_inventory') ~= nil, 'a plain click ends the picking')
+
+        -- the plain selection is the first one picked (as in a spreadsheet)
+        reset()
+        c = pickClient({ rows = ROWS, sel = { side = 'inv', slot = 1, id = 4098, count = 12, qty = 12 } })
+        m = keyMock(true)
+        m.click = 'item4097##xt-invi6'
+        check(frame(c, m, INV) and picked('inv') == 2 and UI.pick.inv.keys.i1, 'Ctrl+click after a plain selection: both picked')
+
+        -- an unpicked stack dragged while others are picked: that one alone, as before
+        m = keyMock()
+        m.down, m.active, m.dragging = true, 'item4096##xt-invi4', true
+        check(frame(c, m, INV, { keep = true }) and UI.drag ~= nil and not UI.drag.multi and UI.drag.slot == 4, 'an unpicked stack is dragged alone')
+
+        -- another bag shown on the left: the picks are dropped
+        reset()
+        UI.pick.inv = nil
+        c = pickClient({ rows = ROWS })
+        m = keyMock(true)
+        m.click = 'item4098##xt-invi1'
+        frame(c, m, INV)
+        c.S.src = 5
+        m = keyMock()
+        check(frame(c, m, INV, { keep = true }) and UI.pick.inv == nil, 'another bag on the left: the picks end')
+
+        -- Esc ends the picking
+        reset()
+        c = pickClient({ rows = ROWS })
+        m = keyMock(true)
+        m.click = 'item4098##xt-invi1'
+        frame(c, m, INV)
+        rawset(_G, 'ImGuiKey_Escape', 'ESC')
+        m = keyMock()
+        m.g.IsKeyPressed = function(k) return k == 'ESC' end
+        check(frame(c, m, INV, { keep = true }) and UI.pick.inv == nil, 'Esc ends the picking')
+        rawset(_G, 'ImGuiKey_Escape', nil)
+
+        -- the trove: Ctrl+click two rows of two items, drag one onto the inventory -> withdraw_picked(5, 7)
+        local TROWS = { { id = 5, itemId = 4096, qty = 12 }, { id = 6, itemId = 4097, qty = 3 }, { id = 7, itemId = 4098, qty = 1 } }
+        reset()
+        c = pickClient({ rows = TROWS })
+        m = keyMock(true)
+        m.click = 'item4096##xt-trovet5'
+        frame(c, m, INV)
+        m = keyMock(true)
+        m.click = 'item4098##xt-trovet7'
+        check(frame(c, m, INV, { keep = true }) and picked('trove') == 2 and c.called('select_row') == nil, 'two stored rows picked')
+        m = keyMock()
+        m.down, m.active, m.dragging = true, 'item4098##xt-trovet7', true
+        frame(c, m, INV, { keep = true })
+        m = keyMock()
+        m.down, m.mouse, m.released = true, { 100, 100 }, true
+        check(frame(c, m, INV, { keep = true }) and m.balanced(), 'the withdrawal release: draw')
+        call = c.called('withdraw_picked')
+        check(call ~= nil and #call.arg == 2 and call.arg[1] == 5 and call.arg[2] == 7 and c.called('withdraw') == nil and UI.pick.trove == nil,
+            'released on the inventory: withdraw_picked(5, 7)')
+
+        -- picked rows dropped on a squad bag place in the strip: nothing (Move stays one stack at a time)
+        reset()
+        c = pickClient({ rows = TROWS, bags = BAGS, bag = 0 })
+        c.where = function() return c.S.bag or 0, 'Trove', 3, 1000 end
+        c.refresh_bags, c.set_bag, c.move = function() end, function() end, function(a) c.calls[#c.calls + 1] = { name = 'move', arg = a } end
+        c.check_move = function() return 'ok' end
+        m = keyMock(true)
+        m.click = 'item4096##xt-trovet5'
+        frame(c, m, INV)
+        m = keyMock(true)
+        m.click = 'item4097##xt-trovet6'
+        frame(c, m, INV, { keep = true })
+        m = keyMock()
+        m.down, m.active, m.dragging = true, 'item4096##xt-trovet5', true
+        frame(c, m, INV, { keep = true })
+        -- (0.6.4) the details say what the picked stacks do, and offer no places (a Move stays one stack at a time)
+        m = keyMock()
+        m.down = true
+        check(frame(c, m, INV, { keep = true }) and m.has('Drop them on your inventory to take the 2 picked stacks out.') and not m.has('Or move it to')
+            and not m.has('Drop it on your inventory to take it out.'), 'dragging picked rows: the details name them, no strip of places')
+        m = keyMock()
+        m.down, m.mouse, m.released = true, { 420, 360 }, true
+        check(frame(c, m, INV, { keep = true }) and c.called('move') == nil and c.called('withdraw_picked') == nil, 'picked rows on a squad bag place: nothing sent')
+
+        -- an ImGui that does not say which keys are held, or a client that cannot move picked stacks: a click selects
+        reset()
+        c = pickClient({ rows = ROWS })
+        m = dragMock()
+        m.down, m.click = false, 'item4098##xt-invi1'
+        check(frame(c, m, INV) and UI.pick.inv == nil and c.called('select_inventory') ~= nil, 'no GetIO: a click selects as before')
+        reset()
+        c = client({ rows = ROWS })
+        m = keyMock(true)
+        m.click = 'item4098##xt-invi1'
+        check(frame(c, m, INV) and UI.pick.inv == nil and c.called('select_inventory') ~= nil, 'a client without picking: Ctrl+click selects as a plain click')
+        UI.pick.inv, UI.pick.trove = nil, nil
     end
 
     reset()

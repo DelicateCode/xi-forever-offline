@@ -275,5 +275,58 @@ do
     check(sum == 1000, 'every stack is in exactly one line: ' .. sum)
 end
 
+section('gear for a job, a level and a slot (2026-12-16)')
+do
+    -- THF = job 6, WAR = 1, WHM = 3. Slots: hands = bit 6, ears = 11/12, main = 0.
+    local function res(kind, jobs, level, slots)
+        return { Type = kind, Jobs = jobs, Level = level, Slots = slots }
+    end
+
+    local bit = function(n) return 2 ^ n end
+    local thfWarGloves = V.gear(res(5, bit(6) + bit(1), 30, bit(6)))
+    local whmGloves = V.gear(res(5, bit(3), 10, bit(6)))
+    local thfHighDagger = V.gear(res(4, bit(6), 60, bit(0) + bit(1)))
+    local anyEarring = V.gear(res(5, 0x7FFFFE, 1, bit(11) + bit(12)))
+    check(thfWarGloves.jobs == bit(6) + bit(1) and thfWarGloves.level == 30 and thfWarGloves.slots == bit(6), 'gear read from a resource')
+    check(V.gear(res(7, 0, 0, 0)) == nil and V.gear(res(1, 0, 0, 0)) == nil and V.gear(nil) == nil, 'only weapons and armor are gear')
+    local ud = as_userdata({ Type = 4, Jobs = bit(6), Level = 5, Slots = 1 }, false)
+    if ud ~= nil then
+        local gu = V.gear(ud)
+        check(gu ~= nil and gu.level == 5 and gu.jobs == bit(6), 'gear read from the game\'s userdata')
+    end
+
+    local stacks = {
+        stack('a', 1, 'Gloves THF/WAR 30', 1, 'armor', false, 1, { gear = thfWarGloves }),
+        stack('b', 2, 'Gloves WHM 10', 1, 'armor', false, 2, { gear = whmGloves }),
+        stack('c', 3, 'Dagger THF 60', 1, 'weapon', false, 3, { gear = thfHighDagger }),
+        stack('d', 4, 'Earring all 1', 1, 'armor', false, 4, { gear = anyEarring }),
+        stack('e', 5, 'Potion', 3, 'usable', true, 5),
+    }
+    local function shown(opts)
+        local out = {}
+        for _, e in ipairs((V.build(stacks, opts))) do
+            out[#out + 1] = e.stack.key
+        end
+
+        return table.concat(out)
+    end
+
+    check(shown({}) == 'abcde' and shown({ job = 'any', slot = 'all' }) == 'abcde', 'no gear filter: everything')
+    check(shown({ job = 'THF' }) == 'acd', 'THF, any level: ' .. shown({ job = 'THF' }))
+    check(shown({ job = 'mine', myJob = 6, myLevel = 37 }) == 'ad', 'my job THF 37 leaves out the level 60 dagger: ' .. shown({ job = 'mine', myJob = 6, myLevel = 37 }))
+    check(shown({ job = 'mine', myJob = 6, myLevel = 75 }) == 'acd', 'THF 75 wears the dagger too')
+    check(shown({ job = 'mine' }) == 'abcde', 'my job unknown: no filter rather than an empty list')
+    check(shown({ slot = 'hands' }) == 'ab', 'hands: ' .. shown({ slot = 'hands' }))
+    check(shown({ slot = 'ears' }) == 'd' and shown({ slot = 'weapons' }) == 'c' and shown({ slot = 'sub' }) == 'c', 'earrings, weapons, sub')
+    check(shown({ job = 'WHM', slot = 'hands' }) == 'b', 'WHM hands')
+    check(shown({ job = 'WAR', slot = 'hands', search = 'gloves' }) == 'a', 'with the search')
+    check(shown({ job = 'nonsense', slot = 'nonsense' }) == 'abcde', 'an unknown choice filters nothing')
+
+    local options = V.job_options(6, 37)
+    check(options[1].key == 'any' and options[2].key == 'mine' and options[2].label == 'My job (THF 37)' and options[3].key == 'WAR' and #options == 2 + #V.JOBS, 'job choices: ' .. options[2].label)
+    check(#V.job_options(nil, nil) == 1 + #V.JOBS and #V.job_options(6, 0) == 1 + #V.JOBS, 'no "My job" while the job is unknown')
+    check(V.SLOTS[1].key == 'all' and V.SLOT_BITS.rings[1] == 13 and V.SLOT_BITS.all == nil, 'slot choices')
+end
+
 print(string.format('view: %d checks, %d failures', checks, failures))
 os.exit(failures == 0 and 0 or 1)

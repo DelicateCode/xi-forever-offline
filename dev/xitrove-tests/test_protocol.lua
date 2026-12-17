@@ -449,5 +449,76 @@ do
     check(r ~= nil and r.op == 'take' and r.row == 7, 'status of a withdrawal, unchanged')
 end
 
+section('(0.5.9) the add-on channel: the "chan" answer and the packet')
+do
+    check(P.body('abcd1', 'chan', {}) == '2 abcd1 chan' and not P.SCOPED.chan, 'the request: no scope')
+    local r = P.decode('chan', answer('abcd1', { 'chan|1' }))
+    check(r ~= nil and r.ok and r.version == 1, 'chan|1')
+    r = P.decode('chan', answer('abcd1', { 'chan|0' }))
+    check(r ~= nil and r.ok and r.version == 0, 'chan|0')
+    r = P.decode('chan', answer('abcd1', { 'err|badreq|-' }))
+    check(r ~= nil and r.ok == false and r.code == 'badreq', 'an older server: badreq')
+    for _, body in ipairs({ 'chan', 'chan|', 'chan|x', 'chan|1|1', 'chan|-1', 'chan|256', 'srcs|5' }) do
+        check(P.decode('chan', answer('abcd1', { body })) == nil, body .. ' is not an answer')
+    end
+
+    check(P.decode('chan', answer('abcd1', { 'chan|1', 'chan|1' })) == nil, 'two lines are not an answer')
+
+    -- the packet: the same bytes the Squads menu sends (servermenu.lua channelBytes)
+    local text = '!trove 2 abcd1 info'
+    local b = P.channel_bytes(text)
+    local size = math.ceil((8 + #text + 1) / 4) * 4
+    check(b ~= nil and #b == size and size % 4 == 0, 'whole dwords: ' .. tostring(b and #b))
+    check(b[1] == 0xF0 and b[2] == 1 + (size / 4) * 2 and b[3] == 0 and b[4] == 0, 'id 0x1F0 and the size in the header')
+    check(b[5] == 1 and b[6] == 0 and b[7] == 0 and b[8] == 0, 'version 1, three reserved bytes')
+    local back = {}
+    for i = 9, #b do
+        if b[i] == 0 then
+            break
+        end
+
+        back[#back + 1] = string.char(b[i])
+    end
+
+    check(table.concat(back) == text and b[9 + #text] == 0, 'the text, then NUL')
+    check(P.channel_bytes(string.rep('a', P.CHANNEL_MAX)) ~= nil and P.channel_bytes(string.rep('a', P.CHANNEL_MAX + 1)) == nil, 'at most CHANNEL_MAX characters')
+    check(P.channel_bytes('') == nil and P.channel_bytes(nil) == nil and P.channel_bytes('a\nb') == nil and P.channel_bytes('a\0b') == nil, 'nothing, or a control character: no packet')
+    -- the longest request the addon builds (MAX_LINE after "!trove ") does not fit: it is typed instead
+    check(P.channel_bytes('!trove ' .. string.rep('a', P.MAX_LINE)) == nil, 'a line past CHANNEL_MAX goes as chat')
+end
+
+section('(0.6.2) several stacks in one request: putm / takem / statm / voidm')
+do
+    local function ok(i, op)
+        return string.format('ok|%s|mab12-%d|%d|%d|12|0|%d|0', op or 'put', i, 100 + i, i, 40 + i)
+    end
+    local r = P.decode('putm', answer('abcd1', { ok(1), ok(2), ok(3), 'mdone|3|3' }))
+    check(r and r.ok and #r.done == 3 and r.count == 3 and r.stop == nil and r.done[2].reqid == 'mab12-2' and r.done[3].row == 103, 'all three')
+    r = P.decode('putm', answer('abcd1', { ok(1), 'mstop|2|stale|-', 'mdone|1|3' }))
+    check(r and #r.done == 1 and r.stop and r.stop.at == 2 and r.stop.code == 'stale', 'stopped at the second')
+    r = P.decode('putm', answer('abcd1', { 'mstop|1|full|-', 'mdone|0|2' }))
+    check(r and #r.done == 0 and r.stop.code == 'full', 'the first refused')
+    check(P.decode('putm', answer('abcd1', { 'err|badreq|-' })).code == 'badreq', 'refused whole (an older server)')
+    for _, bad in ipairs({
+        { ok(1), ok(2), 'mdone|3|3' },            -- fewer lines than it says
+        { ok(1), 'mdone|1|3' },                   -- stopped without saying where
+        { ok(1), 'mstop|3|stale|-', 'mdone|1|3' }, -- the stop is not the next stack
+        { ok(1, 'take'), 'mdone|1|1' },           -- a withdrawal in a deposit's answer
+        { ok(1), 'mdone|2|1' },                   -- more carried out than asked
+        { ok(1), 'mdone|1|13' },                  -- more than MULTI_MAX
+        { ok(1) },                                -- no mdone
+    }) do
+        check(P.decode('putm', answer('abcd1', bad)) == nil, 'not an answer: ' .. table.concat(bad, ' ; '))
+    end
+    check(P.decode('takem', answer('abcd1', { ok(1, 'take'), 'mdone|1|1' })).done[1].op == 'take', 'takem')
+    r = P.decode('statm', answer('abcd1', { 'stat|mab12-1|1|put|5|1|12|0|9', 'stat|mab12-2|0|-|0|0|0|0|9' }))
+    check(r and #r.list == 2 and r.list[1].found == true and r.list[2].found == false, 'statm')
+    r = P.decode('voidm', answer('abcd1', { 'void|mab12-1|0', 'void|mab12-2|1' }))
+    check(r and r.list[1].voided == false and r.list[2].voided == true, 'voidm')
+    check(P.decode('statm', answer('abcd1', { 'void|mab12-1|0' })) == nil, 'a void line is no stat')
+    check(P.SCOPED.putm and P.SCOPED.takem and P.SCOPED.statm and P.SCOPED.voidm, 'all four carry the scope')
+    check(P.body('abcd1', 'putm', { 'mab12', 0, '3x4096x12' }, '00000000000000a1') == '2 abcd1 putm 00000000000000a1 mab12 0 3x4096x12', 'the words')
+end
+
 print(string.format('protocol: %d checks, %d failures', checks, failures))
 os.exit(failures == 0 and 0 or 1)

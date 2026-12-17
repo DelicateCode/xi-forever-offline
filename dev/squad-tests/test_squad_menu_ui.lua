@@ -1873,6 +1873,48 @@ do
     W.close()
 end
 do
+    -- (1.82b, owner 2026-12-16) the launcher's Trove half: only while XITrove is loaded, lit by XITrove's own word
+    -- (trove.open + "/xifotrove"), clicks send /trove show and /trove hide; Show Trove shortcut off hides it
+    local W = world({ cfg = 'theme=squad\nbutton_wide=true\n' })
+    local m = Ux.menu('squad')
+    local dir = W.dir .. '/config/addons/xiforever/Testcharone_1'
+    mkdir(dir); put(dir .. '/gambits.loaded', Ux.presence_text('0.3.9'))
+    feed(W); W.frame(2.1); W.frame()
+    check(W.button('Gambits##sm_gsq') and not W.button('Trove##sm_trove'), 'XITrove not loaded: no Trove half')
+    put(dir .. '/trove.loaded', Ux.presence_text('0.6.0'))
+    W.frame(2.1); W.frame()
+    check(W.button('Squads##sm_open') and W.button('Gambits##sm_gsq') and W.button('Trove##sm_trove'), 'XITrove loaded: Squads | Gambits | Trove')
+    check(W.sizes['Trove##sm_trove'] and W.sizes['Trove##sm_trove'][2] == 20, 'the Trove half is as high as the others')
+    check(not same(W.look['Trove##sm_trove'], m.c.sel), 'the trove window is closed: not lit')
+    local from = #W.sent + 1
+    W.clicks['Trove##sm_trove'] = true; W.frame(); W.frame()
+    check(W.sent[#W.sent] == '/trove show' and W.said('/trove', from) == 1 and same(W.look['Trove##sm_trove'], m.c.sel), 'a click shows it ("/trove show") and the half is lit at once')
+    put(dir .. '/trove.open', Ux.presence_text('0.6.0'))
+    check(W.command('/xifotrove') == true, 'XITrove\'s line "/xifotrove" is stopped')
+    W.frame(1.5); W.frame(1.5)
+    check(same(W.look['Trove##sm_trove'], m.c.sel), 'XITrove says its window is shown: still lit, seconds later')
+    from = #W.sent + 1
+    W.clicks['Trove##sm_trove'] = true; W.frame(); W.frame()
+    check(W.said('/trove hide', from) == 1, 'a second click hides it ("/trove hide")')
+    os.remove(dir .. '/trove.open'); W.command('/xifotrove'); W.frame(1.5); W.frame()
+    check(not same(W.look['Trove##sm_trove'], m.c.sel), 'hidden: no longer lit')
+    -- opened with /trove or XITrove's own button: the half follows XITrove's word
+    put(dir .. '/trove.open', Ux.presence_text('0.6.0')); W.command('/xifotrove'); W.frame()
+    check(same(W.look['Trove##sm_trove'], m.c.sel), 'shown elsewhere: the half follows at the next frame')
+    os.remove(dir .. '/trove.open')
+    -- a trove.loaded left by another game process (a crash) does not count
+    put(dir .. '/trove.loaded', 'Gambits 0.6.0\npid=' .. string.format('%d', (Ux.process_id() or 1) + 1) .. '\n'); W.frame(2.1); W.frame()
+    check(Ux.process_id() == nil or not W.button('Trove##sm_trove'), 'a trove.loaded left by another game process: no Trove half')
+    W.close()
+    -- Show Trove shortcut off: Squads | Gambits as before
+    local W2 = world({ cfg = 'theme=squad\nbutton_wide=true\nlauncher_trove=false\n' })
+    local dir2 = W2.dir .. '/config/addons/xiforever/Testcharone_1'
+    mkdir(dir2); put(dir2 .. '/gambits.loaded', Ux.presence_text('0.3.9')); put(dir2 .. '/trove.loaded', Ux.presence_text('0.6.0'))
+    feed(W2); W2.frame(2.1); W2.frame()
+    check(W2.button('Gambits##sm_gsq') and not W2.button('Trove##sm_trove'), 'Show Trove shortcut off: no Trove half')
+    W2.close()
+end
+do
     -- item 5: Show Gambits shortcut off: a Squads-only button at the same place; /gambits and the cards' buttons stay
     local W = world({ cfg = 'theme=squad\nbutton_wide=true\nbutton_x=300\nbutton_y=180\nlauncher_gambits=false\n' })
     mkdir(W.dir .. '/config/addons/xiforever/Testcharone_1'); put(W.dir .. '/config/addons/xiforever/Testcharone_1/gambits.loaded', Ux.presence_text('0.3.9'))
