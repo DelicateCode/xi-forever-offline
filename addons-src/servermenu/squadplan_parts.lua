@@ -264,7 +264,7 @@ local function tacticsRight(t)
     else
         K.dimText('not known now (read while members are out)');
     end
-    imgui.SameLine(0, 10);
+    X.fitAt(K.px(120), nil, 10);
     if K.button('Open in Gambits', 'k4tacgambits', 120, 0) then X.openGambits(nil); end
     K.tooltip('Opens the Gambits window. A rule is labelled with this tactic there (rule > With others > Tactics).');
 end

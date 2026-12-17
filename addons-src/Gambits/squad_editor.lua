@@ -7005,7 +7005,7 @@ M.SUBJECT_HELP = {
         .. 'ability it uses, matched by name. Type the watchlist\'s name (stun). The lists themselves belong to the plan '
         .. '(!squad watchlist stun add Absolute Terror), so one Rule Set serves every fight.',
     EFFECTS    = 'The enemy has one of up to three status effects, e.g. Chainspell or Manafont: stun the instant casts that follow.',
-    MAINTANK   = 'True while no main tank fights your enemy, or when this member is the main tank. On a hate rule (Provoke, Flash) it leaves '
+    MAINTANK   = 'True while no main tank fights your enemy, or when this member is the main tank. You count when your role is Tank. On a hate rule (Provoke, Flash) it leaves '
         .. 'the main tank\'s monster to the main tank.',
     KILLORDER  = 'The enemy is the first of the kill order (/p kill <t>). False while there is no kill order.',
     FOUGHT     = 'Nobody of your party or alliance fights this monster now (nobody is engaged on it, no damage spell or weapon '

@@ -473,6 +473,8 @@ H.almb = function(f)
                 -- cannot:<why>; an older server: nil
                 where = dash(f[21]) };
     P.data.members.byName[name] = r;
+    -- (1.86, round 4) a member's Position is a row of the Defaults there: its field is always "-"
+    if r.attack ~= nil and r.kind ~= 'y' then P.data.noPos = r.pos == nil; end
     -- (fix round 3) a row of a FULL members answer (opened by almbs, or by the menu's own ask on a server without almbs) goes
     -- into it; a single pushed row only updates in place
     if incoming.members then incoming.members[name] = true; end
@@ -1077,7 +1079,7 @@ end
 -- almb numbers and command words (P 4.2, 5.2)
 P.WORDS = {
     range = { ['0'] = 'auto', ['1'] = 'melee', ['4'] = 'close', ['5'] = 'near', ['2'] = 'mid', ['6'] = 'long', ['3'] = 'far' },
-    attack = { ['0'] = 'auto', ['1'] = 'on', ['2'] = 'off' },
+    attack = { ['0'] = 'auto', ['1'] = 'on', ['2'] = 'off', ['3'] = 'melee', ['4'] = 'ranged', ['5'] = 'off' },   -- (3 to 5: round 4)
     pos = { ['0'] = 'normal', ['1'] = 'behind', ['2'] = 'ta', ['3'] = 'withyou', ['4'] = 'tank', ['5'] = 'front', ['6'] = 'side' },
     gambit = { s = 'auto', a = 'alliance' },
     getup = { ['-'] = 'default' },
@@ -1089,6 +1091,12 @@ P.ORDER = {
     rest = { 'off', '20', '40', '60', '80', '100' },
     getup = { 'default', 'safe', 'now', 'call' },
 };
+-- (1.86, round 4) a server whose Defaults say where they stand in a fight (Tank, Melee and Ranged position, Ranged spacing) and
+-- whose Attack is By job, Melee, Ranged or Off: its catalogue has meleepos, and no member has a Position of its own
+function P.round4() return P.data.orders.byId.meleepos ~= nil or P.data.noPos == true; end
+P.ATTACK4 = { 'auto', 'melee', 'ranged', 'off' };
+function P.choicesOf(field) return (field == 'attack' and P.round4()) and P.ATTACK4 or P.ORDER[field]; end
+
 function P.word(field, stored)
     if stored == nil then return nil; end
     stored = tostring(stored);
@@ -1103,6 +1111,7 @@ function P.stored(field, word)
     word = tostring(word);
     if field == 'rest' then return (word == 'off' and '0') or word; end
     if field == 'wait' then return (word == 'job' and 'j') or word; end
+    if field == 'attack' and word == 'off' then return P.round4() and '5' or '2'; end
     for k, v in pairs(P.WORDS[field] or {}) do if v == word then return k; end end
     return word;
 end

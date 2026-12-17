@@ -140,8 +140,51 @@ R.VALUE_TIPS3 = {
 R.RANGE_NOTE3 = 'It stands at this distance. For a spell that does not reach it steps in, casts and goes back.';
 R.MARK_TIP3 = 'they fight from there, as far as the Engage distance.';
 function R.markTip() return R.round3() and R.MARK_TIP3 or R.MARK_TIP; end
-function R.rangeNote() return R.round3() and R.RANGE_NOTE3 or R.RANGE_NOTE; end
-function R.kindTipOf(id) return (R.round3() and R.KIND_TIPS3[id]) or R.KIND_TIPS[id]; end
+function R.rangeNote()
+    if plan.round4() then return R.RANGE_NOTE3 .. ' Counted from the edge of a large monster.'; end
+    return R.round3() and R.RANGE_NOTE3 or R.RANGE_NOTE;
+end
+-- (1.86, round 4) where they stand in a fight: rows for the tank, for those up close and for the others, and the spacing
+function R.round4() return plan ~= nil and plan.round4(); end
+R.KIND_TIPS4 = {
+    tankpos = 'Tank position: Where the active tank holds the monster: in front of it where the fight is, or on a mark it takes it to. In a tank swap the new tank walks there first, then takes the hate. While you hold the monster yourself, you are the tank and this moves nobody.',
+    meleepos = 'Melee position: For everyone whose Range is Melee, whether they hit or not, also tanks that wait. With no room there they stand where they can.',
+    rangedpos = 'Ranged position: For everyone with another Range. They stand at their Range in this direction. A mark of their own or a camp goes first.',
+    spacing = 'Ranged spacing: Yalms between those who stand back, also at a mark. 0: close together.',
+    position = 'Position: In which direction of the monster a member stands, at its Range. It wins over the rows Melee position and Ranged position until it ends.',
+    range = 'Range: How far from the monster a member stands, counted from the edge of a large monster. This wins over its own Range in Members, which comes back when this ends.',
+    autoattack = 'Attack: What a member attacks with: it hits, it shoots, or neither. Weapon skills, abilities and spells go on. This wins over its own Attack in Members, which comes back when this ends.',
+    stack = 'Gather on the tank: Members who stand back follow the main tank at 1.5 yalms, in and out of fights. Wins over the position rows.',
+    standback = 'Stand back: in fights they stay at least that far from the monster. The main tank is left out; healers step in to cure. Wins over the position rows.',
+    tankswap = 'Swap tank: The new tank goes to the old one first, then takes the monster.',
+};
+R.DIRECTION_TIPS = { any = 'The direction does not matter.', behind = 'Behind the monster.', side = 'At either side of the monster.', front = 'In front of the monster, where the tank stands.' };
+R.VALUE_TIPS4 = {
+    tankpos = { front = 'It holds the monster from the front, where the fight is.' },
+    meleepos = R.DIRECTION_TIPS, rangedpos = R.DIRECTION_TIPS,
+    hold = { all = 'All damage, shots too, also the two-hour abilities that deal it. Cures, hate and enfeebles go on; Dia, Bio and Poison count as damage.',
+             melee = 'They stay engaged but stop normal attacks, melee weapon skills, Jump, Chi Blast and Steps; their pets stop too. Shots go on: they belong to Hold, magic.',
+             magic = 'Stops what is done from a distance: damage spells, Blood Pacts, Quick Draw. Also stops shots and the weapon skills of a bow or a gun. Cures, buffs, songs, enfeebles, Sleep and Stun go on.' },
+};
+R.MEMBER_LABELS4 = {
+    attack = { melee = 'Melee', ranged = 'Ranged', off = 'Off' },
+    pos = { any = 'Any', normal = 'Any', behind = 'Behind', side = 'Side', front = 'Front', ta = 'Trick Attack partner', withyou = 'With me', tank = 'Behind whoever it attacks' },
+};
+R.MEMBER_TIPS4 = {
+    attack = { auto = 'By job: Ranger and Corsair shoot; White Mage, Black Mage, Bard and Summoner do neither; the others hit. By job never stops a Ranged attack rule.',
+               melee = 'It hits, no shots.', ranged = 'It shoots, no hits, also without a rule for it in Gambits.',
+               off = 'Neither hits nor shots. Weapon skills, abilities and spells go on.' },
+    pos = R.DIRECTION_TIPS,
+};
+function R.memberLabel(field, v)
+    local now = R.round4() and R.MEMBER_LABELS4[field];
+    return (now and now[v]) or R.MEMBER_LABELS[field][v];
+end
+function R.memberTip(field, v)
+    local now = R.round4() and R.MEMBER_TIPS4[field];
+    return (now and now[v]) or R.MEMBER_TIPS[field][v];
+end
+function R.kindTipOf(id) return (R.round4() and R.KIND_TIPS4[id]) or (R.round3() and R.KIND_TIPS3[id]) or R.KIND_TIPS[id]; end
 -- an order's sentence without its name in front: the bar's buttons, which have it on them
 function R.kindText(id) return (tostring(R.kindTipOf(id) or ''):gsub('^[^:]*: ', '', 1)); end
 R.RANGE_NOTE = 'A member that stays back holds its distance and moves when it drifts more than 4 yalms; cramped, it steps in by 3 yalms (never under 6). When the monster attacks it, it stands still and casts where it is.';
@@ -174,14 +217,16 @@ end
 -- what auto does for this job where no word does the same
 function R.autoTip(field, job)
     local d, j = jobRow(job);
-    if d == nil or field ~= 'range' then return R.MEMBER_TIPS[field].auto; end
+    if d == nil or field ~= 'range' then return R.memberTip(field, 'auto'); end
     return string.format('%s\'s own distance: %s from the monster. Cramped, it steps in to %d.%s', j, d.range, d.floor or 6,
         j == 'WHM' and ' It also steps in to keep whoever it cures in reach.' or '');
 end
 -- -> auto in a row of the Defaults or a tactic, which can cover several jobs: "By job", and for one job "By job (15 yalms)"
+R.ATTACK4 = { RNG = 'ranged', COR = 'ranged', WHM = 'off', BLM = 'off', BRD = 'off', SMN = 'off' };   -- (round 4; every other job: melee)
 function R.jobDefault(field, job)
-    local d = jobRow(job);
+    local d, j = jobRow(job);
     if d == nil then return 'By job'; end
+    if field == 'attack' and R.round4() then return string.format('By job (%s)', R.memberLabel('attack', R.ATTACK4[j] or 'melee')); end
     return string.format('By job (%s)', field == 'range' and d.range or R.MEMBER_LABELS.attack[d.attack]);
 end
 
@@ -196,13 +241,14 @@ end
 function R.valueTip(e, v, job)
     if e == nil then return ''; end
     v = tostring(v or '');
-    local new = R.round3() and R.VALUE_TIPS3[e.id] or nil;
-    local t = (new and new[v]) or (R.VALUE_TIPS[e.id] and R.VALUE_TIPS[e.id][v]);
+    local new, now = R.round3() and R.VALUE_TIPS3[e.id] or nil, R.round4() and R.VALUE_TIPS4[e.id] or nil;
+    if e.id == 'tankpos' and R.round4() and v ~= 'front' then return string.format('It takes the monster to the mark %s and holds it there.', v); end
+    local t = (now and now[v]) or (new and new[v]) or (R.VALUE_TIPS[e.id] and R.VALUE_TIPS[e.id][v]);
     if t then return t; end
     local field = FIELD_OF[e.id];
     if field then
-        local tip = R.MEMBER_TIPS[field][v] or '';
-        if v == 'auto' then tip = (job and (R.jobDefault(field, job) .. ': ') or '') .. R.MEMBER_TIPS[field].auto; end
+        local tip = R.memberTip(field, v) or '';
+        if v == 'auto' then tip = (job and (R.jobDefault(field, job) .. ': ') or '') .. R.memberTip(field, 'auto'); end
         if field == 'range' and v ~= 'melee' and not (v == 'auto' and R.round3()) then tip = tip .. ' ' .. R.rangeNote(); end
         return tip .. R.jobNote(field, v, job);
     end
@@ -239,6 +285,9 @@ R.VALUE_LABELS3 = {
 function R.valueLabel(e, v, job)
     local id = e and e.id;
     v = tostring(v or '');
+    if R.round4() and (id == 'meleepos' or id == 'rangedpos') then return R.MEMBER_LABELS4.pos[v] or v; end
+    if id == 'tankpos' and v == 'front' then return 'In front, where the fight is'; end
+    if id == 'spacing' and tonumber(v) then return v == '0' and 'close together' or string.format('%s yalms', v); end
     local new = id and R.round3() and R.VALUE_LABELS3[id] and R.VALUE_LABELS3[id][v];
     if new then return new; end
     if id == 'engagedist' and tonumber(v) then return string.format('%s yalms', v); end
@@ -248,7 +297,7 @@ function R.valueLabel(e, v, job)
     local field = id and FIELD_OF[id];
     if field then
         if v == 'auto' then return R.jobDefault(field, job); end
-        return R.MEMBER_LABELS[field][v] or v;
+        return R.memberLabel(field, v) or v;
     end
     if id == 'restfight' and v ~= 'off' then return string.format('below %s%% MP', v); end
     if id == 'rest' and tonumber(v) then return string.format('below %s%%', v); end   -- (HP or MP)
@@ -268,8 +317,16 @@ local function marksHere()
 end
 
 -- (an entry without values that stands until changed is on or off: "side" / "side off"; a place is neither)
-function R.valuesOf(e)
+-- (1.86) a place beside somebody is for a person, a role or a party: the row Melee or Ranged position for everyone does not take it
+R.PERSON_ONLY = { ta = true, withyou = true, tank = true };
+function R.personOnly(e, v) return e ~= nil and (e.id == 'meleepos' or e.id == 'rangedpos') and R.PERSON_ONLY[v] == true; end
+-- who: for whom (nil: not said, every value)
+function R.valuesOf(e, who)
     local out = {};
+    if who ~= nil and (who == '' or lower(who) == 'all') then
+        for _, v in ipairs(R.valuesOf(e)) do if not R.personOnly(e, v) then out[#out + 1] = v; end end
+        return out;
+    end
     -- (the server says it, aldw's off field: 1 takes " off", 0 does not; an older server: the guess, a place takes no off)
     if e ~= nil and #(e.values or {}) == 0 then
         if e.off == true then return { 'on', 'off' }; end
@@ -364,6 +421,12 @@ function R.whoLabel(who)
     for _, role in ipairs(R.ROLES) do if role == w then return w:sub(1, 1):upper() .. w:sub(2); end end
     for _, m in ipairs(members()) do if lower(m.name) == w then return m.name; end end
     if #w == 3 then return w:upper(); end
+    -- (1.86) several at once ("koten mira": the rows a plan of before brings for members with the same Position)
+    if w:find(' ', 1, true) then
+        local out = {};
+        for x in w:gmatch('%S+') do if x ~= 'and' then out[#out + 1] = (R.whoLabel(x):gsub('^%l', string.upper)); end end
+        return table.concat(out, ', ');
+    end
     return w;
 end
 
@@ -725,6 +788,7 @@ R.REST_IDS = { rest = true, restfight = true };
 -- (1.84) and the Engage distance and Wait for Raise: the same box, with no Off. steps: what - and + go to
 R.BOXES = {
     engagedist = { lo = 5, hi = 60, unit = 'yalms', usual = 20 },
+    spacing = { lo = 0, hi = 20, unit = 'yalms', zero = 'close together', usual = 3, steps = { 0, 2, 3, 4, 5, 6, 8, 10, 15, 20 } },
     raisewait = { lo = 1, hi = 999, unit = 'min.', usual = 3, steps = { 1, 3, 5, 10, 30, 60 } },
 };
 function R.isPct(e)
@@ -759,11 +823,11 @@ local function pctValue(spec, r, e)
         setRow(now.spec, now.row, now.row.who, e.id, c.word);
     end);
     imgui.SameLine(0, 4);
-    X.plainText(K.C.dim, (box and box.unit) or (shown == 0 and 'Off') or (e.id == 'restfight' and '% MP' or '%'));   -- (a % never read as a format)
+    X.plainText(K.C.dim, (box and ((shown == 0 and box.zero) or box.unit)) or (shown == 0 and 'Off') or (e.id == 'restfight' and '% MP' or '%'));   -- (a % never read as a format)
     K.tooltip(tip);
     -- (what follows on the line stands where it stands after a list)
     if x0 and K.has('Dummy') then
-        local left = x0 + K.px(R.ROW_W.value) - (x0 + (box and X.textW(box.unit) or (X.textW('below') + X.textW('% MP'))) + K.px(70) + X.sv(box and 14 or 20));
+        local left = x0 + K.px(R.ROW_W.value) - (x0 + (box and X.textW((shown == 0 and box.zero) or box.unit) or (X.textW('below') + X.textW('% MP'))) + K.px(70) + X.sv(box and 14 or 20));
         if left > 0 then imgui.SameLine(0, 0); imgui.Dummy({ left, 1 }); end
     end
 end
@@ -847,7 +911,7 @@ local function ownRow(spec, rows, i, r, last)
         local pickWho = plan.combo(id .. 'who', r.who, whoItems, W.who, { labels = whoLabels, greyed = whoGrey });
         K.tooltip(forms == 'member' and 'Who takes over: the next tank of the turn order, or the member named.'
             or (R.round3() and R.WHO_TIP3 or R.WHO_TIP));
-        if pickWho then setRow(spec, r, pickWho, r.id, r.value); end
+        if pickWho then setRow(spec, r, pickWho, r.id, (pickWho == 'all' and R.personOnly(e, r.value)) and 'any' or r.value); end
     end
     -- What
     imgui.SameLine(0, 4);
@@ -868,7 +932,7 @@ local function ownRow(spec, rows, i, r, last)
     end
     -- value
     imgui.SameLine(0, 4);
-    local values = R.valuesOf(e);
+    local values = R.valuesOf(e, r.who);
     local job = R.jobOf(r.who);
     if R.isPct(e) then
         pctValue(spec, r, e);
@@ -902,7 +966,7 @@ local function baseChoices(r)
     local out = {};
     for _, e in ipairs(plan.data.orders.list or {}) do
         if e.base and not e.once and e.kind == r.kind then
-            local values = R.valuesOf(e);
+            local values = R.valuesOf(e, 'all');
             if #values == 0 then out[#out + 1] = { key = e.id, e = e, v = nil };
             elseif #(e.values or {}) == 0 then for _, v in ipairs(values) do out[#out + 1] = { key = e.id .. ':' .. v, e = e, v = v }; end
             else for _, v in ipairs(values) do out[#out + 1] = { key = e.id .. ':' .. v, e = e, v = v }; end end
@@ -961,6 +1025,7 @@ end
 --          whoOp = function(op, n) -> the who of an add / up / down / remove, prefix = '/say !squad plan default ',
 --          key = 'default' (queue keys), once = the happens-once orders are offered, max = most rows (nil: no limit),
 --          rows = { aldf / alto rows } }
+R.GROUP_OF = { place = 'Following and fighting', tankpos = 'Where they stand in a fight', raisewait = 'After a fall', rest = 'Resting' };
 function R.editor(spec)
     local C = K.C;
     if #(plan.data.orders.list or {}) == 0 then
@@ -1010,7 +1075,12 @@ function R.editor(spec)
     if #base > 0 then
         K.gap(K.X.sv(3));
         K.colorText(C.dim, R.BASE_TITLE);
-        for _, r in ipairs(base) do baseRow(spec, r); end
+        for _, r in ipairs(base) do
+            -- (1.86) twelve rows: a small heading where a new subject starts
+            local group = #base >= 12 and R.GROUP_OF[r.kind or ''] or nil;
+            if group then K.colorText(C.dim, group); end
+            baseRow(spec, r);
+        end
     end
     -- (a refusal of an add, a move or a removal: under the list)
     if L.note and K.now() - L.note.at < plan.REFUSED_SHOWN then K.colorText(C.warn or C.gold, L.note.text); end
@@ -1032,7 +1102,7 @@ local function defaults()
     K.wrapped(R.HAND_HELP, K.C.dim);
     K.gap(K.X.sv(3));
     defaultsSpec.rows = plan.data.defaults.list;
-    defaultsSpec.max = R.round3() and 18 or 16;   -- (alliance_plans.lua plans.DEFAULT_CALLS)
+    defaultsSpec.max = (R.round4() and 30) or (R.round3() and 18) or 16;   -- (alliance_plans.lua plans.DEFAULT_CALLS)
     R.editor(defaultsSpec);
     K.gap(K.X.sv(3));
     K.wrapped(R.NOTHING_ELSE, K.C.dim);

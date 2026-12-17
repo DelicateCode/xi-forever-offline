@@ -3,13 +3,16 @@
 -- flickered); every control of a table ends inside its cell, at Size 80, 100 and 130 % and with a font 15 % wider than usual; what
 -- gives first in a narrow Members row. SIMULATION: the real servermenu.lua and squadplan*.lua with the stand-ins of
 -- test_squad_menu_ui.lua, here with a window that clamps its size as ImGui does. Not a gameplay test.
---   luajit test_squad_plan_width.lua        (from this folder)
+--   luajit test_squad_plan_width.lua [<server root>]       (from this folder; with a server root the lines are the real server's:
+--   plan_real_server.lua, else the stand-in's, a server of before round 3)
 local HERE = (arg and arg[0] and arg[0]:match('^(.*)[/\\][^/\\]*$')) or '.'
 rawset(_G, 'SQUAD_MENU_UI_LIB', true)
+local SERVER = arg and arg[1]
 local args = arg; arg = { [0] = HERE .. '/test_squad_menu_ui.lua' }
 local LIB = assert(loadfile(HERE .. '/test_squad_menu_ui.lua'))()
 arg = args
 local SI = dofile(HERE .. '/plan_standin.lua')
+local RS = SERVER and dofile(HERE .. '/plan_real_server.lua') or nil
 local passed, failed = 0, 0
 local function check(c, label) if c then passed = passed + 1 else failed = failed + 1 io.write('FAIL: ', label, '\n') end end
 local function section(n) io.write('\n== ', n, '\n') end
@@ -52,7 +55,7 @@ local function open(scenario, opts)
     end
     im.GetWindowSize = function() return W.win[1], W.win[2] end
     W.command('/menu squad'); W.frame()
-    local srv = SI.attach(W, scenario)
+    local srv = RS and RS.attach(W, SERVER, scenario) or SI.attach(W, scenario)
     srv.frames(4)
     return W, srv, package.loaded['squadplan']
 end
@@ -210,11 +213,12 @@ do
     local full = cells(1400)
     local need = full.needW
     io.write(string.format('  the Members row needs %d (17 members, PT1 to PT3)\n', need))
+    -- (the real server's members all stand Normal: their Position is as narrow as it gets, and nothing of it is cut)
     local exact, less, least = cells(need), cells(need - 12), cells(640)
     check(full.gambit > exact.gambit and full.pos == exact.pos and full.range == exact.range and full.attack == exact.attack, 'wide: the room goes to the Gambit dropdown: ' .. full.gambit .. ', ' .. exact.gambit)
     check(less.gambit < exact.gambit and less.pos == exact.pos, '12 less: the Gambit dropdown gives first: ' .. less.gambit)
-    check(least.gambit < less.gambit and least.pos < exact.pos and least.range == exact.range and least.attack == exact.attack, '640: then Position; Range and Attack never: ' .. least.gambit .. ', ' .. least.pos)
-    check(least.gambits == full.gambits and least.tip, 'the Gambits button is whole at any width; a Position shown cut is whole in its tooltip')
+    check(least.gambit < less.gambit and (exact.pos == nil or least.pos < exact.pos or (SERVER and least.pos == exact.pos)) and least.range == exact.range and least.attack == exact.attack, '640: then Position; Range and Attack never: ' .. least.gambit .. ', ' .. tostring(least.pos))
+    check(least.gambits == full.gambits and (least.tip or exact.pos == nil or SERVER ~= nil), 'the Gambits button is whole at any width; a Position shown cut is whole in its tooltip')
     check(least.table.freeze[1] == 1 and least.table.flags % (2 * 16777216) >= 16777216, 'then the table scrolls sideways with the Member column kept')
 end
 
