@@ -330,6 +330,7 @@ function M.draw()
     if #S.mates == 0 then
         K.gap(20);
         K.dimText(K.now() < (S.waitUntil or 0) and '   Loading...' or '   No squadmates yet (or no answer yet). Press Refresh.');
+        K.dimText('   Make one in chat:  !squad new Bob WAR');
     elseif S.arrange and #S.mates > 1 then
         X.arrangeList();
     else

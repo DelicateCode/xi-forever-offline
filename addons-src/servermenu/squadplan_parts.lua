@@ -850,6 +850,11 @@ local function campPart()
     else
         local someonePulls = (camp.puller or 0) ~= 0 or camp.botPuller ~= nil;
         if not someonePulls then K.dimText('Nobody pulls yet: pick the Puller above.'); end
+        -- (1.83p) what the puller waits for, as the release's Camp row says it under its state
+        if someonePulls and X.campWait and not camp.paused and camp.state ~= 'pulling' and camp.state ~= 'fighting' then
+            K.wrapped((tostring(X.campWait):gsub('^%l', string.upper)), C.warn or C.gold);
+            K.tooltip('The puller starts again by itself when this changes.');
+        end
         M.campSettings(camp, someonePulls);
         if someonePulls then
             -- (Pull when) the fourth choice, about you: the release's !squad camp wait on | off. The server says it as campprio's

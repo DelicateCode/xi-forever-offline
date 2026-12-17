@@ -517,6 +517,10 @@ function O.campShort(camp)
     end
     if camp.state == 'pulling' then return O.WORDS.pulling, string.format('The puller is out for the next monster. %s so far.', count); end
     if camp.state == 'fighting' then return O.WORDS.fighting, string.format('They fight at the camp. %s so far.', count); end
+    -- (what the puller waits for, the server's campwait line, as the release's Camp row says it)
+    if K.X.campWait then
+        return 'Waiting', string.format('%s. The puller goes on by itself when this changes. %s so far.', (tostring(K.X.campWait):gsub('^%l', string.upper):gsub('%.$', '')), count);
+    end
     return 'Ready', string.format('Ready for the next pull. %s so far.', count);
 end
 

@@ -95,6 +95,11 @@ do
     W.openCombos['##k2plan'] = true
     W.click('##k2presetplan3', 1); srv.frames(1)
     check(said(W, '/say !squad plan preset 3') == 1, 'Make it a plan: !squad plan preset 3')
+    W.openCombos['##k2plan'] = true
+    W.click('##k2presetdel3', 0); W.frame()
+    check(said(W, 'preset delete') == 0, '(1.83p) a preset\'s Delete asks first')
+    W.click('##k2presetdel3', 1); srv.frames(2)
+    check(said(W, '/say !squad preset delete 3') == 1, 'and deletes at the second click: !squad preset delete 3')
     W.close()
 end
 
@@ -329,6 +334,9 @@ do
     check(W.text('Ready') and W.button('Pulling: on##k2pull'), 'pulling: Ready')
     W.hover = true; W.frame(); W.hover = false
     check(tipHas(W, 'Ready for the next pull. 3 pulls so far.'), 'the sentence in its tooltip')
+    plan.K.X.campWait = 'waiting for pops: no Exoray up'; W.hover = true; W.frame(); W.hover = false
+    check(W.text('Waiting') and tipHas(W, 'Waiting for pops: no Exoray up. The puller goes on by itself when this changes. 3 pulls so far.'), 'what the puller waits for: Waiting, the reason in its tooltip')
+    plan.K.X.campWait = nil
     -- the bar keeps its width as the state changes, and a long name does not widen it
     local function barWidth() W.frame(); local at, w = nil, 0
         for i, e in ipairs(W.at) do if e.label == 'Camp' then at = i elseif at and e.x == 0 then at = nil end if at then w = math.max(w, e.x + e.w) end end return w end
