@@ -6150,7 +6150,8 @@ M.WS_MODE_HELP = {
 }
 M.WS_TPS = { 1000, 1500, 2000, 3000 }
 M.WS_BEST_HELP = 'Best available: when a skillchain is open, the weapon skill that forms the best chain; otherwise the last '
-    .. 'one of the mate\'s list (the server\'s order). It is not a damage calculation.'
+    .. 'one of its list: for a New squadmate or a bot player the one that does the most damage now, for your own character the '
+    .. 'one that needs the highest skill.'
 M.WS_3000_HELP = 'At 3000 TP the mate always uses a weapon skill (in every mode), so TP is never held for ever.'
 
 function M.ws_supported()
@@ -6709,7 +6710,8 @@ M.KIND_HELP     = {
         .. 'the usual ones). A Summoner: Call brings the avatar of its Summoner settings; with a pet command in its set the '
         .. 'settings no longer call, send or release the avatar by themselves (a Blood Pact still calls the avatar it needs).',
     ws = 'A weapon skill on the mate\'s enemy: "Best" closes the best skillchain it can when one is open and otherwise uses '
-        .. 'its opening weapon skill; or pick one by name (the mate must be out to list them). The conditions say when: "TP at '
+        .. 'the one that does the most damage (your own character: the one that needs the highest skill); or pick one by name '
+        .. '(the mate must be out to list them). The conditions say when: "TP at '
         .. 'least 1000" with "Its enemy: a skillchain is open" closes, with "a partner is ready to close" opens. A partner is another '
         .. 'member with 1000 TP whose own rules close (a weapon skill rule with "a skillchain is open"); a member that only uses its '
         .. 'weapon skill at a TP value is not one (you and bot players without rules count by their TP). Only these '
@@ -6750,7 +6752,8 @@ M.KIND_HELP     = {
         .. 'allows (an Anima: target Enemy). World levels 1-2: unlock it for your squad (trade one to a squad mate, or '
         .. '!squad unlock <item>; it is used up); with the Supplies perk the body gets one free when the rule fires (a Rare '
         .. 'one: once, then again after a town). World level 3: nothing is unlocked; the body uses what its own bag holds '
-        .. '(trade it, or move it with the Bag window or Trove). Gear, spell scrolls, food and warp / teleport items do not count.',
+        .. '(trade it, or move it with the Bag window or Trove). Gear, spell scrolls, food and warp / teleport items do not count. '
+        .. 'A New squadmate uses no medicine, potion or juice by itself: it needs a rule like this.',
     gaweak = 'The strongest -ga nuke (Firaga, Blizzaga ...) of the element the enemy is weakest to; if the mate has no -ga of '
         .. 'that element, its strongest -ga of any element. Nothing when it knows no -ga, so a single nuke rule below can act. '
         .. 'Hits every monster near the target: pair it with "Enemies: count".',
@@ -6950,7 +6953,8 @@ M.SUBJECT_HELP = {
     ENEMY      = 'What the enemy is doing now (target Enemy only): casting a spell, or readying a weapon skill, special move '
         .. 'or job ability. (Alliances) "an area special move" is one that hits an area or a cone, "an area spell" one that '
         .. 'hits an area: what the Stock Stun waits for.',
-    COOLDOWN   = 'True while the squad mate cannot use the job ability yet because of its recast, whatever the rule\'s target is.',
+    COOLDOWN   = 'Looks at the recast of a job ability of the squad mate, whatever the rule\'s target is. It is also "ready" for an '
+        .. 'ability the mate does not have.',
     SHADOWS    = 'How many Utsusemi shadows or Blink images the target has left.',
     FAMILY     = 'The kind of monster the squad mate is fighting (Goblin, Orc, Bat ...). It looks at the enemy whatever the rule\'s '
         .. 'target is, so "Self" or "Party" rules can use it: Enemy family is Goblin -> Barfira.',
@@ -7018,8 +7022,8 @@ end
 M.IMMUNITIES = { 'SLOW', 'PARALYZE', 'BLIND', 'SILENCE', 'POISON', 'GRAVITY', 'BIND', 'STUN', 'LIGHT_SLEEP', 'DARK_SLEEP',
                  'PETRIFY', 'ELEGY', 'REQUIEM', 'ADDLE', 'ASPIR', 'TERROR', 'DISPEL', 'PLAGUE', 'CURSE' }
 M.IMMUNITY_LABEL = { SLOW = 'Slow', PARALYZE = 'Paralyze', BLIND = 'Blind', SILENCE = 'Silence', POISON = 'Poison',
-                     GRAVITY = 'Gravity', BIND = 'Bind', STUN = 'Stun', LIGHT_SLEEP = 'Sleep (light: Sleep, Lullaby)',
-                     DARK_SLEEP = 'Sleep (dark: Sleep II, Repose)', PETRIFY = 'Petrify', ELEGY = 'Elegy', REQUIEM = 'Requiem',
+                     GRAVITY = 'Gravity', BIND = 'Bind', STUN = 'Stun', LIGHT_SLEEP = 'Sleep (light: Lullaby, Repose)',
+                     DARK_SLEEP = 'Sleep (dark: Sleep, Sleep II)', PETRIFY = 'Petrify', ELEGY = 'Elegy', REQUIEM = 'Requiem',
                      ADDLE = 'Addle', ASPIR = 'Aspir', TERROR = 'Terror', DISPEL = 'Dispel', PLAGUE = 'Plague', CURSE = 'Curse' }
 
 -- Status effects offered first in the picker (any other effect can be typed; the server checks the name)
@@ -9134,7 +9138,7 @@ local function condition_editor(r, slot, cat, labelW)
         -- (0.4.13, 2026-12-03, catm "jmfsoh") IMMUNE_TO / NOT_IMMUNE_TO: one immunity
         local names = {}
         for _, n in ipairs(M.IMMUNITIES) do names[#names + 1] = n end
-        local immW = math.max(s(150), text_w('Sleep (dark: Sleep II, Repose)') + s(34))
+        local immW = math.max(s(150), text_w(M.IMMUNITY_LABEL.LIGHT_SLEEP) + s(34))
         same_if_fits(immW, labelW)
         width(immW)
         r[ak] = combo('##gsq-imm' .. slot, r[ak], names, function(v) return v and (M.IMMUNITY_LABEL[v] or M.pretty(v)) or '(choose)' end) or r[ak]
@@ -10470,7 +10474,7 @@ local function name_picker(r, cat, labelW)
         same_if_fits(s(260), s(100))
         width(fill_w(s(260), s(110)))
         r.name = combo('##gsq-ws', r.name or 'BEST', names, function(v) return labels[v or ''] or (v and M.pretty(v) or '(choose)') end)
-        tooltip('Best: closes with the weapon skill that makes the best skillchain when one is open, else uses the mate\'s usual one, which can open a skillchain. '
+        tooltip('Best: closes with the weapon skill that makes the best skillchain when one is open, else uses the one that does the most damage, which can open a skillchain. Your own character uses the one that needs the highest skill. '
             .. 'Named weapon skills are listed while the mate is out (they depend on its weapon).')
         return
     end
@@ -11040,7 +11044,7 @@ local function rf_wait(r, cat, labelW, label)
         r.retry = hasRetry[1] and '30' or nil
     end
 
-    tooltip('After the action, this rule is skipped for this many seconds.')
+    tooltip('After the action, this rule is skipped for this many seconds, for every target: not for each monster or party member.')
     if r.retry ~= nil and r.retry ~= '' then
         same()
         width(s(110))
@@ -13831,11 +13835,13 @@ M.SMN_HELP = {
         .. 'another for a pact (a moment after that pact, unless the next rule wants the same avatar). Auto: the avatar the '
         .. 'enemy is weakest to. A switch waits for the switch hold and your own orders ("Lina Garuda", "release"); a pact that '
         .. 'has not gone off in 30 s is dropped.',
-    engage = 'Whether the avatar fights the mate\'s target with normal attacks. Rage, its timer and MP never stop them.',
+    engage = 'Whether the avatar fights the mate\'s target with normal attacks. Rage, its timer and MP never stop them. Not used '
+        .. 'when the Rule Set has a pet command (Call, Fight, Heel, Release): then those rules decide.',
     rage = 'Auto: the strongest Rage for the level whenever it is ready (with the MP left over after protected rules). '
         .. 'Rules only: only your Rage rules. A kind of pact you have rules for never uses the job default.',
     ward = 'Auto: the job default wards (heals first, then debuffs, then buffs you lack). Rules only: only your Ward rules.',
-    between = 'What happens to the avatar a few seconds after a fight. It is always released before the mate rests.',
+    between = 'What happens to the avatar a few seconds after a fight. It is always released before the mate rests. Not used when '
+        .. 'the Rule Set has a pet command (Call, Fight, Heel, Release): then a Release rule decides.',
     idle = 'Out-of-combat support: rules set to Out of combat or Both may call an avatar and use its pact between fights.',
     switch = 'Whether a pact rule may switch to the avatar it needs (only when the summon, the pact and the upkeep while it '
         .. 'waits are affordable).',
