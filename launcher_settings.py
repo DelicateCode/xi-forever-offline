@@ -68,9 +68,8 @@ S("bot_gates", "world", "Bot players", SWITCH, "Use the town gates",
   tip="A bot player heading out to hunt runs to the town gate first, and one coming home walks in through the "
       "gate. Off = they leave from and come back to their own spot.")
 S("bot_signet", "world", "Bot players", SWITCH, "Bots get Signet",
-  tip="Bot players always have Signet, so they get crystals and conquest points and help their nation in Conquest "
-      "while you play. If Conquest is on too, its changes while you are away come on top of theirs, so regions may "
-      "change hands faster.")
+  tip="Bot players always have Signet, so their kills earn crystals, conquest points and influence for their "
+      "nation, like yours. Off: bot players don't count in Conquest.")   # (2026-12-17, the user's words)
 S("bots_head_start", "world", "Bot players", SWITCH, "One-time head start",
   tip="The starting bots get a few months of history - levels 1-75 (most 10-30), subjobs, crafts, gil, gear - as if the "
       "server had been running a while. Used at your next PLAY, then this switch goes away.")
@@ -112,7 +111,10 @@ SECTION_NOTES = {
     "Bot players": "Real characters with no game window: /sea them, /check them, invite them.",
     "Auction house": "Keeps the auction house stocked and buys what you list. You and the bot players still sell "
                      "there as usual.",
-    "Conquest": "The other nations and the beastmen keep fighting while you are away, so regions can change hands.",
+    # (2026-12-17, the user's words) Off still tallies weekly, once after a closed server (conquest_sim.py tally)
+    "Conquest": "On: imaginary players of the three nations and the beastmen keep fighting while you are away, on top "
+                "of you and the bot players. Off: only you and the bot players (with Bots get Signet) count, and "
+                "regions nobody fights in turn Neutral.",
     "Seasonal events": "Harvest Festival, Starlight, Egg Hunt, Horro's Visit.",
     "Battle": "Out of era. 1x and half are the era's values; the lines marked experimental have not been tried much.",
     "Damage": "Out of era and experimental. 1x is the era. Plain melee hits have no line of their own: to hit harder "

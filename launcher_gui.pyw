@@ -6275,9 +6275,13 @@ class App(tk.Tk):
 
     def run_conquest(self, mode):
         # The conquest simulator (conquest_sim.py) edits the conquest table. "tick" runs before the servers start, "stamp" after they stop.
+        # (2026-12-17, the user) Conquest off: no imaginary players, but a weekly tally that passed while the server was
+        # closed still runs once ("tally"); the session's end is noted the same way ("stamp").
         script = os.path.join(HERE, "conquest_sim.py")
-        if not self.rates.get("conquest_sim", True) or not os.path.exists(script):
+        if not os.path.exists(script):
             return False
+        if mode == "tick" and not self.rates.get("conquest_sim", True):
+            mode = "tally"
         try:
             done = subprocess.run(core.py_cmd(script, mode), cwd=HERE, capture_output=True, text=True, errors="replace", timeout=90,
                                   creationflags=core.NO_WINDOW)
