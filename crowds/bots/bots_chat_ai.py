@@ -264,6 +264,75 @@ def merge_diary(mem, recent):
     return mem["diary"]
 
 
+def rename_lines(server):
+    """(2026-12-16) The finished lines of modules/custom/lua/bots_renames.txt, as (line, time, id, old, new). A last line
+    without its newline is still being written by the server and is left for the next look."""
+    path = os.path.join(server, "modules", "custom", "lua", "bots_renames.txt")
+    try:
+        with open(path, encoding="utf-8", newline="") as f:
+            text = f.read()
+    except OSError:
+        return []
+    out = []
+    for raw in text.splitlines(keepends=True):
+        if not raw.endswith("\n"):
+            continue
+        line = raw.rstrip("\r\n")
+        parts = line.split("\t")
+        # (time, id, old, new, and from the second review a number no other line has, so a rename, its undo and the same
+        # rename again in one second are three lines; a line of four is from before and still read)
+        if len(parts) in (4, 5) and parts[0].isdigit() and parts[1].isdigit() and (len(parts) == 4 or parts[4].isdigit()):
+            out.append((line, int(parts[0]), int(parts[1]), parts[2], parts[3]))
+    return out
+
+
+def move_renamed(server):
+    """(2026-12-16) A bot player that gave its name to a squad mate's character keeps its memory: the server writes one line
+    per rename to modules/custom/lua/bots_renames.txt (time, id, old name, new name, its number; squad_recruits.lua R.giveWay; an undone
+    rename is a line the other way round), and its chat_memory/<old>.json becomes <new>.json, once per line (the whole
+    lines done are kept in chat_memory/_renames_done.txt, so a later character with the old name never loses its own
+    memory to an old line). Returns how many were moved."""
+    done_path = os.path.join(MEMORY, "_renames_done.txt")
+    try:
+        with open(done_path, encoding="utf-8") as f:
+            done = {l.rstrip("\r\n") for l in f}
+    except OSError:
+        done = set()
+    moved = 0
+    for line, _t, _id, old_name, new_name in rename_lines(server):
+        if line in done:
+            continue
+        old = os.path.join(MEMORY, re.sub(r"[^A-Za-z]", "", old_name) + ".json")
+        new = os.path.join(MEMORY, re.sub(r"[^A-Za-z]", "", new_name) + ".json")
+        try:
+            if os.path.exists(old):   # (a file under the new name is a bot long gone: no bot has that name now)
+                os.replace(old, new)
+                moved += 1
+                log(f"{old_name} is called {new_name} now: its memory goes along")
+            os.makedirs(MEMORY, exist_ok=True)
+            with open(done_path, "a", encoding="utf-8", newline="\n") as f:
+                f.write(line + "\n")
+            done.add(line)
+        except OSError as exc:
+            log(f"the memory of {old_name} could not move yet ({exc})")
+    return moved
+
+
+def renamed_bot(req, lines):
+    """(2026-12-16) The name a request's bot has now: a request asked under a name its bot gave away later (the request
+    carries the bot's id, or is older than the rename) reads and keeps the memory under the bot's new name."""
+    name = str(req.get("bot", ""))
+    bot_id = req.get("botId")
+    try:
+        asked = float(req.get("t", 0))
+    except (TypeError, ValueError):
+        asked = 0.0
+    for _line, t, rid, old_name, new_name in lines:
+        if old_name == name and ((bot_id is not None and str(bot_id) == str(rid)) or (bot_id is None and asked <= t)):
+            name = new_name
+    return name
+
+
 def load_memory(bot):
     try:
         with open(os.path.join(MEMORY, re.sub(r"[^A-Za-z]", "", bot) + ".json"), encoding="utf-8") as f:
@@ -521,8 +590,12 @@ def serve(cfg, server, stub=False):
     global SERVER_DIR
     SERVER_DIR = server
     _, out_path, _ = server_paths(server)
+    move_renamed(server)
+    renames = rename_lines(server)
     n = 0
     for req in pending(server):
+        if renames:
+            req["bot"] = renamed_bot(req, renames)
         try:
             lines = answer_lines(cfg, req, stub)
         except Exception as exc:  # Ollama down or slow: the bot answers on its own in game

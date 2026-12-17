@@ -397,6 +397,18 @@ S("main.TM_PRICE_RATE", "rules", "Tetra Master", RATE, "Card prices",
 
 # ---------------------------------------------------------------- Rules > Squad: rules for the whole squad
 # (2026-11-21, Hurami: moved from the Squad page's top line to the Rules page, in a Squad section)
+# (2026-12-16, the owner and Hurami) how every squadmate of this world comes: New (a character's body, the default) or
+# Classic (a Trust). The server reads main.SQUAD_BODIES (squad_recruits.lua R.bodyMode); the Squads menu's own Bodies toggle
+# is gone while the launcher sets it. 0 (each character's own choice) is only what an older world may keep
+# (launcher_core.BODIES_FOR_EXISTING_INSTALLS); it shows no choice lit and SQUAD_BODIES_OWN_NOTE.
+S("main.SQUAD_BODIES", "rules", "Squadmates", CHOICE, "Squadmates", options=(("2", "New"), ("1", "Classic")),
+  tip="New (the default): every squadmate stands in the world as a character of its own, with a player's body. One that "
+      "has none yet gets it the first time you call it. Classic: every squadmate comes as a Trust from its card, as before. "
+      "Cards, jobs, levels and settings are kept either way, so you can switch back; a bot player that gave its name to a "
+      "squadmate keeps its new name. For every character of this world.",
+  note="With Classic your squadmates cannot join an alliance, there are no plans, and a recruited bot's own merits "
+       "and the Squad perks do not count. "
+       "A change counts after you close the game and PLAY again.")
 S("squad_call_cooldown", "rules", "Squad", COUNT, "Call timer (min)", lo=0, hi=30, step=1,
   tip="Minutes before a squad mate can be called again. 0-30.")
 S("spell_scrolls", "rules", "Squad", SWITCH, "Spells from scrolls",
@@ -424,13 +436,17 @@ S("main.SQUAD_MATES_RAISABLE", "rules", "Squad", FLAG, "Fallen mates can be Rais
   tip="A squad mate that falls stays where it fell for 5 minutes; Raise, Raise II, Raise III or Arise brings it back. "
       "Off = it is sent home at once. On by default. (Meli)")
 S("main.SQUAD_ALLIANCES", "rules", "Squad", FLAG, "Alliances (test)",
-  tip="A test feature: lead up to three parties of squad mates and bot players in one alliance (!squad alliance form, the "
-      "raid calls in party chat, alliance plans, the Alliance tab of the Squads menu). Off (the default) = none of it: the "
-      "squad plays as before it. The Squad perks below also decide what is not asked of a member you take into "
-      "Dynamis or Limbus (squad mates and bot players alike): never the story progress that opens an area or a battlefield, "
-      "nor the Limbus key items; and with any perk on, not its own fee or wait either (Dynamis wait, Cosmo-Cleanse). A GM "
-      "can set each apart in game: !recruit perks. For the whole world; from the next PLAY. Turning it off keeps your "
-      "line-ups and plans.")
+  tip="A test feature: lead up to three parties of squadmates and bot players as one alliance. In the game the Squads menu "
+      "gets a Plan tab (who comes and how they fight) and a Friends tab (bot players who are your friends). Both "
+      "tabs, and squadmates in the alliance, need Squadmates set to New; with Classic you can form one with bot players "
+      "only. Off (the default): your squad plays as before. In Dynamis and Limbus your members never need "
+      "the story progress or the Limbus key items; with any Squad perk on they do not need the Dynamis wait or a "
+      "Cosmo-Cleanse either. A GM can set each of these in the game: !recruit perk. For the whole world, from the next PLAY. "
+      "Turning it off keeps your line-ups and plans.")
+# (2026-12-17) the gold line under Alliances while Squadmates is Classic (launcher_crystal.py row): the server lets a Classic
+# player form an alliance of bot players, but takes no Trust into it and has no plans for that player (xi.squad.plansOn)
+SQUAD_ALLIANCES_CLASSIC_NOTE = ("Squadmates is set to Classic: an alliance takes bot players but not your squadmates, and there is no "
+                                "Plan or Friends tab. Set Squadmates to New for these.")
 S("training_dummies", "rules", "Squad", SWITCH, "Training dummies",
   tip="For testing: !sandbox puts dummies of level 1 to 99 in Rolanberry Fields that never die and never attack. "
       "Off for a new install; on = the dummies are there.")
@@ -508,11 +524,14 @@ S("main.SPARKS_RATE", "era", "Out-of-era content", RATE, "RoE sparks", dev=True,
 # which sections sit in which column of a page, left to right
 LAYOUT = {
     "world": (("Town crowds", "Field parties"), ("Bot players", "Auction house", "Conquest"), ("AI chat", "Seasonal events")),
-    "rules": (("Experience and fame", "Notorious monsters", "Battle", "Damage"), ("Loot and gil", "Travel", "Squad", "Squad perks", "Expansions"),
+    "rules": (("Experience and fame", "Notorious monsters", "Battle", "Damage"), ("Loot and gil", "Travel", "Squadmates", "Squad", "Squad perks", "Expansions"),
               ("Skills and crafting", "Comforts", "Tetra Master", "Party buffs")),
     "squad": (("Squad rules",),),
     "era": (("Era",), ("Later expansions",), ("Out-of-era content",)),
 }
+
+SQUAD_BODIES_OWN_NOTE = ("Each character keeps its own choice from the Squads menu, as before. Pick New or Classic "
+                         "to set it here for everyone.")
 
 # keys collect() returns that are not settings a person picks
 INTERNAL = {"bots_head_start_done", "claim_shield", "defaults_version", "training_dummies_explicit"}

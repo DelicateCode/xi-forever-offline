@@ -933,8 +933,8 @@ def uncarried_note(plan):
     n = uncarried(plan)
     if not n:
         return ""
-    return (" %d place%s name%s a Rule Set of yours, which only the game can put in a share: Squads menu, Alliance tab, Plan view, "
-            "Load, Share (or !squad plan export)." % (n, "" if n == 1 else "s", "s" if n == 1 else ""))
+    return (" %d place%s name%s a Rule Set of yours, which only the game can put in a share: Squads menu, Plan tab, "
+            "Share... (or !squad plan export)." % (n, "" if n == 1 else "s", "s" if n == 1 else ""))
 
 
 def rs_text(plan, slot):

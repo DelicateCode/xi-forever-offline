@@ -1369,6 +1369,7 @@ class SquadTab(tk.Frame):
                 return
             if not (name.isalpha() and 3 <= len(name) <= 15):
                 raise ValueError("The name must be 3-15 letters, no spaces or numbers.")
+            sq.require_free_name(self.conn, charid, name)      # (2026-12-17: said before the job and the level are asked)
             job = simpledialog.askstring("New squad mate", f"Job for {name} (e.g. WAR, WHM, BLM):", initialvalue="WAR", parent=self)
             if job is None:
                 return
@@ -1488,6 +1489,8 @@ class SquadTab(tk.Frame):
                 pass
             self.load_squad()
             self.say(f"Squad restored: {', '.join(names) or 'no mates'}. They come out like this the next time you call them.")
+            for line in report.get("renamed", []):
+                self.say(line)
             # (2026-12-03, Hasuko) say where a Randomized squad's fated jobs and looks came from, and who has none
             got = report.get("fate_from_character", []) + report.get("fate_from_same_name", [])
             if got:

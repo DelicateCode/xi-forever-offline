@@ -1019,6 +1019,10 @@ RATE_FIELDS = [
     # (2026-12-11, Tetsu) server: squad.lua xi.squad.quiet (squad lines) and xi.squad.quietBots (BotChat, BotEmote)
     ("main.QUIET_CHATTER",              "main.lua", "QUIET_CHATTER",               "No squad or bot chatter (1 = on)", 0, 0, 1, "int"),
     ("main.SQUAD_MATES_RAISABLE",       "main.lua", "SQUAD_MATES_RAISABLE",        "Fallen squad mates can be Raised (1 = on)", 1, 0, 1, "int"),
+    # (2026-12-16, the owner and Hurami: New squadmates are the default, Classic a choice) one rule for every character of
+    # the world: 2 = New (a character's body), 1 = Classic (a Trust); 0 = each character's own choice, as before this
+    # setting (BODIES_FOR_EXISTING_INSTALLS). Server: modules/custom/lua/squad_recruits.lua R.bodyMode
+    ("main.SQUAD_BODIES",               "main.lua", "SQUAD_BODIES",                "Squadmates (2 = New, 1 = Classic, 0 = each character's own choice)", 2, 0, 2, "int"),
     # (2026-12-14) the master switch of alliances, a test feature (server: squad.lua xi.squad.alliancesOn); off = the squad as
     # before them. An older server without the key ignores it
     ("main.SQUAD_ALLIANCES",            "main.lua", "SQUAD_ALLIANCES",             "Alliances (test): up to three parties (1 = on)", 0, 0, 1, "int"),
@@ -1239,7 +1243,13 @@ PLAYER_HIDDEN_RATES = {"map.CAPACITY_RATE", "main.SPARKS_RATE", "main.MAX_LEVEL"
 import launcher_presets as _presets   # noqa: E402
 V4_DEFAULTS = {k: RATE_DEFAULTS[k] for k in _presets.preset("Era+") if k in RATE_DEFAULTS and RATE_DEFAULTS[k] != _presets.ERA_PLUS[k]}
 RATE_DEFAULTS.update(_presets.preset("Era+"))
-RATE_DEFAULTS["defaults_version"] = 5
+RATE_DEFAULTS["defaults_version"] = 6
+# (2026-12-16, v6) "Squadmates: New | Classic" (main.SQUAD_BODIES). THE ONE SWITCH for an install that was already there
+# before the option (its rates.json is older than v6 and has no main.SQUAD_BODIES; load_rates):
+#   "new"  = every world comes as New at the update; the player picks Classic afterwards to go back (the default above);
+#   "keep" = an existing world keeps what each character had (0: the per-character rule and the Squads menu's Bodies
+#            toggle, as before), and only a new install starts on New.
+BODIES_FOR_EXISTING_INSTALLS = "new"
 for _name in _presets.NAMES:
     RATE_PRESETS[_name] = _presets.preset(_name)
 RATE_PRESETS["Era default"] = {}                       # (the old name: the defaults, which are Era+ now)
@@ -1444,6 +1454,8 @@ def load_rates(here):
             for key, value in V4_DEFAULTS.items():
                 if key not in saved:
                     rates[key] = value
+        if int(saved.get("defaults_version", 1) or 1) < 6 and "main.SQUAD_BODIES" not in saved and BODIES_FOR_EXISTING_INSTALLS == "keep":
+            rates["main.SQUAD_BODIES"] = 0   # (2026-12-16: an existing world keeps each character's own choice)
         if int(saved.get("defaults_version", 1) or 1) < 2:
             # launcher 1.3.1: era exp tables and the conquest simulator are on by default; switch them on once for older settings
             rates["era_exp"], rates["conquest_sim"] = True, True
@@ -1541,6 +1553,8 @@ def save_rates(here, rates):
 # --- Rate profiles (2026-11-18): save the Rates tab under a name, load it later, share it as a .txt file -----------
 PROFILE_DIR = "rate-profiles"
 PROFILE_SKIP = {"bots_head_start", "bots_head_start_done", "defaults_version", "training_dummies_explicit",   # (this PC's own one-time state)
+                "main.SQUAD_BODIES",                                                          # (2026-12-16: how this world's squadmates come is not a rate)
+                "main.SQUAD_ALLIANCES",                                                       # (2026-12-17: nor is whether it has alliances)
                 "xitrove", "xitrove_ok", "xitrove_squad_bags"}                    # (XITrove is switched on per PC, never by a shared profile)
 
 
@@ -1626,7 +1640,7 @@ def apply_preset(rates, name):
     for key, default in (("crowds_chat", True), ("crowds_chat_amount", "normal"), ("crowds_chat_ai", True),
                          ("crowds_field", True), ("crowds_field_parties", 1),
                          ("bots", True), ("bots_roster", 300), ("bots_online", 180), ("bots_growth", "realistic"), ("buff_range", "retail"),
-                         ("squad_aggro", False), ("squad_chat_written", False), ("squad_chat", True), ("bots_head_start", False), ("bots_head_start_done", False),
+                         ("squad_aggro", False), ("main.SQUAD_BODIES", 2), ("main.SQUAD_ALLIANCES", 0), ("squad_chat_written", False), ("squad_chat", True), ("bots_head_start", False), ("bots_head_start_done", False),
                          ("squad_call_cooldown", 5), ("full_bags", True), ("modern_stacks", True), ("spell_scrolls", False), ("squad_keep_gear", False), ("training_dummies", False), ("training_dummies_explicit", False), ("bots_pass_loot", True), ("squad_all_gear", False),
                          ("xitrove", False),      # (a preset never switches XITrove on or off: it keeps what this PC has)
                          ("xitrove_squad_bags", False),
@@ -1658,6 +1672,7 @@ LOGIN_EXPANSION_KEYS = {
 LOGIN_OPTIONAL_KEYS = {"TREASURES_OF_AHT_URGHAN", "TREASURES_OF_AHT_URHGAN"}   # two spellings: whichever the file has is used, no complaint about the other
 
 MAP_OPTIONAL_KEYS = {"TRUST_AOE_RANGE"}   # only in newer servers' settings/default/map.lua: skipped without a message when missing
+MAIN_OPTIONAL_KEYS = {"SQUAD_BODIES"}   # (2026-12-16) only in servers from Squadmates: New | Classic on: skipped without a message
 
 RATES_MARKER = "-- Generated by the XI: Forever Offline launcher (Rates tab) from settings/default/"
 OLD_RATES_MARKER = ("-- Generated by the FFXI Solo launcher (Rates tab) from settings/default/",
@@ -1910,7 +1925,8 @@ def apply_rates(server_dir, rates):
         for key, value, kind in entries:
             pattern = re.compile(r"(?m)^(\s*" + re.escape(key) + r"\s*=\s*)(-?\d[\d.]*|true|false|'[^'\n]*'|\"[^\"\n]*\")")
             text, count = pattern.subn(lambda m: m.group(1) + _format_number(value, kind), text, count=1)
-            if count == 0 and not (filename == "login.lua" and key in LOGIN_OPTIONAL_KEYS) and not (filename == "map.lua" and key in MAP_OPTIONAL_KEYS):
+            if count == 0 and not (filename == "login.lua" and key in LOGIN_OPTIONAL_KEYS) and not (filename == "map.lua" and key in MAP_OPTIONAL_KEYS) \
+                    and not (filename == "main.lua" and key in MAIN_OPTIONAL_KEYS):
                 messages.append(f"{filename}: setting {key} not found - left at the default")
         target = os.path.join(settings_dir, filename)
         base = os.path.join(settings_dir, ".launcher-base", filename)

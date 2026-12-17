@@ -186,6 +186,8 @@ def restore(conn, kit, charid, data, greeting_user=None, report=None):
             m = _mate_match(var)
             if m and int(m.group(2)) in old_ids:
                 cur.execute("DELETE FROM char_vars WHERE charid = ? AND varname = ?", (charid, var))
+        # (2026-12-17) a backup with two mates of one name: both come back, the later one with a letter at its end
+        squad, renamed = pp.single_squad_names(squad)
         mapping = pp._put_squad(cur, layout, charid, squad, keep_ids=False)
         for var, value in data.get("vars") or []:
             m = _mate_match(var)
@@ -214,6 +216,7 @@ def restore(conn, kit, charid, data, greeting_user=None, report=None):
             found[where].append(name)
         if report is not None:
             report.update(found)
+            report["renamed"] = pp.renamed_note(renamed)
         conn.commit()
     except Exception:
         try:
@@ -223,7 +226,13 @@ def restore(conn, kit, charid, data, greeting_user=None, report=None):
         raise
     finally:
         cur.close()
-    for mate, sheet in (data.get("personalities") or {}).items():
+    # (a renamed mate gets a copy of what the backup kept under the name it had: its personality, its greeting)
+    sheets, greets = dict(data.get("personalities") or {}), dict(data.get("greetings") or {})
+    for _slot, old, new in renamed:
+        for kept in (sheets, greets):
+            if old in kept:
+                kept[new] = kept[old]
+    for mate, sheet in sheets.items():
         if isinstance(sheet, dict):
             sheet = dict(sheet)
             sheet["name"] = mate
@@ -231,12 +240,15 @@ def restore(conn, kit, charid, data, greeting_user=None, report=None):
                 pers.save_sheet(kit, sheet)
             except Exception:
                 pass
-    if greeting_user and data.get("greetings"):
+    if greeting_user and greets:
         user = sq.load_json(greeting_user)
-        for mate, row in data["greetings"].items():
+        for mate, row in greets.items():
             if isinstance(row, dict):
                 user[mate] = row
         sq._write_json(greeting_user, user)
+    if renamed:
+        sloti, namei = cols.index("slot"), cols.index("name")
+        return [str(r[namei]) for r in sorted(squad["squad_mate"]["rows"], key=lambda r: int(r[sloti]))]
     return [m["name"] for m in data.get("summary") or []]
 
 

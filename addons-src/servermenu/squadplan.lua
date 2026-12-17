@@ -224,10 +224,13 @@ local function tacticNamed(name)
     return t;
 end
 
+-- -> the place it had in the list, or nil
 local function dropTactic(name)
     local T = P.data.tactics;
+    local place = nil;
     T.byName[name] = nil;
-    for i = #T.list, 1, -1 do if T.list[i].name == name then table.remove(T.list, i); end end
+    for i = #T.list, 1, -1 do if T.list[i].name == name then table.remove(T.list, i); place = i; end end
+    return place;
 end
 
 -- a row of aldf / alto: the call and, from plans1 on, who / kind / id / value at the end
@@ -542,8 +545,12 @@ end
 H.alt = function(f)
     local name = f[1];
     if not name or name == '' then return; end
-    dropTactic(name);   -- (its other lines follow: a tactic is whole after its lines)
+    local place = dropTactic(name);   -- (its other lines follow: a tactic is whole after its lines)
     local t = tacticNamed(name);
+    -- (2026-12-17, the owner: the bar's tactic buttons swapped places now and then) heard again, it keeps its place: it went to
+    -- the end of the list at every refresh
+    local list = P.data.tactics.list;
+    if place and place < #list then table.insert(list, place, table.remove(list)); end
     t.mask, t.about, t.pinned = num(f[2]) or 0, f[3] or '', f[4] == '1';
 end
 H.alts = function(f)
