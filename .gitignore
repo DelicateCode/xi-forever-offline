@@ -63,6 +63,8 @@
 !/launcher_crystal_options.py
 !/launcher_crystal_squad.py
 !/launcher_crystal_system.py
+# (2026-12-16) SYSTEM > Logs > Troubleshooting: one zip of the logs for the devs
+!/launcher_logbundle.py
 !/launcher_hd.py
 !/launcher_hd_gui.py
 # Stinkshell, the online chat room (off by default; its relay is dev/stinkshell/stinkshell_relay.py)

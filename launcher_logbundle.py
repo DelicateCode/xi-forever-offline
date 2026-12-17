@@ -1,0 +1,181 @@
+r"""(2026-12-16, Sethy's R0 report: the failing runs' logs were already overwritten) SYSTEM > Logs > Troubleshooting.
+
+One button makes one zip a player can drop into Discord when a dev asks for their logs:
+  logs\...                       everything in the kit's logs folder (each run's own copy, the launcher's log, ...)
+  server-log\map-server.log      the last 10 MB of the map server's own log (it keeps earlier runs; logs\xi_map.log is
+                                 only the last one), topped up from map-server.old.log when the log is shorter than that
+  crash\tombstone_*.log / .dmp   the newest crash report of the servers and its dump, when there is one
+  about.txt                      when the bundle was made, the version, Windows, and what was cut short
+(2026-12-16, the user) no rates.json: the devs ask for it when they need it. Never config.json (the database password). The files go in as they are.
+The zip goes to <kit>\reports (the newest few are kept) and that folder opens with it selected.
+"""
+import os
+import platform
+import subprocess
+import sys
+import time
+import zipfile
+
+MAP_TAIL = 10 * 1024 * 1024        # the map server's own log: its last 10 MB
+FILE_TAIL = 5 * 1024 * 1024        # any one file of the logs folder: its last 5 MB
+KEEP = 10                          # bundles kept in the reports folder
+PREFIX = "XIFO-logs-"
+
+
+def reports_dir(kit):
+    return os.path.join(kit, "reports")
+
+
+def tail(path, limit):
+    """(bytes, cut): the file's last `limit` bytes, starting on a whole line when it was cut."""
+    size = os.path.getsize(path)
+    with open(path, "rb") as f:
+        if size <= limit:
+            return f.read(), False
+        f.seek(size - limit)
+        data = f.read()
+    newline = data.find(b"\n")
+    return (data[newline + 1:] if 0 <= newline < 4096 else data), True
+
+
+def newest_crash(server_dir):
+    """[paths] of the newest tombstone_*.log and its .dmp in server\\dmp, or []."""
+    folder = os.path.join(server_dir, "dmp")
+    try:
+        names = [n for n in os.listdir(folder) if n.startswith("tombstone_")]
+    except OSError:
+        return []
+    if not names:
+        return []
+    newest = max(names, key=lambda n: os.path.getmtime(os.path.join(folder, n)))
+    stem = os.path.splitext(newest)[0]
+    return [os.path.join(folder, n) for n in sorted(names) if os.path.splitext(n)[0] == stem]
+
+
+def version_of(kit):
+    try:
+        with open(os.path.join(kit, "VERSION.txt"), encoding="utf-8") as f:
+            return f.read().strip() or "unknown"
+    except OSError:
+        return "a self-built copy (no VERSION.txt)"
+
+
+def make_bundle(kit, server_dir, logs_dir=None, out_dir=None, now=None):
+    """Makes the zip. Returns (path of the zip, [lines for about.txt])."""
+    logs_dir = logs_dir or os.path.join(kit, "logs")
+    out_dir = out_dir or reports_dir(kit)
+    now = time.localtime() if now is None else now
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, PREFIX + time.strftime("%Y%m%d-%H%M%S", now) + ".zip")
+    notes = []
+
+    def add(archive, name, data):
+        archive.writestr(name, data)
+
+    partial = path + ".part"
+    with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as archive:
+        # the logs folder
+        count = 0
+        for root, _dirs, files in os.walk(logs_dir):
+            for n in sorted(files):
+                full = os.path.join(root, n)
+                rel = os.path.relpath(full, logs_dir).replace(os.sep, "/")
+                if n.lower().endswith(".zip"):
+                    continue
+                try:
+                    data, cut = tail(full, FILE_TAIL)
+                except OSError as e:
+                    notes.append(f"logs/{rel}: could not be read ({e.__class__.__name__})")
+                    continue
+                add(archive, "logs/" + rel, data)
+                count += 1
+                if cut:
+                    notes.append(f"logs/{rel}: only its last {FILE_TAIL // (1024 * 1024)} MB")
+        notes.insert(0, f"logs folder: {count} file(s)")
+
+        # the map server's own log, topped up from the one before it
+        log_dir = os.path.join(server_dir, "log")
+        room = MAP_TAIL
+        main = os.path.join(log_dir, "map-server.log")
+        if os.path.isfile(main):
+            try:
+                data, cut = tail(main, room)
+                add(archive, "server-log/map-server.log", data)
+                room -= len(data)
+                notes.append(f"server log: map-server.log, {'its last ' if cut else 'all '}{len(data) // 1024} KB")
+            except OSError as e:
+                notes.append(f"server log: map-server.log could not be read ({e.__class__.__name__})")
+        else:
+            notes.append("server log: no map-server.log")
+        old = os.path.join(log_dir, "map-server.old.log")
+        if room > 1024 * 1024 and os.path.isfile(old):
+            try:
+                data, _cut = tail(old, room)
+                add(archive, "server-log/map-server.old.log", data)
+                notes.append(f"server log: the end of map-server.old.log too, {len(data) // 1024} KB")
+            except OSError as e:
+                notes.append(f"server log: map-server.old.log could not be read ({e.__class__.__name__})")
+
+        # the newest crash report
+        crash = newest_crash(server_dir)
+        for full in crash:
+            with open(full, "rb") as f:
+                add(archive, "crash/" + os.path.basename(full), f.read())
+        if crash:
+            stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(crash[0])))
+            notes.append(f"crash: {os.path.splitext(os.path.basename(crash[0]))[0]} (from {stamp})")
+        else:
+            notes.append("crash: none in server\\dmp")
+
+        about = ["XI: Forever Offline log bundle",
+                 "Made: " + time.strftime("%Y-%m-%d %H:%M:%S", now),
+                 "Version: " + version_of(kit),
+                 "System: " + platform.platform(),
+                 ""] + notes
+        archive.writestr("about.txt", "\n".join(about) + "\n")
+
+    os.replace(partial, path)
+    prune(out_dir)
+    return path, notes
+
+
+def prune(out_dir, keep=KEEP):
+    """Keeps the newest `keep` bundles in the reports folder (only the ones this makes)."""
+    try:
+        mine = sorted(n for n in os.listdir(out_dir) if n.startswith(PREFIX) and n.endswith(".zip"))
+    except OSError:
+        return
+    for n in mine[:-keep] if len(mine) > keep else []:
+        try:
+            os.remove(os.path.join(out_dir, n))
+        except OSError:
+            pass
+
+
+def in_game_mode():
+    """True in Steam's Game Mode on a Deck: no file manager to show, and no Discord to drag into."""
+    if os.name == "nt" or sys.platform == "darwin":
+        return False
+    try:
+        import launcher_linux
+        return bool(launcher_linux.in_game_mode())
+    except Exception:
+        return False
+
+
+def show_in_folder(path):
+    """Opens the folder with the zip selected (Windows, Mac: Finder); Linux: the folder, in the desktop's own program.
+    Mac and Linux go through the launcher's own opener, which gives the started program the system's environment back
+    (launcher_linux.fix_frozen_environment)."""
+    folder = os.path.dirname(path)
+    if os.name == "nt":
+        subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+        return
+    import launcher_linux
+    if sys.platform == "darwin":
+        env = dict(os.environ)
+        launcher_linux.fix_frozen_environment(env)
+        subprocess.Popen(["/usr/bin/open", "-R", path], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    else:
+        launcher_linux.open_path(folder)
