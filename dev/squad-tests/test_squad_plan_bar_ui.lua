@@ -201,6 +201,19 @@ do
     W.click('##k2checkjump2', 1)
     check(plan.part() == 'Camp', 'the second line opens Camp')
     W.close()
+    -- (1.85a) a line the server cut into parts is one entry: one mark, one button, the count as the server says it
+    W, srv, plan = open('formed')
+    srv.handle('^!squad plan check ui$', function() return { 'squadpanel:alck|Tarn has Provoke but is not in the|members|Tarn', 'squadpanel:alck|... Tanks, and so has|members|Tarn',
+        'squadpanel:alck|... Paku|members|Tarn', 'squadpanel:alck|The camp has no puller|camp|-', 'squadpanel:alckend|2' } end)
+    W.command('/menu plan tactics'); srv.frames(6)
+    local function marks() local n = 0 for _, t in ipairs(W.texts or {}) do if (type(t) == 'table' and t.text or t) == '!' then n = n + 1 end end return n end
+    local before = marks()
+    W.click('##k2check', 1); srv.frames(2)
+    check(W.text('Tanks, and so has') and W.text('Paku') and not W.text('... Tanks'), 'the further parts are shown, without the dots')
+    check(W.button('Members##k2checkjump1') and not W.button('##k2checkjump2') and not W.button('##k2checkjump3') and W.button('Camp##k2checkjump4'), 'one button for the entry, one for the next')
+    check(marks() - before == 2, 'two marks for two entries: ' .. (marks() - before))
+    check(plan.data.check.count == 2, 'the count is the server\'s')
+    W.close()
 end
 
 section('the orders bar with one party: one row')

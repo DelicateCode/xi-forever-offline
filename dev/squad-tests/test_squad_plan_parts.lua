@@ -504,6 +504,25 @@ do
     check(plan.campRowShown() == true and said(W, '!squad plan camprow on') == 1, 'ticked again: !squad plan camprow on')
     check(W.button('##campset') == nil, 'no release camp bar on Camp')
     W.close()
+    -- (1.85a) the Puller list: campbots, then campbotsmore for the names that did not fit; an older server sends only campbots
+    local function panel(...)
+        local l = { 'squadpanel:1|Oriel|PLD|75|WAR|37|auto|balanced|1|15', 'squadpanel:camp|1|0|0|3' }
+        for _, x in ipairs({ ... }) do l[#l + 1] = 'squadpanel:' .. x end
+        for _, x in ipairs({ 'campst|1|0|idle|3|40|0', 'cap|reapply1,campmove', 'cap3|perjob,panelpage,presets1', 'cap4|' .. srv.caps, 'end' }) do l[#l + 1] = 'squadpanel:' .. x end
+        return l
+    end
+    W, srv, plan = open('formed')
+    local answer = panel('campbots|Hana,Quill|Vey', 'campbotsmore|Vey,Dorn', 'campbotsmore|Elke')
+    srv.handle('^!squad panel', function() return answer end)
+    W.command('/menu plan camp'); plan.K.ask(0); srv.frames(6)
+    local camp = plan.K.S.camp
+    check(table.concat(camp.bots, ',') == 'Hana,Quill,Vey,Dorn,Elke' and camp.botPuller == 'Vey', 'campbots and two campbotsmore lines make one list: ' .. table.concat(camp.bots or {}, ','))
+    check(W.combos['##k4camppuller'] == 'Vey', 'the puller of a later line shows as chosen: ' .. tostring(W.combos['##k4camppuller']))
+    plan.setBarOpen(true); srv.frames(3)
+    check(W.combos['##k2puller'] == 'Vey', 'on the orders bar too: ' .. tostring(W.combos['##k2puller']))
+    answer = panel('campbots|Hana|-'); plan.K.ask(0); srv.frames(6)
+    check(table.concat(plan.K.S.camp.bots, ',') == 'Hana' and plan.K.S.camp.botPuller == nil, 'the next campbots starts a new list')
+    W.close()
     W, srv, plan = open('formed')
     srv.handle('^!squad panel', function()
         local l = { 'squadpanel:1|Oriel|PLD|75|WAR|37|auto|balanced|1|15', 'squadpanel:2|Mira|WHM|75|BLM|37|auto|balanced|1|15',
