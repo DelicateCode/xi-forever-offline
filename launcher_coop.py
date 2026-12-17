@@ -264,7 +264,8 @@ def share_link_ok(url):
     url = str(url or "").strip()
     parts = urllib.parse.urlparse(url)
     return (len(url) <= 300 and _tailscale_site(url) and len(parts.path) > 1 and not parts.username
-            and not any(c in url for c in " \t\r\n\"'<>"))
+            and re.fullmatch(r"[a-z0-9.-]+", (parts.hostname or "")) is not None     # (no "evil.com\.tailscale.com")
+            and not any(c in url for c in " \t\r\n\"'<>\\%"))
 
 
 def share_days_left(settings, now=None):
@@ -1854,7 +1855,31 @@ def world_card(kit, world, post=None, timeout=6):
     guests, most = int(greeting.get("guests", 0)), int(greeting.get("max_guests", 0))
     state = f"{guests} of {most} here" if greeting.get("open") else "not taking visitors right now"
     return {"state": state, "up": bool(greeting.get("open")), "name": name, "about": about, "banner": banner,
-            "password": bool(greeting.get("password"))}
+            "password": bool(greeting.get("password")), "rules": short_rules(greeting.get("rules"))}
+
+
+def short_rules(rules):
+    """(2026-12-17, the user: show a world's rules before you visit) a card's one line: "Era characters only · exp 1x,
+    drops 1x" or "Your own rates". "" when the world sent none (an older launcher)."""
+    if not isinstance(rules, dict) or not rules:
+        return ""
+    def times(value):
+        try:
+            return ("%g" % float(value)) + "x"
+        except (TypeError, ValueError):
+            return "?"
+    parts = []
+    kinds = visitor_kinds(rules)
+    if kinds is not None:
+        import launcher_hardcore
+        who = launcher_hardcore.describe_visitors({mode: mode in kinds for mode in launcher_hardcore.VISITOR_KINDS})
+        parts.append(who[:1].upper() + who[1:] if who.endswith(" only") else "Takes " + who)
+    if rules.get("visitor_rates"):
+        parts.append("your own rates")
+    else:
+        parts.append(f"exp {times(rules.get('exp', 1))}, drops {times(rules.get('drops', 1))}")
+    text = " \u00b7 ".join(parts)
+    return text[:1].upper() + text[1:]
 
 
 FRIENDS_FILE = "friends.json"        # coop/: the friends' worlds this launcher went to with an invite code (newest first)
@@ -2332,13 +2357,61 @@ def set_zone_address(cfg, address, connect=None):
         conn.close()
 
 
+PUBLIC_SITES = ("https://api.ipify.org", "https://checkip.amazonaws.com", "https://ipv4.icanhazip.com")
+
+
+def public_address(opener=None):
+    """(2026-12-16) This PC's address as the internet sees it (its router's), or "" when it could not be found out."""
+    import ipaddress
+    opener = opener or (lambda url: urllib.request.urlopen(url, timeout=8).read())
+    for site in PUBLIC_SITES:
+        try:
+            text = opener(site).decode("ascii", "replace").strip()
+            if ipaddress.IPv4Address(text).is_global:
+                return text
+        except Exception:
+            continue
+    return ""
+
+
+def internet_address_ok(address):
+    """(2026-12-16) A whole address of the open internet (four numbers, not a home or Tailscale one): what Direct needs."""
+    import ipaddress
+    try:
+        return ipaddress.IPv4Address(str(address or "").strip()).is_global
+    except ValueError:
+        return False
+
+
+def same_world_code(one, other):
+    """(2026-12-16) Two invite codes for the same world that differ at most in the share link: the short code friends
+    already have can then stay the same (it is filled with the new long code)."""
+    try:
+        a, b = read_invite(one), read_invite(other)
+    except CoopError:
+        return False
+    a.pop("share", None)
+    b.pop("share", None)
+    return a == b
+
+
+def ports_to_forward(port):
+    """(2026-12-16) What a host opening ports on their router forwards to this PC: [(protocol, port, what)]. The order of
+    Hurami's list for headless worlds (TCP 54230, 54231, 54001, 54002, 51220, 54100 and UDP 54230), with 51240 too: the
+    game loader passes PlayOnline's chat on to it, and without it the game stops right after logging in."""
+    names = {p: what for what, p in GAME_PORTS}
+    tcp = [("TCP", p, names[p]) for p in (54230, 54231, 54001, 54002, 51220)]
+    return tcp + [("TCP", int(port), "the launcher's co-op door"), ("TCP", 51240, names[51240]), ("UDP", 54230, "the game world")]
+
+
 def prepare_world(cfg, kit, settings, log=print, connect=None, is_local=None):
     """Before the servers start: point the world at the hosting address, or back at this PC when hosting was switched
     off (only if this launcher was the one that changed it). Returns True when hosting is set up.
     The hosting address must still be this PC's: if the PC got another one on the same kind of network that one is used
     (friends then need the new invite code); if it is on no such network now, the world stays private this time,
     because the game cannot even be reached by its owner on an address the PC does not have."""
-    is_local = is_local or is_local_address
+    # (2026-12-16) a world opened with a port on the router is reached at the router's address, which this PC does not own
+    is_local = is_local or ((lambda _address: True) if settings.get("mode") == "direct" else is_local_address)
     hosting = bool(settings.get("enabled") and settings.get("hosting") and settings.get("address"))
     if hosting and not is_local(settings["address"]):
         other = suggest_address(settings.get("mode", "lan"))

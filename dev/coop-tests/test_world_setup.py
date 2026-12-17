@@ -514,11 +514,12 @@ class WholeSetup(unittest.TestCase):
         looks = [None]                                                          # not logged in yet, then it is
         here = lambda: looks.pop(0) if looks else "100.101.102.103"
         link = "https://login.tailscale.com/admin/invite/AbCd1234"
-        terminal = Asked(["Tailscale World", "tailscale", "", "", "not a link", link, "", "quiet", "era"])
+        terminal = Asked(["Tailscale World", "tailscale", "", "", "not a link", link, "", "quiet", "era", ""])
         self.assertEqual(self.command(terminal=terminal, tailscale=here), 0)
         asked = [q[0] for q in terminal.questions]
         self.assertEqual(asked, ["The world's name", "How visitors reach this world", "Press Enter to look again, or type q to stop",
-                                 "Who can come in", "The share link", "The share link", "Visitors at most", "The world", "The rates"])
+                                 "Who can come in", "The share link", "The share link", "Visitors at most", "The world", "The rates",
+                                 "Which characters may visit"])
         self.assertIn("Tailscale is not running on this server", terminal.handle.getvalue())
         self.assertEqual(terminal.questions[3][1], "2", "friends are the default over Tailscale")
         settings = co.load_settings(self.kit)

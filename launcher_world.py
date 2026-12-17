@@ -448,7 +448,7 @@ class World:
             days = co.share_days_left(self.settings)
             if days <= co.SHARE_WARN_DAYS:
                 self.say("The Tailscale share link in the invite code " + (f"runs out in {days} day(s)" if days else "has run out")
-                         + ": make a new one and run 'launcher_world.py setup --tailscale-share LINK'.")
+                         + ": make a new one, stop the world, and run 'launcher_world.py setup --tailscale-share LINK'.")
         self.database()
         self.keeper.at_start()                   # an update that is waiting goes in now (or one that failed comes out)
         self.chores()
@@ -624,7 +624,7 @@ def describe(status, now=None):
                          "again with --tailscale-share.")
         else:
             lines.append(("Share link: run out" if status.get("share") else "Share link: none") + ": friends who have not "
-                         "accepted this server yet can't get in. 'launcher_world.py setup --tailscale-share LINK' adds one.")
+                         "accepted this server yet can't get in. Stop the world and run 'launcher_world.py setup --tailscale-share LINK' to add one.")
     backup = status.get("backup") or {}
     if backup.get("last"):
         lines.append("Database last saved: " + time.strftime("%Y-%m-%d %H:%M", time.localtime(backup["last"])) + f" ({backup.get('file')})")
