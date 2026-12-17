@@ -229,10 +229,10 @@ local watchCode = SC.encode({ job = 'BLM', name = 'Stun', rules = { M.decode_rul
 check(watchCode ~= nil and watchCode:sub(1, 3) == 'GSC', 'so does a watchlist condition')
 local back = SC.decode(watchCode or '')
 check(back ~= nil and M.encode_rule(back.rules[1]) == '1,TARGET,ENEMY_WATCH,STUN,,,s,STUN,', 'and it comes back the same')
--- (0.4.50) format 13 (GSD) is read, as format 12 (only My hate below N% of the tank's writes it); GSE is the next
+-- (0.4.50) format 13 (GSD) is read, as format 12 (only My hate below N% of the tank's writes it), 14 (GSE) too; GSF is the next
 check(SC.decode((wideCode:gsub('^GSC', 'GSD'))) ~= nil, 'GSD (format 13) is read')
-check(tostring(select(2, SC.decode((wideCode:gsub('^GSC', 'GSE'))))):find('update Gambits', 1, true) ~= nil, 'a code of the format after this one (GSE) asks for an update')
-check(SC.VERSION == 13 and SC.wire(9) == '9' and SC.wire(10) == 'A' and SC.wire(11) == 'B' and SC.wire(12) == 'C' and SC.wire(13) == 'D', 'formats past 9 are one letter (upstream: 10 = A, 11 = B)')
+check(tostring(select(2, SC.decode((wideCode:gsub('^GSC', 'GSF'))))):find('update Gambits', 1, true) ~= nil, 'a code of the format after this one (GSF) asks for an update')
+check(SC.VERSION == 14 and SC.wire(14) == 'E' and SC.wire(9) == '9' and SC.wire(10) == 'A' and SC.wire(11) == 'B' and SC.wire(12) == 'C' and SC.wire(13) == 'D', 'formats past 9 are one letter (upstream: 10 = A, 11 = B)')
 check(tostring(select(2, SC.decode('GS01' .. wideCode:sub(4)))):find('before v0.4.27', 1, true) ~= nil, 'a GS01 code of the test build before v0.4.27 is named as such')
 -- (v0.4.27) a set with gear sets and the wide fields: format 12, both come back
 do
@@ -558,7 +558,7 @@ do
             for j = at, #ally do
                 local o = ally[j]
                 if found == nil and o.kind == r.kind and o.name == r.name and o.target == r.target and o.cond == r.cond and o.arg == r.arg
-                    and o.cond2 == r.cond2 and o.arg2 == r.arg2 and o.retry == r.retry and o.tacticsIn == nil then
+                    and (o.cond2 == r.cond2 or (r.cond2 == nil and o.cond2 == M.NOT_MAIN_TANKS)) and o.arg2 == r.arg2 and o.retry == r.retry and o.tacticsIn == nil then
                     found = j
                 end
             end

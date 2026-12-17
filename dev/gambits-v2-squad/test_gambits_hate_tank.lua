@@ -82,13 +82,23 @@ for place = 1, 8 do
 end
 local plainHate = SC.encode({ job = 'BLM', name = 'Mine', rules = { { on = true, target = 'TARGET', cond = 'HATE_LT', arg = '80', kind = 'nuke' } } })
 check(plainHate and plainHate:sub(1, 3) == 'GS8', 'a set with My hate below only keeps format 8')
-local older = SC.decode('GSE' .. string.rep('1', 10))
-check(older == nil, 'a format after 13 is refused')
+local older = SC.decode('GSF' .. string.rep('1', 10))
+check(older == nil, 'a format after 14 is refused')
 -- an editor of format 12 (0.4.49) reading a format 13 code: "update Gambits"
-local scText = readAll(ADDON_DIR .. '/share_code.lua'):gsub('C%.VERSION = 13', 'C.VERSION = 12', 1)
+local scText = readAll(ADDON_DIR .. '/share_code.lua'):gsub('C%.VERSION = 14', 'C.VERSION = 12', 1)
 local SC10 = assert((loadstring or load)(scText, '@share_code_v12'))()
 local _, why10 = SC10.decode(code)
 check(why10 ~= nil and tostring(why10):find('update Gambits', 1, true) ~= nil, 'Gambits 0.4.49 says update: ' .. tostring(why10))
+
+-- (0.4.61) format 14: The main tank is not on this monster
+do
+    local row = { on = true, target = 'TARGET', cond = 'MAIN_TANK_NOT_ON', kind = 'ja', name = 'PROVOKE' }
+    local made = SC.encode({ job = 'WAR', name = 'Mine', rules = { row } })
+    local again = made and SC.decode(made)
+    check(made and made:sub(1, 3) == 'GSE' and again and again.rules[1].cond == 'MAIN_TANK_NOT_ON', 'format 14 and back: ' .. tostring(made))
+    local both = SC.encode({ job = 'WAR', name = 'Mine', rules = { row, { on = true, target = 'TARGET', cond = 'HATE_LT_TANK', arg = '70', kind = 'nuke' } } })
+    check(both and both:sub(1, 3) == 'GSE', 'with a format 13 condition after it: still 14')
+end
 
 section('what it asks the server for')
 local function asked(caps)
@@ -107,6 +117,9 @@ local before = asked(all)
 check(before == 'jmfsohgwab', 'a server without allyhate1: "...wab" as before - ' .. tostring(before))
 all.allyhate1 = true
 check(asked(all) == 'jmfsohgwabt', 'a server with it: "...wabt"')
+all.maintank1 = true
+check(asked(all) == 'jmfsohgwabtk', 'a server with maintank1: "...wabtk"')
+all.maintank1 = nil
 
 print(string.format('\n%d checks passed, %d failed', passed, failed))
 os.exit(failed == 0 and 0 or 1)

@@ -47,23 +47,26 @@ TACTIC_CALL = 100
 TACTIC_ABOUT = 80
 # (2026-12-15) the plan's Defaults (alliance_plans.lua plans.DEFAULT_CALLS): how the alliance stands when no tactic is on, as
 # calls. The first three rows are always there, for everyone: where everyone stands, Auto-assist, sleep adds (a new plan's
-# below); a plan read without one gets the new plan's row put in. Then up to nine more rows
-DEFAULT_CALLS = 12
-# (2026-12-16, F17) "sleep adds" is no row any more: members sleep adds by their Gambits rules. The game's base rows are six:
-# follow (where they are) 1, join 2, defend 3, getup 4, rest 5, restfight 6 (alliance_plans.lua plans.BASE, plans.baseOf); base_kind
-# says them 0-based. This file's own fallback rows for a plan with none are the first two
+# below); a plan read without one gets the new plan's row put in. Then the player's own (2026-12-17: 18 rows in all, as the game)
+DEFAULT_CALLS = 18
+# (2026-12-16, F17) "sleep adds" is no row any more: members sleep adds by their Gambits rules. (2026-12-17) The game's base rows are
+# eight: follow (where they are) 1, join 2, engagedist 3, raisewait 4, getup 5, weakness 6, rest 7, restfight 8 (alliance_plans.lua
+# plans.BASE, plans.baseOf); base_kind says them 0-based. A plan from before has six, with a row "defend" in the third place: the
+# game joins it with the join row at its next read, so it is kept as it stands. This file's own fallback rows for a plan with none are the first two
 NEW_DEFAULTS = ["follow", "assist on"]
 # the words of every base row, as the game's plans.BASE_WORDS (1-based rows; base_kind says them 0-based), plus "to <mark>" and
-# "layout <name>" (row 1), "rest <10-100>" (row 5) and "restfight <10-100>" (row 6). (2026-12-17) "rest on" of a plan from before is
+# "layout <name>" (row 1), "engagedist <5-60>" (row 3), "raisewait <1-999>" (row 4), "rest <10-100>" (row 7) and "restfight <10-100>" (row 8). (2026-12-17) "rest on" of a plan from before is
 # "rest 100": the game writes it so at its next read, and it is read here as that row
 BASE_WORDS = {
     "follow": 1, "follow normal": 1, "follow close": 1, "follow far": 1, "stay": 1, "to marks": 1,
-    "join engage": 2, "join first": 2, "join order": 2, "assist on": 2, "assist off": 2,
-    "defend on": 3, "defend off": 3,
-    "getup safe": 4, "getup now": 4, "getup call": 4,
-    "rest on": 5, "rest off": 5,
-    "restfight off": 6,
+    "join defend": 2, "join me": 2, "join order": 2,
+    "getup safe": 5, "getup now": 5, "getup call": 5,
+    "weakness rest": 6, "weakness act": 6,
+    "rest off": 7,
+    "restfight off": 8,
 }
+# (2026-12-17) the words of a plan from before, which the game writes anew at its next read
+OLD_WORDS = {"join engage": 2, "join first": 2, "assist on": 2, "assist off": 2, "defend on": 3, "defend off": 3, "rest on": 7}
 # a row of a plan saved before F17: left where it is for the game, which drops it at its next read (and says so)
 GONE_ROW = r"^(\S+ )*sleep adds( off)?$"
 # (code review 2026-12-15) one row per who and kind in the Defaults (alliance_calls.lua C.rowKey, the same words): the kind
@@ -521,24 +524,27 @@ def tactic_text(tactic):
     return "; ".join(tactic.get("on") or [])
 
 
-# (2026-12-16, F5) Rest in fights is the seventh base row of the game's Defaults (alliance_plans.lua plans.BASE): restfight off,
+# (2026-12-16, F5) Rest in fights is a base row of the game's Defaults (alliance_plans.lua plans.BASE): restfight off,
 # or restfight 10 to 100 (below that MP %). (2026-12-17) Rest between fights reads alike: rest off, or rest 10 to 100 (HP or MP)
-RESTFIGHT_ROW = 5
-REST_ROW = 4
+RESTFIGHT_ROW = 7
+REST_ROW = 6
+# (2026-12-17) the base rows with a number: the row (0-based), the lowest and the highest number
+NUMBER_ROWS = {"rest": (REST_ROW, 10, 100), "restfight": (RESTFIGHT_ROW, 10, 100), "engagedist": (2, 5, 60), "raisewait": (3, 1, 999)}
 
 
 def base_kind(call):
-    """Which base row of the Defaults a call can be (0-based: 0 where everyone stands, 1 join fights / Auto-assist, 2 defend, 3 getup,
-    4 rest, RESTFIGHT_ROW Rest in fights), or None: a call with a who in front, or of another kind (alliance_plans.lua
+    """Which base row of the Defaults a call can be (0-based: 0 where everyone stands, 1 join fights / Auto-assist, 2 the
+    Engage distance (and defend of a plan from before), 3 Wait for Raise, 4 getup, 5 Weakness, 6 rest, 7 Rest in fights), or None: a call with a who in front, or of another kind (alliance_plans.lua
     plans.baseOf and plans.BASE_WORDS)."""
     if call in ("to off", "layout off"):
         return None
     if re.match(r"^(to|layout) [a-z0-9]+$", call or ""):
         return 0
-    m = re.match(r"^(rest|restfight) (\d+)$", call or "")
-    if m:
-        return (REST_ROW if m.group(1) == "rest" else RESTFIGHT_ROW) if 10 <= int(m.group(2)) <= 100 else None
-    row = BASE_WORDS.get(call or "")
+    m = re.match(r"^([a-z]+) (\d+)$", call or "")
+    if m and m.group(1) in NUMBER_ROWS:
+        row, low, high = NUMBER_ROWS[m.group(1)]
+        return row if low <= int(m.group(2)) <= high else None
+    row = BASE_WORDS.get(call or "", OLD_WORDS.get(call or ""))
     return row - 1 if row is not None else None
 
 
@@ -635,7 +641,8 @@ def clean_defaults(raw, legacy=None, left=None):
 
 # (2026-12-16) the game's base rows of a plan in the new read order lead its list (alliance_plans.lua plans.BASE): as many as
 # the game keeps (not a fixed number: the Sleep adds row is going, F17), each a call for everyone of a base kind
-GAME_BASE_WORDS = ("follow", "stay", "to", "layout", "join", "assist", "defend", "sleep", "getup", "rest", "restfight")
+GAME_BASE_WORDS = ("follow", "stay", "to", "layout", "join", "assist", "defend", "sleep", "getup", "rest", "restfight",
+                   "engagedist", "raisewait", "weakness")
 
 
 def game_base_rows(calls):

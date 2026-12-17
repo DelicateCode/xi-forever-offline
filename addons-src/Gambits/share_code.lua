@@ -24,7 +24,7 @@ VOCABULARY (format 1) must never be reordered or shortened: new words go to a ne
 
 local C = {}
 C.PREFIX = 'GS'
-C.VERSION = 13      -- the newest format this file writes and reads (it reads 1-12 too); the format is ONE character after GS: 1-9 a digit, 10 "A", 11 "B", 12 "C", 13 "D" (C.wire); 13 (2026-12-14, alliances, Gambits 0.4.50): as 12, written only for a set with My hate below N% of the tank's, so an older Gambits says "update"; 12 (2026-12-14, alliances): the wide fields, after the start set (upstream's v0.4.29 took 11 for the start set: the alliance branch's 11 and 12 before it are 12 and 13 now; 10 and 11 of the alliance branch before v0.4.27, then written GS01 / GS02, became 11 and 12 there, as upstream's gear sets took 10); 11 (2026-12-15, written "B": a rule's gear set for the start of a cast, r.gss; only a set that has one is written so); 10 (2026-12-14, written "A" in the code: the format is one character): gear sets by name, on rules and for Fighting / Idle / Resting, never their pieces; 9 (2026-12-14): conditions about Its pet, the role Healer as a filter; 8 (2026-12-13): the conditions My hate, Enemy name and Enemy move; 7 (2026-12-12): Sneak + Trick Attack with a weapon skill; 6 (2026-12-12): the newer action kinds; 4 (2026-12-05): Also out of combat; 5 (2026-12-08): Refresh early
+C.VERSION = 14      -- the newest format this file writes and reads (it reads 1-13 too); the format is ONE character after GS: 1-9 a digit, 10 "A", 11 "B", 12 "C", 13 "D", 14 "E" (C.wire); 14 (2026-12-17, Gambits 0.4.61): as 12, written only for a set with The main tank is not on this monster; 13 (2026-12-14, alliances, Gambits 0.4.50): as 12, written only for a set with My hate below N% of the tank's, so an older Gambits says "update"; 12 (2026-12-14, alliances): the wide fields, after the start set (upstream's v0.4.29 took 11 for the start set: the alliance branch's 11 and 12 before it are 12 and 13 now; 10 and 11 of the alliance branch before v0.4.27, then written GS01 / GS02, became 11 and 12 there, as upstream's gear sets took 10); 11 (2026-12-15, written "B": a rule's gear set for the start of a cast, r.gss; only a set that has one is written so); 10 (2026-12-14, written "A" in the code: the format is one character): gear sets by name, on rules and for Fighting / Idle / Resting, never their pieces; 9 (2026-12-14): conditions about Its pet, the role Healer as a filter; 8 (2026-12-13): the conditions My hate, Enemy name and Enemy move; 7 (2026-12-12): Sneak + Trick Attack with a weapon skill; 6 (2026-12-12): the newer action kinds; 4 (2026-12-05): Also out of combat; 5 (2026-12-08): Refresh early
 C.MAX_CODE = 6000   -- characters of one code (32 of the longest rules are far below this)
 C.MAX_RULES = 32
 
@@ -55,6 +55,8 @@ C.KINDS[#C.KINDS + 1] = 'sata'
 C.CONDITIONS_8 = { HATE_LT = true, HATE_GTE = true, ENEMY_NAMED = true, NOT_ENEMY_NAMED = true, ENEMY_MOVE = true }
 -- (format 13, 2026-12-14, alliances) the conditions an editor of format 12 does not know
 C.CONDITIONS_13 = { HATE_LT_TANK = true }
+-- (format 14, 2026-12-17) and one that an editor of format 13 does not know
+C.CONDITIONS_14 = { MAIN_TANK_NOT_ON = true }
 C.ROLES = { 'TANK', 'MELEE', 'CASTER', 'RANGED', 'HEALER' }
 -- (format 9, 2026-12-14) a condition's subject takes 3 bits instead of 2 and each role list 5 bits instead of 4; only a set with a
 -- condition about Its pet or the role Healer as a filter is written so. The format is ONE digit: the next one can be called GS0,
@@ -457,7 +459,9 @@ function C.encode(d)
         -- (format 13) the same layout as 12, for a set with My hate below N% of the tank's
         for _, key in ipairs({ 'cond', 'cond2', 'cond3', 'cond4', 'cond5', 'cond6', 'cond7', 'cond8' }) do
             if C.CONDITIONS_13[r[key] or ''] then
-                version = 13
+                version = math.max(version, 13)
+            elseif C.CONDITIONS_14[r[key] or ''] then
+                version = 14
             end
         end
     end

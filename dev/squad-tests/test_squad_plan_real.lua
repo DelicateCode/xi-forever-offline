@@ -65,6 +65,14 @@ local function lastLines(srv, name)
     return out
 end
 
+-- (1.84) the place of a kind among the base rows as the server sent them last (the id of its number box), its call and its number
+local function baseAt(srv, kind)
+    local last, top, n = {}, 0, 0
+    for _, f in ipairs(lastLines(srv, 'aldf')) do local at = tonumber(f[1]); if at == 1 then last, top = {}, 0 end last[at] = f; top = math.max(top, at) end
+    for i = 1, top do local f = last[i]; if f and f[2] == '1' then n = n + 1; if f[5] == kind then return n, f[3], i end end end
+    return 0
+end
+
 -- the almb rows the server sent last, by name
 local function rowsOf(srv)
     local by, order = {}, {}
@@ -167,14 +175,15 @@ for _, sc in ipairs(RS.SCENARIOS) do
             if not seenBase[f[3]] then seenBase[f[3]] = true; bases = bases + 1 end
             local val = W.combos['##k4def' .. f[1] .. 'val']
             -- (1.83q) the two rest rows: a number box
-            if f[5] == 'rest' or f[5] == 'restfight' then val = W.ints['##k4defrestb' .. (f[5] == 'rest' and 5 or 6) .. 'v'] end
+            -- (1.84) and the Engage distance and Wait for Raise
+            if ({ rest = 1, restfight = 1, engagedist = 1, raisewait = 1 })[f[5]] then val = W.ints['##k4defrestb' .. baseAt(srv, f[5]) .. 'v'] end
             if W.combos['##k4def' .. f[1] .. 'what'] ~= nil or val == nil or val == '?' then unknown[#unknown + 1] = 'base ' .. f[1] .. ' ' .. f[3] .. ' -> ' .. tostring(val) end
         else
             local what = W.combos['##k4def' .. f[1] .. 'what']
             if what == nil or what == f[3] or what == '?' then unknown[#unknown + 1] = f[1] .. ' ' .. f[3] .. ' -> ' .. tostring(what) end
         end
     end
-    check(count >= 6 and bases >= 6 and #unknown == 0, sc .. ': every Defaults row drawn with its order from the catalogue, six base rows (F17): ' .. table.concat(unknown, '; '))
+    check(count >= 6 and bases >= 6 and #unknown == 0, sc .. ': every Defaults row drawn with its order from the catalogue, its base rows (round 3: eight, before: six): ' .. table.concat(unknown, '; '))
     check(W.text('Read from the top: for each member the first row that fits it decides.') ~= nil, sc .. ': the rule line')
     check(#plan.data.orders.list == #lastLines(srv, 'aldw'), sc .. ': the whole catalogue read (' .. #plan.data.orders.list .. ')')
     -- Tactics: each alt as a button; a happens-once two-hour row known as Two-hour now
@@ -316,7 +325,7 @@ do
     local about = nil
     for _, f in ipairs(lastLines(srv, 'alt')) do if f[1] == 'fallback' then about = f[3] end end
     check(about == 'Back off now', 'the about text typed and left is stored: ' .. tostring(about))
-    -- Marks: a named mark (1.83b: Hold here is on the orders bar only)
+    -- Marks: a named mark (1.83b: Position here is on the orders bar only)
     W.inputs['##k4markname'] = 'gate'; W.frame(); W.inputs['##k4markname'] = nil
     click(W, srv, '##k4markhere')
     local marks = lastLines(srv, 'alk')
@@ -418,9 +427,9 @@ do
     end
     local function nOf(kind) local _, base = rows() for _, f in ipairs(base) do if f[5] == kind then return f[1] end end end
     -- everyone rest between fights off: the base row
-    -- (1.83q) the rest rows are number boxes: the base row 5, the own rows by their place in the list
+    -- (1.83q) the rest rows are number boxes: the base row, the own rows by their place in the list
     local function rest(n, v)
-        local id = n == 'base' and 'b5' or tostring(plan.rows.R.cidAt and plan.rows.R.cidAt('default', n))
+        local id = n == 'base' and ('b' .. baseAt(srv, 'rest')) or tostring(plan.rows.R.cidAt and plan.rows.R.cidAt('default', n))
         W.typeInt['##k4defrest' .. id .. 'v'], W.enterOn = v, '##k4defrest' .. id .. 'v'; W.frame(); frames(W, srv, 3)
     end
     rest('base', 0)
@@ -437,7 +446,7 @@ do
     local own, base = rows()
     check(#own == 3 and own[1][3] == 'sleepers rest off' and own[2][3] == 'mages rest 80' and own[3][3] == 'pt1 hold 2hr', 'the list: sleepers as row 1, mages as row 2 (the scenario\'s own row after them): '
           .. tostring(own[1] and own[1][3]) .. ' / ' .. tostring(own[2] and own[2][3]))
-    check(#base == 6 and tonumber(base[1][1]) == 4, 'the six base rows below, from row 4 (F17)')
+    check((#base == 8 or (#base == 6 and not plan.rows.R.round3())) and tonumber(base[1][1]) == 4, 'the base rows below, from row 4: ' .. #base)
     local restRow = nil
     for _, f in ipairs(base) do if f[5] == 'rest' then restRow = f[3] end end
     check(restRow == 'rest off', 'everyone: rest off (base row): ' .. tostring(restRow))
@@ -454,6 +463,59 @@ do
     for _, x in ipairs(srv.said) do if x.cmd:find('^!squad plan default ') then sent[#sent + 1] = x.cmd:sub(#'!squad plan default ' + 1) end end
     io.write('  sent: ', table.concat(sent, ' ; '), '\n')
     check(sent[#sent] == 'up 2', 'what is sent: up 2')
+    local bad = judge(srv)
+    check(#bad == 0, 'every command was taken: ' .. table.concat(bad, ' | '))
+    W.close()
+end
+
+section('round 3: Join fights, Engage distance, Weakness and Wait for Raise against the real server')
+do
+    local W, srv, plan = open('party')
+    local R = plan.rows.R
+    W.command('/menu plan defaults'); frames(W, srv, 6)
+    if not R.round3() then
+        io.write('  (this server is from before round 3: skipped)\n')
+    else
+        local function value(kind) local _, call, at = baseAt(srv, kind) return call, at end
+        local _, joinN = value('join')
+        local _, weakN = value('weakness')
+        check(W.combos['##k4def' .. joinN .. 'val'] == 'With me, or if attacked' and (W.combos['##k4def' .. weakN .. 'val'] == 'Rest' or W.combos['##k4def' .. weakN .. 'val'] == 'Act normally') and W.text('yalms') and W.text('min.'),
+              'With me, or if attacked; a Weakness; 20 yalms; 3 min.: ' .. tostring(W.combos['##k4def' .. joinN .. 'val']) .. ' ' .. tostring(W.combos['##k4def' .. weakN .. 'val']) .. ' ' .. tostring(W.text('yalms') ~= nil) .. tostring(W.text('min.') ~= nil))
+        for _, f in ipairs(lastLines(srv, 'aldw')) do check(f[1] ~= 'defend', 'no order Defend the party') end
+        pick(W, srv, '##k4def' .. joinN .. 'val', 'With me only')
+        check(value('join') == 'join me', 'With me only: join me')
+        pick(W, srv, '##k4def' .. joinN .. 'val', 'On my order')
+        check(value('join') == 'join order', 'On my order: join order')
+        pick(W, srv, '##k4def' .. weakN .. 'val', 'Act normally')
+        check(value('weakness') == 'weakness act', 'Act normally: weakness act')
+        local function box(kind, v) local id = '##k4defrestb' .. baseAt(srv, kind) .. 'v'; W.typeInt[id], W.enterOn = v, id; W.frame(); frames(W, srv, 3) end
+        box('engagedist', 33); check(value('engagedist') == 'engagedist 33', 'typed 33 yalms: ' .. tostring(value('engagedist')))
+        box('engagedist', 90); check(value('engagedist') == 'engagedist 60', 'typed 90: 60, the furthest')
+        box('raisewait', 7); check(value('raisewait') == 'raisewait 7', 'typed 7 minutes')
+        W.clicks['##k4defrestb' .. baseAt(srv, 'raisewait') .. 'up'] = true; W.frame(); frames(W, srv, 4)
+        check(value('raisewait') == 'raisewait 10', '+ from 7: 10, the next of the list: ' .. tostring(value('raisewait')))
+        -- an own row: the Engage distance of a party starts at the usual 20
+        click(W, srv, '##k4defadd'); frames(W, srv, 2)
+        pick(W, srv, '##k4def1who', 'PT1'); pick(W, srv, '##k4def1what', 'Engage distance'); frames(W, srv, 3)
+        local own = lastLines(srv, 'aldf')
+        local found = false; for _, f in ipairs(own) do found = found or f[3] == 'pt1 engagedist 20' end
+        check(found, 'a row for PT1: 20 yalms')
+        -- the Camp part points to the row
+        W.command('/menu plan camp'); frames(W, srv, 3); plan.K.X.campFight = 20; plan.K.S.camp = { on = true, puller = 1, pulls = 0, pullAt = 0 }; W.frame()
+        check(W.combos['##campfight'] == nil and W.button('##k4campengage') ~= nil, 'Plan > Camp shows the Engage distance, and no second number: ' .. tostring(W.combos['##campfight']) .. ' ' .. tostring(plan.K.X.campFight) .. ' ' .. tostring(plan.K.S.camp and plan.K.S.camp.on) .. ' ' .. tostring(W.text('problem') or W.text('went wrong')))
+        W.clicks['##k4campengage'] = true; W.frame(); W.frame()
+        check(W.button('##k4defadd') ~= nil, 'its button opens Plan > Defaults')
+        -- buttons of the bar saved before: the same order in the words of now
+        local O = plan.orders
+        O.store().custom = { { id = 90, who = 'pt1', order = 'defend', value = 'off', standing = true, kind = 'defend' }, { id = 91, who = 'all', order = 'join', value = 'first', standing = true, kind = 'join' } }
+        O.store().row = { 'attack', 'here', 'c:defend:on', 'c:join:engage', 'u:90', 'u:91' }
+        check(table.concat(O.rowKeys(), ',') == 'attack,here,c:join:defend,u:90,u:91', 'the saved row: ' .. table.concat(O.rowKeys(), ','))
+        local o1, o2 = O.customOrder(O.store().custom[1]), O.customOrder(O.store().custom[2])
+        check(o1 and o1.call == 'join me' and o1.kind == 'join' and o2 and o2.call == 'join defend' and O.customWhy(O.store().custom[1]) == nil, 'own buttons: join me, join defend')
+        check(O.chipSays({ who = 'pt1', text = 'pt1 join me' }, o1.call) and O.chipSays({ who = 'all', text = 'join me' }, 'defend off'), 'and they light while that order stands')
+        check(O.chipText('pt2 join order') == 'pt2 join on my order' and O.chipText('pt2 stay') == 'pt2 position here' and O.chipText('raisewait 10') == 'wait for Raise 10 min.', 'In force says them in words')
+        check(R.kindText('attack'):find('beyond the Engage distance', 1, true) and R.kindTip(R.entry('here')) == 'Position here: Puts a mark where you stand and sends them there.', 'the tooltips of round 3')
+    end
     local bad = judge(srv)
     check(#bad == 0, 'every command was taken: ' .. table.concat(bad, ' | '))
     W.close()

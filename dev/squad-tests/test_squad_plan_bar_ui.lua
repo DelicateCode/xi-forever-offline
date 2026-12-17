@@ -215,7 +215,7 @@ do
     check(W.button('##k2camphere') ~= nil, '(1.83h) a plan that never chose: the Camp row is on')
     local order = {}
     for _, b in ipairs(W.buttons) do local l = b:match('^(.-)##k2row%d+$'); if l then order[#order + 1] = l end end
-    check(table.concat(order, ',') == 'Attack my target,Stop,Hold here,Follow', '(1.83h) the start row of a new character: ' .. table.concat(order, ','))
+    check(table.concat(order, ',') == 'Attack my target,Stop,Position here,Follow', '(1.83h) the start row of a new character: ' .. table.concat(order, ','))
     -- the rest of this section with the longer row a player made
     plan.orders.setRow({ 'attack', 'stop', 'here', 'follow', 'tomarks', 'holdmelee', 'holdmagic', 'swap' }); W.frame()
     local n = #W.sent
@@ -519,7 +519,7 @@ do
     check(n > 20 and #bad == 0, 'each of ' .. n .. ' orders pins and unpins, and the bar follows: ' .. table.concat(bad, ', '))
     W.click('##k6oattackpin', 0); W.frame()
     check(not onBar(W, 'Attack my target'), 'a default (Attack my target) unpinned: off the bar')
-    -- moving: Stop before Hold here's place ... and after a reload of the settings
+    -- moving: Stop before Position here's place ... and after a reload of the settings
     local row = O.rowKeys()
     check(row[1] == 'stop', 'Stop is first now: ' .. tostring(row[1]))
     W.click('##k6ostopdn', 0); W.frame()
@@ -827,11 +827,11 @@ do
     check(table.concat(O.rowKeys(), ',') == 'attack,holdmagic,swap', 'no file, a shared row the player made: taken as it is')
     plan.K.setCfg('orders_row', '')
     as('Charh', 8)
-    check(table.concat(O.rowKeys(), ',') == 'attack,stop,here,follow', 'a brand-new character: Attack my target, Stop, Hold here, Follow')
+    check(table.concat(O.rowKeys(), ',') == 'attack,stop,here,follow', 'a brand-new character: Attack my target, Stop, Position here, Follow')
     W.frame()
     if plan.data.plan == nil then plan.ask('/say !squad plan ui'); srv.frames(4) end   -- (1.83j: no Camp row before the plan is known)
     local order = barRow(W)
-    check(table.concat(order, ',') == 'Attack my target,Stop,Hold here,Follow' and W.button('##k2camphere') ~= nil,
+    check(table.concat(order, ',') == 'Attack my target,Stop,Position here,Follow' and W.button('##k2camphere') ~= nil,
           'the bar of a brand-new character: the four buttons and the Camp row: ' .. table.concat(order, ','))
     -- Restore gives the four
     as('Chard', 4)

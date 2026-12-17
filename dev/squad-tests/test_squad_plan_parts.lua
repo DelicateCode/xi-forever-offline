@@ -152,11 +152,11 @@ check(R.kindText('stop') == 'They stop and take no monster by themselves, until 
     check(W.button('Back to a new plan\'s defaults##k4defreset') ~= nil, 'Back to a new plan\'s defaults')
     -- the place row offers every value of its kind
     W.openCombo = '##k4def3val'; W.frame()
-    check(offered(W, 'Follow me: far') and offered(W, 'Hold here') and offered(W, 'Back to marks') and offered(W, 'Go to mark: ledge')
-          and not offered(W, 'Join fights'), 'the place row offers Follow me, Hold here, Back to marks, Go to mark')
+    check(offered(W, 'Follow me: far') and offered(W, 'Position here') and offered(W, 'Back to marks') and offered(W, 'Go to mark: ledge')
+          and not offered(W, 'Join fights'), 'the place row offers Follow me, Position here, Back to marks, Go to mark')
     W.openCombo = '##k4def2what'; W.frame()
     check(offered(W, 'Hold##') and offered(W, 'Stand back') and not offered(W, 'Two-hour now') and not offered(W, 'Attack my target')
-          and not offered(W, 'Position') and not offered(W, 'Range') and offered(W, 'Rest in fights'),
+          and not offered(W, 'Position##') and not offered(W, 'Range') and offered(W, 'Rest in fights'),
           'an own row offers the catalogue without happens-once orders and without Position, Range, Attack (not Defaults rows)')
     W.openCombo = nil
     -- every kind and every value has a tooltip, on the selected value and on each choice of the open list
@@ -272,8 +272,8 @@ do
     plan.rows.after(nil, function() for _, q in ipairs(plan.K.S.queue) do if q.command:find('restfight_10', 1, true) then queued = true end end queued = queued or said(W, 'restfight_10') > 0 end)
     srv.frames(4)
     check(queued and said(W, 'default set 8 restfight_10') == 1, 'a step just made is sent before the next thing')
-    pick(W, srv, '##k4def3val', 'Hold here')
-    check(said(W, 'default set 3 stay') == 1, 'the place row: Hold here: set 3 stay')
+    pick(W, srv, '##k4def3val', 'Position here')
+    check(said(W, 'default set 3 stay') == 1, 'the place row: Position here: set 3 stay')
     pick(W, srv, '##k4def1what', 'Stand back')
     check(said(W, 'default set 1 pt2 stand_back_10') == 1, 'a new order takes its first value: set 1 pt2 stand_back_10')
     pick(W, srv, '##k4def1val', 'wall')
@@ -427,7 +427,7 @@ do
     W.close()
 end
 
-section('Marks: the marks of the area, who holds them, rename, delete, Hold here, the camp')
+section('Marks: the marks of the area, who holds them, rename, delete, Position here, the camp')
 do
     local W, srv, plan = open('formed')
     W.command('/menu plan marks'); srv.frames(6)
@@ -435,7 +435,7 @@ do
     check(W.text('wall') and W.text('nobody'), 'wall: nobody holds it')
     check(W.text('the camp spot (pulling is set in Camp)') and W.button('##k4markcamp') and not W.button('##k4markrencamp'),
           'the camp as the mark camp, no rename or delete')
-    check(not W.button('##k4markhold') and not W.button('Hold here'), '(F7) no Hold here on Marks (it is on the orders bar)')
+    check(not W.button('##k4markhold') and not W.button('Position here'), '(F7) no Position here on Marks (it is on the orders bar)')
     W.click('##k4markrenwall', 1)
     W.inputs['##k4markrename'] = 'pillar'; W.frame()
     W.click('##k4markrenokwall', 1)

@@ -154,6 +154,16 @@ do
     end
 end
 
+section('the value column of the Defaults holds the new values in his font (round 3)')
+do
+    local W, srv, plan = open('party', { font = { size = 18.6, char = 9 }, screen = { 1918, 1075 } })
+    for _, l in ipairs({ 'With me, or if attacked', 'On my order', 'Act normally' }) do
+        local need = plan.style.comboNeed({ l })
+        check(need <= plan.rows.R.ROW_W.value, l .. ': ' .. math.ceil(need) .. ' of ' .. plan.rows.R.ROW_W.value)
+    end
+    W.close()
+end
+
 section('a tab change never changes the window, and its limits are never the wrong way round')
 for _, us in ipairs({ 0.8, 0.9, 1, 1.1, 1.25, 1.5 }) do
     for _, screen in ipairs({ { 1280, 720 }, { 1920, 1080 } }) do

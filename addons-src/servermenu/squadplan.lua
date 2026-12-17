@@ -529,6 +529,7 @@ H.aldw = function(f)
     -- (feedback round 1, F12) |<who>: the who the order takes: all (everyone, a party, a role, a job, a member), member (a
     -- member's name, or none), none (no who). An older server: all
     o.who = (f[10] == 'member' or f[10] == 'none') and f[10] or 'all';
+    if o.id == 'here' then o.label = 'Position here'; end   -- (1.84: one name, also where an older server says Hold here)
     incoming.orders.list[#incoming.orders.list + 1] = o;
     incoming.orders.byId[o.id] = o;
 end

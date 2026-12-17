@@ -268,7 +268,7 @@ M.SUBJECTLESS = { ALWAYS = true, RANDOM = true, TIMER = true, PARTY_COUNT = true
                   NOT_ENEMY_ECOSYSTEM = true, SC_PARTNER_READY = true, NOT_IN_MELEE_REACH = true, IN_MELEE_REACH = true,
                   HATE_LT = true, HATE_GTE = true, ENEMY_NAMED = true, NOT_ENEMY_NAMED = true, ENEMY_MOVE = true,
                   ENEMY_WATCH = true, ENEMY_EFFECTS = true, ENEMY_KILL_NEXT = true, -- (0.4.41, alliances)
-                  HATE_LT_TANK = true } -- (0.4.45)
+                  HATE_LT_TANK = true, MAIN_TANK_NOT_ON = true } -- (0.4.45; 0.4.61)
 
 -- the conditions of a row in order: { { cond, arg, of }, ... } (slots after an empty one are not read)
 function M.cond_pairs(r)
@@ -2678,6 +2678,10 @@ function M.load_catalog_for(m)
             -- (0.4.45) "...abt": and "My hate below N% of the tank's" (server cap allyhate1)
             if M.cap('allyhate1') then
                 words[3] = words[3] .. 't'
+                -- (0.4.61) "...abtk": and "The main tank is not on this monster" (server cap maintank1)
+                if M.cap('maintank1') then
+                    words[3] = words[3] .. 'k'
+                end
             end
         end
     end
@@ -4020,8 +4024,11 @@ end
 --   left the tank no lead to build. Only a member in the party role Tank (a Paladin or a Ninja by its job, or one the player
 --   made a tank): a Warrior with /NIN beside a Paladin provoked on every recast before the tank had engaged (soak S); and the
 --   engine holds an off tank's hate rows while the main tank fights the same monster (HateLeftToTank).
+-- (0.4.61, the owner: no hidden block) the main tank's monster is left to it by this condition, on every hate row of the Stock
+-- Alliance sets, where the player sees it and can take it out
+M.NOT_MAIN_TANKS = 'MAIN_TANK_NOT_ON'
 local function hateOnRecast(name)
-    return { on = true, target = 'TARGET', tacticsIn = 'alliance', cond = 'IN_ROLE_TANK', of1 = 'SELF', kind = 'ja', name = name }
+    return { on = true, target = 'TARGET', tacticsIn = 'alliance', cond = 'IN_ROLE_TANK', of1 = 'SELF', cond2 = M.NOT_MAIN_TANKS, kind = 'ja', name = name }
 end
 local ALLY_NOTE = ' In an alliance (each such row has the Game state condition "In an alliance", so in one party it is not used; the sleep rows on adds are used in a party too): '
 -- (2026-12-14, alliances fix 5) a party buff out of combat: in an alliance not while the healer itself is weakened (raised after
@@ -4046,13 +4053,15 @@ local RERAISE_NOTE = ' Reraise on itself when it has none, also out of combat, n
 --   { after = key, add = { rows } }    the rows right below the last Stock row with that key
 --   { change = key, set = { fields }, twin = { fields } }   the one Stock row with that key gets the fields of set; twin
 --                                      (optional): a copy of that Stock row as shipped, with the fields of twin, right below it
+--   { also = key, cond = name }        every Stock row with that key gets one more condition, in its first free place
 -- set and twin may only add fields the Stock row does not have. A step whose Stock row is gone (upstream removed it, or
 -- changed its target or action), a change whose key names two Stock rows, or a field the Stock row has now, stops
 -- make_squad_default_sets.lua and fails test_gambits_alliance.lua with the job, the step and the row named. about: the
 -- text for the set's description (after ALLY_NOTE). A job not listed runs its Stock rows in an alliance too.
 M.ALLIANCE_DELTA = {
-    WAR = { about = 'Provoke on every recast when it is in the party role Tank.',
+    WAR = { about = 'Provoke on every recast when it is in the party role Tank, and no Provoke on the main tank\'s monster.',
         { before = 'TARGET ja:PROVOKE', add = { hateOnRecast('PROVOKE') } },
+        { also = 'TARGET ja:PROVOKE', cond = M.NOT_MAIN_TANKS },
     },
     MNK = { about = 'no Counterstance (the tank is to have the enemy).',
         -- (2026-12-14, hate round) not in an alliance: there the tank is to have the monster, and a Monk that stanced up
@@ -4061,7 +4070,7 @@ M.ALLIANCE_DELTA = {
     },
     WHM = { about = 'best Cure on the main tank below 50 % in any party (after its own party); Raise in turn, healers '
             .. 'first, in a fight too, for anyone of the alliance, a fallen healer before the others, after the fight whenever it '
-            .. 'has the MP; Protectra and Shellra not while the WHM is weakened; Repose on an add nobody fights (48) while the adds are kept asleep; '
+            .. 'has the MP; Protectra and Shellra not while the WHM is weakened; Repose on an add nobody fights (48), also when the member stands back from the fight; '
             .. 'the -na spells and Erase also for the other parties;' .. RERAISE_NOTE .. ' (25).',
         { after = 'PARTY family:CURE', add = { cureMainTank('50') } },
         -- (0.4.38, the owner; 0.4.42 the alliance row; fix 5 a healer first, after the fight)
@@ -4080,12 +4089,12 @@ M.ALLIANCE_DELTA = {
         { change = 'PARTY spell:ERASE', set = { scope = 'A' } },
     },
     BLM = { about = 'Stun (45) in turn when the enemy readies an area move or casts an area spell; Sleepga (31) on an add nobody '
-            .. 'fights with another add near it, else Sleep (20), while the adds are kept asleep; /WHM:' .. RERAISE_NOTE .. ' (from level 50).',
+            .. 'fights with another add near it, else Sleep (20), also when the member stands back from the fight; /WHM:' .. RERAISE_NOTE .. ' (from level 50).',
         { before = 'SELF ja:ELEMENTAL_SEAL', add = { stunArea('spell', 'STUN'), sleepAdds('SLEEPGA', 'DARK_SLEEP'), sleepAdd('SLEEP', 'DARK_SLEEP') } },
         { before = 'SELF ja:ELEMENTAL_SEAL', add = { reraiseSelf() } },
     },
     RDM = { about = 'Cure on the main tank below 40 % in any party (after its own party); Raise in turn, healers first, in a fight too, for anyone of the '
-            .. 'alliance, a fallen healer before the others, after the fight whenever it has the MP; Sleep (25) on an add nobody fights while the adds are kept asleep; '
+            .. 'alliance, a fallen healer before the others, after the fight whenever it has the MP; Sleep (25) on an add nobody fights, also when the member stands back from the fight; '
             .. '/WHM:' .. RERAISE_NOTE .. ' (from level 50).',
         { after = 'PARTY family:CURE', add = { cureMainTank('40') } },
         { before = 'PARTY_FALLEN family:RAISE', add = { raiseRows() } },
@@ -4094,17 +4103,19 @@ M.ALLIANCE_DELTA = {
         { before = 'TARGET burst', add = { reraiseSelf() } },
     },
     PLD = { about = 'Shield Bash on every recast (its own hate tool without a /WAR Provoke); /WAR: Provoke on every recast; Cure on the '
-            .. 'main tank below 40 % in any party (after its own party).',
+            .. 'main tank below 40 % in any party (after its own party); none of its hate tools on the main tank\'s monster.',
         { before = 'TARGET ja:PROVOKE', add = { hateOnRecast('PROVOKE') } },
         { after = 'TARGET spell:FLASH', add = { hateOnRecast('SHIELD_BASH') } },
+        { also = 'TARGET ja:PROVOKE', cond = M.NOT_MAIN_TANKS },
+        { also = 'TARGET spell:FLASH', cond = M.NOT_MAIN_TANKS },
         { after = 'PARTY family:CURE', add = { cureMainTank('40') } },
     },
     DRK = { about = 'Stun (37), else Weapon Bash (20), in turn when the enemy readies an area move or casts an area spell; Sleep (30) '
-            .. 'on an add nobody fights while the adds are kept asleep (the mages sleep first).',
+            .. 'on an add nobody fights (the mages sleep first), also when the member stands back from the fight.',
         { after = 'SELF ja:SOULEATER', add = { stunArea('spell', 'STUN'), stunArea('ja', 'WEAPON_BASH'), sleepAdd('SLEEP', 'DARK_SLEEP') } },
     },
-    BRD = { about = 'Horde Lullaby (27) on an add nobody fights with another add near it, else Foe Lullaby (16), while the adds are '
-            .. 'kept asleep; /WHM: Cure on the main tank below 40 % in any party (after its own party);' .. RERAISE_NOTE .. ' (from level 50).',
+    BRD = { about = 'Horde Lullaby (27) on an add nobody fights with another add near it, else Foe Lullaby (16), also when the member stands back from the fight; '
+            .. '/WHM: Cure on the main tank below 40 % in any party (after its own party);' .. RERAISE_NOTE .. ' (from level 50).',
         { before = 'MELEE family:VALOR_MINUET', add = { sleepAdds('HORDE_LULLABY', 'LIGHT_SLEEP'), sleepAdd('FOE_LULLABY', 'LIGHT_SLEEP') } },
         { after = 'PARTY family:CURE', add = { cureMainTank('40') } },
         { before = 'SELF family:UTSUSEMI', add = { reraiseSelf() } },
@@ -4112,8 +4123,9 @@ M.ALLIANCE_DELTA = {
     SMN = { about = '/WHM:' .. RERAISE_NOTE .. ' (from level 50).',
         { after = 'PARTY family:CURE', add = { reraiseSelf() } },
     },
-    NIN = { about = '/WAR: Provoke on every recast (a Ninja is in the party role Tank).',
+    NIN = { about = '/WAR: Provoke on every recast (a member with the party role Tank), not on the main tank\'s monster.',
         { before = 'TARGET ja:PROVOKE', add = { hateOnRecast('PROVOKE') } },
+        { also = 'TARGET ja:PROVOKE', cond = M.NOT_MAIN_TANKS },
     },
     BLU = { about = 'Head Butt (12) in turn when the enemy readies an area move or casts an area spell.',
         { after = 'SELF spell:METALLIC_BODY', add = { stunArea('spell', 'HEAD_BUTT', { level = '12' }) } },
@@ -4166,7 +4178,7 @@ function M.stock_alliance(job)
     -- every step that does not apply is named, not only the first one (a rebase sees them all at once)
     local problems = {}
     for n, step in ipairs(delta) do
-        local key = step.before or step.after or step.change
+        local key = step.before or step.after or step.change or step.also
         local found = {}
         for i, e in ipairs(list) do
             if e.stock ~= nil and M.stock_row_key(e.stock) == key then
@@ -4182,7 +4194,7 @@ function M.stock_alliance(job)
 
         local why = nil
         if key == nil then
-            why = 'the step names no Stock row (before, after or change)'
+            why = 'the step names no Stock row (before, after, change or also)'
         elseif #found == 0 then
             why = string.format('the Stock %s set has no row "%s" any more (upstream removed it, or changed its target or action): '
                 .. 'see what became of that row and change or drop the step', job, key)
@@ -4196,7 +4208,16 @@ function M.stock_alliance(job)
 
         if why ~= nil then
             problems[#problems + 1] = string.format('Stock Alliance %s (M.ALLIANCE_DELTA.%s, step %d: %s "%s"): %s', job, job, n,
-                step.before and 'before' or step.after and 'after' or 'change', tostring(key), why)
+                step.before and 'before' or step.after and 'after' or step.also and 'also' or 'change', tostring(key), why)
+        elseif step.also ~= nil then
+            for _, i in ipairs(found) do
+                for _, keys in ipairs(M.COND_SLOTS) do
+                    if list[i].row[keys[1]] == nil then
+                        list[i].row[keys[1]] = step.cond
+                        break
+                    end
+                end
+            end
         elseif step.change ~= nil then
             list[found[1]].row = changed
             if step.twin ~= nil then
@@ -6921,6 +6942,8 @@ M.SUBJECTS = {
     -- (0.4.56: ally = only with Show alliance fields, M.ally_fields)
     { key = 'WATCH', label = 'Watchlist', ops = { { 'the enemy starts something on', 'ENEMY_WATCH' } }, default = 'STUN', ally = true },
     { key = 'EFFECTS', label = 'Enemy effects', ops = { { 'the enemy has one of', 'ENEMY_EFFECTS' } }, default = 'CHAINSPELL.MANAFONT', ally = true },
+    -- (0.4.61, 2026-12-17; server cap maintank1) the hate rows of the Stock Alliance sets use it
+    { key = 'MAINTANK', label = 'Main tank', ops = { { 'is not on this monster', 'MAIN_TANK_NOT_ON' } }, ally = true },
     { key = 'KILLORDER', label = 'Kill order', ops = { { 'the enemy is the kill target', 'ENEMY_KILL_NEXT' } }, ally = true },
     -- (0.4.42, alliances; server cap ally2) what a sleep on an add waits for: nobody fights that monster
     { key = 'FOUGHT', label = 'Fought by', ops = { { 'nobody of your party or alliance (and not the kill target)', 'NOT_FOUGHT' } }, ally = true },
@@ -6960,6 +6983,8 @@ M.SUBJECT_HELP = {
         .. 'ability it uses, matched by name. Type the watchlist\'s name (stun). The lists themselves belong to the plan '
         .. '(!squad watchlist stun add Absolute Terror), so one Rule Set serves every fight.',
     EFFECTS    = 'The enemy has one of up to three status effects, e.g. Chainspell or Manafont: stun the instant casts that follow.',
+    MAINTANK   = 'True while no main tank fights your enemy, or when this member is the main tank. On a hate rule (Provoke, Flash) it leaves '
+        .. 'the main tank\'s monster to the main tank.',
     KILLORDER  = 'The enemy is the first of the kill order (/p kill <t>). False while there is no kill order.',
     FOUGHT     = 'Nobody of your party or alliance fights this monster now (nobody is engaged on it, no damage spell or weapon '
         .. 'skill is on its way to it) and it is not the kill target. The Stock sleep rows use it on "Enemy add": an add that '
@@ -7159,6 +7184,7 @@ M.COND_LABELS = {
     ENEMY_WATCH        = { 'Enemy starts something on the watchlist', 'watchlist' }, -- (0.4.41, alliances)
     ENEMY_EFFECTS      = { 'Enemy has one of', 'effects' },
     ENEMY_KILL_NEXT    = { 'Enemy is the kill target' },
+    MAIN_TANK_NOT_ON   = { 'The main tank is not on this monster' }, -- (0.4.61)
     IN_MELEE_REACH     = { 'The enemy is within my melee reach' },
     MAGIC_TAKES        = { 'Takes magic damage' },
     WEAK_TO            = { 'Weak to', 'dmgtype' },             -- (0.4.30)
@@ -7350,6 +7376,7 @@ M.COND_SHORT = {
     HAS_PET = 'Pet out', NOT_HAS_PET = 'No pet', PET_FIGHTS_ENEMY = 'Pet on enemy', NOT_PET_FIGHTS_ENEMY = 'Pet not on enemy',
     SC_PARTNER_READY = 'Partner can close', -- (0.4.21)
     NOT_IN_MELEE_REACH = 'Out of my reach', IN_MELEE_REACH = 'Within my reach', -- (0.4.22)
+    MAIN_TANK_NOT_ON = 'Main tank not on it', -- (0.4.61)
     ENEMY_KILL_NEXT = 'Kill target', -- (0.4.41, alliances)
     NOT_FOUGHT = 'Not fought', READYING_MS_AOE = 'Readying area move', CASTING_MA_AOE = 'Casting area spell', -- (0.4.42, alliances)
     ALWAYS = 'Always', HAS_TOP_ENMITY = 'Top enmity', NOT_HAS_TOP_ENMITY = 'Not top enmity', PT_HAS_TANK = 'Tank in party',
@@ -8669,7 +8696,7 @@ M.PLAN_SUBJECT_GROUPS = {
     { 'Job', { 'COOLDOWN', 'SHADOWS', 'ROLL', 'PET', 'TWOHOUR', 'ROLE' } },
     { 'Counts and enemy', { 'PCOUNT', 'ECOUNT', 'FAMILY', 'ECOSYS', 'ENAME', 'IMMUNE', 'DMGIMMUNE', 'WEAKNESS' } },
     { 'Other', { 'LEVEL', 'TIMER', 'RANDOM' } },
-    { 'With others', { 'WATCH', 'EFFECTS', 'KILLORDER', 'FOUGHT' } },
+    { 'With others', { 'WATCH', 'EFFECTS', 'MAINTANK', 'KILLORDER', 'FOUGHT' } },
 }
 
 -- why a subject can never be true here (nil: it can): not the member's job, or not about this target
@@ -10922,7 +10949,7 @@ local function rf_tactics(r, cat, labelW, label)
         label('Tactics')
         tooltip('A tactic is a label you invent for a phase of a fight (air, cleave, burn) and switch on with a call: /p tactic air, '
             .. '/p tactic air off. A rule "in" a tactic is in play only while it is on; "not" keeps it out while it is on. Whether '
-            .. 'the member is in an alliance, or keeps adds asleep, is the game\'s state: see Game state above.')
+            .. 'the member is in an alliance is the game\'s state: see Game state above.')
         local names = M.tactic_names(S.draft and S.draft.rules or { r })
         for _, name in ipairs(M.tactic_names({ r })) do
             local known = false
