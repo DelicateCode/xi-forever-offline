@@ -5082,7 +5082,7 @@ class App(tk.Tk):
         have, need = lg.build_text(info["build"]), lg.MONTHS[lg.MIN_GAME_BUILD[1] - 1] + f" {lg.MIN_GAME_BUILD[0]}"
         where = "XI: Forever Offline's copy of FINAL FANTASY XI" if info.get("copy") else "Your FINAL FANTASY XI"
         if self.offer_game_files(f"{where} is the {have} version, older than the {need} update the server needs (older "
-                                 "games crash opening Equipment and can freeze at some NPCs).", ask=False):
+                                 "games crash opening Equipment and can freeze at some NPCs).", ask=False, info=info):
             return True
         if linux is not None:                 # Linux: the game is updated on the Windows PC, then copied over again
             if not info.get("copy"):
@@ -5192,7 +5192,23 @@ class App(tk.Tk):
         self.say("The game is registered with Windows.")
         return True
 
-    def offer_game_files(self, why, ask=True):
+    def client_mismatch(self, build, held):
+        """(2026-12-17) The published game files are older than this server needs, so the launcher cannot put the game right:
+        say so, with what a report needs (Ctrl+C copies the box; the log has it too). PLAY checked every game file again at
+        each press and never started, with "The game is up to date" in the log."""
+        import launcher_game as lg
+        import launcher_update
+        day = "%04d-%02d-%02d"
+        text = ("Error: Client version does not match server version.\n\n"
+                f"Client: {lg.build_text(build)} ({day % tuple(build)})\n"
+                f"Server needs: {lg.build_text(lg.MIN_GAME_BUILD)} ({day % lg.MIN_GAME_BUILD}) or newer\n"
+                f"Newest published game files: {lg.build_text(held)} ({day % tuple(held)})\n"
+                f"XI: Forever Offline: {launcher_update.installed_version(HERE) or 'self-built'}")
+        self.say(text.replace("\n\n", " ").replace("\n", "; "))
+        messagebox.showerror("Client version does not match server version", text + "\n\nThe game was not started. Please "
+                             "report this in #bug-reports on Discord. Ctrl+C copies this message.", parent=self)
+
+    def offer_game_files(self, why, ask=True, info=None):
         """(2026-11-23) Offers to bring the game up to date from XI: Forever Offline's own release of the game files
         (launcher_gamefiles.py). True when the update was started (PLAY waits for it); False when the release can't be
         reached or the player said no, so the PlayOnline ways are offered as before."""
@@ -5205,6 +5221,13 @@ class App(tk.Tk):
             manifest = gf.fetch_manifest(context=tp.ssl_context(), timeout=10)
         except Exception:
             return False
+        held = manifest.get("game_build")
+        if info and held and lg.too_old(held) and tuple(info["build"]) >= tuple(held):
+            if info.get("retail_ok"):
+                return False                  # the player's regular FFXI is new enough: that question comes next
+            self.client_mismatch(info["build"], held)
+            self.age_checked = False          # (the next PLAY looks again: the files may be out by then)
+            return True
         most = sum(b["size"] for b in manifest["bundles"]) / 2**30
         if not ask:                           # (2026-12-17, Hurami) a game older than the server needs updates itself
             self.say(f"{why}  Updating it now from XI: Forever Offline's game files (only changed files, at most "
