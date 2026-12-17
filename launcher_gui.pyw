@@ -5050,7 +5050,7 @@ class App(tk.Tk):
         have, need = lg.build_text(info["build"]), lg.MONTHS[lg.MIN_GAME_BUILD[1] - 1] + f" {lg.MIN_GAME_BUILD[0]}"
         where = "XI: Forever Offline's copy of FINAL FANTASY XI" if info.get("copy") else "Your FINAL FANTASY XI"
         if self.offer_game_files(f"{where} is the {have} version, older than the {need} update the server needs (older "
-                                 "games crash opening Equipment and can freeze at some NPCs)."):
+                                 "games crash opening Equipment and can freeze at some NPCs).", ask=False):
             return True
         if linux is not None:                 # Linux: the game is updated on the Windows PC, then copied over again
             if not info.get("copy"):
@@ -5160,7 +5160,7 @@ class App(tk.Tk):
         self.say("The game is registered with Windows.")
         return True
 
-    def offer_game_files(self, why):
+    def offer_game_files(self, why, ask=True):
         """(2026-11-23) Offers to bring the game up to date from XI: Forever Offline's own release of the game files
         (launcher_gamefiles.py). True when the update was started (PLAY waits for it); False when the release can't be
         reached or the player said no, so the PlayOnline ways are offered as before."""
@@ -5174,7 +5174,10 @@ class App(tk.Tk):
         except Exception:
             return False
         most = sum(b["size"] for b in manifest["bundles"]) / 2**30
-        if not messagebox.askyesno("Update FINAL FANTASY XI", f"{why}\n\nDownload the newest game files from XI: "
+        if not ask:                           # (2026-12-17, Hurami) a game older than the server needs updates itself
+            self.say(f"{why}  Updating it now from XI: Forever Offline's game files (only changed files, at most "
+                     f"{most:.1f} GB). Your era files and game settings stay.")
+        elif not messagebox.askyesno("Update FINAL FANTASY XI", f"{why}\n\nDownload the newest game files from XI: "
                                    f"Forever Offline now? Only the files that changed are downloaded (at most "
                                    f"{most:.1f} GB). Your era files and your game settings stay.\n\nNo = other ways "
                                    "to update.", parent=self):
