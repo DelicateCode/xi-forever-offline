@@ -125,7 +125,7 @@ R.KIND_TIPS3 = {
     join = 'Join fights: When they fight by themselves.',
     engagedist = 'Engage distance: The furthest they go to fight, from their mark, the camp, else from you; when you have fallen, from where they stand. A monster that attacks a member within it counts too, up to 60 yalms away. A monster they fight is fought until it is dead. An attack order goes further, up to 60 yalms.',
     weakness = 'Weakness: After a Raise, until the weakness is over. Rest: it stays out of the fight and sits, at the recovery mark if there is one. Its cures and Raises go on. When you walk on it gets up, comes along, and rests again where you stop. Act normally: it fights on.',
-    raisewait = 'Wait for Raise: With no Raise after this many minutes it goes to its Home Point. In an alliance or a battlefield it stays down.',
+    raisewait = 'Wait for Raise: With no Raise after this many minutes it goes to its Home Point, also when you have left the area. In a battlefield or an instance you are in it stays down.',
     support = 'Support a party: Cures and buffs go to that party first, also for rules on the lowest HP.',
     attack = 'Attack my target: Everyone fights it until it is dead, also beyond the Engage distance and when you turn to another one. Ends at Stop, Follow, Position here or a new attack. Lifts their holds for this monster, not Hold two-hours.',
 };

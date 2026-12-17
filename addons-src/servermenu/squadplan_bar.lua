@@ -395,10 +395,13 @@ local function checkBody()
     if D.check.at == nil then K.dimText('Loading...'); return; end
     if #D.check.lines == 0 then K.colorText(C.good or C.gold, 'Nothing is missing.'); end
     for i, l in ipairs(D.check.lines) do
-        K.colorText(C.warn or C.gold, '!');
+        -- (1.85a) the server cuts a long line into parts, each further one starting with "... ": they go on under the first, with no
+        -- mark and no button of their own
+        local more = i > 1 and l.text:match('^%.%.%. (.*)$') or nil;
+        if more and K.has('Dummy') then imgui.Dummy({ K.X.textW('!'), 1 }); else K.colorText(C.warn or C.gold, more and ' ' or '!'); end
         imgui.SameLine(0, 6);
-        K.colorText(C.text, l.text);
-        local part = l.part and B.PARTS[l.part];
+        K.colorText(C.text, more or l.text);
+        local part = not more and l.part and B.PARTS[l.part];
         if part then
             imgui.SameLine(0, 8);
             if K.button(part, 'k2checkjump' .. i, 0, 0) then
