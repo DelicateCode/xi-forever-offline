@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import http.client
 import json
+import math
 import ntpath
 import os
 import re
@@ -104,7 +105,8 @@ def load_settings(kit):
         pass
     out = {"enabled": False, "hosting": False, "mode": "lan", "address": "", "port": PORT, "secret": "",
            "max_guests": 3, "zoneip_set": "", "backup_done": False, "open": False, "password": "",
-           "about": "", "listed": True, "short": "", "short_for": "", "short_drop": "", "short_at": 0}
+           "about": "", "listed": True, "short": "", "short_for": "", "short_drop": "", "short_at": 0,
+           "share_link": "", "share_at": 0}
     if isinstance(data, dict):
         out.update({k: v for k, v in data.items() if k in out})
     if out["mode"] not in MODES:
@@ -119,6 +121,8 @@ def load_settings(kit):
         out["max_guests"] = max(1, min(MAX_OPEN_GUESTS if out["open"] else MAX_GUESTS, int(out["max_guests"])))
     except (TypeError, ValueError):
         out["port"], out["max_guests"] = PORT, 3
+    if not share_link_ok(out["share_link"]):
+        out["share_link"], out["share_at"] = "", 0
     if not re.fullmatch(r"[0-9a-f]{32}", str(out["secret"])):
         out["secret"] = secrets.token_hex(16)
     return out
@@ -247,8 +251,35 @@ def valid_address(address):
     return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.\-]{0,252}", str(address or "")))
 
 
-def make_invite(address, port, secret, world_name):
-    data = json.dumps({"a": address, "p": int(port), "s": secret, "w": world_name}, separators=(",", ":")).encode("utf-8")
+# (2026-12-16) A host reached over Tailscale can put its Tailscale share link in the invite code ("t"), so a friend
+# accepts the host's PC from the code instead of waiting for a second link. Launchers from before only read a, p, s and
+# w, so the same code still works there (they just don't offer the link).
+SHARE_DAYS = 30                          # how long Tailscale keeps a share link
+SHARE_WARN_DAYS = 3                      # the host is told this many days before it runs out
+
+
+def share_link_ok(url):
+    """A Tailscale share link: an https page at tailscale.com (Tailscale does not publish the exact form, so any page of
+    its own site will do: opening one can only take a friend to Tailscale). Nothing else goes in a code."""
+    url = str(url or "").strip()
+    parts = urllib.parse.urlparse(url)
+    return (len(url) <= 300 and _tailscale_site(url) and len(parts.path) > 1 and not parts.username
+            and not any(c in url for c in " \t\r\n\"'<>"))
+
+
+def share_days_left(settings, now=None):
+    """Days until the host's share link runs out (0 when it has, or when there is none)."""
+    if not share_link_ok(settings.get("share_link")):
+        return 0
+    left = float(settings.get("share_at") or 0) + SHARE_DAYS * 86400 - (now or time.time())
+    return max(0, int(math.ceil(left / 86400)))
+
+
+def make_invite(address, port, secret, world_name, share=""):
+    fields = {"a": address, "p": int(port), "s": secret, "w": world_name}
+    if share and share_link_ok(share):
+        fields["t"] = str(share).strip()
+    data = json.dumps(fields, separators=(",", ":")).encode("utf-8")
     return PREFIX + base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
 
 
@@ -260,6 +291,8 @@ def read_invite(text):
         raw = text[len(PREFIX):]
         data = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)).decode("utf-8"))
         invite = {"address": str(data["a"]), "port": int(data["p"]), "secret": str(data["s"]), "world": pp.clean_world_name(data.get("w", ""))}
+        if share_link_ok(data.get("t")):                 # (2026-12-16) the host's Tailscale share link, in newer codes
+            invite["share"] = str(data["t"]).strip()
     except Exception:
         raise CoopError("That invite code is damaged. Ask your friend to copy it again.")
     if not valid_address(invite["address"]) or not 1 <= invite["port"] <= 65535 or not re.fullmatch(r"[0-9a-f]{32}", invite["secret"]):
@@ -2075,8 +2108,18 @@ def tailscale_status(run=subprocess.run):
     return {"state": state, "self": four(me.get("TailscaleIPs")), "name": str(me.get("HostName") or ""), "peers": peers}
 
 
-def tailscale_reach(address, status=None):
-    """For a visitor: None when this PC can see `address` in Tailscale (or Tailscale cannot say), else what is missing."""
+def tailscale_unshared(address, status=None):
+    """(2026-12-16) True when Tailscale runs on this PC but the friend's PC at `address` is not in it yet: the case a
+    share link in the invite code solves."""
+    if address_kind(address) != "tailscale":
+        return False
+    st = status if status is not None else tailscale_status()
+    return st["state"] == "running" and address != st.get("self") and address not in st["peers"]
+
+
+def tailscale_reach(address, status=None, share=""):
+    """For a visitor: None when this PC can see `address` in Tailscale (or Tailscale cannot say), else what is missing.
+    share: the friend's share link from the invite code, when it has one."""
     if address_kind(address) != "tailscale":
         return None
     st = status if status is not None else tailscale_status()
@@ -2092,6 +2135,9 @@ def tailscale_reach(address, status=None):
     if address == st.get("self"):
         return "That invite is this PC's own address: paste your friend's invite code, not yours."
     peer = st["peers"].get(address)
+    if peer is None and share:
+        return (f"Your friend's PC ({address}) is not in your Tailscale yet. Their invite code has their share link: "
+                "open it, accept it (logged in to your Tailscale), then press PLAY again.")
     if peer is None:
         return (f"Your friend's PC ({address}) is not in your Tailscale yet. Your friend presses SHARE MY PC on their "
                 "CO-OP page and sends you the share link; you open it and accept it (logged in to your Tailscale). Then try "

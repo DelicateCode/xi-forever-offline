@@ -417,6 +417,26 @@ class WholeSetup(unittest.TestCase):
         self.assertEqual((settings["mode"], settings["address"]), ("direct", "93.184.216.34"))
         self.assertEqual(ws.stored_answers(self.kit)["mode"], "direct")
 
+    def test_a_share_link_for_a_world_over_tailscale(self):
+        # (2026-12-16) --tailscale-share: the link goes in the invite code and is kept by later runs
+        here, link = (lambda: "100.101.102.103"), "https://login.tailscale.com/admin/invite/AbCd1234"
+        self.assertEqual(self.command("--yes", "--network", "tailscale", tailscale=here), 0)
+        self.assertTrue(any("Friends can't get in until this server is shared with them" in line for line in self.lines))
+        self.assertEqual(self.command("--yes", "--tailscale-share", "https://example.com/invite/x", tailscale=here), 1)
+        self.assertTrue(any("not a Tailscale share link" in line for line in self.lines))
+        self.lines.clear()
+        self.maria = FakeMaria(tables="accounts\n")
+        self.assertEqual(self.command("--yes", "--tailscale-share", link, tailscale=here), 0)
+        code = [line for line in self.lines if line.startswith("Invite code for your friends: ")][-1].split(": ", 1)[1]
+        self.assertEqual(co.read_invite(code)["share"], link)
+        self.assertTrue(any("Your share link is in the code" in line for line in self.lines))
+        self.lines.clear()
+        self.assertEqual(self.command("--yes", tailscale=here), 0)                      # kept by a later run
+        code = [line for line in self.lines if line.startswith("Invite code for your friends: ")][-1].split(": ", 1)[1]
+        self.assertEqual(co.read_invite(code)["share"], link)
+        self.assertEqual(self.command("--yes", "--network", "direct", "--tailscale-share", link), 1)
+        self.assertTrue(any("only for a world for friends over Tailscale" in line for line in self.lines))
+
     def test_a_world_set_up_before_the_network_choice_stays_direct(self):
         self.assertEqual(self.command("--yes"), 0)
         settings = co.load_settings(self.kit)
@@ -493,15 +513,18 @@ class WholeSetup(unittest.TestCase):
             choose = ws.Terminal.choose
         looks = [None]                                                          # not logged in yet, then it is
         here = lambda: looks.pop(0) if looks else "100.101.102.103"
-        terminal = Asked(["Tailscale World", "tailscale", "", "", "", "quiet", "era"])
+        link = "https://login.tailscale.com/admin/invite/AbCd1234"
+        terminal = Asked(["Tailscale World", "tailscale", "", "", "not a link", link, "", "quiet", "era"])
         self.assertEqual(self.command(terminal=terminal, tailscale=here), 0)
         asked = [q[0] for q in terminal.questions]
         self.assertEqual(asked, ["The world's name", "How visitors reach this world", "Press Enter to look again, or type q to stop",
-                                 "Who can come in", "Visitors at most", "The world", "The rates"])
+                                 "Who can come in", "The share link", "The share link", "Visitors at most", "The world", "The rates"])
         self.assertIn("Tailscale is not running on this server", terminal.handle.getvalue())
         self.assertEqual(terminal.questions[3][1], "2", "friends are the default over Tailscale")
         settings = co.load_settings(self.kit)
         self.assertEqual((settings["mode"], settings["address"], settings["open"]), ("tailscale", "100.101.102.103", False))
+        self.assertEqual(settings["share_link"], link)
+        self.assertIn("That is not a Tailscale share link", terminal.handle.getvalue())
         stop = Asked(["", "2", "q"])
         self.lines.clear()
         self.tearDown()

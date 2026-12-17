@@ -30,6 +30,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -50,6 +51,10 @@ DEFAULT_NAME = "A world"
 # (2026-12-16) how visitors reach the world: "direct" (an address of the internet, its port open) or "tailscale"
 NETWORKS = {"direct": "Over the internet, direct (the port open on this server)",
             "tailscale": "Over the internet with Tailscale (no port to open; visitors need Tailscale too)"}
+SHARE_HOW = ("Friends get in once this server is shared with them. On Tailscale's machines page "
+             f"({co.TAILSCALE_MACHINES}), on any device: the three dots at the end of this server's row, Share..., a link "
+             "that can be used more than once. It goes inside the invite code, so friends accept this server from it. "
+             f"Tailscale keeps a link {co.SHARE_DAYS} days: run the setup again with a new one (--tailscale-share).")
 NO_TAILSCALE = ("Tailscale is not running on this server: install it (https://tailscale.com/download) and log in "
                 "(on Linux: sudo tailscale up).")
 
@@ -122,6 +127,13 @@ def clean_answers(given):
     else:
         out["note"] = address_note(out["address"])
     out["open"] = bool(given.get("open", out["mode"] != "tailscale"))
+    out["share"] = str(given.get("share") or "").strip()            # (2026-12-16) the Tailscale share link, when given
+    if out["share"]:
+        if out["mode"] != "tailscale" or out["open"]:
+            raise SetupError("A share link is only for a world for friends over Tailscale (--network tailscale --friends).")
+        if not co.share_link_ok(out["share"]):
+            raise SetupError("That is not a Tailscale share link (an https:// page on tailscale.com: the link Tailscale "
+                             "shows after Share... on this server's row of its machines page).")
     try:
         out["port"] = int(given.get("port") or co.PORT)
         limit = given.get("max_guests")
@@ -365,6 +377,8 @@ def setup_world(kit, given, log=print, fetch=None, run=subprocess.run, popen=sub
         settings["password"] = co.hash_password(answers["password"])
     if not answers["open"]:
         settings["password"] = ""
+    if answers["share"] and answers["share"] != settings.get("share_link"):
+        settings.update({"share_link": answers["share"], "share_at": int(time.time())})
     co.save_settings(kit, settings)
     _private(os.path.join(kit, co.SETTINGS_FILE))
     if answers["visitors"] is not None:          # (2026-12-17) which kinds of characters may visit (hardcore.json)
@@ -372,7 +386,8 @@ def setup_world(kit, given, log=print, fetch=None, run=subprocess.run, popen=sub
     log("Visitors it takes: " + hc.describe_visitors(hc.visitors(hc.settings(kit))) + ".")
     if not os.path.exists(os.path.join(kit, keep.WORLD_FILE)):
         keep.save_settings(kit, keep.load_settings(kit))
-    invite = None if answers["open"] else co.make_invite(answers["address"], answers["port"], settings["secret"], name)
+    share = settings.get("share_link", "") if answers["mode"] == "tailscale" and co.share_days_left(settings) > 0 else ""
+    invite = None if answers["open"] else co.make_invite(answers["address"], answers["port"], settings["secret"], name, share=share)
     who = ("anyone with its link" + (", with a password" if settings["password"] else "")) if answers["open"] else "friends with the invite code"
     over = " over Tailscale" if answers["mode"] == "tailscale" else ""
     log(f"Setup finished. \"{name}\" at {answers['address']}{over}, port {answers['port']}: open to {who}, "
@@ -452,6 +467,13 @@ def ask_answers(given, terminal, found_address="", tailscale=None):
         out["open"] = terminal.choose("Who can come in", [(True, "Anyone with the world's link"),
                                                           (False, "Only friends with the invite code")],
                                       out["mode"] != "tailscale")
+    if out["mode"] == "tailscale" and not out["open"] and out.get("share") is None:
+        terminal.handle.write(SHARE_HOW + "\n")
+        while True:
+            out["share"] = terminal.ask("The share link (empty: later)", "")
+            if not out["share"] or co.share_link_ok(out["share"]):
+                break
+            terminal.handle.write("That is not a Tailscale share link (it starts with https:// and is on tailscale.com).\n")
     if out["open"] and out.get("password") is None:
         out["password"] = terminal.ask("A password for the world (empty: none)", "", secret=True)
     if out.get("max_guests") is None:
@@ -482,6 +504,8 @@ def parse(argv):
     parser.add_argument("--address", help="this server's address on the internet (four numbers); looked up when left out")
     parser.add_argument("--network", choices=sorted(NETWORKS), help="how visitors reach it: direct (default; the port "
                         "open on this server) or tailscale (this server's Tailscale address; visitors need Tailscale too)")
+    parser.add_argument("--tailscale-share", metavar="LINK", help="a world for friends over Tailscale: this server's "
+                        "Tailscale share link, put inside the invite code so friends accept the server from it")
     parser.add_argument("--port", type=int, help=f"the port for visitors' launchers (default {co.PORT})")
     who = parser.add_mutually_exclusive_group()
     who.add_argument("--open", dest="open", action="store_true", default=None, help="anyone with the world's link can come in")
@@ -506,7 +530,7 @@ def main(argv, kit=HERE, log=print, fetch=None, terminal=None, tailscale=None, *
     fetch = fetch or tp._get
     tailscale = tailscale or co.tailscale_address
     given = {"name": args.name, "address": args.address, "port": args.port, "open": args.open, "max_guests": args.max_guests,
-             "mode": args.network,
+             "mode": args.network, "share": args.tailscale_share,
              "world": args.world, "population": args.population, "rates": args.rates, "bots": args.bots, "password": None,
              "visitors": args.visitors}
     try:
@@ -539,6 +563,10 @@ def main(argv, kit=HERE, log=print, fetch=None, terminal=None, tailscale=None, *
             terminal.close()
     if made["invite"]:
         log("Invite code for your friends: " + made["invite"])
+        if made["answers"]["mode"] == "tailscale":
+            days = co.share_days_left(made["settings"])
+            log(f"Your share link is in the code: friends accept this server from it ({days} days left)." if days else
+                "Friends can't get in until this server is shared with them. " + SHARE_HOW)
     else:
         log("The world's link is shown by 'launcher_world.py status' once the world has started for the first time.")
     return 0

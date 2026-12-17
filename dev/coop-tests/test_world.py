@@ -190,6 +190,15 @@ class Worlds(WorldCase):
         self.assertIn("Tailscale is not up on this server", world.problem)
         self.assertEqual(world.now, 1000000.0 + wd.TAILSCALE_WAIT_SECONDS)
 
+    def test_the_status_of_a_world_over_tailscale_tells_about_its_share_link(self):
+        # (2026-12-16) the share link in the invite code: how long it lasts, and a warning before it runs out
+        base = {"state": "running", "updated": 0, "hosting": True, "mode": "tailscale", "open": False, "address": "100.1.2.3", "port": 54100}
+        self.assertIn("Share link: in the invite code, 27 days left.", wd.describe(dict(base, share=True, share_days=27), now=0))
+        self.assertIn("runs out in 2 days", wd.describe(dict(base, share=True, share_days=2), now=0))
+        self.assertIn("Share link: run out", wd.describe(dict(base, share=True, share_days=0), now=0))
+        self.assertIn("Share link: none", wd.describe(dict(base, share=False, share_days=0), now=0))
+        self.assertNotIn("Share link", wd.describe(dict(base, mode="direct"), now=0))
+
     def test_tailscale_is_not_waited_for_by_other_worlds(self):
         world = self.world(address="203.0.113.9")
         world.tailscale = lambda: self.fail("a world on the internet does not ask Tailscale")

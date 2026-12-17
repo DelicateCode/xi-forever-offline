@@ -80,6 +80,20 @@ class Plain(unittest.TestCase):
             with self.assertRaises(co.CoopError):
                 co.read_invite(bad)
 
+    def test_a_share_link_rides_in_the_invite_code(self):
+        # (2026-12-16) only a Tailscale page goes in; older codes (and launchers) are unchanged
+        secret, link = "ab" * 16, "https://login.tailscale.com/admin/invite/AbCd1234"
+        self.assertEqual(co.read_invite(co.make_invite("100.80.1.2", 54100, secret, "W", share=link))["share"], link)
+        self.assertNotIn("share", co.read_invite(co.make_invite("100.80.1.2", 54100, secret, "W")))
+        for bad in ("http://login.tailscale.com/admin/invite/x", "https://evil.example/invite/x", "https://login.tailscale.com.evil.example/x",
+                    "https://login.tailscale.com/", "https://me@login.tailscale.com/admin/invite/x", 'https://login.tailscale.com/x"<b>'):
+            self.assertFalse(co.share_link_ok(bad), bad)
+            self.assertNotIn("share", co.read_invite(co.make_invite("100.80.1.2", 54100, secret, "W", share=bad)))
+        now = 1_000_000_000
+        self.assertEqual(co.share_days_left({"share_link": link, "share_at": now - 3 * 86400}, now=now), co.SHARE_DAYS - 3)
+        self.assertEqual(co.share_days_left({"share_link": link, "share_at": now - 31 * 86400}, now=now), 0)
+        self.assertEqual(co.share_days_left({"share_link": "", "share_at": now}, now=now), 0)
+
     def test_logins_come_from_the_invite(self):
         gkey = co.guest_key("ab" * 16, "0123456789abcdef01234567")
         self.assertEqual(gkey, co.guest_key("ab" * 16, "0123456789abcdef01234567"))

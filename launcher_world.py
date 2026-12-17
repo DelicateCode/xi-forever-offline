@@ -120,7 +120,8 @@ class World:
                   "open": bool(self.hosting and self.settings.get("open")), "address": self.settings.get("address", ""),
                   "port": int(self.settings.get("port", co.PORT)), "visitors": visitors, "online": online,
                   "max_guests": int(self.settings.get("max_guests", 0)), "problem": self.problem, "link": self.link,
-                  "mode": self.settings.get("mode", "")}
+                  "mode": self.settings.get("mode", ""), "share_days": co.share_days_left(self.settings),
+                  "share": bool(self.settings.get("share_link"))}
         try:                                         # (2026-12-17) which kinds of characters may visit
             import launcher_hardcore as hc
             status["takes"] = hc.describe_visitors(hc.visitors(hc.settings(self.kit)))
@@ -443,6 +444,11 @@ class World:
         self.say("Cleaning up old processes...")
         self.clean_up()
         self.wait_for_tailscale()                # (before anything is started: a world that cannot be reached starts later)
+        if self.settings.get("mode") == "tailscale" and not self.settings.get("open") and self.settings.get("share_link"):
+            days = co.share_days_left(self.settings)
+            if days <= co.SHARE_WARN_DAYS:
+                self.say("The Tailscale share link in the invite code " + (f"runs out in {days} day(s)" if days else "has run out")
+                         + ": make a new one and run 'launcher_world.py setup --tailscale-share LINK'.")
         self.database()
         self.keeper.at_start()                   # an update that is waiting goes in now (or one that failed comes out)
         self.chores()
@@ -609,6 +615,16 @@ def describe(status, now=None):
         lines.append("Visitors it takes: " + status["takes"])
     if status.get("link"):
         lines.append("World link: " + status["link"])
+    if status.get("hosting") and status.get("mode") == "tailscale" and not status.get("open"):
+        days = status.get("share_days", 0)       # (2026-12-16) the share link in the invite code
+        if days > co.SHARE_WARN_DAYS:
+            lines.append(f"Share link: in the invite code, {days} days left.")
+        elif days:
+            lines.append(f"Share link: runs out in {days} day{'s' if days > 1 else ''}: make a new one and run the setup "
+                         "again with --tailscale-share.")
+        else:
+            lines.append(("Share link: run out" if status.get("share") else "Share link: none") + ": friends who have not "
+                         "accepted this server yet can't get in. 'launcher_world.py setup --tailscale-share LINK' adds one.")
     backup = status.get("backup") or {}
     if backup.get("last"):
         lines.append("Database last saved: " + time.strftime("%Y-%m-%d %H:%M", time.localtime(backup["last"])) + f" ({backup.get('file')})")

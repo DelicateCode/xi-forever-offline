@@ -83,6 +83,12 @@ class TailscaleReach(unittest.TestCase):
 
     def test_own_address(self):
         self.assertIn("own address", co.tailscale_reach("100.70.0.9", status()))
+        # (2026-12-16) a share link in the code: the visitor is told to open it, and the launcher offers it
+        link = "https://login.tailscale.com/admin/invite/AbCd1234"
+        self.assertIn("has their share link", co.tailscale_reach("100.80.1.2", status(), share=link))
+        self.assertTrue(co.tailscale_unshared("100.80.1.2", status()))
+        self.assertFalse(co.tailscale_unshared("100.80.1.2", status("missing")))
+        self.assertFalse(co.tailscale_unshared("192.168.1.20", status()))
 
     def test_status_parsing(self):
         import json
