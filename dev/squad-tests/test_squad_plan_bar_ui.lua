@@ -304,6 +304,20 @@ do
     check(not W.button('Stopped: until you attack or engage again x##k2chip'), 'stopped: gone at once')
     srv.frames(6)
     check(saidExactly(W, '/say !squad plan inforce off all stop') == 1, 'stopped: its x: plan inforce off all stop')
+    -- (1.83t) holds an attack lifts
+    local function liftChip(who)
+        W.line('squadpanel:alin|-|Holds lifted for the attack on Ouryu|' .. who .. '|lift'); W.line('squadpanel:alend|0'); W.frame()
+        for _, b in ipairs(W.buttons) do local l, id = b:match('^(.*olds lifted.*) x(##k2chip%d+)$'); if id then return l, id end end
+    end
+    check(liftChip('pt2') == 'PT2: holds lifted for Ouryu' and liftChip('mira_wabu_koten_paku') == 'Some: holds lifted for Ouryu', 'holds lifted: a part of them is named')
+    W.hover = true; W.frame(); W.hover = false
+    check(tipHas(W, 'Attacking in spite of a hold: Mira, Wabu, Koten, Paku.'), 'holds lifted: the tooltip names them all')
+    local lifted, liftId = liftChip('all')
+    check(lifted == 'Holds lifted for the attack on Ouryu', 'holds lifted: everyone')
+    W.click(liftId, 0); W.frame()
+    check(not W.button('Holds lifted for the attack on Ouryu x##k2chip'), 'holds lifted: gone at once')
+    srv.frames(6)
+    check(saidExactly(W, '/say !squad plan inforce off all lift') == 1, 'holds lifted: its x: plan inforce off all lift')
     W.line('squadpanel:alin|stop|attack on|-|-'); W.line('squadpanel:alend|0')
     W.frame()
     for _, b in ipairs(W.buttons) do local id = b:match('^attack on x(##k2chip%d+)$'); if id then chip = id end end

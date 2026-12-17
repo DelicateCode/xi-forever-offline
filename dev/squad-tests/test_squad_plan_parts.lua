@@ -134,6 +134,8 @@ check(R.kindText('stop') == 'They stop and take no monster by themselves, until 
           and plan.orders.tipOf({ key = 'stop' }) == R.kindText('stop') and plan.orders.tipOf({ key = 'attack' }) == R.kindText('attack'), 'one text for Stop and for Attack my target, bar and rows')
     check(R.valueTip(R.entry('range'), 'far', 'WHM'):find('out of its Cure range', 1, true) and not R.valueTip(R.entry('range'), 'far', 'BLM'):find('Cure', 1, true)
           and R.valueTip(R.entry('position'), 'behind', 'THF'):find('Sneak or Trick', 1, true), 'what a White Mage and a Thief add')
+    check(R.kindText('attack'):find('Lifts their holds for it, not Hold two-hours', 1, true) and #R.kindText('attack') <= 165 and R.KIND_TIPS.hold:find('An attack order lifts it for that monster', 1, true)
+          and R.KIND_TIPS.kill:find('lifts no hold', 1, true), '(1.83t) an attack lifts holds, a primary target does not; Attack my target stays short: ' .. #R.kindText('attack'))
     -- a row that does nothing (aldf's last field): grey, why, Remove
     local D = plan.data.defaults
     local row1 = D.byN[1]; row1.dead = true

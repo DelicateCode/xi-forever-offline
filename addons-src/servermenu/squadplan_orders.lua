@@ -608,9 +608,12 @@ end
 -- the chip's words. (1.83s) "Stopped: until ..." names its members in its who field only: they go in front, unless they are many
 function O.chipLabel(c)
     local text = O.chipText(c.text);
-    if c.kind ~= 'stop' or c.who == nil or c.who == 'all' then return text; end
+    if (c.kind ~= 'stop' and c.kind ~= 'lift') or c.who == nil or c.who == 'all' then return text; end
     local who = O.chipWho(c);
-    return string.format('%s stopped%s', #who <= 12 and who or 'Some', (text:gsub('^[Ss]topped', '')));
+    who = #who <= 12 and who or 'Some';
+    -- (1.83t) "Holds lifted for the attack on Ouryu": shorter with the members in front, the tooltip says the rest
+    if c.kind == 'lift' then return string.format('%s: %s', who, (text:gsub('^H', 'h'):gsub('for the attack on ', 'for ', 1))); end
+    return string.format('%s stopped%s', who, (text:gsub('^[Ss]topped', '')));
 end
 function O.chipWho(c)
     local out = {};
@@ -653,6 +656,9 @@ local function inForceRow()
             if c.kind == 'stop' then
                 K.tooltip(string.format('%s.\nClick to end it: they fight again as Join fights and Defend the party say.',
                     (who == nil and 'Everyone' or O.chipWho(c)) .. ' was told to stop'));
+            elseif c.kind == 'lift' then
+                K.tooltip(string.format('Attacking in spite of a hold: %s. They hold again when the attack order ends.\nClick: they hold again now, the attack goes on.',
+                    who == nil and 'everyone told to hold' or O.chipWho(c)));
             else
                 K.tooltip(string.format('/p %s\nClick to cancel it.', made));
             end

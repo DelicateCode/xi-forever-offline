@@ -38,7 +38,7 @@ R.KIND_TIPS = {
     getup = 'After a Raise: when a raised member accepts the Raise or Reraise. A waiting member comes along when you are in another area. A member\'s own After a Raise (click its name) wins over this row of the Defaults.',
     rest = 'Rest between fights: members sit down to rest when no fight is on.',
     restfight = 'Rest in fights: members low on MP stop fighting and sit for a while.',
-    hold = 'Hold: Stops some of their damage. Hate moves (Provoke, Flash ...) are never held. Rows add up. An attack or a primary target ends a hold you ordered, not one of the Defaults or a tactic.',
+    hold = 'Hold: Stops some of their damage, never hate moves (Provoke, Flash ...). Rows add up. An attack order lifts it for that monster, then it is back.',
     position = 'Position: where a member stands in a fight. This wins over its own Position in Members, which comes back when this ends.',
     range = 'Range: how far from the monster a member stands. This wins over its own Range in Members, which comes back when this ends.',
     autoattack = 'Attack: whether a member makes normal attacks, never where it stands. This wins over its own Attack in Members, which comes back when this ends.',
@@ -51,12 +51,12 @@ R.KIND_TIPS = {
     bring = 'Bring the enemy to: once the monster is on it, the main tank (or the members named) walks it to the mark.',
     support = 'Support a party: healers look at that party first with cures and buffs that reach the alliance (Cure, Haste, Protect, Shell, -na, Raise).',
     mb = 'Burst element: their magic bursts use only that element; if the skillchain does not allow it, they do not burst. Only for rules with the action Magic burst: a rule that names a spell is not changed.',
-    attack = 'Attack my target: Everyone fights it, also beyond the camp, and comes back after. Ends when it dies, at Stop, Follow or Hold here, at a new attack, or when you engage another monster. For everyone, it also becomes the primary target.',
+    attack = 'Attack my target: They fight it, also beyond the camp. Lifts their holds for it, not Hold two-hours. Ends when it dies, at Stop, Follow, Hold here, or when you engage another.',
     stop = 'Stop: They stop and take no monster by themselves, until you order an attack or put your weapon away and engage again.',
     twohour = 'Two-hour now: the next member of the 2hr role whose two-hour is ready uses it; with nobody in the role, the first who can.',
     getupnow = 'Get up: members waiting after a Raise get up now.',
     tankswap = 'Swap tank: the next tank of the turn order becomes the main tank, or the member named takes over.',
-    kill = 'Set primary target: everyone fights this monster first once it is in the fight; the others count as adds and it is never put to sleep. It does not start a fight.',
+    kill = 'Set primary target: Everyone fights it first once it is in the fight, damage spells too. It is never put to sleep. It starts no fight and lifts no hold: with a hold on the melee the mages cast on it and the melee stay. Attack my target, for everyone, sets it too.',
     keepasleep = 'Keep my target asleep: the sleepers\' sleep rules take only your target, until you cancel it, reset, or it dies.',
 };
 -- (1.83r; server: alliance_marks.lua MELEE_REACH 8, CAST_REACH 21; bots.lua allyFight, ORDER_LEASH 60) what they do at a mark
