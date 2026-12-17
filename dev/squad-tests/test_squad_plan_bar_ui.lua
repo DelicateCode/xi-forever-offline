@@ -281,12 +281,12 @@ do
     local W, srv, plan = open('formed')
     plan.setBarOpen(true); srv.frames(6)
     local chip = nil
-    for _, b in ipairs(W.buttons) do local id = b:match('^pt2 hold magic x(##k2chip%d+)$'); if id then chip = id end end
+    for _, b in ipairs(W.buttons) do local id = b:match('^Party 2: Hold, magic x(##k2chip%d+)$'); if id then chip = id end end
     check(chip ~= nil and W.button('tactic air x##k2chiptair'), 'a chip for an order by hand (and one for the tactic that is on)')
     W.hover = true; W.frame(); W.hover = false
     check(tipHas(W, '/p pt2 hold magic'), 'its tooltip: the chat line that made it')
     W.click(chip, 0); W.frame()
-    check(not W.button('pt2 hold magic x##k2chip'), 'it goes at once')
+    check(not W.button('Party 2: Hold, magic x##k2chip'), 'it goes at once')
     srv.frames(6)
     check(saidExactly(W, '/say !squad plan inforce off pt2 hold') == 1, 'removed by who and kind: plan inforce off pt2 hold')
     -- (1.83s) who is stopped: shown with its members, its x ends it
@@ -562,7 +562,7 @@ do
     pick('##k6who', 'PT2')
     pick('##k6value', 'magic')
     W.click('##k6add', 0); srv.frames(3); W.frame()
-    check(onBar(W, 'pt2 hold magic'), 'the button is on the bar: ' .. table.concat(barRow(W), ','))
+    check(onBar(W, 'Party 2: Hold, magic'), 'the button is on the bar: ' .. table.concat(barRow(W), ','))
     local c = O.store().custom[1]
     check(O.customChip(c) ~= nil and W.look['pt2 hold magic##k2row9'] ~= W.look['Stop##k2row2'], 'lit: its chip (pt2, hold) is in force')
     local before = #W.sent

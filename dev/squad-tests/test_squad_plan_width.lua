@@ -164,6 +164,16 @@ do
         local need = plan.style.comboNeed({ l })
         check(need <= plan.rows.R.ROW_W.value, l .. ': ' .. math.ceil(need) .. ' of ' .. plan.rows.R.ROW_W.value)
     end
+    -- (1.87) and round 4's, as its server has them
+    plan.data.noPos = true
+    local R = plan.rows.R
+    local labels = { R.valueLabel({ id = 'tankpos' }, 'front'), 'close together' }
+    for _, v in pairs(R.MEMBER_LABELS4.pos) do labels[#labels + 1] = v end
+    for _, j in ipairs({ 'RNG', 'WHM', 'WAR' }) do labels[#labels + 1] = R.jobDefault('attack', j) end
+    for _, l in ipairs(labels) do
+        local need = plan.style.comboNeed({ l })
+        check(need <= R.ROW_W.value, l .. ': ' .. math.ceil(need) .. ' of ' .. R.ROW_W.value)
+    end
     W.close()
 end
 

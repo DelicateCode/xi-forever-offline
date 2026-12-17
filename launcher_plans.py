@@ -382,10 +382,27 @@ def _lines(raw, most, size, lower):
 ROW_ORDER = 1
 
 
+# (2026-12-17) the game's marks of a plan's format besides rowOrder, as a plan made here has them (attackWords: its Attack words are
+# the ones of now; without it the game reads a tactic's "off" in the old way). In a plan read from a file or a code every whole
+# number the launcher does not know is kept, also in a shared one: such a mark says nothing about a player
+FORMAT_MARKS = {"attackWords": 1}
+PLAN_KEYS = {"rowOrder", "version", "name", "lineup", "partyNames", "roles", "zones", "watchlists", "tactics", "defaultCalls", "cleanse",
+             "defaults", "macros", "cautions", "slots", "rulesets", "rsOn", "careful"}
+
+
+def format_marks(raw):
+    out = {}
+    for key, v in raw.items():
+        if isinstance(key, str) and re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", key) and len(key) <= 24 and len(out) < 12 \
+                and key not in PLAN_KEYS and _number(v) and v == int(v) and 0 <= v < 1000:
+            out[key] = int(v)
+    return out
+
+
 def empty_plan():
     return {"rowOrder": ROW_ORDER, "name": None, "lineup": {1: [], 2: [], 3: []}, "partyNames": {}, "roles": {}, "zones": {}, "watchlists": {},
             "tactics": {}, "defaultCalls": list(NEW_DEFAULTS), "cleanse": None, "defaults": {}, "macros": [], "cautions": [],
-            "slots": {1: {}, 2: {}, 3: {}}, "more": {}}
+            "slots": {1: {}, 2: {}, 3: {}}, "more": dict(FORMAT_MARKS)}
 
 
 def _plain(v, depth, budget):
@@ -686,6 +703,7 @@ def clean(raw, keep_more=False):
     plan, left = empty_plan(), []
     if not isinstance(raw, dict):
         return plan, ["everything (it is not a plan)"]
+    plan["more"] = {} if keep_more else format_marks(raw)
     # (a plan read without the mark stays without it: the game converts it at its next read)
     marked = _number(raw.get("rowOrder")) and raw.get("rowOrder") == ROW_ORDER
     if not marked:
@@ -907,10 +925,38 @@ def slot_of(plan, name):
     return None
 
 
+# (2026-12-17) the words a call can start with before its command: never a member's name
+WHO_WORDS = set(ROLE_ORDER) | ROW_SKIP | {"party", "pt1", "pt2", "pt3", "1", "2", "3"} | {j.lower() for j in JOBS}
+CALL_WORDS = set(ROW_WORDS) | {"join", "defend", "engage", "engagedist", "getup", "get", "raisewait", "weakness", "rest", "restfight", "tankpos",
+                               "meleepos", "rangedpos", "spacing", "position", "range", "autoattack", "attack", "stop", "keep", "sleep",
+                               "ready", "move", "2hr", "stand"}
+
+
+def unnamed_call(call, known, words, slot_word):
+    """A call without members' names: each is the place it stands for (slot12: party 1, place 2); None when there is none."""
+    out, who = [], True
+    toks = call.split()
+    for i, tok in enumerate(toks):
+        if who and tok in CALL_WORDS and not (tok in WHO_WORDS and i + 1 < len(toks)):
+            who = False
+        mark = i > 0 and toks[i - 1] in ("to", "layout", "tankpos")   # (a mark may have a member's name)
+        name = not mark and (tok in known or (who and tok not in WHO_WORDS and tok not in words and not re.match(r"^slot\d\d$", tok)))
+        if name:
+            at = slot_word(tok)
+            if at is None:
+                return None
+            tok = "slot" + re.sub(r"\D", "", at)
+        out.append(tok)
+    return " ".join(out)
+
+
 def to_share(plan):
     """The plan as it is shared: no line-up, no names; roles name places; every place says what it needs."""
     share, _ = clean(as_table(plan), False)
     sync_slots(share)
+    known = {w for party in (1, 2, 3) for w in plan["lineup"][party]}
+    known |= {slot["name"] for party in (1, 2, 3) for slot in plan["slots"][party].values() if slot.get("name")}
+    known |= {w for names in plan["roles"].values() for w in names if not w.startswith("#")}
 
     def slot_word(w):
         if w.startswith("#"):
@@ -930,6 +976,18 @@ def to_share(plan):
             share["roles"][role] = out
         else:
             del share["roles"][role]
+    # (2026-12-17) and so do the rows and the tactics' calls, as the game's own share: "koten meleepos side" leaves as "slot11 meleepos
+    # side"; a macro line that names a member stays here
+    words = set(share["partyNames"].values())
+
+    def rows_without_names(rows):
+        out = [unnamed_call(call, known, words, slot_word) for call in rows]
+        return [call for call in out if call]
+
+    share["defaultCalls"] = rows_without_names(share["defaultCalls"])
+    for tactic in share["tactics"].values():
+        tactic["on"] = rows_without_names(tactic["on"])
+    share["macros"] = [text for text in share["macros"] if not known & set(re.findall(r"[a-z0-9]+", text.lower()))]
     for party in (1, 2, 3):
         for slot in share["slots"][party].values():
             slot.pop("name", None)

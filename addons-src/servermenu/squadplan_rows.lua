@@ -20,7 +20,7 @@ For the other files: plan.rows (set at init) = { editor, callOf, chatLine, whoLi
 valueTip, valueLabel, jobDefault, MEMBER_LABELS, MEMBER_TIPS }.
 ]]
 
-local R = { ROW_W = { n = 18, who = 110, what = 140, value = 172 }, TACTIC_ROWS = 8 };
+local R = { ROW_W = { n = 18, who = 110, what = 140, value = 184 }, TACTIC_ROWS = 8 };
 
 local plan, K = nil, nil;
 
@@ -113,7 +113,7 @@ R.POS_THF = 'While it prepares no Sneak or Trick Attack.';
 function R.jobNote(field, v, job)
     job = tostring(job or ''):upper();
     if job == 'WHM' and field == 'range' and not R.round3() and (v == 'long' or v == 'far') then return ' ' .. R.RANGE_WHM; end
-    if job == 'THF' and field == 'pos' and v ~= 'normal' then return ' ' .. R.POS_THF; end
+    if job == 'THF' and field == 'pos' and v ~= 'normal' and v ~= 'any' then return ' ' .. R.POS_THF; end
     return '';
 end
 -- (1.84, round 3) a server with one row for Join fights and Defend the party, the Engage distance, Weakness and Wait for Raise: its
@@ -147,21 +147,27 @@ end
 -- (1.86, round 4) where they stand in a fight: rows for the tank, for those up close and for the others, and the spacing
 function R.round4() return plan ~= nil and plan.round4(); end
 R.KIND_TIPS4 = {
+    follow = 'Follow me: They leave their mark or their place at the tank and come to you. Stand back stays.',
+    here = 'Position here: Puts a mark where you stand and sends them there. A mark wins over a Position, not over Stand back.',
+    tomark = 'Go to mark: They go to that mark and fight from there, as far as the Engage distance. A mark wins over a Position, not over Stand back. In the Defaults: in every area that has a mark of this name.',
     tankpos = 'Tank position: Where the active tank holds the monster: in front of it where the fight is, or on a mark it takes it to. In a tank swap the new tank walks there first, then takes the hate. While you hold the monster yourself, you are the tank and this moves nobody.',
-    meleepos = 'Melee position: For everyone whose Range is Melee, whether they hit or not, also tanks that wait. With no room there they stand where they can.',
+    meleepos = 'Melee position: For everyone whose Range is Melee, whether they hit or not, also tanks that wait. When there is no more room they stand in a second row, then further round, in front last.',
     rangedpos = 'Ranged position: For everyone with another Range. They stand at their Range in this direction. A mark of their own or a camp goes first.',
-    spacing = 'Ranged spacing: Yalms between those who stand back, also at a mark. 0: close together.',
+    spacing = 'Ranged spacing: Yalms between those who stand back, also at a mark. 0: close together, in one place.',
     position = 'Position: In which direction of the monster a member stands, at its Range. It wins over the rows Melee position and Ranged position until it ends.',
     range = 'Range: How far from the monster a member stands, counted from the edge of a large monster. This wins over its own Range in Members, which comes back when this ends.',
     autoattack = 'Attack: What a member attacks with: it hits, it shoots, or neither. Weapon skills, abilities and spells go on. This wins over its own Attack in Members, which comes back when this ends.',
-    stack = 'Gather on the tank: Members who stand back follow the main tank at 1.5 yalms, in and out of fights. Wins over the position rows.',
-    standback = 'Stand back: in fights they stay at least that far from the monster. The main tank is left out; healers step in to cure. Wins over the position rows.',
+    stack = 'Gather on the tank: Everybody, the melee too; on you while you tank. Those who still reach the monster from there go on hitting.',
+    standback = 'Stand back: in fights they stay at least that far from the monster. The main tank is left out; healers step in to cure. An order or an active tactic row moves them off their mark; they return when it ends.',
     tankswap = 'Swap tank: The new tank goes to the old one first, then takes the monster.',
 };
 R.DIRECTION_TIPS = { any = 'The direction does not matter.', behind = 'Behind the monster.', side = 'At either side of the monster.', front = 'In front of the monster, where the tank stands.' };
+-- (1.87) the places beside somebody say what they are
+R.PLACE_TIPS = { ta = R.MEMBER_TIPS.pos.ta, withyou = R.MEMBER_TIPS.pos.withyou, tank = R.MEMBER_TIPS.pos.tank };
+for k, v in pairs(R.DIRECTION_TIPS) do R.PLACE_TIPS[k] = v; end
 R.VALUE_TIPS4 = {
     tankpos = { front = 'It holds the monster from the front, where the fight is.' },
-    meleepos = R.DIRECTION_TIPS, rangedpos = R.DIRECTION_TIPS,
+    meleepos = R.PLACE_TIPS, rangedpos = R.PLACE_TIPS,
     hold = { all = 'All damage, shots too, also the two-hour abilities that deal it. Cures, hate and enfeebles go on; Dia, Bio and Poison count as damage.',
              melee = 'They stay engaged but stop normal attacks, melee weapon skills, Jump, Chi Blast and Steps; their pets stop too. Shots go on: they belong to Hold, magic.',
              magic = 'Stops what is done from a distance: damage spells, Blood Pacts, Quick Draw. Also stops shots and the weapon skills of a bow or a gun. Cures, buffs, songs, enfeebles, Sleep and Stun go on.' },
@@ -174,7 +180,7 @@ R.MEMBER_TIPS4 = {
     attack = { auto = 'By job: Ranger and Corsair shoot; White Mage, Black Mage, Bard and Summoner do neither; the others hit. By job never stops a Ranged attack rule.',
                melee = 'It hits, no shots.', ranged = 'It shoots, no hits, also without a rule for it in Gambits.',
                off = 'Neither hits nor shots. Weapon skills, abilities and spells go on.' },
-    pos = R.DIRECTION_TIPS,
+    pos = R.PLACE_TIPS,
 };
 function R.memberLabel(field, v)
     local now = R.round4() and R.MEMBER_LABELS4[field];
@@ -286,7 +292,7 @@ function R.valueLabel(e, v, job)
     local id = e and e.id;
     v = tostring(v or '');
     if R.round4() and (id == 'meleepos' or id == 'rangedpos') then return R.MEMBER_LABELS4.pos[v] or v; end
-    if id == 'tankpos' and v == 'front' then return 'In front, where the fight is'; end
+    if id == 'tankpos' and v == 'front' then return 'In front'; end
     if id == 'spacing' and tonumber(v) then return v == '0' and 'close together' or string.format('%s yalms', v); end
     local new = id and R.round3() and R.VALUE_LABELS3[id] and R.VALUE_LABELS3[id][v];
     if new then return new; end
@@ -418,6 +424,8 @@ function R.whoLabel(who)
     local w = lower(who):gsub('_', ' ');   -- (a who of several words comes with _: koten_and_mira)
     if w == '' or w == 'all' then return 'Everyone'; end
     if w:match('^pt%d$') then return w:upper(); end
+    local party, place = w:match('^slot([123])([1-6])$');   -- (1.87) a place of a shared plan nobody has yet
+    if party then return string.format('Party %s, place %s', party, place); end
     for _, role in ipairs(R.ROLES) do if role == w then return w:sub(1, 1):upper() .. w:sub(2); end end
     for _, m in ipairs(members()) do if lower(m.name) == w then return m.name; end end
     if #w == 3 then return w:upper(); end
@@ -948,7 +956,7 @@ local function ownRow(spec, rows, i, r, last)
         imgui.Dummy({ K.px(W.value), 1 });
     end
     -- up, down, Remove
-    imgui.SameLine(0, 6);
+    imgui.SameLine(0, 3);
     if plan.style.arrow(id .. 'up', 'up', i > 1) then oneOff(spec, 'up', r.cid); end
     K.tooltip(i == 1 and 'It is the first row.' or 'Move up: it is read earlier.');
     imgui.SameLine(0, 2);

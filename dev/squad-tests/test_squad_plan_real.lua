@@ -222,7 +222,7 @@ for _, sc in ipairs(RS.SCENARIOS) do
     for _, f in ipairs(lastLines(srv, 'alin')) do if f[4] ~= 'tactic' then hand = f end end
     if hand then
         local shown = false
-        for _, b in ipairs(W.buttons) do if has(b, hand[2] .. ' x##k2chip') then shown = true end end
+        for _, b in ipairs(W.buttons) do if has(b, 'Mira: Hold, magic x##k2chip') then shown = true end end
         check(shown, sc .. ': the hand order\'s chip: ' .. hand[2])
         W.hover = true; W.frame(); W.hover = false
         local doubled = false
@@ -345,7 +345,7 @@ do
     click(W, srv, '##k2row1')
     plan.order('hold magic', 'mira'); frames(W, srv, 2); plan.ask('/say !squad plan ui'); frames(W, srv, 3)
     local chip = nil
-    for _, b in ipairs(W.buttons) do local id = b:match('^mira hold magic x(##k2chip%d+)$') if id then chip = id end end
+    for _, b in ipairs(W.buttons) do local id = b:match('^Mira: Hold, magic x(##k2chip%d+)$') if id then chip = id end end
     check(chip ~= nil, 'the hand order\'s chip on the bar')
     if chip then click(W, srv, chip); frames(W, srv, 2) end
     local still = false
@@ -518,7 +518,7 @@ do
         check(o1 and o1.call == 'join me' and o1.kind == 'join' and o2 and o2.call == 'join defend' and O.customWhy(O.store().custom[1]) == nil, 'own buttons: join me, join defend')
         check(O.chipSays({ who = 'pt1', text = 'pt1 join me' }, o1.call) and O.chipSays({ who = 'all', text = 'join me' }, 'defend off'), 'and they light while that order stands')
         check(O.chipText('pt2 join order') == 'pt2 join on my order' and O.chipText('pt2 stay') == 'pt2 position here' and O.chipText('raisewait 10') == 'wait for Raise 10 min.', 'In force says them in words')
-        check(R.kindText('attack'):find('beyond the Engage distance', 1, true) and R.kindTip(R.entry('here')) == 'Position here: Puts a mark where you stand and sends them there.', 'the tooltips of round 3')
+        check(R.kindText('attack'):find('beyond the Engage distance', 1, true) and R.kindTip(R.entry('here')):find('Position here: Puts a mark where you stand and sends them there.', 1, true) == 1, 'the tooltips of round 3')
     end
     local bad = judge(srv)
     check(#bad == 0, 'every command was taken: ' .. table.concat(bad, ' | '))
@@ -666,7 +666,7 @@ do
     else
         local function value(kind) local _, call, at = baseAt(srv, kind) return call, at end
         local function combo(kind) local _, at = value(kind) return '##k4def' .. tostring(at) .. 'val' end
-        check(W.combos[combo('tankpos')] == 'In front, where the fight is' and W.combos[combo('meleepos')] == 'Behind' and W.combos[combo('rangedpos')] == 'Any',
+        check(W.combos[combo('tankpos')] == 'In front' and W.combos[combo('meleepos')] == 'Behind' and W.combos[combo('rangedpos')] == 'Any',
               'a new plan: in front, Behind, Any: ' .. tostring(W.combos[combo('meleepos')]))
         check(W.text('Where they stand in a fight') and W.text('Following and fighting') and W.text('After a fall') and W.text('Resting'), 'the twelve rows under four small headings')
         pick(W, srv, combo('meleepos'), 'Side'); check(value('meleepos') == 'meleepos side', 'Melee position Side')
@@ -709,6 +709,25 @@ do
             for j = from + 1, #srv.said do if srv.said[j].cmd:find('^!p ') then sent[#sent + 1] = srv.said[j].cmd end end
         end
         check(table.concat(sent, ' ; ') == '!p position side ; !p position front ; !p spacing 6 ; !p stack ; !p stand back 15', 'they send: ' .. table.concat(sent, ' ; '))
+        -- (1.87) "off" of an order of before ends it, Attack "on" is the game's to read: both go out as they were
+        local function callOf(order, value, who) local o = O.customOrder({ who = who or 'all', order = order, value = value }) return o and o.call end
+        check(callOf('side', 'off') == 'side off' and callOf('front', 'off') == 'front off' and callOf('spread', 'off') == 'spread off' and callOf('autoattack', 'on') == 'autoattack on'
+              and callOf('autoattack', 'off') == 'autoattack off', 'old own buttons: side off, front off, spread off, autoattack on')
+        for _, c in ipairs({ 'pt1 side off', 'pt1 front off', 'pt1 spread off', 'pt1 autoattack on', 'slot12 meleepos side' }) do
+            local got = table.concat(srv.world.command('/say !squad plan check call ' .. c:gsub(' ', '_')), ' ')
+            check(got:find('squadpanel:alok|call|', 1, true) ~= nil, 'the server takes "' .. c .. '": ' .. got:sub(1, 120))
+        end
+        O.store().row = { 'c:autoattack:on' }; O.store().ver = (O.store().ver or 0) + 1; plan.version = (plan.version or 0) + 1; W.frame()
+        local from = #srv.said
+        W.clicks['##k2row1'] = true; W.frame(); frames(W, srv, 3)
+        local on = false; for j = from + 1, #srv.said do on = on or srv.said[j].cmd == '!p autoattack on' end
+        check(on, 'Attack: on on the bar sends autoattack on')
+        -- no command words: own buttons without a name, and In force
+        check(O.customLabel({ who = 'pt1', order = 'meleepos', value = 'withyou' }) == 'Party 1: Melee position, With me' and O.customLabel({ who = 'all', order = 'spacing', value = '0' }) == 'Ranged spacing, close together'
+              and O.customLabel({ who = 'pt1', order = 'side', value = 'on' }) == 'Party 1: Position, Side' and O.customLabel({ who = 'all', order = 'here' }) == 'Position here', 'own buttons in words: ' .. O.customLabel({ who = 'pt1', order = 'meleepos', value = 'withyou' }))
+        check(O.chipLabel({ who = 'pt2', kind = 'hold', text = 'pt2 hold melee; pt2 hold magic' }) == 'Party 2: Hold, melee; Hold, magic' and O.chipLabel({ who = 'mira', kind = 'autoattack', text = 'mira autoattack ranged' }) == 'Mira: Attack, Ranged'
+              and O.chipLabel({ who = 'all', kind = 'attack', text = 'attack Ouryu' }) == 'Attack Ouryu', 'In force in words')
+        check(R.whoLabel('slot12') == 'Party 1, place 2' and R.valueTip(R.entry('meleepos'), 'withyou'):find('Next to you', 1, true) and R.jobNote('pos', 'any', 'THF') == '', 'a place nobody has; what With me means; nothing more for a Thief on Any')
         -- own buttons saved before light while the order stands, however it was typed
         local own = { { id = 81, who = 'pt1', order = 'side', value = 'on', standing = true, kind = 'side' }, { id = 82, who = 'pt1', order = 'spread', value = 'on', standing = true, kind = 'spread' },
                       { id = 83, who = 'all', line = 'pt1 spread 8', standing = true, kind = 'spread' }, { id = 84, who = 'pt1', order = 'stack', value = 'on', standing = true, kind = 'spread' } }
@@ -718,7 +737,7 @@ do
             plan.say('/say !squad plan ui'); frames(W, srv, 4)
             check(O.customChip(own[one[1]]) ~= nil, 'typed "pt1 ' .. one[2] .. '" lights the own button ' .. one[1] .. ': ' .. tostring(plan.data.chips[1] and (plan.data.chips[1].text .. ' / ' .. tostring(plan.data.chips[1].kind))))
         end
-        check(O.chipText('pt1 spacing 8') == 'pt1 ranged spacing 8' and O.chipText('mira meleepos side') == 'mira melee position side' and O.chipText('stack') == 'gather on the tank', 'In force in words')
+        check(O.chipLabel({ who = 'pt1', kind = 'spacing', text = 'pt1 spread 8' }) == 'Party 1: Ranged spacing, 8 yalms', 'typed in the old words: the same words')
     end
     W.close()
 end

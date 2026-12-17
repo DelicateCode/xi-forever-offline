@@ -665,6 +665,27 @@ class RowOrder(unittest.TestCase):
         plan, left = lp.clean({"defaultCalls": ["follow", "join order", "defend off", "getup now"]}, True)
         self.assertEqual((plan["defaultCalls"], left), (["follow", "join order", "defend off", "getup now"], []))
 
+    def test_format_marks_and_names_in_a_share(self):
+        # (2026-12-17) the game's marks of a plan's format go with a shared plan, also one the launcher does not know; no name does
+        raw = {"name": "fafnir", "version": 2, "rowOrder": 1, "attackWords": 1, "standWords": 2, "general": True, "joinWas": {"lost": "koten"},
+               "lineup": {1: ["koten", "mira"]}, "roles": {"tanks": ["koten", "gone"]},
+               "slots": {1: {1: {"job": "PLD", "name": "koten"}, 2: {"job": "RNG", "name": "mira"}}},
+               "defaultCalls": ["follow", "join defend", "koten meleepos side", "koten mira spacing 4", "stranger tankpos ledge", "pt2 hold magic", "rng autoattack off", "koten tank swap"],
+               "tactics": {"air": {"about": "", "on": ["mira autoattack off", "mages hold magic", "to koten"]}}, "macros": ["/p koten hold", "/p hold"]}
+        plan, left = lp.clean(raw, True)
+        share = lp.to_share(plan)
+        back, _ = lp.parse(lp.share_code(share) if hasattr(lp, "share_code") else lp.encode(share))
+        for one in (share, back):
+            self.assertEqual((one["more"], one.get("rowOrder")), ({"attackWords": 1, "standWords": 2}, 1))
+            self.assertEqual(one["defaultCalls"], ["follow", "join defend", "slot11 meleepos side", "slot11 slot12 spacing 4", one["defaultCalls"][4], "pt2 hold magic",
+                                                   "rng autoattack off", "slot11 tank swap"])
+            self.assertRegex(one["defaultCalls"][4], r"^slot\d\d tankpos ledge$")
+            self.assertEqual(one["tactics"]["air"]["on"], ["slot12 autoattack off", "mages hold magic", "to koten"], "a mark keeps its name")
+            self.assertEqual(one["macros"], ["/p hold"])
+        self.assertEqual(lp.as_table(back).get("attackWords"), 1, "and is written with the plan that is kept")
+        self.assertEqual(lp.as_table(lp.empty_plan()).get("attackWords"), 1)
+        self.assertNotIn("attackWords", lp.as_table(lp.clean({"defaultCalls": ["follow"]}, False)[0]), "a plan from before stays one")
+
     def test_rest_rows(self):
         # sleep adds is no base row
         self.assertEqual(lp.base_kind("restfight off"), lp.RESTFIGHT_ROW)

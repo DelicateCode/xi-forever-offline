@@ -7005,8 +7005,9 @@ M.SUBJECT_HELP = {
         .. 'ability it uses, matched by name. Type the watchlist\'s name (stun). The lists themselves belong to the plan '
         .. '(!squad watchlist stun add Absolute Terror), so one Rule Set serves every fight.',
     EFFECTS    = 'The enemy has one of up to three status effects, e.g. Chainspell or Manafont: stun the instant casts that follow.',
-    MAINTANK   = 'True while no main tank fights your enemy, or when this member is the main tank. You count when your role is Tank. On a hate rule (Provoke, Flash) it leaves '
+    MAINTANK   = 'True while no main tank fights your enemy, or when this member is the main tank. On a hate rule (Provoke, Flash) it leaves '
         .. 'the main tank\'s monster to the main tank.',
+    MAINTANK_YOU = ' You count when your role is Tank.', -- (0.4.64; server cap tankyou1)
     KILLORDER  = 'The enemy is the first of the kill order (/p kill <t>). False while there is no kill order.',
     FOUGHT     = 'Nobody of your party or alliance fights this monster now (nobody is engaged on it, no damage spell or weapon '
         .. 'skill is on its way to it) and it is not the kill target. The Stock sleep rows use it on "Enemy add": an add that '
@@ -8710,6 +8711,12 @@ function M.subjects_for(slot, target, cat, advanced, of, keepMisfits)
     return out
 end
 
+-- the help of a condition type; (0.4.64) what only a newer server does is said only with it
+function M.subject_help(key)
+    local help = M.SUBJECT_HELP[key or '']
+    return help ~= nil and key == 'MAINTANK' and M.cap('tankyou1') and (help .. M.SUBJECT_HELP.MAINTANK_YOU) or help
+end
+
 -- (0.4.58b, plans; server cap savenow1) the condition list of the plans window: every condition, always (no Advanced tick),
 -- in these groups; one that can never be true for the member's job or the rule's target is listed greyed, with why.
 M.PLAN_SUBJECT_GROUPS = {
@@ -9071,7 +9078,7 @@ local function condition_editor(r, slot, cat, labelW)
                 return 'Never true here: ' .. greyed[v] .. '\n\n' .. (M.SUBJECT_HELP[v] or '')
             end
 
-            return M.SUBJECT_HELP[v or '']
+            return M.subject_help(v)
         end, function(v) return (M.is_group_header(v) and M.theme.secondary) or (greyed[v or ''] and v ~= current and M.theme.muted) or nil end)
     end
     if curWhy then
@@ -9079,7 +9086,7 @@ local function condition_editor(r, slot, cat, labelW)
         tooltip('Never true here: ' .. curWhy .. ' It is kept as saved; choose another condition, or another target / who.')
     else
         subjectCombo()
-        tooltip(M.SUBJECT_HELP[current or ''] or 'What the rule checks.')
+        tooltip(M.subject_help(current) or 'What the rule checks.')
     end
     if M.is_group_header(picked) or (greyed[picked or ''] and picked ~= current) then
         picked = current -- (a header is not a choice; 0.4.58b: nor a condition that is never true here)
