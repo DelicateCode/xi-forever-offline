@@ -75,13 +75,13 @@ local function rowsOf(srv)
     return by, order
 end
 
--- (1.83b, F4) Range and Attack name the job's own value for auto ("Melee (job default)"), Range in yalms
+-- (1.83p) Range and Attack show what is in effect for auto ("Melee", "On"); WHM and BLM have "By job (15)"
 local RANGE = { ['1'] = 'Melee', ['4'] = '6 yalms', ['5'] = '10 yalms', ['2'] = '15 yalms', ['6'] = '18 yalms', ['3'] = '20 yalms' }
 local ATTACK = { ['1'] = 'On', ['2'] = 'Off' }
-local JOB_RANGE = { WHM = '15 yalms', BLM = '15 yalms', RDM = '9 yalms', BRD = '14 yalms', RNG = '12 yalms', SMN = '15 yalms', COR = '10 yalms' }
+local JOB_RANGE = { WHM = 'By job (15)', BLM = 'By job (15)', RDM = '9 yalms', BRD = '14 yalms', RNG = '12 yalms', SMN = '15 yalms', COR = '10 yalms' }
 local JOB_ATTACK = { BLM = 'Off', RNG = 'Off' }
-local function rangeLabel(v, job) if v == '0' then return (JOB_RANGE[job] or 'Melee') .. ' (job default)' end return RANGE[v] end
-local function attackLabel(v, job) if v == '0' then return (JOB_ATTACK[job] or 'On') .. ' (job default)' end return ATTACK[v] end
+local function rangeLabel(v, job) if v == '0' then return JOB_RANGE[job] or 'Melee' end return RANGE[v] end
+local function attackLabel(v, job) if v == '0' then return JOB_ATTACK[job] or 'On' end return ATTACK[v] end
 local POS = { ['0'] = 'Normal', ['1'] = 'Behind enemy', ['2'] = 'For my Trick Attack', ['3'] = 'With you', ['4'] = 'Behind tank', ['5'] = 'Front', ['6'] = 'Side' }
 
 -- every command the menu sent to a word of the plans path: taken (alok / a changed line), or listed why not
@@ -247,14 +247,14 @@ do
           'the row shows the server\'s answer')
     plan.say('/say !squad plan ui')   -- (the edits below wait behind it: merged)
     W.openCombo, W.pick = '##k3rangeWabu', 'Melee##'; W.frame()
-    W.openCombo, W.pick = '##k3attackWabu', 'On##'; W.frame()
+    W.openCombo, W.pick = '##k3attackWabu', 'Off##'; W.frame()
     W.openCombo, W.pick = '##k3posWabu', 'Behind tank'; W.frame()
     W.openCombo, W.pick = nil, nil
     frames(W, srv, 4)
     local merged = nil
     for _, s in ipairs(srv.said) do if s.cmd:find('^!squad plan member Wabu ') then merged = s.cmd end end
     rows = rowsOf(srv)
-    check(merged and select(2, merged:gsub('=', '')) == 3 and rows.Wabu[12] == '1' and rows.Wabu[13] == '1' and rows.Wabu[14] == '4',
+    check(merged and select(2, merged:gsub('=', '')) == 3 and rows.Wabu[12] == '1' and rows.Wabu[13] == '2' and rows.Wabu[14] == '4',
           'three changes in one command of field=value tokens, all three stored: ' .. tostring(merged))
     -- the job pop-up: a squadmate through the plan's setter
     W.clicks['##k3jobKoten'] = true; W.frame(); frames(W, srv, 1)

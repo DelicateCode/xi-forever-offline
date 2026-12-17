@@ -93,7 +93,7 @@ R.MEMBER_LABELS = {
             side = 'Side' },
 };
 R.MEMBER_TIPS = {
-    range = { auto = 'The job\'s own distance (shown beside it).', melee = 'At the monster.', close = '6 yalms from the monster.',
+    range = { auto = 'The job\'s own distance.', melee = 'At the monster.', close = '6 yalms from the monster.',
               near = '10 yalms from the monster.', mid = '15 yalms from the monster.', long = '18 yalms from the monster.', far = '20 yalms from the monster.' },
     attack = { auto = 'Normal attacks by job: Black Mage and Ranger do not, every other job does.', on = 'Always makes normal attacks.',
                off = 'No normal attacks: it still joins fights and acts by its rules.' },
@@ -106,18 +106,43 @@ R.MEMBER_TIPS = {
 };
 R.RANGE_NOTE = 'A member that stays back holds its distance and moves when it drifts more than 4 yalms; cramped, it steps in by 3 yalms (never under 6).';
 -- (ORDER-TERMS.md "Job defaults for Range and Attack") what auto is for a main job
+-- rangeAs: the word that does exactly what auto does for that job (checked in the server: bots_party.lua P.stayBack / standOff,
+-- bots.lua casterTurn); rangeOwn: no word does, so auto stays a choice of its own with this label. WHM and BLM stand at 15
+-- yalms as the word "15 yalms" does, but cramped they step in to 8 (the word: 9), and a WHM also steps in to keep whoever it
+-- cures in reach; RDM 9, BRD 14 and RNG 12 yalms are no word's distance. SMN (15, down to 9) and COR (10, down to 6) are words
 R.JOB_DEFAULTS = {
-    WHM = { range = '15 yalms', attack = 'on' }, BLM = { range = '15 yalms', attack = 'off' }, RDM = { range = '9 yalms', attack = 'on' },
-    BRD = { range = '14 yalms', attack = 'on' }, RNG = { range = '12 yalms', attack = 'off' }, SMN = { range = '15 yalms', attack = 'on' },
-    COR = { range = '10 yalms', attack = 'on' },
+    WHM = { range = '15 yalms', attack = 'on', rangeOwn = 'By job (15)', floor = 8 },
+    BLM = { range = '15 yalms', attack = 'off', rangeOwn = 'By job (15)', floor = 8 },
+    RDM = { range = '9 yalms', attack = 'on', rangeOwn = '9 yalms', floor = 6 },
+    BRD = { range = '14 yalms', attack = 'on', rangeOwn = '14 yalms', floor = 8 },
+    RNG = { range = '12 yalms', attack = 'off', rangeOwn = '12 yalms', floor = 7 },
+    SMN = { range = '15 yalms', attack = 'on', rangeAs = 'mid' },
+    COR = { range = '10 yalms', attack = 'on', rangeAs = 'near' },
 };
--- -> the job's own value of field ('range' or 'attack') as the player reads it, "Melee (job default)"; no job: "Job default"
-function R.jobDefault(field, job)
+local function jobRow(job)
     job = tostring(job or ''):upper();
-    if not job:match('^%u%u%u$') then return 'Job default'; end
-    local d = R.JOB_DEFAULTS[job] or { range = 'Melee', attack = 'on' };
-    local word = field == 'range' and d.range or R.MEMBER_LABELS.attack[d.attack];
-    return string.format('%s (job default)', word);
+    if not job:match('^%u%u%u$') then return nil; end
+    return R.JOB_DEFAULTS[job] or { range = 'Melee', attack = 'on', rangeAs = 'melee' }, job;
+end
+-- -> the word that is the same as auto for this job, or nil and the label auto has as a choice of its own (1.83p)
+function R.autoWord(field, job)
+    local d = jobRow(job);
+    if d == nil then return nil, 'By job'; end
+    if field == 'attack' then return d.attack, nil; end
+    return d.rangeAs, d.rangeOwn;
+end
+-- what auto does for this job where no word does the same
+function R.autoTip(field, job)
+    local d, j = jobRow(job);
+    if d == nil or field ~= 'range' then return R.MEMBER_TIPS[field].auto; end
+    return string.format('%s\'s own distance: %s from the monster. Cramped, it steps in to %d.%s', j, d.range, d.floor or 6,
+        j == 'WHM' and ' It also steps in to keep whoever it cures in reach.' or '');
+end
+-- -> auto in a row of the Defaults or a tactic, which can cover several jobs: "By job", and for one job "By job (15 yalms)"
+function R.jobDefault(field, job)
+    local d = jobRow(job);
+    if d == nil then return 'By job'; end
+    return string.format('By job (%s)', field == 'range' and d.range or R.MEMBER_LABELS.attack[d.attack]);
 end
 
 local FIELD_OF = { position = 'pos', range = 'range', autoattack = 'attack' };
@@ -844,7 +869,7 @@ function R.init(p)
     plan = p;
     K = p.K;
     p.rows = { after = R.after, drop = R.drop, waiting = R.waiting, editor = R.editor, callOf = R.callOf, chatLine = R.chatLine, whoList = R.whoList, entry = R.entry, taken = R.taken,
-               valuesOf = R.valuesOf, kindTip = R.kindTip, valueTip = R.valueTip, valueLabel = R.valueLabel, jobDefault = R.jobDefault,
+               valuesOf = R.valuesOf, kindTip = R.kindTip, valueTip = R.valueTip, valueLabel = R.valueLabel, jobDefault = R.jobDefault, autoWord = R.autoWord, autoTip = R.autoTip,
                MEMBER_LABELS = R.MEMBER_LABELS, MEMBER_TIPS = R.MEMBER_TIPS, R = R };
     p.registerPart('Defaults', defaults);
     p.registerBar(R.pump);

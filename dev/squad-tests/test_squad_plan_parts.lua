@@ -584,7 +584,7 @@ do
     W.command('/menu plan tactics'); srv.frames(6)
     W.click('##k4tacburn', 1)
     check(W.combos['##k4tacburn1what'] == 'Position' and W.combos['##k4tacburn1val'] == 'For my Trick Attack', 'a Position row: For my Trick Attack')
-    check(W.combos['##k4tacburn2what'] == 'Range' and W.combos['##k4tacburn2val'] == '15 yalms (job default)', 'a Range row for Mira (WHM): its job default by name')
+    check(W.combos['##k4tacburn2what'] == 'Range' and W.combos['##k4tacburn2val'] == 'By job (15 yalms)', 'a Range row for Mira (WHM): by job, with her job\'s distance')
     check(W.combos['##k4tacburn5val'] == 'Off', 'an Attack row: Off')
     W.openCombo = '##k4tacburn1val'; W.frame(); W.openCombo = nil
     check(offered(W, 'Normal##') and offered(W, 'For my Trick Attack') and not offered(W, 'Front##') and not offered(W, 'Side##'),

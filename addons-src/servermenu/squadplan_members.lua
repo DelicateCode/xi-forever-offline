@@ -13,8 +13,8 @@ a row per member (you first in party 1, with no controls), the Add a member butt
   a row        name (tag "bot" for a bot player that is not yours, "down" when fallen) | Job "WHM75 / BLM37" (Main job /
                Sub job pickers: !squad plan member <Name> job <JOB> / sub <JOB>; a bot player is asked: !botjob <Name>
                <JOB>/<SUB>) | Gambit (!squad plan member <Name> gambit auto|alliance|<num>) + Edit (/gambits show <gid>) |
-               Range | Attack | Position (!squad plan member <Name> range|attack|pos <word>; Range and Attack name the job's
-               own value: "Melee (job default)") | Call, Remove (!squad alliance kick <Name>, two clicks); a click on the
+               Range | Attack | Position (!squad plan member <Name> range|attack|pos <word>; Range and Attack show
+               what is in effect; the job's own value is stored as auto) | Call, Remove (!squad alliance kick <Name>, two clicks); a click on the
                name: squadally.lua M.memberMenuBody. (1.83b) Rest in fights is a row of Plan > Defaults (base row 7)
   add          !squad alliance add <Name> pt<n> (squadmates who can come: alav; friends: the Friends list)
 A changed value shows at once and goes merged (plan.member); a refusal (alno) puts the server's value back and its reason
@@ -31,7 +31,7 @@ local M = {
     PLACES = { 5, 6, 6 },   -- places besides you: party 1 holds you and 5
     TIPS = {
         range = 'How far from the enemy it stands.',
-        attack = 'Normal attacks: its job\'s own, on, or off.',
+        attack = 'Normal attacks: on or off.',
         pos = 'Where it stands in a fight.',
     },
     ROW_TIP = 'Click for more commands and options for this member.',
@@ -52,8 +52,8 @@ function M.fitColumns(list)
         if r.kind ~= 'y' then
             local job = (r.kind == 'b') and r.job or plan.value('member', r.name, 'job', r.job);
             for field in pairs(need) do
-                local labels = M.choices(field, job);
-                need[field] = math.max(need[field], Y.comboNeed(plan.ORDER[field], labels));
+                local labels, _, items = M.choices(field, job);
+                need[field] = math.max(need[field], Y.comboNeed(items, labels));
             end
         end
     end
@@ -212,26 +212,32 @@ function M.gambitItems(r, job, cur)
     return items, labels;
 end
 
--- the labels and the help of a field's choices for this member: Range and Attack name the job's own value ("Melee (job
--- default)"; the stored value stays auto), Position "For my Trick Attack" (1.83b, F4: ORDER-TERMS.md for every choice)
+-- the choices of a field for this member, their labels and their help. (1.83p, the owner) Range and Attack show what is in effect:
+-- the job's own value (stored auto) is the word that does the same (On, Off, Melee ...), and picking that word stores auto, so a
+-- change of job still follows the job. Only where no word does what the job does (R.autoWord) auto is a choice of its own
 function M.choices(field, job)
     local rows = plan.rows;
-    local labels, help = {}, {};
+    local own, ownLabel = nil, nil;
+    if field == 'range' or field == 'attack' then own, ownLabel = rows.autoWord(field, job); end
+    local items, labels, help = {}, {}, {};
     for _, v in ipairs(plan.ORDER[field]) do
-        if v == 'auto' and (field == 'range' or field == 'attack') then labels[v] = rows.jobDefault(field, job);
-        else labels[v] = rows.MEMBER_LABELS[field][v] or v; end
-        local tip = rows.MEMBER_TIPS[field][v] or '';
-        if v == 'auto' then tip = string.format('%s: %s', rows.jobDefault(field, job), tip); end
-        if field == 'range' and v ~= 'melee' then tip = tip .. ' ' .. rows.R.RANGE_NOTE; end
-        help[v] = tip;
+        if v ~= 'auto' or own == nil then
+            items[#items + 1] = v;
+            labels[v] = (v == 'auto' and ownLabel) or rows.MEMBER_LABELS[field][v] or v;
+            local tip = v == 'auto' and rows.autoTip(field, job) or rows.MEMBER_TIPS[field][v] or '';
+            if field == 'range' and v ~= 'melee' and v ~= 'auto' then tip = tip .. ' ' .. rows.R.RANGE_NOTE; end
+            if v == own then tip = tip .. string.format('\nThe job\'s own value for %s.', tostring(job)); end
+            help[v] = tip;
+        end
     end
-    return labels, help;
+    return labels, help, items, own;
 end
 
 local function pickCell(r, field, width)
     local cur = plan.value('member', r.name, field, plan.word(field, r[field])) or plan.ORDER[field][1];
     local job = (r.kind == 'b') and r.job or plan.value('member', r.name, 'job', r.job);
-    local labels, help = M.choices(field, job);
+    local labels, help, items, own = M.choices(field, job);
+    if cur == 'auto' and own ~= nil then cur = own; end
     if labels[cur] == nil then
         -- (a stored value the list does not offer: Away n is the order Stand back now, D20)
         local away = tostring(cur):match('^away(%d+)$');
@@ -242,11 +248,11 @@ local function pickCell(r, field, width)
         if plan.hovered() then K.tooltip(M.AWAY_BOT); end
         return;
     end
-    local p = plan.combo('k3' .. field .. r.name, cur, plan.ORDER[field], width, { labels = labels, help = help });
+    local p = plan.combo('k3' .. field .. r.name, cur, items, width, { labels = labels, help = help });
     if not help[cur] and plan.hovered() then
         K.tooltip(string.format('%s\nChat: !squad plan member %s %s <%s>', M.TIPS[field], r.name, field, table.concat(plan.ORDER[field], ' | ')));
     end
-    if p then plan.member(r.name, field, p); end
+    if p then plan.member(r.name, field, (own ~= nil and p == own) and 'auto' or p); end
 end
 
 local function memberRow(T, r)

@@ -85,10 +85,11 @@ do
     check(W.selFlags['Mira##k3selMira'] and W.combos['##k3jobMira'] == 'WHM75 / BLM37', 'a row: the name, the Job field "WHM75 / BLM37" (1.83a: a dropdown)')
     check(W.combos['##k3gsOriel'] == 'Stock PLD' and W.button('Edit##k3editMira'), 'the Gambit dropdown (Stock PLD) and Edit')
     check(W.combos['##k3gsMira'] == 'My WHM', 'a set of the player, by its name: ' .. tostring(W.combos['##k3gsMira']))
-    check(W.combos['##k3rangeMira'] == '15 yalms (job default)' and W.combos['##k3attackMira'] == 'On (job default)' and W.combos['##k3posOriel'] == 'Behind enemy',
-          '(F4) Range, Attack name the job default (WHM), Position as stored')
-    check(W.combos['##k3rangeOriel'] == 'Melee (job default)' and W.combos['##k3rangeZed'] == '15 yalms (job default)' and W.combos['##k3attackZed'] == 'Off (job default)'
-          and W.combos['##k3rangeQuill'] == '12 yalms (job default)' and W.combos['##k3attackQuill'] == 'Off (job default)', 'PLD, BLM, RNG defaults')
+    check(W.combos['##k3rangeMira'] == 'By job (15)' and W.combos['##k3attackMira'] == 'On' and W.combos['##k3posOriel'] == 'Behind enemy',
+          '(1.83p) Attack shows what is in effect; a WHM\'s own Range does what no word does: By job (15)')
+    check(W.combos['##k3rangeOriel'] == 'Melee' and W.combos['##k3rangeZed'] == 'By job (15)' and W.combos['##k3attackZed'] == 'Off'
+          and W.combos['##k3rangeQuill'] == '12 yalms' and W.combos['##k3attackQuill'] == 'Off', '(1.83p) PLD, BLM, RNG: the job\'s own, no "(job default)"')
+    for _, c in pairs(W.combos) do if has(c, 'job default') then check(false, 'job default still shown: ' .. c) end end
     check(W.combos['##k3posPaku'] == 'Away 15' and W.combos['##k3restSena'] == nil, 'a stored Away 15 shows as text (D20); no Rest column')
     check(W.button('Remove##k3outMira') and not W.button('x##k3outMira'), '(F4) the take-out button says Remove')
     check(anyText(W, ' bot ') and anyText(W, ' down '), 'the tags "bot" (Hana, Quill, Vey) and "down" (Zed)')
@@ -164,33 +165,50 @@ do
     local missing = {}
     for _, field in ipairs({ 'range', 'attack', 'pos' }) do
         for _, job in ipairs({ 'WAR', 'WHM', 'BLM', 'RDM', 'RNG' }) do
-            local labels, help = plan.members.choices(field, job)
-            for _, v in ipairs(plan.ORDER[field]) do if not labels[v] or not help[v] or help[v] == '' then missing[#missing + 1] = field .. ' ' .. v end end
+            local labels, help, items = plan.members.choices(field, job)
+            for _, v in ipairs(items) do if not labels[v] or not help[v] or help[v] == '' then missing[#missing + 1] = field .. ' ' .. v end end
         end
     end
     check(#missing == 0, '(F4) every Range, Attack and Position choice has a label and a tooltip: ' .. table.concat(missing, ', '))
-    local want = { WAR = 'Melee (job default)', WHM = '15 yalms (job default)', BLM = '15 yalms (job default)', RDM = '9 yalms (job default)', RNG = '12 yalms (job default)' }
+    -- (1.83p) the word that is the job's own (auto stored for it), or auto as a choice of its own with a short label
+    local want = { WAR = 'melee', PLD = 'melee', BLU = 'melee', COR = 'near', SMN = 'mid', WHM = 'By job (15)', BLM = 'By job (15)', RDM = '9 yalms', BRD = '14 yalms',
+                   RNG = '12 yalms' }
     local wrongJob = {}
-    for job, word in pairs(want) do if plan.members.choices('range', job).auto ~= word then wrongJob[#wrongJob + 1] = job end end
-    check(#wrongJob == 0 and plan.members.choices('attack', 'BLM').auto == 'Off (job default)' and plan.members.choices('attack', 'WAR').auto == 'On (job default)',
-          '(F4) "(job default)" resolves per job for WAR, WHM, BLM, RDM, RNG: ' .. table.concat(wrongJob, ','))
+    for job, word in pairs(want) do
+        local labels, _, items, own = plan.members.choices('range', job)
+        if (own or labels.auto) ~= word or (own ~= nil) == (items[1] == 'auto') then wrongJob[#wrongJob + 1] = job end
+    end
+    check(#wrongJob == 0, '(1.83p) the job\'s own Range per job: ' .. table.concat(wrongJob, ','))
+    local _, _, attack, off = plan.members.choices('attack', 'BLM')
+    local _, _, _, on = plan.members.choices('attack', 'WAR')
+    check(table.concat(attack, ',') == 'on,off' and off == 'off' and on == 'on', '(1.83p) Attack offers On and Off only; the job\'s own: BLM Off, WAR On')
     -- shown at once, then merged: hold the queue behind another line
     plan.say('/say !squad alliance fill')
     W.openCombo, W.pick = '##k3rangeWabu', 'Melee##'; W.frame()
-    W.openCombo, W.pick = '##k3attackWabu', 'On##'; W.frame()
+    W.openCombo, W.pick = '##k3attackWabu', 'Off##'; W.frame()
     W.openCombo, W.pick = nil, nil; W.frame()
-    check(W.combos['##k3rangeWabu'] == 'Melee' and W.combos['##k3attackWabu'] == 'On', 'the new values show at once')
+    check(W.combos['##k3rangeWabu'] == 'Melee' and W.combos['##k3attackWabu'] == 'Off', 'the new values show at once')
     check(anyText(W, '...'), 'and the row says "sending"')
     srv.frames(4)
-    check(said(W, 'plan member Wabu') == 1 and lastSaid(W, 'plan member Wabu') == '/say !squad plan member Wabu range=melee attack=on',
+    check(said(W, 'plan member Wabu') == 1 and lastSaid(W, 'plan member Wabu') == '/say !squad plan member Wabu range=melee attack=off',
           'two changes, one command: ' .. tostring(lastSaid(W, 'plan member Wabu')))
+    -- (1.83p) picking the job's own value stores auto, so a job change follows the job; another value is stored as it is
+    W.openCombo, W.pick = '##k3attackWabu', 'On##'; W.frame(); W.openCombo, W.pick = nil, nil; W.frame()
+    check(W.combos['##k3attackWabu'] == 'On', 'On shows at once')
+    srv.frames(6)
+    check(lastSaid(W, 'plan member Wabu') == '/say !squad plan member Wabu attack=auto', 'a BRD\'s own Attack is On: On is stored as auto: ' .. tostring(lastSaid(W, 'plan member Wabu')))
+    W.openCombo, W.pick = '##k3attackWabu', 'On##'; local said0 = said(W, 'plan member Wabu'); W.frame(); W.openCombo, W.pick = nil, nil; srv.frames(4)
+    check(said(W, 'plan member Wabu') == said0, 'picking what is shown sends nothing')
+    plan.member('Wabu', 'job', 'BLM'); srv.frames(6)
+    check(plan.data.members.byName.Wabu.job == 'BLM' and W.combos['##k3attackWabu'] == 'Off', 'now a BLM: its own Attack, Off: ' .. tostring(W.combos['##k3attackWabu']))
+    plan.member('Wabu', 'job', 'BRD'); srv.frames(6)
     -- refused: the old value comes back, the reason shows beside the row
     srv.refuse('member', 'Koten', 'range', 'Koten cannot stand that far as a tank.')
     W.openCombo, W.pick = '##k3rangeKoten', '20 yalms'; W.frame(); W.openCombo, W.pick = nil, nil
     for _ = 1, 12 do if said(W, 'plan member Koten') > 0 then break end; srv.frames(1, 0.5) end
     srv.frames(1, 0.1)
     W.frame()
-    check(W.combos['##k3rangeKoten'] == 'Melee (job default)', 'a refusal puts the old value back: ' .. tostring(W.combos['##k3rangeKoten']))
+    check(W.combos['##k3rangeKoten'] == 'Melee', 'a refusal puts the old value back: ' .. tostring(W.combos['##k3rangeKoten']))
     check(anyText(W, 'Koten: Koten cannot stand that far as a tank.') and anyText(W, ' ! '), 'its reason shows, and a mark on the row')
     W.frame(6)
     check(not anyText(W, 'cannot stand that far'), 'the reason goes after a few seconds')
