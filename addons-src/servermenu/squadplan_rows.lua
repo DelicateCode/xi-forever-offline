@@ -627,6 +627,7 @@ R.oneOff = oneOff;
 -- ---------------------------------------------------------------- the editor
 R.RULE = 'Read from the top: for each member the first row that fits it decides. The rows for everyone come last.';
 R.ONCE_TIP = 'Happens once when the tactic is switched; not undone when it ends.';
+R.GREYED = 'A greyed choice is already set for those members by another row.';
 R.BASE_TITLE = 'For everyone (read last)';
 R.KIND_LABEL = { place = 'Where they are' };
 
@@ -639,10 +640,14 @@ end
 
 local function rowTail(spec, r)
     local imgui, C = K.imgui, K.C;
-    imgui.SameLine(0, 8);
-    K.dimText(r.call and R.chatLine(r.who, r.call) or string.format('/p %s', tostring(r.line or '')));
+    -- (1.83p: in a narrow window it goes under the row's order, not past the window's edge)
+    local X = K.X;
+    local line = r.call and R.chatLine(r.who, r.call) or string.format('/p %s', tostring(r.line or ''));
+    local indent = K.px(R.ROW_W.n);
+    X.fitAt(X.textW(line), indent, 8);
+    K.dimText(line);
     if r.once then
-        imgui.SameLine(0, 6);
+        X.fitAt(X.textW(' once ') + X.sv(4), indent, 6);
         plan.tag('once', C.warn);
         K.tooltip(R.ONCE_TIP);
     end
@@ -828,8 +833,8 @@ function R.editor(spec)
             words = rowCall(fw, call) });
     end
     K.tooltip(why and ('Not now: ' .. why .. '.') or 'Adds a row at the top; then pick who, the order and its value.');
-    K.imgui.SameLine(0, 8);
-    K.dimText('A greyed choice is already set for those members by another row.');
+    K.X.fitAt(K.X.textW(R.GREYED), nil, 8);
+    K.dimText(R.GREYED);
     if #all == 0 then K.dimText(spec.empty or 'No orders yet.'); end
     for i, r in ipairs(own) do ownRow(spec, all, i, r, #own); end
     if #base > 0 then

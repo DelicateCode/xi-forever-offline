@@ -441,9 +441,11 @@ local function marks()
     K.tooltip((why and ('Not now: ' .. why .. '.\n') or '') .. 'Where your target stands.\nSends:  !squad mark ' .. (name ~= '' and name or '<name>') .. ' <t>');
     if M.markNote and K.now() - M.markNote.at < M.NOTE_SHOWN then K.colorText(C.warn or C.gold, M.markNote.text); end
     K.gap(X.sv(3));
+    local function whoText(who) return (plan.rows and plan.rows.R.whoLabel(who)) or tostring(who); end
     local list = markList();
     if #list == 0 then K.dimText('No marks here yet.'); return; end
-    plan.table('k4marks', { { 'Mark', 90 }, { 'Where', 110 }, { 'Who is there', 250 }, { '', 270 } }, { height = 0, scrollX = false }, function(T)
+    plan.table('k4marks', { { 'Mark', 90 }, { 'Where', 110, min = 92 }, { 'Who is there', 250, min = 110, grow = true },
+        { '', plan.style.comboNeed({ 'Send here' }) + 12 + plan.lineNeed({ 'Rename', 'Delete' }) } }, { height = 0 }, function(T)
         for _, m in ipairs(list) do
             T.row();
             T.col();
@@ -456,6 +458,7 @@ local function marks()
                 K.dimText('the camp spot (pulling is set in Camp)');
             elseif m.name == 'recovery' then
                 K.dimText('the recovery spot (raised members rest here)');
+                K.tooltip('Raised members rest here.');
             else
                 local who = M.holders(m.was or m.name);
                 local hand = M.handTo(m.was or m.name);
@@ -469,11 +472,11 @@ local function marks()
                 if #who == 0 and #hand == 0 and #sentList == 0 then K.dimText('nobody'); end
                 local any = false;
                 for _, h in ipairs(hand) do
-                    if any then imgui.SameLine(0, 8); end
+                    if any then X.fitAt(X.textW(whoText(h.chip.who)) + K.px(plan.buttonNeed('End')) + X.sv(4), nil, 8); end
                     any = true;
                     local c = h.chip;
                     local key = string.format('%s:%s', c.who, c.kind);
-                    K.colorText(C.text, (plan.rows and plan.rows.R.whoLabel(c.who)) or tostring(c.who));
+                    K.colorText(C.text, whoText(c.who));
                     imgui.SameLine(0, 4);
                     if K.button('End', 'k4markend' .. h.i .. m.name, 0, 0) then
                         plan.edit('inforce', key, 'inforce:' .. key, string.format('/say !squad plan inforce off %s %s', c.who, c.kind), { gone = true });
@@ -488,11 +491,12 @@ local function marks()
                     K.dimText('sending');
                 end
                 for i, h in ipairs(who) do
-                    if any and i == 1 then imgui.SameLine(0, 8); end
-                    if i > 1 then imgui.SameLine(0, 8); end
+                    if any or i > 1 then
+                        X.fitAt(X.textW('Party ' .. h.n) + X.sv(4) + (h.held and K.px(plan.buttonNeed('Stop holding')) or X.textW('\'s mark')), nil, 8);
+                    end
                     if h.held then
                         K.colorText(C.text, 'Party ' .. h.n);
-                        imgui.SameLine(0, 4);
+                        X.fitAt(K.px(plan.buttonNeed('Stop holding')), nil, 4);
                         if K.button('Stop holding', 'k4markstop' .. h.n .. m.name, 0, 0) then stopHolding(h.n); end
                         K.tooltip(string.format('Party %d follows you again; the mark stays its mark (To marks sends it back).\nIn chat:  %s', h.n,
                             select(2, plan.orderLine('follow', 'pt' .. h.n))));
@@ -534,11 +538,11 @@ local function marks()
                 K.tooltip('Sends:  !squad mark rename ' .. m.name .. ' ' .. (new ~= '' and new or '<new>'));
             else
                 local fixed = m.name == 'recovery';
-                if K.button('Rename', 'k4markren' .. m.name, 64, 0, fixed and 'busy' or nil) and not fixed then renaming, renameBuf[1] = m.name, ''; end
+                if K.button('Rename', 'k4markren' .. m.name, 0, 0, fixed and 'busy' or nil) and not fixed then renaming, renameBuf[1] = m.name, ''; end
                 K.tooltip(fixed and 'Not now: its name is what makes it the recovery spot. Delete it, or mark another spot "recovery".'
                     or 'Gives it a name of yours. A party holding it keeps it.');
                 imgui.SameLine(0, 4);
-                if plan.confirm('Delete', 'k4markdel' .. m.name, 60, nil, m.name) then markCommand('mark delete ' .. m.name, 'delete', m.name); end
+                if plan.confirm('Delete', 'k4markdel' .. m.name, 0, nil, m.name) then markCommand('mark delete ' .. m.name, 'delete', m.name); end
                 K.tooltip('Deletes the mark. A party holding it comes back to you. Click twice.\nSends:  !squad mark delete ' .. m.name);
             end
         end

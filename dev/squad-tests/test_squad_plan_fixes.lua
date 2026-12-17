@@ -798,12 +798,12 @@ do
     W.close()
 end
 
-section('R2-7: on Plan > Members the window is never narrower than the whole row')
+section('1.83p: on Plan > Members the window has the minimum of the other tabs (R2-7 had a wider one)')
 do
     local W, srv, plan = open()
     package.loaded['imgui'].SetNextWindowSizeConstraints = function(lo, hi) if hi[1] >= 1000 then W.minSize = lo end end   -- (1.83a: not a pop-out's)
     W.command('/menu plan members'); srv.frames(2)
-    check(W.minSize and W.minSize[1] >= 860, 'the minimum width on Members: ' .. tostring(W.minSize and W.minSize[1]))
+    check(W.minSize and W.minSize[1] == 640, 'the minimum width on Members: ' .. tostring(W.minSize and W.minSize[1]))
     W.close()
 end
 

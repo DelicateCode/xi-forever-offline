@@ -2687,9 +2687,7 @@ function X.campBar()
     -- (1.37, F24) the width measured last frame at this Size (the first frame sizes itself, then it stays)
     local barKey = tostring(userScale());
     local barW = X.campBarW and X.campBarW[barKey];
-    if barW and has('SetNextWindowSizeConstraints') then
-        pcall(imgui.SetNextWindowSizeConstraints, { barW, 0 }, { barW, 4096 });
-    end
+    if barW then pcall(X.sizeLimits, barW, 0, barW, 4096); end
     local token = U.push(imgui, X.menu.window, X.vars());   -- (the menu's theme and metrics; popped again below)
     local open = { true };
     local fontPushed = X.pushFont();   -- (1.34) the text at this Size, laid out for it (see X.pushFont)
@@ -3179,10 +3177,11 @@ function X.gambitsLoaded()
     end
     return X.gsqOn == true;
 end
-function X.openGambits(slot)
+-- (1.83p) name: who it is, so the Gambits window can say it when it cannot show that member (an older one ignores it)
+function X.openGambits(slot, name)
     local chat = chatManager();
     -- (1.30) without a slot (the launcher's Gambits half): the editor opens on the mate it had last
-    if chat then pcall(function() chat:QueueCommand(1, slot and string.format('/gambits show %d', slot) or '/gambits show'); end); end
+    if chat then pcall(function() chat:QueueCommand(1, slot and (string.format('/gambits show %d', slot) .. (name and (' ' .. name) or '')) or '/gambits show'); end); end
     X.gsqShownGuess = { value = true, at = now() };   -- (lit at once; the editor's own word follows in a frame or two)
 end
 function X.closeGambits()
@@ -4352,11 +4351,16 @@ local function squadTab()
     endChild(began);
 end
 
+-- (1.83p) a long line: wrapped in the new menu, whose window may be narrower than the line; without plans drawn as in the release
+function X.longLine(text)
+    if X.plan ~= nil and X.plan.on() then wrapped(text, C.dim); else dimText(text); end
+end
+
 -- ---------------------------------------------------------------- Dualbox tab
 local function notRunning()
     gap(30);
     colorText(C.text, '   Your second character is not running.');
-    dimText('   Press DUALBOX in the launcher. The second window needs the followme addon (0.8 or newer).');
+    X.longLine('   Press DUALBOX in the launcher. The second window needs the followme addon (0.8 or newer).');
 end
 
 local gambitsPanel;
@@ -4853,16 +4857,16 @@ local function autoTab()
     tooltip('Gambits off, auto-attack off, stands you up if you were resting');
     gap(6);
     colorText(C.text, 'Same job sheet and rest rules as the second window.');
-    dimText('On: attacks the target you picked, walks to it and faces it; Gambits then runs your job sheet.');
-    dimText('While auto is on he rests below 35% HP or when party MP falls to 50%, and stands at 90%.');
-    dimText('Your squad and the second window rest when you rest, so the healer only heals when you sit.');
+    X.longLine('On: attacks the target you picked, walks to it and faces it; Gambits then runs your job sheet.');
+    X.longLine('While auto is on he rests below 35% HP or when party MP falls to 50%, and stands at 90%.');
+    X.longLine('Your squad and the second window rest when you rest, so the healer only heals when you sit.');
     dimText('It does not follow anyone, so it never walks away from your camp.');
     gap(6);
-    dimText('On loads AutoBot; off turns Gambits off, stands you up and unloads AutoBot entirely.');
+    X.longLine('On loads AutoBot; off turns Gambits off, stands you up and unloads AutoBot entirely.');
     dimText('Nothing AutoBot owns - resting included - can run until you press the button.');
     gap(4);
-    dimText('Your sheet: config/addons/Gambits/jobs/' .. myAutoJob() .. '.lua - the same file the second window reads.');
-    dimText('Weaponskill: the best one you have learned for your weapon (the Best Weapon Skill row of your sheet).');
+    X.longLine('Your sheet: config/addons/Gambits/jobs/' .. myAutoJob() .. '.lua - the same file the second window reads.');
+    X.longLine('Weaponskill: the best one you have learned for your weapon (the Best Weapon Skill row of your sheet).');
 end
 
 -- ---------------------------------------------------------------- (1.40) the Bots tab
@@ -5437,17 +5441,63 @@ function X.tabRow(plan)
     if not ok then error(err, 0); end
 end
 
+-- (1.83p) the game's screen in pixels, or nil (as Gambits' G.display)
+function X.display()
+    if not has('GetIO') then return nil, nil; end
+    local ok, w, h = pcall(function()
+        local size = imgui.GetIO().DisplaySize;
+        return tonumber(size.x or size[1]), tonumber(size.y or size[2]);
+    end);
+    if ok and w and h and w > 0 and h > 0 then return w, h; end
+    return nil, nil;
+end
+-- (1.83p) the size limits of the next window, all four in PIXELS (px() already applied; never apply it again): every window of the
+-- menu sets them here. Never a minimum larger than the game's screen, never one above its maximum: with those two the wrong way
+-- round ImGui takes one in a frame and the other in the next, for ever (the flickering right edge at Size 100, where Members'
+-- minimum was scaled twice and passed the fixed maximum). maxW / maxH nil: the screen
+function X.sizeLimits(minW, minH, maxW, maxH)
+    if not has('SetNextWindowSizeConstraints') then return; end
+    local big = rawget(_G, 'FLT_MAX') or 3.0e38;
+    local sw, sh = X.display();
+    maxW, maxH = maxW or sw or big, maxH or sh or big;
+    minW, minH = math.min(minW, sw or minW), math.min(minH, sh or minH);
+    imgui.SetNextWindowSizeConstraints({ minW, minH }, { math.max(minW, maxW), math.max(minH, maxH) });
+end
+-- (1.83p) the plans window when it opens, and after a change of Size: a window that reaches past the screen's right or bottom edge
+-- (saved too wide by an earlier version) moves back so that all of it is seen; the limits above have made it fit. Only then, never
+-- while the player moves it
+function X.keepOnScreen()
+    local key = tostring(userScale());
+    X.menuSeen = X.menuSeen or { frames = 0 };
+    local seen = X.menuSeen;
+    if seen.key ~= key then seen.key, seen.frames = key, 0; end
+    if seen.frames >= 3 then return; end
+    seen.frames = seen.frames + 1;
+    if seen.frames < 3 then return; end   -- (the size of the first frames is still the saved one)
+    local sw, sh = X.display();
+    local x, y = X.imNumber('GetWindowPos', 1), X.imNumber('GetWindowPos', 2);
+    local w, h = X.imNumber('GetWindowSize', 1), X.imNumber('GetWindowSize', 2);
+    if not (sw and sh and x and y and w and h) then return; end
+    if x + w > sw + 1 or y + h > sh + 1 then X.menuTo = { math.max(0, math.min(x, sw - w)), math.max(0, math.min(y, sh - h)) }; end
+end
 local function menuWindow()
-    if not S.open[1] then return; end
+    if not S.open[1] then X.menuSeen = nil; return; end
     -- (1.82b) with the server's plans1 word: the new menu (squadplan.lua), wider at first use and never narrower than its
     -- Members table needs (an existing window keeps its size, widened to that minimum); without it, as the release
     local plan = (X.plan ~= nil and X.plan.on()) and X.plan or nil;
     if plan then
         imgui.SetNextWindowSize({ px(plan.SIZE[1]), px(plan.SIZE[2]) }, G('ImGuiCond_FirstUseEver') or 4);
-        if has('SetNextWindowSizeConstraints') then imgui.SetNextWindowSizeConstraints({ px(plan.minWidth and plan.minWidth() or plan.MIN_W), px(420) }, { px(1400), px(1000) }); end
+        -- (1.83p, the owner: "the edges are nearly impossible to grab") as the Gambits window: a low minimum, the same on every tab,
+        -- and no maximum but the game's screen. At a limit ImGui keeps the edge where it is and only the corner still does something:
+        -- with Members' own minimum (and 1400 x 1000) the window often stood exactly on one
+        X.sizeLimits(px(plan.minWidth()), px(420));
+        if X.menuTo then
+            if has('SetNextWindowPos') then imgui.SetNextWindowPos(X.menuTo, G('ImGuiCond_Always') or 1); end
+            X.menuTo = nil;
+        end
     else
         imgui.SetNextWindowSize({ px(620), px(560) }, G('ImGuiCond_FirstUseEver') or 4);
-        if has('SetNextWindowSizeConstraints') then imgui.SetNextWindowSizeConstraints({ px(600), px(420) }, { px(1200), px(1000) }); end
+        X.sizeLimits(px(600), px(420), px(1200), px(1000));
     end
     -- (1.27) the theme's colours and the shared metrics (xifo_ui: the Gambits editor's padding, spacing and rounding).
     -- Whatever is pushed is popped again, also when something in the window fails (1.26g left 19 pushes open).
@@ -5470,6 +5520,7 @@ local function menuWindow()
     local ok, err = pcall(function ()
         if not shown then return; end
         scaleWindow();
+        if plan then X.keepOnScreen(); end
         -- the main tabs, and Options at the right end of their row (Theme, Size, Opacity)
         -- (1.82b, plans1) the new menu's tabs, and its Orders bar button left of Options
         if plan and plan.style then
@@ -9004,7 +9055,7 @@ local function renderSheet()
         imgui.SetNextWindowSize({ px(580), px(660) }, G('ImGuiCond_FirstUseEver'));
     end
     if has('SetNextWindowSizeConstraints') then
-        imgui.SetNextWindowSizeConstraints({ px(540), px(420) }, { px(800), px(900) });
+        X.sizeLimits(px(540), px(420), px(800), px(900));
     end
     local colors = X.windowColors('sheet', function ()
         return { { 'ImGuiCol_WindowBg', C.panel }, { 'ImGuiCol_Border', C.line }, { 'ImGuiCol_Separator', C.line }, { 'ImGuiCol_Text', C.text } };

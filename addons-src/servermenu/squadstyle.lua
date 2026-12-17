@@ -196,8 +196,7 @@ end
 -- a frame. The plan's list had no wrapped text, so it did not.)
 Y.POP_MAX_W = 900;
 local function sizeNext(w)
-    if not has('SetNextWindowSizeConstraints') then return; end
-    K.imgui.SetNextWindowSizeConstraints({ K.px(w), 0 }, { math.max(K.px(w), K.px(Y.POP_MAX_W)), K.px(Y.POP_MAX_H) });
+    K.X.sizeLimits(K.px(w), 0, math.max(K.px(w), K.px(Y.POP_MAX_W)), K.px(Y.POP_MAX_H));   -- (w: at the usual size)
 end
 
 -- the title line of a pop-out: the title on the title colour's ground across the pop-out, sub dim beside it

@@ -13,7 +13,7 @@ calls init; without plans1 nothing here is drawn or sent).
 ]]
 
 local M = {
-    COLUMNS = { { 'Member', 112 }, { 'Job', 110 }, { 'Tank', 46 }, { 'Melee', 46 }, { 'Mage', 46 }, { 'Ranged', 50 }, { 'Healer', 50 },
+    COLUMNS = { { 'Member', 112 }, { 'Job', 110, min = 84 }, { 'Tank', 46 }, { 'Melee', 46 }, { 'Mage', 46 }, { 'Ranged', 50 }, { 'Healer', 50 },
                 { 'By job', 50 } },
     LETTERS = { 'T', 'M', 'C', 'R', 'H' },
     WORDS = { T = 'tank', M = 'melee', C = 'mage', R = 'ranged', H = 'healer' },
@@ -72,8 +72,7 @@ end
 local function partyRoles()
     local imgui, C = K.imgui, K.C;
     K.colorText(C.gold, 'Party roles');
-    imgui.SameLine(0, 8);
-    K.dimText('what "Tank", "Healer", "Mage" mean in a rule\'s target. Until you tick one, it is read from the job.');
+    K.wrapped('What "Tank", "Healer", "Mage" mean in a rule\'s target. Until you tick one, it is read from the job.', C.dim);
     local list = plan.data.members.list;
     local rows = #list;
     -- (your own row first, as in the members' list: your party roles count for the rules of everyone else)
@@ -168,7 +167,7 @@ local function turnOrders()
     K.colorText(C.gold, 'Turn orders');
     imgui.SameLine(0, 8);
     K.dimText('who goes first where one member should act at a time');
-    plan.table('k3turns', { { 'Order', 80 }, { 'Members, in order', 300 }, { '', 230 }, { '', 80 } }, { height = 0, freeze = 1 }, function(T)
+    plan.table('k3turns', { { 'Order', 80 }, { 'Members, in order', 300, min = 130, grow = true }, { '', 230, min = 200 }, { '', 80, fit = { 'Change...' } } }, { height = 0, freeze = 1 }, function(T)
         for _, o in ipairs(M.ORDERS) do
             local role, label, note = o[1], o[2], o[3];
             local names, byJob = ally.turnNames(plan, role);
@@ -181,9 +180,11 @@ local function turnOrders()
                 local shown = {};
                 for i, name in ipairs(names) do shown[i] = string.format('%d %s', i, name); end
                 K.colorText(C.text or C.gold, table.concat(shown, ' - '));
+                K.tooltip(table.concat(shown, ' - '));
             end
             T.col();
             K.dimText(note .. (byJob and #names > 0 and '; by job' or ''));
+            K.tooltip(note);
             T.col();
             if K.button('Change...', 'k3turn' .. role, 0, 0) and K.has('OpenPopup') then imgui.OpenPopup('##k3turnpop' .. role); end
             plan.popup('k3turnpop' .. role, function() changeBody(role, label); end);

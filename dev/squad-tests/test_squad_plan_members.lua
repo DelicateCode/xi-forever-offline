@@ -58,19 +58,15 @@ do
     local t = W.tables['##k3members']
     check(t ~= nil and #t.cols == 7 and t.freeze and t.freeze[1] == 1 and t.freeze[2] == 1, 'one table, 7 columns, the name column and the heading kept in view')
     check(table.concat(W.headers, ',') == 'Member,Job,Gambit,Range,Attack,Position,', '(1.83b) the heading, no Rest in fights column: ' .. table.concat(W.headers, ','))
-    local width = 0
-    for _, c in ipairs(t.cols) do width = width + c.w end
-    width = width + 8 * #t.cols
-    check(width >= 900 and width - 8 * #t.cols + 12 * #t.cols <= plan.members.needW,   -- (the cells' own padding instead of 8)
-          '(1.83g) Range, Attack, Position fit their widest choice; the window\'s minimum fits the row with its cell padding (' .. width .. ', ' .. tostring(plan.members.needW) .. ')')
+    -- (1.83p) at 620 the Gambit and Position dropdowns give; Range and Attack stay as wide as their widest choice
     local fits = true
-    for _, f in ipairs({ { '##k3rangeMira', 'range' }, { '##k3attackZed', 'attack' }, { '##k3posMira', 'pos' } }) do
-        local need = plan.style.comboNeed(plan.ORDER[f[2]], plan.members.choices(f[2], f[1]:find('Zed') and 'BLM' or 'WHM'))
-        if (plan.members.cellW[f[2]] or 0) < need then fits = false end
+    for _, f in ipairs({ { 'range', 'WHM' }, { 'attack', 'BLM' } }) do
+        local labels, _, items = plan.members.choices(f[1], f[2])
+        if (plan.members.cellW[f[1]] or 0) < plan.style.comboNeed(items, labels) then fits = false end
     end
-    check(fits, '(1.83g) each of these combos is as wide as its widest choice')
+    check(fits, 'Range and Attack are as wide as their widest choice: ' .. plan.members.cellW.range .. ', ' .. plan.members.cellW.attack)
     W.command('/menu plan members'); W.frame()
-    check(plan.minWidth() >= plan.members.needW, '(1.83g) on Plan > Members the window is never narrower than the row needs: ' .. tostring(plan.minWidth()))
+    check(plan.minWidth() == 640, '(1.83p) the window\'s minimum is the same on Plan > Members as elsewhere: ' .. tostring(plan.minWidth()))
     check(W.pushed['vImGuiStyleVar_CellPadding'] == nil or (W.pushed['vImGuiStyleVar_CellPadding'][1] == 6 and W.pushed['vImGuiStyleVar_CellPadding'][2] == 4),
           '(1.83g) cell padding 6 x 4 where the binding has it')
     -- 3 headings + you + 17 members + an Add row for party 1 (5 of 5 in pt1: full) ... count rows
@@ -81,9 +77,9 @@ do
     end
     check(W.selFlags['Testcharone##k3selTestcharone'] == nil and anyText(W, 'Testcharone') and anyText(W, 'RDM75 / WHM37'),
           'you: a first line in party 1 with your main / sub, no controls')
-    check(W.combos['##k3jobTestcharone'] == nil and not W.button('##k3editTestcharone') and W.combos['##k3rangeTestcharone'] == nil, 'no controls on your line')
+    check(W.combos['##k3jobTestcharone'] == nil and W.button('Gambits##k3editTestcharone') and W.combos['##k3rangeTestcharone'] == nil, '(1.83p) your line: no settings, only the way to your own Gambits')
     check(W.selFlags['Mira##k3selMira'] and W.combos['##k3jobMira'] == 'WHM75 / BLM37', 'a row: the name, the Job field "WHM75 / BLM37" (1.83a: a dropdown)')
-    check(W.combos['##k3gsOriel'] == 'Stock PLD' and W.button('Edit##k3editMira'), 'the Gambit dropdown (Stock PLD) and Edit')
+    check(W.combos['##k3gsOriel'] == 'Stock PLD' and W.button('Gambits##k3editMira'), 'the Gambit dropdown (Stock PLD) and Gambits')
     check(W.combos['##k3gsMira'] == 'My WHM', 'a set of the player, by its name: ' .. tostring(W.combos['##k3gsMira']))
     check(W.combos['##k3rangeMira'] == 'By job (15)' and W.combos['##k3attackMira'] == 'On' and W.combos['##k3posOriel'] == 'Behind enemy',
           '(1.83p) Attack shows what is in effect; a WHM\'s own Range does what no word does: By job (15)')
@@ -212,11 +208,22 @@ do
     check(anyText(W, 'Koten: Koten cannot stand that far as a tank.') and anyText(W, ' ! '), 'its reason shows, and a mark on the row')
     W.frame(6)
     check(not anyText(W, 'cannot stand that far'), 'the reason goes after a few seconds')
-    -- Edit: the Gambits window on that member
+    -- Gambits (1.83p): the Gambits window on that member, named so the window can say who it cannot show
     W.click('##k3editMira', 1)
-    check(W.sent[#W.sent] == '/gambits show 2' or said(W, '/gambits show 2') == 1, 'Edit opens the Gambits window on the member: ' .. tostring(lastSaid(W, 'gambits show')))
+    check(said(W, '/gambits show 2 Mira') == 1, 'Gambits opens the Gambits window on the member: ' .. tostring(lastSaid(W, 'gambits show')))
     W.click('##k3editQuill', 1)
-    check(said(W, '/gambits show 21000010') == 1, 'Edit on a bot player: by its id')
+    check(said(W, '/gambits show 21000010 Quill') == 1, 'a bot player: by its id')
+    W.click('##k3editTestcharone', 1)
+    check(said(W, '/gambits show 99 you') == 1, 'you: 99')
+    -- a bot player of the plan that is not with you: the server does not list its rules
+    plan.data.members.byName.Quill.where = 'home'; W.hover = true; W.frame(); W.hover = false
+    local sentG, whyG = said(W, '/gambits show 21000010'), anyTip(W, 'Invite it first: its Gambits can be edited while it is with you.')
+    W.click('##k3editQuill', 1)
+    check(said(W, '/gambits show 21000010') == sentG and whyG, 'a bot player that is away: greyed, with the reason')
+    plan.data.members.byName.Quill.where = nil
+    -- and in the member's click menu
+    W.popupOpen['##k3memMira'] = true; W.frame(); W.click('##k3memgambitsMira', 1); W.popupOpen['##k3memMira'] = nil
+    check(said(W, '/gambits show 2 Mira') == 2, 'the click menu has it too')
     -- take out (two clicks)
     W.click('##k3outWabu', 0)
     check(said(W, 'kick Wabu') == 0, 'take out asks first')

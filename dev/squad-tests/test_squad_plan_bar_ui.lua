@@ -313,30 +313,51 @@ do
     local W, srv, plan = open('formed')
     plan.setBarOpen(true); srv.frames(6)
     local O = plan.orders
-    check(W.button('Camp here##k2camphere') and W.button('Camp: off##k2campon') and W.text('No camp'), 'the plan has a camp spot: the row, no camp on')
+    check(W.button('Camp here##k2camphere') and W.button('Camp: off##k2campon') and not W.text('No camp') and W.button('Pull target##k2pulltarget'), 'the plan has a camp spot: the row, no camp on (1.83p: "Camp: off" says it)')
     W.click('##k2camphere', 0); W.click('##k2campon', 0); W.click('##k2pull', 0); srv.frames(4)
     check(said(W, '/say !squad camp here') == 1 and said(W, '/say !squad camp on') == 1 and said(W, 'camp start') == 0,
           'Camp here: camp here; Camp: off: camp on; Pulling is grey without a camp')
     plan.K.S.camp = { on = true, paused = true, pulls = 0, puller = 0, state = 'idle' }
     for _, m in ipairs(plan.K.S.mates) do m.out = m.name == 'Oriel' end
     W.frame()
-    check(W.text('Waiting at camp') and W.button('Camp: on##k2campon'), 'a new camp: Camp: on, Waiting at camp')
+    check(W.button('Pulling: off##k2pull') and W.button('Camp: on##k2campon') and O.campShort(plan.K.S.camp) == '', 'a new camp: Camp: on, Pulling: off, and nothing that says it again')
     W.click('##k2camphere', 0); W.click('##k2pull', 0); W.click('##k2campon', 0); srv.frames(4)
     check(said(W, '/say !squad camp move') == 1 and said(W, '/say !squad camp start') == 1 and said(W, '/say !squad camp off') == 1,
           'with a camp: camp move, camp start, camp off')
     plan.K.S.camp = { on = true, paused = false, pulls = 3, puller = 0, state = 'idle' }
     W.frame()
-    check(W.text('Ready, 3 pulls') and W.button('Pulling: on##k2pull'), 'pulling: Ready, 3 pulls')
+    check(W.text('Ready') and W.button('Pulling: on##k2pull'), 'pulling: Ready')
+    W.hover = true; W.frame(); W.hover = false
+    check(tipHas(W, 'Ready for the next pull. 3 pulls so far.'), 'the sentence in its tooltip')
+    -- the bar keeps its width as the state changes, and a long name does not widen it
+    local function barWidth() W.frame(); local at, w = nil, 0
+        for i, e in ipairs(W.at) do if e.label == 'Camp' then at = i elseif at and e.x == 0 then at = nil end if at then w = math.max(w, e.x + e.w) end end return w end
+    local widths, words = {}, {}
+    for _, c in ipairs({ { state = 'idle', pulls = 3 }, { state = 'pulling', pulls = 3 }, { state = 'fighting', pulls = 4 }, { state = 'idle', pulls = 1, paused = true }, { state = 'idle', pulls = 0, paused = true } }) do
+        plan.K.S.camp = { on = true, paused = c.paused or false, pulls = c.pulls, puller = 0, state = c.state }
+        widths[barWidth()] = true; words[#words + 1] = (O.campShort(plan.K.S.camp))
+    end
+    local n, width = 0, nil
+    for w in pairs(widths) do n, width = n + 1, w end
+    check(n == 1 and table.concat(words, ',') == 'Ready,Pulling,Fighting,1 pull,', 'one width for every state (' .. tostring(width) .. '): ' .. table.concat(words, ','))
+    local was = plan.K.S.mates[1].name
+    plan.K.S.mates[1].out, plan.K.S.mates[1].name = true, 'Maximilianusxxx'
+    plan.K.S.camp = { on = true, paused = false, pulls = 3, puller = plan.K.S.mates[1].slot, state = 'idle' }
+    check(barWidth() == width and W.combos['##k2puller'] == 'Maximilianusxxx', 'a puller of 15 letters: the same width')
+    W.hover = true; W.frame(); W.hover = false
+    check(tipHas(W, 'Maximilianusxxx pulls. Pick who pulls.'), 'its whole name in the tooltip')
+    plan.K.S.mates[1].name = was
+    plan.K.S.camp = { on = true, paused = false, pulls = 3, puller = 0, state = 'idle' }; W.frame()
     W.click('##k2pull', 0); srv.frames(2)
     check(said(W, '/say !squad camp pause') == 1 and said(W, 'pull off') == 0, 'Pulling: on -> camp pause (never "pull off")')
     W.click('##k2pulltarget', 0); srv.frames(2)
     check(said(W, '!squad camp pull') == 0 and tipHas(W, 'You are the puller: set a puller first') or said(W, '!squad camp pull') == 0,
-          'Pull my target: grey while you are the puller, sends nothing')
+          'Pull target: grey while you are the puller, sends nothing')
     W.openCombo, W.pick = '##k2puller', 'Oriel'; W.frame(); W.openCombo, W.pick = nil, nil; srv.frames(2)
     check(said(W, '/say !squad pull 1') == 1, 'the Puller: pull <slot>')
     plan.K.S.camp.puller = 1; W.frame()
     W.click('##k2pulltarget', 0); srv.frames(2)
-    check(saidExactly(W, '/say !squad camp pull') == 1, 'Pull my target with a puller: !squad camp pull')
+    check(saidExactly(W, '/say !squad camp pull') == 1, 'Pull target with a puller: !squad camp pull')
     plan.K.S.camp = { on = true, paused = true, pulls = 3, puller = 1, state = 'idle' }; W.frame()   -- (the panel answer replaced it)
     W.click('##k2pulltarget', 0); srv.frames(2)
     check(saidExactly(W, '/say !squad camp pull') == 2, 'and with Pulling off')

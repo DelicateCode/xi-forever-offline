@@ -25,9 +25,11 @@ local M = {
     -- the mockup's widths (about 760 px with the cell spacing; the menu opens at 800 on this path)
     -- (fix round 2) Call and take out before Rest in fights, the least needed column: what a narrow window cuts is never them
     -- (1.83b, F4) Rest in fights went to the Defaults (base row 7): its width went to Range and Attack, which show the job's own
-    -- value ("15 yalms (job default)"), Position ("For my Trick Attack") and the party header's buttons
-    COLUMNS = { { 'Member', 112 }, { 'Job', 104 }, { 'Gambit', 150 }, { 'Range', 150 }, { 'Attack', 120 }, { 'Position', 140 },
-                { '', 120 } },
+    -- value, Position ("For my Trick Attack") and the party header's buttons
+    -- (1.83p) see M.fitColumns: every width is measured; GAMBIT_COMBO / POS_MIN = what the Gambit and Position dropdowns keep in a
+    -- narrow window
+    COLUMNS = { { 'Member', 112 }, { 'Job', 104 }, { 'Gambit', 108 }, { 'Range', 0 }, { 'Attack', 0 }, { 'Position', 0 }, { '', 0 } },
+    GAMBIT_COMBO = 72, POS_MIN = 76,
     PLACES = { 5, 6, 6 },   -- places besides you: party 1 holds you and 5
     TIPS = {
         range = 'How far from the enemy it stands.',
@@ -43,12 +45,20 @@ local plan, K = nil, nil;
 M.CELL_PAD = { 6, 4 };   -- (1.83g, review) the Members table's cell padding
 M.PARTY_GAP = 8;         -- px of air above a party's header after the first
 M.cellW = {};            -- the combo widths of Range, Attack, Position this frame (M.fitColumns)
--- the columns with Range, Attack and Position as wide as their widest choice (labels for the members' jobs), and M.needW: the
--- window width the row needs (the columns, the cell padding, the window's padding and a scrollbar)
+-- (1.83p) the columns, measured with the font in use (P.columns): Job as wide as its widest text, Range and Attack as their widest
+-- choice, Gambit its dropdown and the whole Gambits button, the party header's buttons whole in the cells they stand in. A narrow
+-- window takes from the Gambit dropdown, then from Position (the whole text is in the tooltip); then the table scrolls sideways.
+-- A wide one gives its room to Gambit. M.needW: what the whole row needs of the window, nothing shortened. Every width here and in
+-- M.cellW is at the usual size (px() is applied once, where it is drawn); no window limit is made of them
 function M.fitColumns(list)
     local Y = plan.style;
     local need = { range = 0, attack = 0, pos = 0 };
+    local jobs = {};
+    -- (the first column: a party header's "Party 2 [Orders]", a name with its bot tag)
+    local member = plan.buttonNeed('Party 2') + plan.buttonNeed('Orders');
     for _, r in ipairs(list) do
+        member = math.max(member, math.min(150, plan.buttonNeed(r.name) + (r.kind == 'b' and plan.buttonNeed('bot') or 0)));
+        jobs[#jobs + 1] = plan.jobText(r.job, r.lvl, r.sub, r.slvl) .. ((r.flags or ''):find('f', 1, true) and ' *' or '');
         if r.kind ~= 'y' then
             local job = (r.kind == 'b') and r.job or plan.value('member', r.name, 'job', r.job);
             for field in pairs(need) do
@@ -57,18 +67,26 @@ function M.fitColumns(list)
             end
         end
     end
-    local cols, total = {}, 0;
-    for i, c in ipairs(M.COLUMNS) do
-        local w = c[2];
-        local field = (c[1] == 'Range' and 'range') or (c[1] == 'Attack' and 'attack') or (c[1] == 'Position' and 'pos') or nil;
-        if field then
-            w = math.max(w, need[field] + 4);
-            M.cellW[field] = w - 4;
-        end
-        cols[i] = { c[1], w };
-        total = total + w + 2 * M.CELL_PAD[1];
+    local C = M.COLUMNS;
+    local btn = plan.buttonNeed(plan.GAMBITS) + 8;
+    local dismiss = math.max(plan.buttonNeed('Dismiss party'), plan.buttonNeed('Sure? Dismiss'));
+    local cols = {
+        { 'Member', math.max(C[1][2], member) },
+        { 'Job', math.max(C[2][2], Y.comboNeed(jobs) + 2) },
+        { 'Gambit', C[3][2] + btn, min = M.GAMBIT_COMBO + btn, grow = true },
+        { 'Range', need.range + 4, fit = { 'Add a member' } },
+        { 'Attack', need.attack + 4, fit = { 'Attack' } },
+        { 'Position', need.pos + 4, fit = { 'Dismiss party' }, min = math.max(M.POS_MIN, dismiss) },
+        { '', 0, fit = { 'Call', 'Remove' } } };
+    if M.state() ~= 'o' then
+        cols[7][2] = math.max(plan.buttonNeed('Remove from plan'), plan.buttonNeed('Sure? Remove'));
     end
-    M.needW = math.ceil(K.px(total + 40));
+    cols[6][2] = math.max(cols[6][2], dismiss);
+    local total = 0;
+    for _, c in ipairs(cols) do total = total + math.max(c[2], c.fit and plan.lineNeed(c.fit) or 0) + 2 * M.CELL_PAD[1]; end
+    M.needW = total + 16 + plan.SCROLLBAR;
+    local w = plan.columns(cols, { cellPadding = M.CELL_PAD });
+    M.cellW = { job = w[2] - 2, gambit = w[3] - btn, range = w[4] - 4, attack = w[5] - 4, pos = w[6] - 4 };
     return cols;
 end
 
@@ -160,7 +178,7 @@ function M.topBar()
         if fill then say(replaces and '/say !squad alliance fill yes' or '/say !squad alliance fill'); end
         K.tooltip('Proposes a line-up by job (a tank party, a melee party, a mage party, a healer in each). Nobody is called: change it here, then Form.'
             .. (replaces and '\nThe line-up has changes of your own: they are replaced. Click twice.\nChat: !squad alliance fill yes' or '\nChat: !squad alliance fill'));
-        imgui.SameLine(0, 6);
+        K.X.fit(plan.buttonNeed('Remove parties 2 and 3'));
         if plan.confirm('Remove parties 2 and 3', 'k3parties1', 0) then say('/say !squad alliance parties 1'); end
         K.tooltip('Back to one party: parties 2 and 3 and their line-up go (nobody is called or sent home). Click twice.\nChat: !squad alliance parties 1');
     else
@@ -191,7 +209,7 @@ function M.jobButton(r)
                      slot = (r.kind == 'm') and r.gid or nil, waits = flags:find('f', 1, true) ~= nil,
                      note = flags:find('x', 1, true) and 'Its jobs are not the ones this plan has for it.' or nil },
                    { button = 'k3job' .. r.name, popup = 'k3jobs' .. r.name, main = 'k3jobmain' .. r.name, sub = 'k3jobsub' .. r.name },
-                   { width = 102 });
+                   { width = M.cellW.job or 102 });
 end
 
 -- ---------------------------------------------------------------- the cells of a row
@@ -226,6 +244,7 @@ function M.choices(field, job)
             labels[v] = (v == 'auto' and ownLabel) or rows.MEMBER_LABELS[field][v] or v;
             local tip = v == 'auto' and rows.autoTip(field, job) or rows.MEMBER_TIPS[field][v] or '';
             if field == 'range' and v ~= 'melee' and v ~= 'auto' then tip = tip .. ' ' .. rows.R.RANGE_NOTE; end
+            if field == 'pos' then tip = labels[v] .. ': ' .. tip; end   -- (the cell may show it cut)
             if v == own then tip = tip .. string.format('\nThe job\'s own value for %s.', tostring(job)); end
             help[v] = tip;
         end
@@ -248,7 +267,7 @@ local function pickCell(r, field, width)
         if plan.hovered() then K.tooltip(M.AWAY_BOT); end
         return;
     end
-    local p = plan.combo('k3' .. field .. r.name, cur, items, width, { labels = labels, help = help });
+    local p = plan.combo('k3' .. field .. r.name, cur, items, width, { labels = labels, help = help, exact = true });
     if not help[cur] and plan.hovered() then
         K.tooltip(string.format('%s\nChat: !squad plan member %s %s <%s>', M.TIPS[field], r.name, field, table.concat(plan.ORDER[field], ' | ')));
     end
@@ -278,7 +297,7 @@ local function memberRow(T, r)
     else
         M.jobButton(r);
     end
-    -- Gambit + Edit
+    -- Gambit, and the way to its rules
     T.col();
     local cur = plan.value('member', name, 'gambit', plan.word('gambit', r.gambit)) or 'auto';
     local items, labels = M.gambitItems(r, job, cur);
@@ -287,15 +306,14 @@ local function memberRow(T, r)
         K.dimText(tostring(labels[cur] or cur));
         if plan.hovered() then K.tooltip(M.AWAY_BOT); end
     else
-        g = plan.combo('k3gs' .. name, cur, items, 108, { labels = labels });
+        g = plan.combo('k3gs' .. name, cur, items, M.cellW.gambit or 108, { labels = labels, exact = true });
     end
-    if plan.hovered() and not M.botAway(r) then K.tooltip(string.format('The gambit (Rule Set) %s runs in this plan, for its job now.\nChat: !squad plan member %s gambit <auto | alliance | number>', name, name)); end
+    if plan.hovered() and not M.botAway(r) then K.tooltip(string.format('%s\nThe gambit (Rule Set) %s runs in this plan, for its job now.\nChat: !squad plan member %s gambit <auto | alliance | number>', tostring(labels[cur] or cur), name, name)); end
     if g then plan.member(name, 'gambit', g); end
     imgui.SameLine(0, 4);
-    if K.button('Edit', 'k3edit' .. name, 36, 0) then K.X.openGambits(r.gid); end
-    if plan.hovered() then K.tooltip(string.format('Opens the Gambits window on %s.\nChat: /gambits show %s', name, tostring(r.gid))); end
+    plan.gambitsButton('k3edit' .. name, name, r.gid, M.botAway(r) and plan.GAMBITS_AWAY or nil);
     -- Range, Attack, Position
-    for _, fw in ipairs({ { 'range', M.cellW.range or 146 }, { 'attack', M.cellW.attack or 116 }, { 'pos', M.cellW.pos or 136 } }) do
+    for _, fw in ipairs({ { 'range', M.cellW.range }, { 'attack', M.cellW.attack }, { 'pos', M.cellW.pos } }) do
         T.col();
         pickCell(r, fw[1], fw[2]);
     end
@@ -320,6 +338,8 @@ local function youRow(T, r)
     K.tooltip('You: your own jobs. Nothing to set here.');
     T.col();
     K.dimText(plan.jobText(r.job, r.lvl, r.sub, r.slvl));
+    T.col();
+    plan.gambitsButton('k3edit' .. r.name, 'you', r.gid or 99);
 end
 
 -- who can be added to party n: the pop-out of the header's Add a member (squadmates and bot players from alav, then friends)
@@ -388,9 +408,9 @@ local function heading(T, n, count)
     T.col();
     plan.style.headerText(string.format('%s%d of %d', n == 1 and 'you and ' or '', count, M.PLACES[n]));
     T.col();
-    plan.style.headerText(where);
-    T.col();
-    if joins then plan.style.headerText(joins); end
+    local stands = where .. (joins and (', ' .. joins) or '');
+    plan.style.headerText(stands);
+    K.tooltip(stands);
     -- Add a member
     T.col();
     local full = count >= M.PLACES[n];
@@ -399,7 +419,7 @@ local function heading(T, n, count)
         (n > 1 and st == 'l') and ' It comes when you form.' or ' It is called at once.', n));
     addPopup(n);
     -- Dismiss party (only with somebody of it out: the server refuses it for a party nobody of which is out)
-    T.col();
+    T.col(); T.col();   -- (1.83p: not in the narrow Attack column)
     local out = 0;
     for _, r in ipairs(plan.data.members.list) do if r.party == n and r.kind ~= 'y' and isOut(r) then out = out + 1; end end
     if out == 0 then

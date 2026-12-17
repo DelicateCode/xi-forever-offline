@@ -164,6 +164,8 @@ function M.memberMenuBody(m, plan)
         if P.confirm('Recruit...', 'k3recruit' .. name, 0, 'Sure? It becomes your squadmate') then P.say('/say !recruit add ' .. name); closePopup(); end
         K.tooltip(string.format('Recruiting makes %s your squadmate. Click twice.\nChat: !recruit add %s', name, name));
     end
+    -- (1.83p) its Gambits, as on its row
+    P.gambitsButton('k3memgambits' .. name, name, m.gid, (m.kind == 'b' and m.where ~= nil and m.where ~= 'out') and P.GAMBITS_AWAY or nil);
     K.colorText(C.gold, 'Role');
     M.tankEntries(m, plan);
     for _, role in ipairs({ 'healers', 'sleepers', 'stunners' }) do

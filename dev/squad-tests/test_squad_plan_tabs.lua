@@ -98,6 +98,35 @@ do
     W.close()
 end
 
+section('(1.83p) the way to a member\'s Gambits on the Squad tab and on Friends')
+do
+    local W, srv, plan = open()
+    srv.frames(3)
+    for _, c in ipairs({ { 1, 'Oriel' }, { 2, 'Mira' }, { 3, 'Arias' } }) do
+        local from = #W.sent
+        W.click('##sqgambits' .. c[1], 1)
+        check(sentSince(W, from, '/gambits show') == string.format('/gambits show %d %s', c[1], c[2]), 'Squad tab: Gambits on ' .. c[2] .. ' (out, away, recruited)')
+    end
+    W.command('/menu friends'); srv.frames(6)
+    local list = plan.data.friends.list
+    local with, away
+    for _, r in ipairs(list) do if (r.party or 0) > 0 then with = with or r else away = away or r end end
+    if with == nil then with = list[2]; with.party = 2; io.write('  (none is with you: ', with.name, ' made so)\n') end
+    local from = #W.sent
+    W.click('##frgambitsrow' .. with.name, 1)
+    check(sentSince(W, from, '/gambits show') == string.format('/gambits show %d %s', plan.data.members.byName[with.name] and plan.data.members.byName[with.name].gid or with.id, with.name),
+          'Friends, a row: a friend that is with you, by its character id: ' .. tostring((sentSince(W, from, '/gambits show'))))
+    from = #W.sent
+    W.hover = true; W.frame(); W.hover = false
+    local why = false
+    for _, t in ipairs(W.tips) do if has(t, 'Invite it first: its Gambits can be edited while it is with you.') then why = true end end
+    W.click('##frgambitsrow' .. away.name, 1)
+    check(why and not sentSince(W, from, '/gambits show'), 'a friend that is not with you: greyed, with the reason, nothing opened')
+    W.pick = away.name; W.frame(); W.pick = nil; W.frame()
+    check(W.button('Gambits##frgambits') ~= nil, 'and in the chosen friend\'s line')
+    W.close()
+end
+
 section('Squad tab: the bar and the second line')
 do
     local W, srv, plan = open()
@@ -167,7 +196,7 @@ do
     check(t ~= nil and t.rows == 4, 'one table, a row for each of the 4 squadmates: ' .. tostring(t and t.rows))
     check(W.button('##sqgear1') and W.button('##sqgear3') and W.button('##sqgear4'), 'every squadmate on one screen, whatever "Mates on a page" says')
     check(not W.button('##smpagenext') and not W.button('##smpageprev') and not W.text('Page 1'), 'no pages, no arrows')
-    check(table.concat(W.headers, ',') == 'Squadmate,Job,State,,Gear,Bag,Food,Profile,Recruit', 'the heading: ' .. table.concat(W.headers, ','))
+    check(table.concat(W.headers, ',') == 'Squadmate,Job,State,,Gear,Bag,Food,Profile,Gambits,Recruit', 'the heading: ' .. table.concat(W.headers, ','))
     local width = 0
     for _, c in ipairs(t.cols) do width = width + c.w + 8 end
     check(width >= 700 and width <= 844, 'the table uses the width of the 860 window: ' .. width)
@@ -266,7 +295,7 @@ do
     check(W.button('Friends 25###frlist1') and W.button('Party members, not friends 2###frlist2') and W.button('Know you well 3###frlist3'),
           'three small tabs with counts')
     check(W.text('Recruit makes a') or W.text('Bot players who are your friends'), 'the help line')
-    check(table.concat(W.headers, ',') == 'Friend,Job,Where,Doing,Friendship', 'the table\'s headings: ' .. table.concat(W.headers, ','))
+    check(table.concat(W.headers, ',') == 'Friend,Job,Where,Doing,Friendship,', 'the table\'s headings: ' .. table.concat(W.headers, ','))
     local n = 0
     for _, label in ipairs(W.offered) do if has(label, '##frFriend') then n = n + 1 end end
     check(n == 20, '20 friends on the first page: ' .. n)

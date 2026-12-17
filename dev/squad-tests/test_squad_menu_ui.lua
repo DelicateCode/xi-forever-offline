@@ -74,10 +74,14 @@ local function world(opts)
     if opts.cfg then mkdir(W.dir .. '/config/addons/servermenu'); put(W.dir .. '/config/addons/servermenu/settings.cfg', opts.cfg) end
     for _, p in ipairs(opts.prefs or {}) do assert(dofile(HERE .. '/../../addons-src/servermenu/xifo_ui.lua').write_pref(W.dir .. '/', p[1], p[2], mkdir)) end
     local L = { x = 0, endX = 0, same = false, w = 0, stack = {}, itemW = nil, inTip = false }
-    local function textW(t) return #tostring(t or ''):gsub('##.*$', '') * 7 * W.scale end
+    local function textW(t) return #tostring(t or ''):gsub('##.*$', '') * 7 * W.scale * (W.textMul or 1) end   -- (W.textMul: a wider font)
     local function place(w, label)
-        if not L.same then L.x = L.setX or 0 end; L.setX = nil   -- (a SetCursorPosX on a new line: the next control starts there)
+        if not L.same then L.x = L.setX or (L.table and L.cellX) or 0 end; L.setX = nil   -- (a SetCursorPosX on a new line: the next control starts there; a new line in a table's cell starts at the cell)
         W.at[#W.at + 1] = { label = tostring(label), x = L.x, w = w }   -- (where each control and text starts, in drawing order)
+        -- (servermenu 1.83p) a control (not a text) of a table that ends past its cell, or starts before it
+        if L.table and W.cellOver and tostring(label):find('##', 1, true) and L.cellX then
+            if L.x + w > L.cellEnd + 0.5 then W.cellOver[#W.cellOver + 1] = string.format('%s in %s column %d (ends at %d, the cell at %d)', tostring(label), L.table.id, L.table.col, L.x + w, L.cellEnd) end
+        end
         if L.w > 0 and not L.wrap and L.x + w > L.w + 0.5 then W.over[#W.over + 1] = string.format('%s (at %d, %d wide, in %d)', tostring(label), L.x, w, L.w) end
         L.endX, L.same = L.x + w, false
     end
@@ -113,7 +117,9 @@ local function world(opts)
     function im.EndChild() local s = table.remove(L.stack); L.x, L.endX, L.same, L.w = s.x, s.endX, false, s.w; L.child = nil; W.childEnds = (W.childEnds or 0) + 1 end
     function im.SameLine(off, sp) if off and off > 0 then L.x = off else L.x = L.endX + (sp or 8) end; L.same = true end
     function im.NewLine() L.same, L.endX = false, 0 end
-    function im.GetContentRegionAvail() return { L.w - (L.same and L.x or (L.setX or 0)), 400 } end
+    function im.GetContentRegionAvail()
+        if L.table and L.cellEnd then return { L.cellEnd - (L.same and L.x or L.cellX), 400 } end   -- (in a table's cell: what is left of it)
+        return { L.w - (L.same and L.x or (L.setX or 0)), 400 } end
     -- (1.34) the cursor's x, and setting it: on the current line (after SameLine) or for the next line's first control
     function im.GetCursorPosX() return L.same and L.x or (L.setX or 0) end
     function im.SetCursorPosX(x) if L.same then L.x = x else L.setX = x end end
@@ -204,7 +210,8 @@ local function world(opts)
     -- (servermenu 1.82b) tables: W.tables[id] = { cols = { { label, w, flags } }, rows, flags, freeze = { cols, rows }, size };
     -- a cell's controls start at its column's x (the widths as set up), so W.at shows a row's layout; nothing in a table
     -- counts as beyond the window's edge (a table scrolls sideways). W.headers: the heading row's labels, in order
-    local function colX(t, i) local x = 0; for j = 1, i - 1 do x = x + ((t.cols[j] and t.cols[j].w) or 60) + 8 end return x end
+    local function colX(t, i) local x = 0; for j = 1, i - 1 do x = x + ((t.cols[j] and t.cols[j].w) or 60) + 8 end
+        L.cellX, L.cellEnd = x, x + ((t.cols[i] and t.cols[i].w) or 60); return x end
     function im.BeginTable(id, n, flags, size)
         local t = { id = id, n = n, flags = flags or 0, cols = {}, rows = 0, col = 0, size = size, was = L.w }
         W.tables[id] = t; L.table = t; L.w = 0; return true end
@@ -216,7 +223,7 @@ local function world(opts)
         t.col = t.col + 1; if t.col > t.n then t.col = 1; t.rows = t.rows + 1 end
         L.x = colX(t, t.col); L.same = true; return true end
     function im.TableSetColumnIndex(i) local t = L.table; if not t then return false end t.col = i + 1; L.x = colX(t, t.col); L.same = true; return true end
-    function im.EndTable() local t = L.table; if t then L.w = t.was end L.table = nil; L.same = false end
+    function im.EndTable() local t = L.table; if t then L.w = t.was end L.table, L.cellX, L.cellEnd = nil, nil, nil; L.same = false end
     function im.BeginDisabled() W.disabled = (W.disabled or 0) + 1 end
     function im.EndDisabled() W.disabled = (W.disabled or 0) - 1 end
     function im.InputText(id, buf) place(L.itemW or 100, id); L.last = id
