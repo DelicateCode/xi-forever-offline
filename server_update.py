@@ -35,7 +35,13 @@ NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 
 def say(text=""):
-    print(text, flush=True)
+    # (2026-12-16, a team update whose PR title had a "\u2212" minus sign stopped with UnicodeEncodeError) the launcher's
+    # Results box reads this program through a Windows code page: a character it can't show becomes "?" instead
+    try:
+        print(text, flush=True)
+    except UnicodeEncodeError:
+        enc = getattr(sys.stdout, "encoding", None) or "ascii"
+        print(str(text).encode(enc, "replace").decode(enc, "replace"), flush=True)
 
 
 def load_config():
