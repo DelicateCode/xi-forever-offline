@@ -118,6 +118,11 @@ class World:
                   "open": bool(self.hosting and self.settings.get("open")), "address": self.settings.get("address", ""),
                   "port": int(self.settings.get("port", co.PORT)), "visitors": visitors, "online": online,
                   "max_guests": int(self.settings.get("max_guests", 0)), "problem": self.problem, "link": self.link}
+        try:                                         # (2026-12-17) which kinds of characters may visit
+            import launcher_hardcore as hc
+            status["takes"] = hc.describe_visitors(hc.visitors(hc.settings(self.kit)))
+        except Exception:
+            pass
         try:
             status.update(self.keeper.status())
         except Exception:
@@ -572,6 +577,8 @@ def describe(status, now=None):
                      f"{status.get('visitors', 0)} of {status.get('max_guests', '?')} visitors, {status.get('online', 0)} in the game")
     else:
         lines.append("Private: nobody can visit.")
+    if status.get("takes"):
+        lines.append("Visitors it takes: " + status["takes"])
     if status.get("link"):
         lines.append("World link: " + status["link"])
     backup = status.get("backup") or {}

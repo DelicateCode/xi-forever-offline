@@ -91,7 +91,7 @@ RACES = {1: ("Hume", "Male"), 2: ("Hume", "Female"), 3: ("Elvaan", "Male"), 4: (
          5: ("Tarutaru", "Male"), 6: ("Tarutaru", "Female"), 7: ("Mithra", "Female"), 8: ("Galka", "Male")}
 FACE_FILES = {1: "Hm", 2: "Hf", 3: "Em", 4: "Ef", 5: "Tm", 6: "Tf", 7: "M", 8: "G"}
 NATIONS = {0: "San d'Oria", 1: "Bastok", 2: "Windurst"}
-MODES = {1: "Iron", 2: "Steel", 3: "Silver", 4: "Randomized", 6: "Era rules (self-reported)"}   # (2026-12-15) 6 = Era: no icon yet
+MODES = {1: "Iron", 2: "Steel", 3: "Silver", 4: "Randomized", 6: "Era"}   # (2026-12-15) 6 = Era (the hourglass shield)
 MODE_ICONS = {1: "hc_iron.png", 2: "hc_steel.png", 3: "hc_silver.png", 4: "hc_random.png"}
 SLOTS = ["Main", "Sub", "Range", "Ammo", "Head", "Neck", "Ear", "Ear", "Body", "Hands", "Ring", "Ring", "Back", "Waist",
          "Legs", "Feet"]

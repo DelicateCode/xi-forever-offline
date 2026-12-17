@@ -279,8 +279,7 @@ def _second_after_main(app, slot, name, waited=0):
 KIND_CHOICES = [("normal", "Normal", ["Your own rules,", "any job, any time"], "regular", "plus"),
                 ("hardcore", "Hardcore", ["Iron, Steel or Silver:", "locked rates, earn", "everything yourself"], "steel", None),
                 ("random", "Randomized", ["Fate rolls looks", "and jobs; you pick", "only the name"], "random", None),
-                # (2026-12-14, Era mode step P1) the rules are kept on your own PC only: the card says so
-                ("era", "Era", ["Cap 75, 1x, no Trusts", "or trades. Era rules", "(self-reported)"], "era", None)]
+                ("era", "Era", ["Cap 75, 1x, no Trusts", "or trades. Parties: Era", "players and bots only"], "era", None)]
 MODE_CHOICES = [(1, "Iron", ["No auction house", "or trades.", "Deaths are normal"], "iron", None),
                 (2, "Steel", ["Knocked out: the job", "goes back to", "level 1"], "steel", None),
                 (3, "Silver", ["PERMADEATH", "Knocked out:", "gone for good"], "silver", None)]

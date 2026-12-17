@@ -44,12 +44,12 @@ try:
               f"mode {mode}: the world keeps your own Spells from scrolls (off); the profile's (on) goes to the character")
 
     # (2026-12-14, Era mode step P1) Era, mode 6: 1x, level cap 75, no Trust quests, no auction house; the label says
-    # the rules are self-reported, never "verified"
+    # never "verified"
     check(hc.ERA == 6 and hc.MODES[6] == "Era" and hc.KEYS[6] == "era" and 5 not in hc.MODES,
           "Era is mode 6 (5 is the Randomized permadeath rates row)")
-    check(hc.label(6) == "Era rules (self-reported)" and hc.label(1) == "Iron"
+    check(hc.label(6) == "Era rules" and hc.label(1) == "Iron"
           and not any("verified" in t.lower() for t in [hc.ERA_LABEL] + hc.RULES[6]) and hc.ERA_LABEL in hc.RULES[6][0],
-          "Era's label reads 'Era rules (self-reported)' and nothing says verified")
+          "Era's label reads 'Era rules' and nothing says verified")
     check(6 not in hc.HARDCORE and 6 in hc.NO_TRADE and 4 not in hc.NO_TRADE, "Era is not hardcore, but has no auction house or trades")
     check(all(p[6][k] == 1.0 for k in hc.CHAR_KEYS if k.startswith("map.") and k != "map.ALL_MOBS_GIL_BONUS")
           and p[6]["map.ALL_MOBS_GIL_BONUS"] == 0 and p[6]["main.GIL_RATE"] == 1.0 and p[6]["main.MAX_LEVEL"] == 75
@@ -82,6 +82,21 @@ try:
           "Era: a changed profile file can't bring mounts or full bags back")
     check("session = 6" in hc.world_lua(tmp, session=6) and "session = 0" in hc.world_lua(tmp, session=5),
           "world lua: an Era session is told to the server; 5 is no mode")
+    # (2026-12-17) a switch for each kind of visitor
+    check(hc.visitors({"hardcore_only": True}) == {0: False, 1: True, 2: True, 3: True, 4: True, 6: True}
+          and hc.visitors({}) == {0: True, 1: True, 2: True, 3: True, 4: True, 6: True},
+          "visitors: an older hardcore.json (hardcore_only) turns regular characters away, nothing else")
+    era_only = hc.set_visitors({}, {0: False, 1: False, 2: False, 3: False, 4: False, 6: True})
+    check(era_only["hardcore_only"] is True and hc.describe_visitors(hc.visitors(era_only)) == "Era characters only",
+          "visitors: Era only; hardcore_only follows for older servers")
+    check(hc.describe_visitors(hc.visitors(hc.set_visitors({}, {6: False}))) == "everyone but Era characters"
+          and hc.describe_visitors({m: False for m in hc.VISITOR_KINDS}) == "nobody",
+          "visitors: said in a few words")
+    saved = hc.settings(tmp)
+    hc.save_settings(tmp, hc.set_visitors(saved, {0: True, 1: True, 2: True, 3: True, 4: True, 6: False}))
+    check("visitors = { [0] = true, [1] = true, [2] = true, [3] = true, [4] = true, [6] = false }" in hc.world_lua(tmp),
+          "world lua: the switches go to the server")
+    hc.save_settings(tmp, hc.set_visitors(hc.settings(tmp), {m: True for m in hc.VISITOR_KINDS}))
 
     hc.add_pending(tmp, server, "Steely", 2)
     hc.add_pending(tmp, server, "steely", 3)
