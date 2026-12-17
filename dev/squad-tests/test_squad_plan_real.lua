@@ -742,6 +742,32 @@ do
     W.close()
 end
 
+section('1.88: holds in force, shown and ended one by one; an own button for a member before Plan > Members was ever opened')
+do
+    local W, srv, plan = open('formed')
+    local O = plan.orders
+    plan.setBarOpen(true); frames(W, srv, 6)
+    local own = { { id = 81, who = 'wabu', order = 'hold', value = 'melee', standing = true, kind = 'hold' }, { id = 83, who = 'mira', order = 'hold', value = 'off', standing = true, kind = 'hold' } }
+    O.store().custom = own; O.store().row = { 'u:81', 'u:83' }; O.store().ver = (O.store().ver or 0) + 1
+    local function ask() plan.say('/say !squad plan ui'); frames(W, srv, 5) end
+    local function chips() local out = {} for _, b in ipairs(W.buttons) do local l = b:match('^(.*) x##k2chip%d+$') if l then out[#out + 1] = l end end table.sort(out) return table.concat(out, ' + ') end
+    local function x(label) for _, b in ipairs(W.buttons) do local id = b:sub(1, #label) == label and b:match('(##k2chip%d+)$') if id then W.clicks[id] = true; W.frame(); frames(W, srv, 4); ask(); return true end end return false end
+    check(#plan.data.members.list == 0 and O.customWhy(own[2]) == nil, 'the members are not read yet: the button for Mira is not greyed: ' .. tostring(O.customWhy(own[2])))
+    for _, line in ipairs({ '/p reset all', '/p mages hold' }) do srv.world.command(line) end ask()
+    W.clicks['##k2row2'] = true; W.frame(); frames(W, srv, 5); ask()
+    if chips() == 'Mages: Hold, all damage + Mira: Hold, off' then   -- (a server before b083823597 lists them otherwise)
+        check(O.customChip(own[2]) ~= nil, 'Mira: Hold, off stands beside Mages: Hold, and its button is lit')
+        W.clicks['##k2row2'] = true; W.frame(); frames(W, srv, 5); ask()
+        check(chips() == 'Mages: Hold, all damage' and O.customChip(own[2]) == nil, 'a second click ends it, the hold of the mages stays: ' .. chips())
+        for _, line in ipairs({ '/p reset all', '/p wabu hold melee', '/p hold magic' }) do srv.world.command(line) end ask()
+        check(chips() == 'Hold, magic + Wabu: Hold, melee' and O.customChip(own[1]) ~= nil, 'both holds are listed, Wabu\'s button is lit: ' .. chips())
+        check(x('Hold, magic') and chips() == 'Wabu: Hold, melee' and O.customChip(own[1]) ~= nil, 'the x ends only its own: ' .. chips())
+    else
+        check(O.customChip(own[2]) ~= nil or not plan.round4(), 'an older server: ' .. chips())
+    end
+    W.close()
+end
+
 section('the Friends tab against the real friends panel')
 do
     local W, srv, plan = open('formed')

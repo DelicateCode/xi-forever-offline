@@ -920,6 +920,10 @@ function O.customWhy(c)
         if not known then
             local inPlan = false;
             for _, m in ipairs(plan.data.members.list or {}) do if lower(m.name) == who then inPlan = true; end end
+            -- (1.88) who is out now; and while the members of the plan have not been read (the bar is up from the log in, they are
+            -- asked for when Plan > Members is first opened) nobody is called a stranger: the game answers then
+            for _, m in ipairs(plan.data.live.members or {}) do if lower(m.name) == who then inPlan = true; end end
+            inPlan = inPlan or #(plan.data.members.list or {}) == 0;
             if not inPlan then return string.format('%s is not in this plan.', c.who:sub(1, 1):upper() .. c.who:sub(2)); end
         end
     end
