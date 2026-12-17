@@ -63,6 +63,7 @@ CLOSING_LINE = "This world is restarting in one minute. Log out now: your charac
 ASKED_DIR = "world-asked"                       # in logs: what was asked by hand about a visitor, one small file each
 ANSWERS_DIR = "world-answers"                   # ...and what the running world said back
 ANSWER_WAIT_SECONDS = 20                        # how long a command waits for the running world (which looks every 2 seconds)
+TAILSCALE_WAIT_SECONDS = 120                    # (2026-12-16) how long a world reached over Tailscale waits for it at its start
 HELLO_WAIT_SECONDS = 8                          # ...and how long 'who' waits to hear that the running world answers at all
 VISITOR_COMMANDS = ("who", "kick", "ban", "bans", "unban", "places", "forget")
 USAGE = {"kick": "kick <name or number>", "ban": "ban <name or number> [--address] [why]",
@@ -87,6 +88,7 @@ class World:
         self.state, self.since, self.problem = "stopped", 0, ""
         self.stopping = threading.Event()
         self.sleep, self.clock = time.sleep, time.time          # (tests stand in for these)
+        self.tailscale = co.tailscale_address                   # this machine's Tailscale address, or None
         self.last_guests = self.last_status = 0
         self.link = ""                                          # an open world's link, once its door is open
         self.keeper = keep.Keeper(self)                         # nightly backups and updates
@@ -117,7 +119,8 @@ class World:
                   "versions": co.versions(self.kit, self.cfg.get("server_dir")), "hosting": bool(self.hosting),
                   "open": bool(self.hosting and self.settings.get("open")), "address": self.settings.get("address", ""),
                   "port": int(self.settings.get("port", co.PORT)), "visitors": visitors, "online": online,
-                  "max_guests": int(self.settings.get("max_guests", 0)), "problem": self.problem, "link": self.link}
+                  "max_guests": int(self.settings.get("max_guests", 0)), "problem": self.problem, "link": self.link,
+                  "mode": self.settings.get("mode", "")}
         try:                                         # (2026-12-17) which kinds of characters may visit
             import launcher_hardcore as hc
             status["takes"] = hc.describe_visitors(hc.visitors(hc.settings(self.kit)))
@@ -254,6 +257,29 @@ class World:
                 chore()
             except Exception as e:
                 self.say(f"Could not see to {what} ({e}) - starting anyway.")
+
+    def wait_for_tailscale(self):
+        """(2026-12-16) A world reached over Tailscale (launcher_world_setup.py --network tailscale) waits for Tailscale at
+        its start: at boot its service can start before Tailscale has this machine's address, and a world that started
+        then would stay private until it was started again. WorldError when Tailscale is not up after
+        TAILSCALE_WAIT_SECONDS: the service starts the world again a little later, and so on until it is."""
+        if self.settings.get("mode") != "tailscale" or not (self.settings.get("enabled") and self.settings.get("hosting")):
+            return
+        waited, said = 0, False
+        while not self.tailscale():
+            if self.stopping.is_set():
+                raise WorldError("Stopped while waiting for Tailscale.")
+            if waited >= TAILSCALE_WAIT_SECONDS:
+                raise WorldError(f"Tailscale is not up on this server (waited {TAILSCALE_WAIT_SECONDS} seconds), and this "
+                                 "world is reached over it. Check it with 'tailscale status' (log in: sudo tailscale up). "
+                                 "The world's service tries again by itself.")
+            if not said:
+                self.say("Waiting for Tailscale (this world is reached over it)...")
+                said = True
+            self.sleep(5)
+            waited += 5
+        if said:
+            self.say("Tailscale is up.")
 
     def is_local(self):
         """How prepare_world decides whether the hosting address is this machine's. A world set to "direct" is reached
@@ -416,6 +442,7 @@ class World:
         self.write_status()
         self.say("Cleaning up old processes...")
         self.clean_up()
+        self.wait_for_tailscale()                # (before anything is started: a world that cannot be reached starts later)
         self.database()
         self.keeper.at_start()                   # an update that is waiting goes in now (or one that failed comes out)
         self.chores()
@@ -573,7 +600,8 @@ def describe(status, now=None):
     versions = status.get("versions") or {}
     lines.append(f"Version: launcher {versions.get('kit', '?')}, server {versions.get('server', '?')}")
     if status.get("hosting"):
-        lines.append(f"{'Open to everyone' if status.get('open') else 'Open to friends'} at {status.get('address')} port {status.get('port')}: "
+        over = " over Tailscale" if status.get("mode") == "tailscale" else ""
+        lines.append(f"{'Open to everyone' if status.get('open') else 'Open to friends'}{over} at {status.get('address')} port {status.get('port')}: "
                      f"{status.get('visitors', 0)} of {status.get('max_guests', '?')} visitors, {status.get('online', 0)} in the game")
     else:
         lines.append("Private: nobody can visit.")

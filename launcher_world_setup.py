@@ -9,10 +9,16 @@ server's files (the newest full release, never a test build), the kit's own Mari
 server's database login, and then this world's own settings:
     config.json   where things are (no game, no Ashita, no player account)
     rates.json    the rules, as the RULES page writes them
-    coop.json     who can come in, the address and port, how many visitors, the password (only its hash)
+    coop.json     who can come in, how they reach it (the internet or Tailscale), the address and port, how many
+                  visitors, the password (only its hash)
     world.json    backups and updates (launcher_world_keep.py)
 Every step can be run again: what is already there is kept. Running it again with other answers changes who can come
 in, the address, the limit, the password and the name; the rules are only written when rates.json is missing.
+
+(2026-12-16) --network tailscale: the world is reached over Tailscale, as the CO-OP page's "Over the internet with
+Tailscale", so no port has to be opened on a router. The address is then this machine's Tailscale address (100.x.y.z,
+read from `tailscale ip -4`), and only people in the same Tailscale network (or that this machine is shared with) can
+come in. Tailscale has to be installed and logged in first (on Linux: `sudo tailscale up`).
 
 Questions are asked on the terminal for whatever was not given as an option. With --yes, or without a terminal,
 nothing is asked and the defaults are used.
@@ -39,8 +45,13 @@ ADDRESS_SITES = ("https://api.ipify.org", "https://checkip.amazonaws.com", "http
 RATES = {"era": None, "classic": "Era Classic", "easy": "Easy mode", "relaxed": "Relaxed solo", "fast": "Fast"}
 WORLDS = ("living", "quiet")                    # (no "living_ai": nothing here runs an AI)
 OPEN_GUESTS, FRIEND_GUESTS = 12, 3              # visitors at most when nothing was said (a starting value, not a measured one)
-KEPT_ANSWERS = ("address", "port", "max_guests", "open")     # a later setup keeps these from an earlier one unless it is told otherwise
+KEPT_ANSWERS = ("address", "port", "max_guests", "open", "mode")     # a later setup keeps these from an earlier one unless it is told otherwise
 DEFAULT_NAME = "A world"
+# (2026-12-16) how visitors reach the world: "direct" (an address of the internet, its port open) or "tailscale"
+NETWORKS = {"direct": "Over the internet, direct (the port open on this server)",
+            "tailscale": "Over the internet with Tailscale (no port to open; visitors need Tailscale too)"}
+NO_TAILSCALE = ("Tailscale is not running on this server: install it (https://tailscale.com/download) and log in "
+                "(on Linux: sudo tailscale up).")
 
 
 class SetupError(Exception):
@@ -96,11 +107,21 @@ def clean_answers(given):
     """The answers with every value checked and filled in. SetupError says what is wrong with one."""
     out = {}
     out["name"] = co.pp.clean_world_name(given.get("name") or DEFAULT_NAME)
+    out["mode"] = given.get("mode") or "direct"
+    if out["mode"] not in NETWORKS:
+        raise SetupError("The network is 'direct' or 'tailscale' (--network).")
     out["address"] = number_address(given.get("address"))
     if not out["address"]:
         raise SetupError("The world needs this server's address as four numbers, like 203.0.113.20 (--address).")
-    out["note"] = address_note(out["address"])
-    out["open"] = bool(given.get("open", True))
+    if out["mode"] == "tailscale":
+        if co.address_kind(out["address"]) != "tailscale":
+            raise SetupError(f"{out['address']} is not a Tailscale address (100.64.0.0 - 100.127.255.255): "
+                             "'tailscale ip -4' shows this server's. A world on the internet is --network direct.")
+        out["note"] = (f"Visitors reach this world over Tailscale, at {out['address']}: only people in your Tailscale "
+                       "network, or that you share this server with, can come in.")
+    else:
+        out["note"] = address_note(out["address"])
+    out["open"] = bool(given.get("open", out["mode"] != "tailscale"))
     try:
         out["port"] = int(given.get("port") or co.PORT)
         limit = given.get("max_guests")
@@ -187,19 +208,45 @@ def stored_answers(kit):
         return {}
     if not settings.get("hosting") or not settings.get("address"):
         return {}
-    return {key: settings[key] for key in KEPT_ANSWERS}
+    kept = {key: settings[key] for key in KEPT_ANSWERS}
+    kept["mode"] = "tailscale" if settings.get("mode") == "tailscale" else "direct"      # (worlds set up before 2026-12-16)
+    return kept
 
 
 def with_stored(kit, given):
     """given, with what was not said taken from the earlier setup of this world (unchanged on a first setup).
-    A world that changes between "everyone" and "friends" does not keep its old visitor limit: each has its own range."""
+    A world that changes between "everyone" and "friends" does not keep its old visitor limit: each has its own range.
+    (2026-12-16) Nor does one that changes between the internet and Tailscale keep its old address."""
     out, stored = dict(given), stored_answers(kit)
     if not stored:
         return out
     switched = out.get("open") is not None and bool(out["open"]) != bool(stored["open"])
+    moved = out.get("mode") not in (None, "") and out["mode"] != stored["mode"]
     for key in KEPT_ANSWERS:
-        if out.get(key) in (None, "") and not (switched and key == "max_guests"):
+        if out.get(key) in (None, "") and not (switched and key == "max_guests") and not (moved and key == "address"):
             out[key] = stored[key]
+    return out
+
+
+def tailscale_answer(given, tailscale, log=print, told=False):
+    """(2026-12-16) The address of a world reached over Tailscale is this server's own Tailscale address, read when the
+    setup runs: an address that was told (told=True) has to be it, and one kept from an earlier setup follows it when
+    it has changed (a server that joined Tailscale again gets a new one). Unchanged for a world on the internet."""
+    if given.get("mode") != "tailscale":
+        return given
+    out, current, before = dict(given), tailscale(), number_address(given.get("address"))
+    if told and before:
+        if current and before != current:
+            raise SetupError(f"{before} is not this server's Tailscale address ({current}). Leave --address out: it is read from Tailscale.")
+        return out
+    if current:
+        if before and before != current:
+            log(f"This server's Tailscale address is now {current} (it was {before}): friends need the new invite code.")
+        out["address"] = current
+    elif not before:
+        raise SetupError(NO_TAILSCALE + " Then run the setup again.")
+    else:
+        log(f"Tailscale is not running right now, so its address could not be checked: the world keeps {before}.")
     return out
 
 
@@ -311,7 +358,7 @@ def setup_world(kit, given, log=print, fetch=None, run=subprocess.run, popen=sub
     if not os.path.exists(core.rates_path(kit)):
         core.save_rates(kit, world_rates(answers))
     settings = co.load_settings(kit)
-    settings.update({"enabled": True, "hosting": True, "mode": "direct", "address": answers["address"],
+    settings.update({"enabled": True, "hosting": True, "mode": answers["mode"], "address": answers["address"],
                      "port": answers["port"], "max_guests": answers["max_guests"], "open": answers["open"],
                      "backup_done": True})
     if answers["password"] is not None:
@@ -327,7 +374,8 @@ def setup_world(kit, given, log=print, fetch=None, run=subprocess.run, popen=sub
         keep.save_settings(kit, keep.load_settings(kit))
     invite = None if answers["open"] else co.make_invite(answers["address"], answers["port"], settings["secret"], name)
     who = ("anyone with its link" + (", with a password" if settings["password"] else "")) if answers["open"] else "friends with the invite code"
-    log(f"Setup finished. \"{name}\" at {answers['address']}, port {answers['port']}: open to {who}, "
+    over = " over Tailscale" if answers["mode"] == "tailscale" else ""
+    log(f"Setup finished. \"{name}\" at {answers['address']}{over}, port {answers['port']}: open to {who}, "
         f"{answers['max_guests']} visitors at most.")
     return {"cfg": cfg, "settings": settings, "answers": answers, "invite": invite, "name": name}
 
@@ -378,18 +426,32 @@ class Terminal:
             self.handle.close()
 
 
-def ask_answers(given, terminal, found_address=""):
-    """Fills in what the options did not say by asking. given: {key: value or None}."""
+def ask_answers(given, terminal, found_address="", tailscale=None):
+    """Fills in what the options did not say by asking. given: {key: value or None}. tailscale: finds this machine's
+    Tailscale address (None when Tailscale is not running), asked only when the world is to be reached over it."""
     out = dict(given)
+    tailscale = tailscale or co.tailscale_address
     if out.get("name") is None:
         out["name"] = terminal.ask("The world's name (players see it)", DEFAULT_NAME)
+    if out.get("mode") is None:
+        out["mode"] = terminal.choose("How visitors reach this world", list(NETWORKS.items()), "direct")
+    if out["mode"] == "tailscale":
+        while co.address_kind(str(number_address(out.get("address")) or "")) != "tailscale":
+            found = tailscale()
+            if found:
+                out["address"] = found
+                break
+            terminal.handle.write(NO_TAILSCALE + "\n")
+            if terminal.ask("Press Enter to look again, or type q to stop", "").lower().startswith("q"):
+                raise SetupError(NO_TAILSCALE + " Then run the setup again.")
     while not number_address(out.get("address")):
         out["address"] = terminal.ask("This server's address on the internet (four numbers)", found_address)
         if not number_address(out["address"]):
             terminal.handle.write("That is not an address like 203.0.113.20.\n")
     if out.get("open") is None:
         out["open"] = terminal.choose("Who can come in", [(True, "Anyone with the world's link"),
-                                                          (False, "Only friends with the invite code")], True)
+                                                          (False, "Only friends with the invite code")],
+                                      out["mode"] != "tailscale")
     if out["open"] and out.get("password") is None:
         out["password"] = terminal.ask("A password for the world (empty: none)", "", secret=True)
     if out.get("max_guests") is None:
@@ -418,6 +480,8 @@ def parse(argv):
                                      description="Sets up a world that runs without the launcher's window.")
     parser.add_argument("--name", help="the world's name")
     parser.add_argument("--address", help="this server's address on the internet (four numbers); looked up when left out")
+    parser.add_argument("--network", choices=sorted(NETWORKS), help="how visitors reach it: direct (default; the port "
+                        "open on this server) or tailscale (this server's Tailscale address; visitors need Tailscale too)")
     parser.add_argument("--port", type=int, help=f"the port for visitors' launchers (default {co.PORT})")
     who = parser.add_mutually_exclusive_group()
     who.add_argument("--open", dest="open", action="store_true", default=None, help="anyone with the world's link can come in")
@@ -435,12 +499,14 @@ def parse(argv):
     return parser.parse_args(argv)
 
 
-def main(argv, kit=HERE, log=print, fetch=None, terminal=None, **stand_ins):
+def main(argv, kit=HERE, log=print, fetch=None, terminal=None, tailscale=None, **stand_ins):
     """The "setup" command. Returns the exit code."""
     import launcher_thirdparty as tp
     args = parse(argv)
     fetch = fetch or tp._get
+    tailscale = tailscale or co.tailscale_address
     given = {"name": args.name, "address": args.address, "port": args.port, "open": args.open, "max_guests": args.max_guests,
+             "mode": args.network,
              "world": args.world, "population": args.population, "rates": args.rates, "bots": args.bots, "password": None,
              "visitors": args.visitors}
     try:
@@ -449,19 +515,21 @@ def main(argv, kit=HERE, log=print, fetch=None, terminal=None, **stand_ins):
                 given["password"] = handle.readline().rstrip("\r\n")
         again = bool(stored_answers(kit))
         given = with_stored(kit, given)
-        found = "" if number_address(given["address"]) else find_address(fetch)
+        found = "" if number_address(given["address"]) or given["mode"] == "tailscale" else find_address(fetch)
         terminal = terminal or (None if args.yes or again else Terminal())
         if again:
             log("This world is already set up: it keeps its settings, except what the options say.")
-        if terminal is not None and terminal.usable() and not args.yes and not again:
-            given = ask_answers(given, terminal, found)
-        else:
+        asking = terminal is not None and terminal.usable() and not args.yes and not again
+        if asking:
+            given = ask_answers(given, terminal, found, tailscale=tailscale)
+        given = tailscale_answer(given, tailscale, log=log, told=args.address is not None)
+        if not asking:
             if not given["address"]:
                 given["address"] = found
                 if not found:
                     raise SetupError("This server's address could not be found out. Say it with --address.")
             if given["open"] is None:
-                given["open"] = True
+                given["open"] = given["mode"] != "tailscale"
         made = setup_world(kit, given, log=log, fetch=fetch, **stand_ins)
     except (SetupError, OSError, RuntimeError, ValueError) as problem:
         log(f"Setup stopped: {problem}")

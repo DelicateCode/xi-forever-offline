@@ -170,6 +170,33 @@ class Worlds(WorldCase):
         self.assertEqual(wd.read_status(self.kit_host)["hosting"], False)
         self.assertIn("Private", wd.describe(wd.read_status(self.kit_host)))
 
+    def test_a_world_reached_over_tailscale_waits_for_it(self):
+        # (2026-12-16) at boot the world's service can come before Tailscale has its address
+        world = self.world(mode="tailscale", address="127.0.0.1")
+        looks = iter([None, None, None, "100.101.102.103"])
+        world.tailscale = lambda: next(looks)
+        world.start()
+        self.assertEqual((world.state, world.hosting), ("running", True))
+        self.assertIn("Waiting for Tailscale (this world is reached over it)...", world.lines)
+        self.assertIn("Tailscale is up.", world.lines)
+        self.assertLess(world.lines.index("Tailscale is up."), world.lines.index("Starting xi_connect..."))
+        self.assertIn("over Tailscale at 127.0.0.1", wd.describe(wd.read_status(self.kit_host)))
+
+    def test_a_world_whose_tailscale_never_comes_up_is_started_again_by_its_service(self):
+        world = self.world(mode="tailscale", address="127.0.0.1")
+        world.tailscale = lambda: None
+        self.assertEqual(world.run(), 1)
+        self.assertNotIn("database", world.steps, "nothing is started for a world nobody can reach")
+        self.assertIn("Tailscale is not up on this server", world.problem)
+        self.assertEqual(world.now, 1000000.0 + wd.TAILSCALE_WAIT_SECONDS)
+
+    def test_tailscale_is_not_waited_for_by_other_worlds(self):
+        world = self.world(address="203.0.113.9")
+        world.tailscale = lambda: self.fail("a world on the internet does not ask Tailscale")
+        world.start()
+        self.assertEqual(world.state, "running")
+        self.assertFalse(any("Tailscale" in line for line in world.lines))
+
     def test_a_world_with_co_op_switched_off_runs_private(self):
         world = self.world(enabled=False)
         world.start()

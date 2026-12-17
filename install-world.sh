@@ -15,15 +15,16 @@ What it does, on a fresh server (64-bit Intel/AMD, Ubuntu 22.04+ / Debian 12+ or
   1. makes a user of its own for the world ("xifo"; the world never runs as root)
   2. downloads the Linux launcher of the newest full release into /opt/xifo-world and checks it against the release's
      checksum (no Python and no database have to be installed: both are inside)
-  3. runs the world's setup: the game server, its database, and a few questions (name, who can come in, password,
-     how many visitors, bots, rates)
-  4. opens the game's ports in the server's own firewall, when one is switched on (ufw or firewalld)
+  3. runs the world's setup: the game server, its database, and a few questions (name, how visitors reach it, who can
+     come in, password, how many visitors, bots, rates)
+  4. opens the game's ports in the server's own firewall, when one is switched on (ufw or firewalld); a world
+     reached over Tailscale (--network tailscale) opens them only to Tailscale, nothing to the internet
   5. installs it as a service that starts at boot, is started again if it stops, saves its database every night and
      updates itself to every full release
 Running it again on the same server keeps the world and its characters: it only asks the questions again.
 
-Options of this script (everything else goes to the setup: --name, --address, --open / --friends, --password-file,
---max-guests, --world, --population, --rates, --bots, --yes):
+Options of this script (everything else goes to the setup: --name, --network direct / tailscale, --address,
+--open / --friends, --password-file, --max-guests, --world, --population, --rates, --bots, --yes):
   --dir DIR        where the world lives (default /opt/xifo-world; no spaces)
   --user NAME      the user it runs as (default xifo; made when missing)
   --service NAME   the service's name (default xifo-world)
@@ -160,8 +161,25 @@ main() {
   local port
   port="$(sed -n 's/.*"port": *\([0-9][0-9]*\).*/\1/p' "$dir/coop.json" 2>/dev/null | head -n1)"
   port="${port:-54100}"
-  local tcp="54230 54231 54001 54002 51220 51240 $port" udp="54230" p
-  if [ "$with_firewall" -eq 1 ]; then
+  local tcp="54230 54231 54001 54002 51220 51240 $port" udp="54230" p tailscale=0
+  # (2026-12-16) a world reached over Tailscale: its ports are opened to Tailscale only (its interface, tailscale0)
+  grep -q '"mode": *"tailscale"' "$dir/coop.json" 2>/dev/null && tailscale=1
+  if [ "$tailscale" -eq 1 ]; then
+    if [ "$with_firewall" -eq 1 ]; then
+      if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+        for p in $tcp; do ufw allow in on tailscale0 to any port "$p" proto tcp >/dev/null; done
+        for p in $udp; do ufw allow in on tailscale0 to any port "$p" proto udp >/dev/null; done
+        say "Firewall (ufw): opened TCP $tcp and UDP $udp to Tailscale only."
+      elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+        firewall-cmd --quiet --permanent --zone=trusted --add-interface=tailscale0
+        firewall-cmd --quiet --reload
+        say "Firewall (firewalld): Tailscale (tailscale0) is a trusted network; nothing is opened to the internet."
+      else
+        say "No firewall is switched on on this server itself."
+      fi
+    fi
+    say "This world is reached over Tailscale: no port has to be opened anywhere else."
+  elif [ "$with_firewall" -eq 1 ]; then
     if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
       for p in $tcp; do ufw allow "$p/tcp" >/dev/null; done
       for p in $udp; do ufw allow "$p/udp" >/dev/null; done
@@ -175,7 +193,8 @@ main() {
       say "No firewall is switched on on this server itself."
     fi
   fi
-  say "If your host has a firewall in its control panel, open there too: TCP $tcp and UDP $udp."
+  [ "$tailscale" -eq 1 ] ||
+    say "If your host has a firewall in its control panel, open there too: TCP $tcp and UDP $udp."
 
   # ----- running it -----
   cat > "$dir/run-world.sh" <<RUN
@@ -201,7 +220,8 @@ RUN
   cat > "/etc/systemd/system/$service.service" <<UNIT
 [Unit]
 Description=XI: Forever Offline world ($dir)
-After=network-online.target
+# (tailscaled: a world reached over Tailscale starts after it; nothing changes where Tailscale is not installed)
+After=network-online.target tailscaled.service
 Wants=network-online.target
 
 [Service]
