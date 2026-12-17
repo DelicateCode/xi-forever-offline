@@ -87,16 +87,31 @@ def _write_marker(kit, manifest, pack):
         pass                                   # only saves the next PLAY a look at the files
 
 
+def _december_shas(kit):
+    """{file: (the November set's blob sha, the same file renumbered for the December game update)} from
+    era_npc_shift_december.json; {} when there is none."""
+    try:
+        with open(os.path.join(kit, "era_npc_shift_december.json"), encoding="utf-8") as handle:
+            table = json.load(handle)
+        return {rel: (info["pack_sha"], info["december_sha"]) for rel, info in table.get("files", {}).items()}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
 def wrong_files(kit, pack, manifest):
     """The files of the kit's era copy that are not the wanted set's, in the list's order."""
     files, own = manifest["files"], set(manifest.get("launcher_changes", ()))
+    renumbered = _december_shas(kit) if pack == "new" else {}
     wrong, late = [], []
     for rel, versions in files.items():
         path = _kit_file(kit, rel)
         if not os.path.isfile(path):
             continue                           # this install's pack never had it: nothing to bring in line
         with open(path, "rb") as handle:
-            same = blob_sha(handle.read()) == versions[pack][1]
+            sha = blob_sha(handle.read())
+        # (2026-12-16) a November-set file that launcher_era_shift renumbered for the December game update is the set's
+        # file too (else it was downloaded again at every PLAY and renumbered again)
+        same = sha == versions[pack][1] or (sha == renumbered.get(rel, ("", ""))[1] and versions[pack][1] == renumbered[rel][0])
         if same:
             continue
         (late if rel in own else wrong).append(rel)
@@ -206,6 +221,15 @@ def apply(kit, game, log=print, fetch=None, build=None, manifest=None):
                 "changed. Menus and Home Points can misbehave until this works; it is tried again at the next PLAY.")
     count = install(kit, game, folder, wrong)
     shutil.rmtree(folder, ignore_errors=True)
+    # (2026-12-16) the files just brought in carry the set's own NPC numbers: renumber them now (November and, for a game
+    # on that update, December), or this PLAY would run with the numbers of the wrong game version
+    try:
+        import launcher_era_shift
+        december = tuple(build) >= tuple(launcher_era_shift.load(launcher_era_shift.DECEMBER).get("min_build", (9999,)))
+        for where in (os.path.join(kit, "Era-DATs"), game):
+            launcher_era_shift.fix_folder(where, log=log, december=december)
+    except Exception as problem:
+        log(f"Era files: the NPC numbers could not be matched to your game yet ({problem}); this is done at the next PLAY.")
     _write_marker(kit, manifest, pack)
     return (f"Era files: {count} file(s) replaced with the set for the {manifest[pack]['game']} game version. "
             "Menus and Home Points match your game again.")

@@ -27,6 +27,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if getattr(sys, "frozen", False):
     HERE = os.path.dirname(sys.executable)
 DATA = os.path.join(HERE, "era_npc_shift.json")
+# (2026-12-16) the December 2026 game update: 16 more era event files, renumbered only for a game on that update
+DECEMBER = os.path.join(HERE, "era_npc_shift_december.json")
 
 
 def _entries(data):
@@ -55,9 +57,38 @@ def load(path=DATA):
         return json.load(handle)
 
 
-def fix_folder(folder, data=None, log=print):
-    """Shifts the era event files under `folder` (a game folder or an Era-DATs copy). Returns how many it changed."""
-    data = data or load()
+def december_game(kit=HERE, table=None):
+    """True when this install's game is on the December 2026 update (FFXiMain.dll built on or after the table's
+    min_build). The game folder is the one config.json names."""
+    try:
+        table = table or load(DECEMBER)
+        with open(os.path.join(kit, "config.json"), encoding="utf-8-sig") as handle:
+            game = json.load(handle).get("ffxi_client_dir", "")
+        import launcher_game
+        build = launcher_game.game_build(game) if game else None
+        return build is not None and tuple(build) >= tuple(table.get("min_build", (9999,)))
+    except (OSError, ValueError, ImportError):
+        return False
+
+
+def fix_folder(folder, data=None, log=print, december=None):
+    """Shifts the era event files under `folder` (a game folder or an Era-DATs copy). Returns how many it changed.
+    With the default table, the December 2026 renumbering follows when the game is on that update (`december`:
+    True / False to say so, None to look)."""
+    changed = 0
+    if data is None:
+        table = load(DECEMBER) if os.path.isfile(DECEMBER) else {"files": {}}
+        later = {rel: info.get("fixed_ids") for rel, info in table.get("files", {}).items()}
+        changed += _fix(folder, load(), log, "the November game update", later)
+        if table.get("files"):
+            if december if december is not None else december_game(table=table):
+                changed += _fix(folder, table, log, "the December game update")
+        return changed
+    return _fix(folder, data, log, "the November game update")
+
+
+def _fix(folder, data, log, update, later=None):
+    """`later`: {file: ids hash} of a later renumbering (December) that file may already have; left alone, unsaid."""
     changed = 0
     for rel, info in data.get("files", {}).items():
         path = os.path.join(folder, *rel.split("/"))
@@ -70,8 +101,8 @@ def fix_folder(folder, data=None, log=print):
             continue
         ids = [struct.unpack_from("<I", raw, start)[0] if size >= 4 else None for start, size in entries]
         state = _ids_hash(ids)
-        if state == info.get("fixed_ids"):
-            continue                                   # already renumbered
+        if state == info.get("fixed_ids") or (later and state == later.get(rel)):
+            continue                                   # already renumbered (by this table or a later one)
         if state != info.get("era_ids"):
             log(f"Era NPC numbers: {rel} is not the era pack's version this fix knows; left as it is.")
             continue
@@ -89,7 +120,7 @@ def fix_folder(folder, data=None, log=print):
             handle.write(out)
         os.replace(tmp, path)
         changed += 1
-        log(f"Era NPC numbers: {info.get('zone', rel)} matched to the November game update ({rel}).")
+        log(f"Era NPC numbers: {info.get('zone', rel)} matched to {update} ({rel}).")
     return changed
 
 

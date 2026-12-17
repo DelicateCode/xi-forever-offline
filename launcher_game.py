@@ -615,7 +615,7 @@ def copy_install(ffxi_dir, viewer_dir, dest_root, log=print, free=None, kit=None
 # The server speaks the newest game version. A game from before FFXI's September 2026 version update misreads some of
 # what it sends (shujimi, 2026-11-16: an August 2026 FFXiMain.dll crashed opening Equipment; October works). The game's
 # build is the link date of FFXiMain.dll. Raise this when a later update turns out to be needed too.
-MIN_GAME_BUILD = (2026, 9, 1)
+MIN_GAME_BUILD = (2026, 12, 3)              # (2026-12-16) the December 2026 update: the server follows its NPC numbers
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December")
 

@@ -40,6 +40,7 @@
 # (2026-11-30) a dev install's database follows its server at PLAY
 !/launcher_devdb.py
 !/era_npc_shift.json
+!/era_npc_shift_december.json
 !/launcher_rules.py
 !/launcher_icons.py
 !/launcher_personality.py

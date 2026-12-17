@@ -73,7 +73,7 @@ def walk(root, folder):
 
 
 # ----- building a release -----
-MIN_GAME_BUILD = (2026, 9, 1)               # the same as launcher_game.MIN_GAME_BUILD
+MIN_GAME_BUILD = (2026, 12, 3)              # the same as launcher_game.MIN_GAME_BUILD (the December 2026 update)
 
 
 def dll_build(path):
@@ -103,7 +103,7 @@ def build(ffxi_dir, viewer_dir, out_dir, tag, base_dir=None, log=print, limit=BU
         game_build = dll_build(os.path.join(ffxi_dir, "FFXiMain.dll"))
     log(f"The game in {ffxi_dir}: FFXiMain.dll built " + ("-".join(f"{n:02d}" for n in game_build) if game_build else "(unknown)"))
     if game_build and tuple(game_build) < MIN_GAME_BUILD:
-        raise RuntimeError("That game is older than the September 2026 update the server needs. Update it with PlayOnline first.")
+        raise RuntimeError("That game is older than the December 2026 update the server needs. Update it with PlayOnline first.")
     os.makedirs(out_dir, exist_ok=True)
     entries = []
     for root, folder in (("ffxi", ffxi_dir), ("viewer", viewer_dir)):

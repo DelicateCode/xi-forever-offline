@@ -175,6 +175,8 @@ class GameTests(unittest.TestCase):
         self.assertTrue(lg.too_old(lg.game_build(self.copy["ffxi"])))
         self.assertEqual(lg.build_text((2026, 8, 17)), "August 2026")
         self._ffximain(self.copy["ffxi"], (2026, 10, 21))
+        self.assertTrue(lg.too_old(lg.game_build(self.copy["ffxi"])))      # (2026-12-16) before the December update now
+        self._ffximain(self.copy["ffxi"], (2026, 12, 3))
         self.assertFalse(lg.too_old(lg.game_build(self.copy["ffxi"])))
         self.assertIsNone(lg.game_build(os.path.join(self.kit, "nowhere")))
 
@@ -183,7 +185,7 @@ class GameTests(unittest.TestCase):
         retail_v = os.path.join(self.kit, "retail", "PlayOnlineViewer")
         os.makedirs(retail_v)
         self._ffximain(self.copy["ffxi"], (2026, 8, 17))
-        self._ffximain(retail_f, (2026, 11, 2))
+        self._ffximain(retail_f, (2026, 12, 3))
         folder = r"SOFTWARE\PlayOnlineUS\InstallFolder"
         reg = FakeReg({(folder, "0001"): retail_f, (folder, "1000"): retail_v})
         info = lg.game_check(self.kit, self.cfg, reg)
