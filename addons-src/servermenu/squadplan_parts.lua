@@ -672,8 +672,15 @@ end
 -- a number line: label, - [value] +, '%', and zeroText beside it at 0. The step, typing and clamping are the release's
 -- (X.pctStepValue, X.pctClamp; a choice is sent X.PCT_SETTLE s after the last click, at once on Enter: X.pctPick / X.pctFlush)
 function M.pctLine(id, label, spec, cur, curWord, zeroText, tip, commit)
-    local imgui, X = K.imgui, K.X;
     M.label(label, M.PCT_LABELS);
+    local shown = M.pctBox(id, spec, cur, curWord, tip, commit);
+    K.imgui.SameLine(0, 4);
+    K.X.plainText(K.C.dim, (shown == 0 and zeroText) and ('%  ' .. zeroText) or '%');
+    K.tooltip(tip);
+end
+-- the box itself, - [value] + (1.83q: also the rest rows of the Defaults and the tactics, squadplan_rows.lua) -> the value shown
+function M.pctBox(id, spec, cur, curWord, tip, commit)
+    local imgui, X = K.imgui, K.X;
     local st = X.pct[id];
     if st == nil then st = { buf = { cur } }; X.pct[id] = st; end
     st.seenAt = K.now();
@@ -707,9 +714,7 @@ function M.pctLine(id, label, spec, cur, curWord, zeroText, tip, commit)
     imgui.SameLine(0, 2);
     if K.button('+', id .. 'up', 18, 0) then X.pctPick(id, spec, { v = X.pctStepValue(spec, shown, 1) }, X.PCT_SETTLE, curWord, commit); end
     K.tooltip(tip);
-    imgui.SameLine(0, 4);
-    K.dimText((shown == 0 and zeroText) and ('%  ' .. zeroText) or '%');
-    K.tooltip(tip);
+    return st.pending and st.pending.v or cur;
 end
 
 -- (1.83g, review) one label column on Plan > Camp: each control starts the same distance from its label's start (the longest
@@ -886,6 +891,7 @@ function M.init(p)
     plan = p;
     K = p.K;
     p.registerPart('Tactics', tactics);
+    p.pctBox = M.pctBox;
     -- (once a frame, after the menu is drawn: the Tactics part was not drawn this frame, so a text typed there goes now)
     p.registerBar(function()
         if not M.tacticsDrawn then M.flushAbout(); end

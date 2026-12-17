@@ -28,7 +28,7 @@ for _, l in ipairs(SI.answer('formed', '!squad plan ui orders')) do
     if l:find('^squadpanel:aldw|') then FINAL_ORDERS[#FINAL_ORDERS + 1] = l:sub(#'squadpanel:' + 1) end
 end
 local BASE_ROWS = { 'follow|all|place|follow|normal', 'join engage|all|join|join|engage', 'defend on|all|defend|defend|on',
-                    'getup safe|all|getup|getup|safe', 'rest on|all|rest|rest|on',
+                    'getup safe|all|getup|getup|safe', 'rest 100|all|rest|rest|100',
                     'restfight off|all|restfight|restfight|off' }
 -- the aldf lines for own rows (each 'call|who|kind|id|value') and the base rows after them
 local function defaultsOf(own)
@@ -123,20 +123,18 @@ do
         check(W.combos['##k4def' .. n .. 'who'] == nil and W.combos['##k4def' .. n .. 'what'] == nil and not W.button('##k4def' .. n .. 'rm')
               and not W.button('##k4def' .. n .. 'up'), 'base row ' .. n .. ': who and kind fixed, no arrows, no Remove')
     end
-    check(W.combos['##k4def3val'] == 'Follow me: normal distance' and W.combos['##k4def4val'] == 'when I engage' and W.combos['##k4def8val'] == 'off',
-          'base rows: only the value to choose (Follow me: normal distance, when I engage; Rest in fights off as row 9)')
+    check(W.combos['##k4def3val'] == 'Follow me: normal distance' and W.combos['##k4def4val'] == 'when I engage' and W.ints['##k4defrestb6v'] == 0,
+          'base rows: only the value to choose (Follow me: normal distance, when I engage; Rest in fights Off as a number box)')
     check(W.text('Rest in fights') and W.text('Where they are') and W.text('Join fights'), 'the kinds as fixed text')
     check(W.text('/p pt2 to ledge') and W.text('/p hold 2hr') and W.text('/p join engage') and W.text('/p restfight off') and not W.text('sleep adds'),
           'the chat line beside each row')
     check(W.text('A change takes effect at once') and W.text('A command you give stays until you cancel it under In force')
           and W.text('/p reset all goes back to these rows'), '(1.83h) the help in a player\'s words: at once, In force, /p reset all')
     check(W.button('Back to a new plan\'s defaults##k4defreset') ~= nil, 'Back to a new plan\'s defaults')
-    -- the place row offers every value of its kind; Rest in fights off and 10 to 90
+    -- the place row offers every value of its kind
     W.openCombo = '##k4def3val'; W.frame()
     check(offered(W, 'Follow me: far') and offered(W, 'Hold here') and offered(W, 'Back to marks') and offered(W, 'Go to mark: ledge')
           and not offered(W, 'Join fights'), 'the place row offers Follow me, Hold here, Back to marks, Go to mark')
-    W.openCombo = '##k4def8val'; W.frame()
-    check(offered(W, 'below 10% MP') and offered(W, 'below 90% MP') and offered(W, 'off##'), 'Rest in fights: off, below 10 to 90% MP')
     W.openCombo = '##k4def2what'; W.frame()
     check(offered(W, 'Hold##') and offered(W, 'Stand back') and not offered(W, 'Two-hour now') and not offered(W, 'Attack my target')
           and not offered(W, 'Position') and not offered(W, 'Range') and offered(W, 'Rest in fights'),
@@ -223,8 +221,38 @@ do
     check(said(W, 'default set 4 join_order') == 1, 'Join fights only on my order: set 4 join_order')
     pick(W, srv, '##k4def6val', 'get up at once')
     check(said(W, 'default set 6 getup_now') == 1, 'After a Raise at once: set 6 getup_now')
-    pick(W, srv, '##k4def8val', 'below 40% MP')
-    check(said(W, 'default set 8 restfight_40') == 1, 'Rest in fights below 40%: set 8 restfight_40')
+    -- (1.83q) the two rest rows have one control: Off, or below n %, typed or stepped
+    check(W.ints['##k4defrestb5v'] == 100 and W.ints['##k4defrestb6v'] == 0 and W.text('Off') and not W.combos['##k4def7val'] and not W.combos['##k4def8val'],
+          'Rest between fights below 100 %, Rest in fights Off, as number boxes')
+    -- (this stand-in answers a set with its own rows, 100 and Off, again: every check starts from them)
+    W.typeInt['##k4defrestb6v'], W.enterOn = 40, '##k4defrestb6v'; W.frame(); W.frame()
+    check(W.ints['##k4defrestb6v'] == 40 and W.text('% MP'), 'typed 40: shown at once, % MP after it')
+    srv.frames(4)
+    check(said(W, 'default set 8 restfight_40') == 1, 'Rest in fights below 40 %: set 8 restfight_40')
+    W.typeInt['##k4defrestb5v'], W.enterOn = 85, '##k4defrestb5v'; W.frame(); srv.frames(4)
+    check(said(W, 'default set 7 rest_85') == 1, 'Rest between fights below 85 % (any number): set 7 rest_85')
+    W.typeInt['##k4defrestb5v'], W.enterOn = 4, '##k4defrestb5v'; W.frame(); srv.frames(4)
+    check(said(W, 'default set 7 rest_10') == 1, 'typed 4: 10, the lowest')
+    W.typeInt['##k4defrestb5v'], W.enterOn = 0, '##k4defrestb5v'; W.frame(); srv.frames(4)
+    check(said(W, 'default set 7 rest_off') == 1, '0 is Off: set 7 rest_off')
+    for _ = 1, 3 do W.click('##k4defrestb6up', 0) end
+    check(W.ints['##k4defrestb6v'] == 20 or W.ints['##k4defrestb6v'] == 15, 'steps: Off, 10, 15, 20')
+    srv.frames(6)
+    check(said(W, 'default set 8 restfight_20') == 1 and said(W, 'default set 8 restfight_10') == 0 and said(W, 'default set 8 restfight_15') == 0,
+          'three quick clicks on + are one command: restfight_20')
+    W.hover = true; W.frame(); W.hover = false
+    local tip5, tip6 = false, false
+    for _, t in ipairs(W.tips) do
+        if t:find('stay down until both are full', 1, true) then tip5 = true end
+        if t:find('sit until they have 20 % more', 1, true) then tip6 = true end
+    end
+    check(tip5 and tip6, 'each says what it does')
+    -- a number typed a moment ago goes before a plan is left (R.after)
+    W.click('##k4defrestb6up', 0)
+    local queued = false
+    plan.rows.after(nil, function() for _, q in ipairs(plan.K.S.queue) do if q.command:find('restfight_10', 1, true) then queued = true end end queued = queued or said(W, 'restfight_10') > 0 end)
+    srv.frames(4)
+    check(queued and said(W, 'default set 8 restfight_10') == 1, 'a step just made is sent before the next thing')
     pick(W, srv, '##k4def3val', 'Hold here')
     check(said(W, 'default set 3 stay') == 1, 'the place row: Hold here: set 3 stay')
     pick(W, srv, '##k4def1what', 'Stand back')

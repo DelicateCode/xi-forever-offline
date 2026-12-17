@@ -36,8 +36,8 @@ R.KIND_TIPS = {
     join = 'Join fights: when members start fighting your target.',
     defend = 'Defend the party: whether they fight what attacks the party while you are not fighting.',
     getup = 'After a Raise: when a raised member accepts the Raise or Reraise. A waiting member comes along when you are in another area.',
-    rest = 'Rest between fights: whether members sit down to rest out of a fight.',
-    restfight = 'Rest in fights: below this MP, with nothing attacking it, not casting and within 25 yalms of you, a member stops attacking and sits.',
+    rest = 'Rest between fights: members sit down to rest when no fight is on.',
+    restfight = 'Rest in fights: members low on MP stop fighting and sit for a while.',
     hold = 'Hold: stops some of their damage. Hate moves (Provoke, Flash ...) are never held; Attack my target or a new primary target ends a hold.',
     position = 'Position: where a member stands in a fight while this says so; its own setting in Members comes back when it ends.',
     range = 'Range: how far from the monster a member stands while this says so; its own setting in Members comes back when it ends.',
@@ -165,6 +165,8 @@ function R.valueTip(e, v, job)
         if field == 'range' and v ~= 'melee' then tip = tip .. ' ' .. R.RANGE_NOTE; end
         return tip;
     end
+    if e.id == 'rest' then return R.REST_TIP; end
+    if e.id == 'restfight' and R.isPct(e) then return R.RESTFIGHT_TIP; end
     if e.id == 'restfight' then
         if v == 'off' then return 'They do not sit out a fight to rest (the default).'; end
         local n = tonumber(v) or 0;
@@ -199,6 +201,7 @@ function R.valueLabel(e, v, job)
         return R.MEMBER_LABELS[field][v] or v;
     end
     if id == 'restfight' and v ~= 'off' then return string.format('below %s%% MP', v); end
+    if id == 'rest' and tonumber(v) then return string.format('below %s%%', v); end   -- (HP or MP)
     if id == 'standback' and v ~= 'off' then return string.format('%s yalms', v); end
     return (v:gsub('_', ' '));
 end
@@ -546,6 +549,7 @@ end
 -- that list (key; nil: of any list) is held. Plan load, new, save as, rename, delete; a tactic switched
 R.afterQueue = {};
 function R.after(key, fn)
+    R.flushPct();
     if not R.waiting(key) and #R.afterQueue == 0 then fn(); return; end
     R.afterQueue[#R.afterQueue + 1] = { key = key, fn = fn };
 end
@@ -638,6 +642,65 @@ local function tipsOf(e, values, job)
     return out;
 end
 
+-- (1.83q) the two rest rows, "Rest between fights" and "Rest in fights": Off, or below n % (10 to 100), one number box for both, in
+-- the Defaults and in a tactic (Plan > Camp's box: squadplan_parts.lua M.pctBox). An older server's "rest on / off" has no
+-- numbers: its list is drawn as before
+R.REST_TIP = 'When HP or MP is below this, they sit down once you have stood still for 8 seconds, and stay down until both are full. '
+    .. 'Their Gambits rules, a fight or you moving off get them up; 100 means whenever they are not full.\n'
+    .. 'A Summoner that keeps its avatar out does not sit for MP.';
+R.RESTFIGHT_TIP = 'When MP is below this and nothing attacks them, they stop fighting and sit until they have 20 % more. '
+    .. 'Cures and buffs of their Gambits rules still come first; being hit gets them up.';
+R.REST_IDS = { rest = true, restfight = true };
+function R.isPct(e)
+    if e == nil or not R.REST_IDS[e.id] then return false; end
+    for _, v in ipairs(e.values or {}) do if v == '100' then return true; end end
+    return false;
+end
+local pctRows = {};   -- [box id] = the row as drawn last: what is typed in the box goes to the row as it is when it is sent
+local function pctSpec(e)
+    return { lo = 0, hi = 100, min = 10, word = function(v) return v == 0 and 'off' or tostring(v); end };
+end
+local function pctValue(spec, r, e)
+    local imgui, X = K.imgui, K.X;
+    local id = string.format('%srest%s', spec.id, tostring(r.cid));
+    -- ("rest on" of a plan from before is 100)
+    local cur = r.value == 'on' and 100 or tonumber(r.value) or 0;
+    pctRows[id] = { spec = spec, row = r, key = spec.key };
+    local tip = e.id == 'rest' and R.REST_TIP or R.RESTFIGHT_TIP;
+    local x0 = X.cursorX();
+    K.dimText('below');
+    K.tooltip(tip);
+    imgui.SameLine(0, 4);
+    local shown = plan.pctBox(id, pctSpec(e), cur, r.value or 'off', tip, function(c)
+        local now = pctRows[id];
+        if now == nil or now.row.id ~= e.id then return; end   -- (another order was picked in this row meanwhile)
+        setRow(now.spec, now.row, now.row.who, e.id, c.word);
+    end);
+    imgui.SameLine(0, 4);
+    X.plainText(K.C.dim, shown == 0 and 'Off' or (e.id == 'restfight' and '% MP' or '%'));   -- (a % never read as a format)
+    K.tooltip(tip);
+    -- (what follows on the line stands where it stands after a list)
+    if x0 and K.has('Dummy') then
+        local left = x0 + K.px(R.ROW_W.value) - (x0 + X.textW('below') + X.textW('% MP') + K.px(70) + X.sv(20));
+        if left > 0 then imgui.SameLine(0, 0); imgui.Dummy({ left, 1 }); end
+    end
+end
+-- a number typed or stepped a moment ago goes now: before a plan is loaded, saved or left
+function R.flushPct()
+    local any = false;
+    for id in pairs(pctRows) do
+        local st = K.X.pct[id];
+        if st and st.pending then st.due, st.editing, any = K.now(), false, true; end
+    end
+    if any then K.X.pctFlush(K.now()); end
+end
+
+-- (tests) the identity of the n-th of the player's own rows as shown
+function R.cidAt(key, n)
+    for _, one in pairs(pctRows) do if one.key == key and one.row.n == n and not one.row.base then return one.row.cid; end end
+    return nil;
+end
+
 local function rowTail(spec, r)
     local imgui, C = K.imgui, K.C;
     -- (1.83p: in a narrow window it goes under the row's order, not past the window's edge)
@@ -704,7 +767,9 @@ local function ownRow(spec, rows, i, r, last)
     imgui.SameLine(0, 4);
     local values = R.valuesOf(e);
     local job = R.jobOf(r.who);
-    if #values > 1 or (#values == 1 and r.value ~= nil and r.value ~= values[1]) then
+    if R.isPct(e) then
+        pctValue(spec, r, e);
+    elseif #values > 1 or (#values == 1 and r.value ~= nil and r.value ~= values[1]) then
         local items, labels, have = {}, {}, false;
         for _, v in ipairs(values) do items[#items + 1] = v; labels[v] = R.valueLabel(e, v, job); if v == r.value then have = true; end end
         if r.value and not have then items[#items + 1] = r.value; labels[r.value] = R.valueLabel(e, r.value, job); end
@@ -772,7 +837,9 @@ local function baseRow(spec, r)
         labels[cur] = e and R.valueLabel(e, r.value) or tostring(r.line or '?');
         help[cur] = e and R.valueTip(e, r.value) or '';
     end
-    if #items <= 1 then
+    if R.isPct(e) then
+        pctValue(spec, r, e);
+    elseif #items <= 1 then
         -- (one possible value: no dropdown, F5)
         plan.style.fixed(labels[cur], W.value, help[cur]);
     else

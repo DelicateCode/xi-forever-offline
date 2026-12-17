@@ -1084,7 +1084,7 @@ P.ORDER = {
     range = { 'auto', 'melee', 'close', 'near', 'mid', 'long', 'far' },
     attack = { 'auto', 'on', 'off' },
     pos = { 'normal', 'behind', 'ta', 'withyou', 'tank', 'front', 'side' },
-    rest = { 'off', '20', '40', '60' },
+    rest = { 'off', '20', '40', '60', '80', '100' },
     getup = { 'default', 'safe', 'now', 'call' },
 };
 function P.word(field, stored)

@@ -369,6 +369,8 @@ do
     plan.K.S.camp = { on = true, paused = true, pulls = 3, puller = 1, state = 'idle' }; W.frame()   -- (the panel answer replaced it)
     W.click('##k2pulltarget', 0); srv.frames(2)
     check(saidExactly(W, '/say !squad camp pull') == 2, 'and with Pulling off')
+    check(O.chipText('mira rest 80') == 'mira rest below 80%' and O.chipText('pt2 restfight 40; mages rest off') == 'pt2 rest in fights below 40%; mages rest off' and O.chipText('hold melee') == 'hold melee',
+          '(1.83q) the rest commands in force are in words: ' .. O.chipText('mira rest 80') .. ', ' .. O.chipText('pt2 restfight 40; mages rest off'))
     check(O.campText({ on = false }) == 'No camp' and O.campText({ on = true, paused = true, pulls = 2 }) == 'Paused'
           and O.campText({ on = true, state = 'pulling' }) == 'Pulling' and O.campText({ on = true, state = 'fighting' }) == 'Fighting',
           'the state words')

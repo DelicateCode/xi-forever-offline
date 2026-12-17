@@ -92,7 +92,7 @@ end
 local FIELDS = { ['pt2 to ledge'] = 'pt2|place|tomark|ledge', ['pt2 to wall'] = 'pt2|place|tomark|wall', ['hold 2hr'] = 'all|hold2hr|hold2hr|on',
                  ['hold 2hr off'] = 'all|hold2hr|hold2hr|off', ['hold all'] = 'all|hold|hold|all', ['pt1 hold all'] = 'pt1|hold|hold|all' }
 local BASE = { 'follow|all|place|follow|normal', 'join engage|all|join|join|engage', 'defend on|all|defend|defend|on',
-               'getup now|all|getup|getup|now', 'rest on|all|rest|rest|on', 'restfight off|all|restfight|restfight|off' }
+               'getup now|all|getup|getup|now', 'rest 100|all|rest|rest|100', 'restfight off|all|restfight|restfight|off' }
 local function rowsServer(srv, refuse)
     local D = { list = { 'pt2 to ledge', 'hold 2hr' }, held = {}, got = {} }
     local function lines()

@@ -54,7 +54,8 @@ DEFAULT_CALLS = 12
 # says them 0-based. This file's own fallback rows for a plan with none are the first two
 NEW_DEFAULTS = ["follow", "assist on"]
 # the words of every base row, as the game's plans.BASE_WORDS (1-based rows; base_kind says them 0-based), plus "to <mark>" and
-# "layout <name>" (row 1) and "restfight <10-90>" (row 6)
+# "layout <name>" (row 1), "rest <10-100>" (row 5) and "restfight <10-100>" (row 6). (2026-12-17) "rest on" of a plan from before is
+# "rest 100": the game writes it so at its next read, and it is read here as that row
 BASE_WORDS = {
     "follow": 1, "follow normal": 1, "follow close": 1, "follow far": 1, "stay": 1, "to marks": 1,
     "join engage": 2, "join first": 2, "join order": 2, "assist on": 2, "assist off": 2,
@@ -521,8 +522,9 @@ def tactic_text(tactic):
 
 
 # (2026-12-16, F5) Rest in fights is the seventh base row of the game's Defaults (alliance_plans.lua plans.BASE): restfight off,
-# or restfight 10 to 90 (below that MP %)
+# or restfight 10 to 100 (below that MP %). (2026-12-17) Rest between fights reads alike: rest off, or rest 10 to 100 (HP or MP)
 RESTFIGHT_ROW = 5
+REST_ROW = 4
 
 
 def base_kind(call):
@@ -533,9 +535,9 @@ def base_kind(call):
         return None
     if re.match(r"^(to|layout) [a-z0-9]+$", call or ""):
         return 0
-    m = re.match(r"^restfight (\d+)$", call or "")
+    m = re.match(r"^(rest|restfight) (\d+)$", call or "")
     if m:
-        return RESTFIGHT_ROW if 10 <= int(m.group(1)) <= 90 else None
+        return (REST_ROW if m.group(1) == "rest" else RESTFIGHT_ROW) if 10 <= int(m.group(2)) <= 100 else None
     row = BASE_WORDS.get(call or "")
     return row - 1 if row is not None else None
 
@@ -655,7 +657,9 @@ def defaults_text(plan):
     if base:
         calls = calls[base:] + calls[:base]
     # (F17) an old "sleep adds" row is shown, marked: the game removes it at the next load
-    return "; ".join("%s (removed by the game at the next load)" % c if re.match(GONE_ROW, c or "") else c for c in calls)
+    # (2026-12-17) "rest on" of a plan from before is shown as what the game reads it as: rest 100
+    calls = [re.sub(r"(^|\s)rest on$", r"\1rest 100", c or "") for c in calls]
+    return "; ".join("%s (removed by the game at the next load)" % c if re.match(GONE_ROW, c) else c for c in calls)
 
 
 def clean(raw, keep_more=False):

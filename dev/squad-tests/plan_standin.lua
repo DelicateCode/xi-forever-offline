@@ -113,7 +113,7 @@ ANSWERS['!squad plan ui'] = function(st)
     l[#l + 1] = 'aldf|2|0|hold 2hr|all|hold2hr|hold2hr|on'
     for i, r in ipairs({ { 'follow', 'place', 'normal', 'follow' }, { 'join engage', 'join', 'engage', 'join' },
                          { 'defend on', 'defend', 'on', 'defend' },
-                         { 'getup now', 'getup', 'now', 'getup' }, { 'rest on', 'rest', 'on', 'rest' },
+                         { 'getup now', 'getup', 'now', 'getup' }, { 'rest 100', 'rest', '100', 'rest' },
                          { 'restfight off', 'restfight', 'off', 'restfight' } }) do
         l[#l + 1] = string.format('aldf|%d|1|%s|all|%s|%s|%s', i + 2, r[1], r[2], r[4], r[3])
     end
@@ -178,8 +178,8 @@ ANSWERS['!squad plan ui orders'] = function()
         'aldw|tomarks|Back to marks|place|0|to marks|-|1|0|1|all', 'aldw|tomark|Go to mark|place|0|to {v}|<marks>|1|-|1|all',
         'aldw|join|Join fights|join|0|join {v}|engage,first,order|1|-|1|all', 'aldw|defend|Defend the party|defend|0|defend {v}|on,off|1|-|1|all',
         'aldw|getup|After a Raise|getup|0|getup {v}|safe,now,call|1|-|1|all',
-        'aldw|rest|Rest between fights|rest|0|rest {v}|on,off|1|-|1|all',
-        'aldw|restfight|Rest in fights|restfight|0|restfight {v}|off,10,20,30,40,50,60,70,80,90|1|-|1|all',
+        'aldw|rest|Rest between fights|rest|0|rest {v}|off,10,20,30,40,50,60,70,80,90,100|1|-|1|all',
+        'aldw|restfight|Rest in fights|restfight|0|restfight {v}|off,10,20,30,40,50,60,70,80,90,100|1|-|1|all',
         'aldw|hold|Hold|hold|0|hold {v}|all,melee,magic,off|0|-|1|all',
         'aldw|position|Position|pos|0|position {v}|normal,behind,ta,withyou,tank|0|-|0|all',
         'aldw|range|Range|range|0|range {v}|auto,melee,close,near,mid,long,far|0|-|0|all',

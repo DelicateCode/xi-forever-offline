@@ -589,13 +589,20 @@ local function campRow()
     end
 end
 
+-- (1.83q) a command in force as the bar names it: the server sends it as typed ("mira rest 80"), the two rest values in words
+function O.chipText(text)
+    text = tostring(text or '');
+    text = text:gsub('%f[%w]restfight (%d+)%f[^%w]', 'rest in fights below %1%%');
+    return (text:gsub('%f[%w]rest (%d+)%f[^%w]', 'rest below %1%%'));
+end
+
 local function inForceRow()
     local chips = O.chips();
     if #chips == 0 then return; end
     local imgui = K.imgui;
     caption('In force');
     for i, c in ipairs(chips) do
-        if i > 1 then K.X.fitAt(K.X.textW(c.text) + K.X.sv(24), K.px(64), 4); end
+        if i > 1 then K.X.fitAt(K.X.textW(O.chipText(c.text)) + K.X.sv(24), K.px(64), 4); end
         if c.tactic then
             local line = O.line(string.format(O.WORDS.tacticOff, c.tactic), true);
             if K.button(c.text .. ' x', 'k2chipt' .. c.tactic, 0, 0, 'on') then
@@ -611,7 +618,7 @@ local function inForceRow()
             else
                 line = O.line(tostring(c.ends or ''), true);   -- (a server without who and kind: the call that ends it)
             end
-            if K.button(c.text .. ' x', 'k2chip' .. i, 0, 0, 'on') then
+            if K.button(O.chipText(c.text) .. ' x', 'k2chip' .. i, 0, 0, 'on') then
                 if key then plan.edit('inforce', key, 'inforce:' .. key, line, { gone = true }); else O.send(tostring(c.ends or ''), true); end
             end
             -- (the real server's text of a hand order is its chat line, who included: "mira hold magic"; an older text without
