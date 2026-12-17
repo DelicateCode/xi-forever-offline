@@ -1399,7 +1399,7 @@ RULES = [
     ("Squad", "Calling your squad mates, their gear and how they behave.", [
         ("Calling", ["squad_call_cooldown", "main.SQUAD_FALLEN_RECALL", "main.SQUAD_MATES_RAISABLE"]),
         ("Gear and spells", ["squad_gear", "squad_keep_gear", "spell_scrolls"]),
-        ("In the field", ["squad_aggro", "training_dummies", "main.QUIET_CHATTER"]),
+        ("In the field", ["squad_aggro", "training_dummies", "main.QUIET_CHATTER", "main.SQUAD_ALLIANCES"]),
         (st.SQUAD_PERKS_SECTION, ["squad_perk_" + name for name in (
             "supplies", "spells", "maxSkills", "keepLevel", "callBack", "fastRest", "noShare", "ownerMerits", "ownerProgress",
             "jobAnywhere", "levelLimit", "noAfflictor")], st.SECTION_NOTES[st.SQUAD_PERKS_SECTION])]),

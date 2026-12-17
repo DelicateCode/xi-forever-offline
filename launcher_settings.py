@@ -423,6 +423,14 @@ S("squad_keep_gear", "rules", "Squad", SWITCH, "Keep gear you give",
 S("main.SQUAD_MATES_RAISABLE", "rules", "Squad", FLAG, "Fallen mates can be Raised",
   tip="A squad mate that falls stays where it fell for 5 minutes; Raise, Raise II, Raise III or Arise brings it back. "
       "Off = it is sent home at once. On by default. (Meli)")
+S("main.SQUAD_ALLIANCES", "rules", "Squad", FLAG, "Alliances (test)",
+  tip="A test feature: lead up to three parties of squad mates and bot players in one alliance (!squad alliance form, the "
+      "raid calls in party chat, alliance plans, the Alliance tab of the Squads menu). Off (the default) = none of it: the "
+      "squad plays as before it. The Squad perks below also decide what is not asked of a member you take into "
+      "Dynamis or Limbus (squad mates and bot players alike): never the story progress that opens an area or a battlefield, "
+      "nor the Limbus key items; and with any perk on, not its own fee or wait either (Dynamis wait, Cosmo-Cleanse). A GM "
+      "can set each apart in game: !recruit perks. For the whole world; from the next PLAY. Turning it off keeps your "
+      "line-ups and plans.")
 S("training_dummies", "rules", "Squad", SWITCH, "Training dummies",
   tip="For testing: !sandbox puts dummies of level 1 to 99 in Rolanberry Fields that never die and never attack. "
       "Off for a new install; on = the dummies are there.")
