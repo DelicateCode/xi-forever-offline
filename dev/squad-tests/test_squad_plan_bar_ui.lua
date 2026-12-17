@@ -289,6 +289,21 @@ do
     check(not W.button('pt2 hold magic x##k2chip'), 'it goes at once')
     srv.frames(6)
     check(saidExactly(W, '/say !squad plan inforce off pt2 hold') == 1, 'removed by who and kind: plan inforce off pt2 hold')
+    -- (1.83s) who is stopped: shown with its members, its x ends it
+    local function stopChip(who)
+        W.line('squadpanel:alin|-|Stopped: until you attack or engage again|' .. who .. '|stop'); W.line('squadpanel:alend|0'); W.frame()
+        for _, b in ipairs(W.buttons) do local l, id = b:match('^(.*[Ss]topped.*) x(##k2chip%d+)$'); if id then return l, id end end
+    end
+    check(stopChip('pt2') == 'PT2 stopped: until you attack or engage again' and stopChip('pt2_and_mira') == 'PT2, Mira stopped: until you attack or engage again'
+          and stopChip('mira_wabu_koten_paku') == 'Some stopped: until you attack or engage again', 'stopped: a part of them is named')
+    local said1, stopId = stopChip('all')
+    check(said1 == 'Stopped: until you attack or engage again', 'stopped: everyone')
+    W.hover = true; W.frame(); W.hover = false
+    check(tipHas(W, 'Everyone was told to stop.') and not tipHas(W, '/p until you attack'), 'stopped: its tooltip')
+    W.click(stopId, 0); W.frame()
+    check(not W.button('Stopped: until you attack or engage again x##k2chip'), 'stopped: gone at once')
+    srv.frames(6)
+    check(saidExactly(W, '/say !squad plan inforce off all stop') == 1, 'stopped: its x: plan inforce off all stop')
     W.line('squadpanel:alin|stop|attack on|-|-'); W.line('squadpanel:alend|0')
     W.frame()
     for _, b in ipairs(W.buttons) do local id = b:match('^attack on x(##k2chip%d+)$'); if id then chip = id end end
@@ -318,10 +333,10 @@ do
     local W, srv, plan = open('formed')
     plan.setBarOpen(true); srv.frames(6)
     local O = plan.orders
-    check(W.button('Here##k2camphere') and W.button('Camp: off##k2campon') and not W.text('No camp') and W.button('Pull target##k2pulltarget'), 'the plan has a camp spot: the row, no camp on (1.83p: "Camp: off" says it)')
+    check(W.text('Camp') and W.button('Camp here##k2camphere') and W.button('Camp: off##k2campon') and not W.text('No camp') and W.button('Pull target##k2pulltarget'), 'the plan has a camp spot: the row, no camp on (1.83p: "Camp: off" says it)')
     W.click('##k2camphere', 0); W.click('##k2campon', 0); W.click('##k2pull', 0); srv.frames(4)
     check(said(W, '/say !squad camp here') == 1 and said(W, '/say !squad camp on') == 1 and said(W, 'camp start') == 0,
-          'Here: camp here; Camp: off: camp on; Pulls is grey without a camp')
+          'Camp here: camp here; Camp: off: camp on; Pulls is grey without a camp')
     plan.K.S.camp = { on = true, paused = true, pulls = 0, puller = 0, state = 'idle' }
     for _, m in ipairs(plan.K.S.mates) do m.out = m.name == 'Oriel' end
     W.frame()
@@ -331,11 +346,11 @@ do
           'with a camp: camp move, camp start, camp off')
     plan.K.S.camp = { on = true, paused = false, pulls = 3, puller = 0, state = 'idle' }
     W.frame()
-    check(W.text('Ready') and W.button('Pulls: on##k2pull'), 'pulling: Ready')
+    check(W.text('Camp') and not W.text('Ready') and W.button('Pulls: on##k2pull'), 'pulling: Pulls: on, the row keeps its name')
     W.hover = true; W.frame(); W.hover = false
-    check(tipHas(W, 'Camp: Ready for the next pull. 3 pulls so far.'), 'the sentence in its tooltip')
+    check(tipHas(W, 'Ready for the next pull. 3 pulls so far.'), 'the state in the Pulls button\'s tooltip')
     plan.K.X.campWait = 'waiting for pops: no Exoray up'; W.hover = true; W.frame(); W.hover = false
-    check(W.text('Waiting') and tipHas(W, 'Waiting for pops: no Exoray up. The puller goes on by itself when this changes. 3 pulls so far.'), 'what the puller waits for: Waiting, the reason in its tooltip')
+    check(W.button('Pulls: wait##k2pull') and tipHas(W, 'Waiting for pops: no Exoray up. The puller goes on by itself when this changes. 3 pulls so far.'), 'what the puller waits for: Pulls: wait, the reason in its tooltip')
     plan.K.X.campWait = nil
     -- the bar keeps its width as the state changes, and a long name does not widen it
     local function barWidth() W.frame(); local at, w = nil, 0

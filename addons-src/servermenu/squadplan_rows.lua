@@ -670,7 +670,7 @@ end
 -- (1.83q) the two rest rows, "Rest between fights" and "Rest in fights": Off, or below n % (10 to 100), one number box for both, in
 -- the Defaults and in a tactic (Plan > Camp's box: squadplan_parts.lua M.pctBox). An older server's "rest on / off" has no
 -- numbers: its list is drawn as before
-R.REST_TIP = 'When HP or MP is below this, they sit down once you have stood still for 8 seconds, and stay down until both are full. '
+R.REST_TIP = 'When HP or MP is below this, they sit down once you have stood still for 8 seconds (at a camp: at once), and stay down until both are full. '
     .. 'Their Gambits rules, a fight or you moving off get them up; 100 means whenever they are not full.\n'
     .. 'A Summoner that keeps its avatar out does not sit for MP.';
 R.RESTFIGHT_TIP = 'When MP is below this and nothing attacks them, they stop fighting and sit until they have 20 % more. '

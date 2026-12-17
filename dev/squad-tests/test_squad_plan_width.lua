@@ -135,12 +135,14 @@ do
                     io.write(string.format('  the whole row: %d px of window\n', math.ceil(plan.members.needW * 18.6 / 13)))
                     plan.setBarOpen(true); srv.frames(3)
                     for _, m in ipairs(plan.K.S.mates) do m.out = true end
-                    for _, c in ipairs({ { on = false, puller = 0 }, { on = true, pulls = 3, puller = 0, state = 'fighting' } }) do
-                        plan.K.S.camp = c; W.frame()
+                    for _, c in ipairs({ { on = false, puller = 0 }, { on = true, pulls = 3, puller = 0, state = 'fighting' }, { on = true, pulls = 3, puller = 0, state = 'idle', wait = true } }) do
+                        plan.K.S.camp, plan.K.X.campWait = c, c.wait and 'waiting for MP' or nil; W.frame()
                         local rows, cur = {}, nil
                         for _, e in ipairs(W.at) do if e.x == 0 then cur = { e.label, 0 }; rows[#rows + 1] = cur end if cur then cur[2] = math.max(cur[2], e.x + e.w) end end
                         local out = {}
-                        for _, r in ipairs(rows) do if r[1] == 'For' or r[1] == '##k2orders' or r[1] == 'Tactics' or r[1] == 'Camp' or r[1] == 'Fighting' then out[#out + 1] = r[1]:gsub('#', '') .. ' ' .. math.ceil(r[2]) + 16 end end
+                        for _, r in ipairs(rows) do if r[1] == 'For' or r[1] == '##k2orders' or r[1] == 'Tactics' or r[1] == 'Camp' then
+                            check(r[1] ~= 'Camp' or math.ceil(r[2]) + 16 <= 660, 'the Camp row on his screen: 660 px at most')
+                             out[#out + 1] = r[1]:gsub('#', '') .. ' ' .. math.ceil(r[2]) + 16 end end
                         io.write('  the orders bar, camp ', c.on and 'on' or 'off', ': ', table.concat(out, ', '), '\n')
                     end
                 end
