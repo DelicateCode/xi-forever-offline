@@ -599,7 +599,7 @@ def build_card(conn, charid, world="", rates=None, tm_rates=None, craft=None, tr
         card["craft"] = {"bags": [[i, q] for i, q in sorted(bags.items())][:400], "keys": [k for k in craft["keys"] if has_key_item(blob, k)],
                          "rate": round(pick("rate"), 3), "hq": round(pick("hq"), 3), "ahRate": round(pick("ahRate"), 3),
                          "cap": craft["cap"], "spec": craft["spec"], "modern": craft["modern"], "tags": list(craft["tags"]),
-                         "ah": bool(craft["ah"]) and mode not in (1, 2, 3)}
+                         "ah": bool(craft["ah"]) and mode not in (1, 2, 3, 6)}
     # (2026-12-09, app 2.0) Market > My bags: every bag (gil left out), then XITrove when it is on: [item, count, name, worn]
     order = list(BAG_NAMES)
     per_bag = {}

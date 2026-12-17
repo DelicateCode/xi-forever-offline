@@ -65,7 +65,8 @@ def account_and_owner(cur, charid):
         return None
     accid = int(row[0][0])
     mode = _rows(cur, "SELECT value FROM char_vars WHERE charid = ? AND varname = '[HC]Mode'", (charid,))
-    if mode and 1 <= int(mode[0][0] or 0) <= 4:
+    # (2026-12-15) Era (6) has a trove of its own too, as on the server (xitrove.cpp isHardcore)
+    if mode and (1 <= int(mode[0][0] or 0) <= 4 or int(mode[0][0] or 0) == 6):
         created = _rows(cur, "SELECT UNIX_TIMESTAMP(timecreated) FROM chars WHERE charid = ?", (charid,))   # (as xitrove.cpp ownerOf)
         return accid, f"{charid}:{int(created[0][0] or 0)}"
     return accid, ""

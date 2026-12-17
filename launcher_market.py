@@ -13,8 +13,8 @@ characters are logged out (apply()), with the game's own rules:
     as in the game), and lists it at the phone's price
     with the game's listing fee (AH_BASE_FEE + AH_TAX_RATE %, at most AH_MAX_FEE), within the listing limit
     (AH_LIST_LIMIT, 0 = none);
-  * never: items that can't go on the auction house (NoAuction), gil, a hardcore character (Iron, Steel, Silver have no
-    auction house), more than the gil the character has.
+  * never: items that can't go on the auction house (NoAuction), gil, a hardcore or Era character (Iron, Steel,
+    Silver and Era have no auction house), more than the gil the character has.
 Every order gets a line back ("Bought Distilled Water x12 for 1,200 gil.") that the phone shows.
 """
 import os
@@ -299,6 +299,8 @@ def apply(cur, charid, name, orders, deliver, item_name, fees, hardcore=0, unsol
         return lines
     if hardcore in (1, 2, 3):
         return [f"{name} is a hardcore character: there is no auction house for them. Nothing was bought or sold."]
+    if hardcore == 6:   # (2026-12-15) Era: no auction house (launcher_hardcore.NO_TRADE)
+        return [f"{name} plays by Era rules: there is no auction house for them. Nothing was bought or sold."]
     nm = item_name
     for oi, o in enumerate(orders["sells"]):
         item, stack, price = o["item"], o["stack"], o["price"]
