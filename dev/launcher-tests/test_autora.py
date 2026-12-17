@@ -91,10 +91,44 @@ class AutoRATests(unittest.TestCase):
         self.assertEqual(self.sent(), 1)                 # waits for the shot
         self.packet(ME, 12, [MOB])
         self.packet(ME, 2, [MOB])
+        self.step(1.5)
+        self.assertEqual(self.sent(), 1)                 # the game's own wait after a shot (SHOT_GAP, 2 s)
+        self.step(0.75)
+        self.assertEqual(self.sent(), 2)
+
+    def message(self, actor, number):
+        data = bytearray(32)
+        data[4:8] = actor.to_bytes(4, "little")
+        data[24:26] = number.to_bytes(2, "little")
+        self.lua.globals().PKT = bytes(data)
+        self.lua.execute("events.packet_in({ id = 0x029, data = PKT })")
+
+    def test_too_soon_retries_at_once(self):
+        """issue #30: "You must wait longer" (94) is answered by another /ra half a second later, not a 6 s stall."""
+        self.command("/autora auto")
+        self.step()
+        self.assertEqual(self.sent(), 1)
+        self.message(ME, 94)
         self.step(0.25)
-        self.assertEqual(self.sent(), 1)                 # the pause after the shot (0.5 s)
+        self.assertEqual(self.sent(), 1)
         self.step(0.5)
         self.assertEqual(self.sent(), 2)
+
+    def test_unanswered_ra_is_given_up_after_3_s(self):
+        self.command("/autora auto")
+        self.step()
+        self.step(2.5)
+        self.assertEqual(self.sent(), 1)
+        self.step(0.75)
+        self.assertEqual(self.sent(), 2)
+
+    def test_a_started_shot_is_waited_for(self):
+        self.command("/autora auto")
+        self.step()
+        self.packet(ME, 12, [MOB])                       # the shot starts: a slow weapon may take a while
+        for _ in range(30):
+            self.step()
+        self.assertEqual(self.sent(), 1)
 
     def test_needs_ranged_engaged_and_standing_still(self):
         self.command("/autora auto")

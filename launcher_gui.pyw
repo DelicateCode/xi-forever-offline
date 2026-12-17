@@ -52,6 +52,10 @@ try:
 except Exception:  # the Squad tab still works, without that button
     recmeritsgui = None
 try:
+    import launcher_plans_gui as plansgui                  # (2026-12-13, alliances) the Squad tab's "Alliance plans" window
+except Exception:  # the Squad tab still works, without that button
+    plansgui = None
+try:
     import launcher_cipher as cipher            # (2026-12-03) the Look page's Cipher look: a mate drawn as a story character
 except Exception:  # the Squad tab still works, without the Cipher row
     cipher = None
@@ -755,6 +759,15 @@ class SquadTab(tk.Frame):
             bar3 = tk.Frame(left, bg=BG)
             bar3.pack(pady=(6, 0))
             tk.Button(bar3, text="Recruits' merits...", command=self.recruit_merits, bg=PANEL, fg=FG, relief="flat", padx=8).pack(side="left", padx=3)
+        # (2026-12-13, alliances) this character's saved alliance plans: edit, import and export (launcher_plans_gui.py;
+        # the game reads the plan file again for every !squad plan command)
+        # (2026-12-14) only with alliances switched on (RULES > Squad > Alliances (test)); after a change, at the next start
+        # (the crystal SQUADS page reads alliance_plans_on for its own button)
+        self.alliance_plans_on = plansgui is not None and int(core.load_rates(HERE).get("main.SQUAD_ALLIANCES", 0) or 0) == 1
+        if self.alliance_plans_on:
+            bar4 = tk.Frame(left, bg=BG)
+            bar4.pack(pady=(6, 0))
+            tk.Button(bar4, text="Alliance plans...", command=self.alliance_plans, bg=PANEL, fg=FG, relief="flat", padx=8).pack(side="left", padx=3)
 
         pages = ttk.Notebook(body)
         pages.pack(side="left", fill="both", expand=True, padx=(10, 0))
@@ -1399,6 +1412,25 @@ class SquadTab(tk.Frame):
                                      self.cfg.get("server_dir", ""), charid, self.char_var.get(), self.own_merits_used)
         except Exception as problem:
             self.say("The recruits' merits could not be opened: %s" % problem)
+
+    def alliance_plans(self):
+        charid = self.charid()
+        if charid is None or plansgui is None:
+            self.say("Pick a character first.")
+            return
+        # (the plans are a file in the server folder: without one there is nothing to show, and nothing is written elsewhere)
+        server_dir = self.cfg.get("server_dir", "")
+        if not server_dir or not os.path.isdir(server_dir):
+            self.say("The alliance plans are kept in the server folder, and the launcher has none set%s." % (" (%s is not there)" % server_dir if server_dir else ""))
+            return
+        try:
+            plansgui.open_dialog(self, dict(BG=BG, PANEL=PANEL, PANEL2=PANEL2, FG=FG, DIM=DIM, GOLD=GOLD, ACCENT=ACCENT, UI_FONT=UI_FONT),
+                                 server_dir, charid, self.char_var.get(),
+                                 # (2026-12-16, plans) the plan in use is read only there while the game runs
+                                 # (fix pass) asked once in a few seconds, and only this install's xi_map counts where the system says
+                                 running=plansgui.lp.GameCheck(server_dir, fallback=lambda: core.is_running("xi_map")))
+        except Exception as problem:
+            self.say("The alliance plans could not be opened: %s" % problem)
 
     def own_merits_used(self):
         """(2026-12-14) does a mate's own merit count? Not while yours replace them (Rules > Squad > Squad perks)."""
@@ -5050,7 +5082,7 @@ class App(tk.Tk):
         have, need = lg.build_text(info["build"]), lg.MONTHS[lg.MIN_GAME_BUILD[1] - 1] + f" {lg.MIN_GAME_BUILD[0]}"
         where = "XI: Forever Offline's copy of FINAL FANTASY XI" if info.get("copy") else "Your FINAL FANTASY XI"
         if self.offer_game_files(f"{where} is the {have} version, older than the {need} update the server needs (older "
-                                 "games crash opening Equipment and can freeze at some NPCs)."):
+                                 "games crash opening Equipment and can freeze at some NPCs).", ask=False):
             return True
         if linux is not None:                 # Linux: the game is updated on the Windows PC, then copied over again
             if not info.get("copy"):
@@ -5160,7 +5192,7 @@ class App(tk.Tk):
         self.say("The game is registered with Windows.")
         return True
 
-    def offer_game_files(self, why):
+    def offer_game_files(self, why, ask=True):
         """(2026-11-23) Offers to bring the game up to date from XI: Forever Offline's own release of the game files
         (launcher_gamefiles.py). True when the update was started (PLAY waits for it); False when the release can't be
         reached or the player said no, so the PlayOnline ways are offered as before."""
@@ -5174,7 +5206,10 @@ class App(tk.Tk):
         except Exception:
             return False
         most = sum(b["size"] for b in manifest["bundles"]) / 2**30
-        if not messagebox.askyesno("Update FINAL FANTASY XI", f"{why}\n\nDownload the newest game files from XI: "
+        if not ask:                           # (2026-12-17, Hurami) a game older than the server needs updates itself
+            self.say(f"{why}  Updating it now from XI: Forever Offline's game files (only changed files, at most "
+                     f"{most:.1f} GB). Your era files and game settings stay.")
+        elif not messagebox.askyesno("Update FINAL FANTASY XI", f"{why}\n\nDownload the newest game files from XI: "
                                    f"Forever Offline now? Only the files that changed are downloaded (at most "
                                    f"{most:.1f} GB). Your era files and your game settings stay.\n\nNo = other ways "
                                    "to update.", parent=self):

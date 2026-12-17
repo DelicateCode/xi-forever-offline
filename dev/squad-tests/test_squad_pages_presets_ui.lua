@@ -281,5 +281,6 @@ do
     W.close()
 end
 
+failed = failed + STRICT_DONE()   -- (servermenu 1.88) what the strict ImGui watcher found (imstrict.lua)
 io.write(string.format('\npassed %d, failed %d\n', passed, failed))
 os.exit(failed == 0 and 0 or 1)

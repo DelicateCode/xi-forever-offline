@@ -1,5 +1,5 @@
 {
-  "about": "The hardcore modes' rate profiles (the user's Ironman, Steel, Silver and Randomized builds, 2026-11-23; Randomized is used once that mode is built). launcher_hardcore.py reads them: the character rates go to the server at every PLAY (they follow the character everywhere), and PLAY HARDCORE starts your world with the whole profile, except your bot and crowd choices. Steel and Silver never have Home Point / Survival Guide teleports, whatever is written here. (2026-12-01) random_perma: a Randomized character made with permadeath (the user's \"random mode permadeath\" build); without it, random. (2026-12-04) Hurami's updated builds for every mode; all four modes are locked to their profile in every world.",
+  "about": "The hardcore modes' rate profiles (the user's Ironman, Steel, Silver and Randomized builds, 2026-11-23; Randomized is used once that mode is built). launcher_hardcore.py reads them: the character rates go to the server at every PLAY (they follow the character everywhere), and PLAY HARDCORE starts your world with the whole profile, except your bot and crowd choices. Steel and Silver never have Home Point / Survival Guide teleports, whatever is written here. (2026-12-01) random_perma: a Randomized character made with permadeath (the user's \"random mode permadeath\" build); without it, random. (2026-12-04) Hurami's updated builds for every mode; all four modes are locked to their profile in every world. (2026-12-14) era: an Era character (step P1, \"Era rules (self-reported)\"). Its whole profile is launcher_hardcore.ERA_PROFILE (the 75 era, every rate 1x), locked whatever is written here.",
   "iron": {
     "name": "Ironman",
     "rates": {
@@ -689,5 +689,9 @@
       "squad_call_cooldown": 1,
       "squad_chat": true
     }
+  },
+  "era": {
+    "name": "Era",
+    "rates": {}
   }
 }

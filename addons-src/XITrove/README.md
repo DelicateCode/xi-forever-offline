@@ -11,6 +11,27 @@ restore protection are not part of this build, and the server keeps XITrove swit
 |---|---|
 | `/trove` | show or hide the window |
 | `/trove refresh` | ask the server again |
+| `/trove button` | XITrove's own small Trove button on or off (0.6.0; 0.6.1: it looks like the Squads launcher, in its theme) |
+
+(0.6.1) When the server's limit on add-on packets drops a deposit (it allows one every 200 ms, and the Squads menu uses
+the same packet), the server confirms it never received it and XITrove sends the very same request again by itself, at
+most twice; Store all waits for it and goes on. A lost chat line, or a transfer noted before a restart, still waits for
+you (Send again / Cancel), as before.
+
+(0.6.2) **Store all**, **Store everything** and **Withdraw all** send up to 12 stacks in one request (a server from
+before this answers that it cannot, and XITrove goes on one stack at a time). On the server each stack is still its own
+transfer with its own request id, so a lost answer, a resend or a cancellation works exactly as for one stack. A squad
+bag still moves one stack per request.
+
+(0.6.3) **Pick several stacks** as in a spreadsheet: Ctrl+click picks a stack or unpicks it, Shift+click picks every
+stack from the last one clicked to this one (a closed group line counts as all its stacks; an equipped item cannot be
+picked). Drag any picked stack to the other list and they all go, several to a request. A plain click, Esc, or
+another bag or place shown ends the picking. Picked stacks go between the two lists only; moving to a squad mate's
+bag stays one stack at a time. `/trove perf` now also shows the requests of several stacks, the last run as a whole
+and what each timeout was.
+
+(0.6.4) While picked stacks are dragged, the details below the lists say how many go; `/trove perf reset` also starts
+the line counters over.
 
 - **Left:** your inventory. **Right:** your whole trove (it is read from the server when the window opens; a large
   trove takes a moment, and the list says how far it is).
@@ -19,9 +40,13 @@ restore protection are not part of this build, and the server keeps XITrove swit
   your inventory to take it out. A **double-click** on a row sends the whole stack to the other side. While a stored
   row is dragged and the squad bags are shown, a strip below the lists names the other places: drop it on one to move it
   there. A drop does exactly what the buttons do (one transfer at a time, the same checks); if you had selected that
-  stack and lowered its quantity first, that quantity is moved.
+  stack and lowered its quantity first, that quantity is moved. (0.6.1) A grouped line ("+ Copper Ore x24") can be
+  dragged without opening it: each drag moves one of its stacks.
 - **Search** by name, pick a **category** (weapons, armor, consumables, scrolls, crystals, materials, furnishings,
   other: the game's own item types) and an **order** (as stored, name, quantity, category) for each list.
+- **Gear for a job** (0.5.9): under the search, pick a **job** and a **slot** to see only the weapons and armor that
+  job can wear in that slot. **My job** is your main job, up to its level ("My job (THF 37)"). It works on the trove,
+  your bags and a squad mate's bag; for a mate, pick the mate's job by name.
 - Stacks of the same plain item are shown as **one line** with their sum ("Dhalmel Meat x24"). Click the line to see
   the stacks. This is a way of showing them only: nothing is merged, and a deposit or a withdrawal is always for the
   one stack you selected. A signed or augmented item, a charged item, and anything in use is always its own line.
@@ -29,7 +54,13 @@ restore protection are not part of this build, and the server keeps XITrove swit
 - **Theme:** Classic, Squad or Crimson, the same three as the Squads menu and Gambits. The theme you pick in any of
   them is used by all of them for that character.
 - Characters on the same account share one trove. A second account (dualbox) has its own.
-- In combat you can look, but not move items.
+- **Buttons** (0.6.0): the Squads | Gambits launcher of the Squads menu gets a **Trove** half while XITrove is loaded
+  (Options there: Show Trove shortcut). XITrove can also have a small button of its own: tick **Own button** in the
+  window or type `/trove button`; drag it to move it. Both are lit while the window is shown.
+- **Room grows with your nation rank** (servers from 2026-12-16 on): the trove holds 1200 stacks at rank 1 and 200 more
+  per rank, 3000 at rank 10; a squad mate's bag holds 150 at first and 500 at rank 10. The highest rank your account
+  ever reached counts, in any nation: changing nation or starting a character over never takes room away. Stacks above
+  the size are never lost; only new ones wait.- In combat you can look, but not move items.
 - While you visit a friend's world, your trove stays at home.
 
 ## What it does and does not do

@@ -297,6 +297,53 @@ local function server()
                 sv.voided[w[4]] = true
                 line('void|' .. w[4] .. '|1')
             end
+        elseif sv.multi and (op == 'putm' or op == 'takem' or op == 'statm' or op == 'voidm') then
+            -- (0.6.2; a server with sv.multi unset is an older one: err|badreq below) several stacks: each one exactly as
+            -- the single request would go on this stand-in (the real server calls the same C++ function for each)
+            sv.multiReqs = (sv.multiReqs or 0) + 1
+            local base = w[4]
+            local function one(single, rest)
+                local lines = sv.answer(string.format('2 tsub %s %s %s', single, sv.scope, rest))
+                return (string.gsub(lines[1], '^XT1|tsub|1|', ''))
+            end
+
+            if op == 'statm' or op == 'voidm' then
+                for i = 1, tonumber(w[5]) do
+                    line(one(op == 'statm' and 'stat' or 'void', base .. '-' .. i))
+                end
+            else
+                local carried, count = 0, #w - 5
+                for i = 1, count do
+                    local id, rest = base .. '-' .. i, nil
+                    if op == 'putm' then
+                        local s, item, q = string.match(w[5 + i], '^(%d+)x(%d+)x(%d+)$')
+                        local fp = sv.realFp and P.fingerprint(tonumber(item), tonumber(q), '', EXTRA) or FP
+                        rest = string.format('%s %s %s %s %s', id, s, item, q, fp)
+                    else
+                        local row, q = string.match(w[5 + i], '^(%d+)x(%d+)$')
+                        rest = string.format('%s %s %s %s', id, row, w[5], q)
+                    end
+
+                    local text = one(op == 'putm' and 'put' or 'take', rest)
+                    if string.sub(text, 1, 3) ~= 'ok|' then
+                        local code, detail = string.match(text, '^err|([^|]+)|(.*)$')
+                        line(string.format('mstop|%d|%s|%s', i, code or 'server', detail or '-'))
+                        break
+                    end
+
+                    line(text)
+                    carried = carried + 1
+                    if sv.afterMulti then
+                        sv.afterMulti(i) -- (something that happens on the server between two stacks)
+                    end
+                end
+
+                line(string.format('mdone|%d|%d', carried, count))
+            end
+        elseif op == 'chan' and sv.chan ~= nil then
+            -- (0.5.9; a server with sv.chan unset is an older one: err|badreq below)
+            sv.chanAsked = (sv.chanAsked or 0) + 1
+            line('chan|' .. sv.chan)
         else
             line('err|badreq|-')
         end
@@ -309,7 +356,7 @@ end
 
 local function harness(sv, opts)
     opts = opts or {}
-    local h = { clock = 100, wire = {}, times = {}, inbox = {}, files = opts.files or {}, name = opts.name or 'Tester', seed = opts.seed or 3,
+    local h = { clock = 100, wire = {}, times = {}, inbox = {}, packets = {}, files = opts.files or {}, name = opts.name or 'Tester', seed = opts.seed or 3,
                 inputOpen = false, engaged = false }
     h.client = Client.new({
         protocol = P,
@@ -352,6 +399,41 @@ local function harness(sv, opts)
                 h.inbox[#h.inbox + 1] = l
             end
         end,
+        -- (0.5.9) the add-on channel packet, only with opts.channel: its text is read back out of the bytes and answered
+        -- like a chat line, but nothing is echoed and the game never refuses it (h.packetFails: the game will not take it)
+        channel_send = opts.channel and function(bytes)
+            if h.packetFails then
+                return false
+            end
+
+            local chars = {}
+            for i = 9, #bytes do
+                if bytes[i] == 0 then
+                    break
+                end
+
+                chars[#chars + 1] = string.char(bytes[i])
+            end
+
+            local body = string.match(table.concat(chars), '^!trove (.*)$')
+            h.packets[#h.packets + 1] = { body = body, at = h.clock, size = #bytes, id = bytes[1] + (bytes[2] % 2) * 256 }
+            h.wire[#h.wire + 1] = body
+            h.times[#h.times + 1] = h.clock
+            if h.drop and h.drop(body) == 'request' then
+                return true
+            end
+
+            local lines = sv.answer(body)
+            if h.drop and h.drop(body) == 'answer' then
+                return true
+            end
+
+            for _, l in ipairs(lines) do
+                h.inbox[#h.inbox + 1] = l
+            end
+
+            return true
+        end or nil,
         input_open = function() return h.inputOpen end,
         character = function() return h.name end,
         engaged = function() return h.engaged end,
@@ -442,7 +524,8 @@ local function harness(sv, opts)
         local spent = 0
         local function checking()
             local p = h.client.S.pending -- an unresolved transfer whose status question is due
-            return p ~= nil and p.state == 'unresolved' and (p.nextCheck or 0) <= h.clock + 1
+            return p ~= nil and ((p.state == 'unresolved' and (p.nextCheck or 0) <= h.clock + 1)
+                or (p.state == 'absent' and p.resendAt ~= nil)) -- (0.6.1: a resend of its own is due)
         end
 
         while spent < (limit or 90) and (h.client.busy() or #h.inbox > 0 or checking()) do
@@ -3164,6 +3247,634 @@ do
     h.client.confirm_merge()
     h.settle()
     check((sv.merges or 0) == 0 and h.client.S.pending == nil and h.client.S.scope == sv.scope, 'a merge for another world is not carried out')
+end
+
+section('(0.5.9) the add-on channel: requests as the 0x1F0 packet once the server says so')
+do
+    local function stocked(chan)
+        local sv = server()
+        sv.bulk, sv.chan, sv.realFp = true, chan, true
+        for slot = 1, 8 do
+            sv.inv[slot] = { id = 4096, count = 12 }
+        end
+
+        return sv
+    end
+
+    local function chats(h)
+        local n = 0
+        for _, body in ipairs(h.wire) do
+            n = n + 1
+        end
+
+        return n - #h.packets
+    end
+
+    -- a server that takes the packet: asked once, then every request goes as the packet
+    local sv = stocked(1)
+    local h = harness(sv, { channel = true, config = { direct = true } })
+    h.settle()
+    local S = h.client.S
+    check(S.chan == true and sv.chanAsked == 1, 'asked once, the server said yes: ' .. tostring(S.chan) .. ' ' .. tostring(sv.chanAsked))
+    check(#h.packets >= 1 and h.packets[1].id == 0x1F0 and h.packets[1].size % 4 == 0, 'the packet: id 0x1F0, whole dwords')
+    local before, chatBefore = #h.packets, chats(h)
+    local start = h.clock
+    for slot = 1, 5 do
+        h.client.select_inventory(slot)
+        check(h.client.deposit() == true, 'deposit ' .. slot .. ': ' .. S.status.text)
+        h.settle(30)
+    end
+
+    local took = h.clock - start
+    local puts = 0
+    for i = before + 1, #h.packets do
+        puts = puts + (string.match(h.packets[i].body or '', '^2 %w+ put ') and 1 or 0)
+    end
+
+    check(puts == 5 and chats(h) == chatBefore, 'five deposits, five packets, no chat line: ' .. puts .. ' / ' .. (chats(h) - chatBefore))
+    check(sv.inv[1] == nil and sv.inv[5] == nil and sv.applied == 5, 'all five stored, once each: ' .. tostring(sv.applied))
+    for i = 2, #h.packets do
+        check(h.packets[i].at - h.packets[i - 1].at >= 0.25, 'two packets closer than the channel gap')
+    end
+
+    check(h.hidden > 0 and h.shownLines == 0, 'the answers are hidden, nothing else shown')
+    -- the chat input open: a packet is not typed, so it is not held back
+    h.inputOpen = true
+    h.client.select_inventory(6)
+    check(h.client.deposit() == true, 'deposit with the chat input open')
+    h.settle(30)
+    check(sv.inv[6] == nil, 'sent while the chat input was open')
+    h.inputOpen = false
+
+
+    -- the same five as chat lines (a server from before "chan"): at least a second apart, asked once, never again
+    local sv2 = stocked(nil)
+    local h2 = harness(sv2, { channel = true, config = { direct = true } })
+    h2.settle()
+    check(h2.client.S.chan == false and #h2.packets == 0 and h2.sent('chan') == 1, 'an older server: chat lines, chan asked once')
+    local start2 = h2.clock
+    for slot = 1, 5 do
+        h2.client.select_inventory(slot)
+        h2.client.deposit()
+        h2.settle(30)
+    end
+
+    local took2 = h2.clock - start2
+    check(sv2.applied == 5 and #h2.packets == 0, 'five deposits as chat lines')
+    check(took < took2, string.format('the packets are quicker: %.2f s against %.2f s', took, took2))
+    print(string.format('   (five deposits: %.2f s as packets, %.2f s as chat lines; the test clock moves in steps of 0.5 s)', took, took2))
+    h2.client.refresh()
+    h2.settle()
+    check(h2.sent('chan') == 1, 'not asked again in the same world')
+
+    -- chan|0 (a build without the packet): chat lines
+    local sv3 = stocked(0)
+    local h3 = harness(sv3, { channel = true })
+    h3.settle()
+    check(h3.client.S.chan == false and #h3.packets == 0, 'chan|0: chat lines')
+
+    -- an addon in a game that cannot send packets never asks
+    local sv4 = stocked(1)
+    local h4 = harness(sv4)
+    h4.settle()
+    check(h4.client.S.chan == nil and (sv4.chanAsked or 0) == 0 and h4.sent('chan') == 0, 'no channel_send: never asked')
+
+    -- the game will not take the packet: chat from then on, and the request still goes
+    local sv5 = stocked(1)
+    local h5 = harness(sv5, { channel = true, config = { direct = true } })
+    h5.settle()
+    h5.packetFails = true
+    h5.client.select_inventory(1)
+    check(h5.client.deposit() == true, 'deposit')
+    h5.settle(30)
+    check(h5.client.S.chan == false and sv5.applied == 1 and sv5.inv[1] == nil, 'the packet refused: sent as a chat line instead, once')
+
+    -- a lost answer to a deposit sent as the packet: unresolved and asked about, never sent again by itself
+    local sv6 = stocked(1)
+    local h6 = harness(sv6, { channel = true, config = { direct = true } })
+    h6.settle()
+    local lost -- (drop is asked twice about the same request: before and after the server's answer)
+    h6.drop = function(body)
+        if lost == nil and string.match(body or '', '^2 %w+ put ') then
+            lost = body
+        end
+
+        return body == lost and 'answer' or nil
+    end
+    h6.client.select_inventory(2)
+    h6.client.deposit()
+    h6.settle(60)
+    check(sv6.applied == 1 and h6.sent('put') == 1 and h6.sent('stat') >= 1 and h6.client.S.pending == nil, 'carried out once, confirmed by stat: put ' .. h6.sent('put') .. ', stat ' .. h6.sent('stat'))
+
+    -- another add-on's packet (the Squads menu) just went out: ours keeps the gap after it
+    local sv7 = stocked(1)
+    local h7 = harness(sv7, { channel = true, config = { direct = true } })
+    h7.settle()
+    h7.client.select_inventory(1)
+    h7.client.deposit()
+    local menuAt
+    for _ = 1, 40 do
+        h7.clock = h7.clock + 0.05
+        if menuAt == nil then
+            menuAt = h7.clock
+            h7.client.channel_seen()
+        end
+
+        local n = #h7.packets
+        h7.client.tick()
+        if #h7.packets > n then
+            break
+        end
+    end
+
+    local putAt = h7.packets[#h7.packets].at
+    check(putAt - menuAt >= h7.client.cfg.channelGap - 1e-9 and h7.client.cfg.channelGap >= 0.2 and string.match(h7.packets[#h7.packets].body, '^2 %w+ put ') ~= nil,
+        string.format('the deposit went %.2f s after the other packet', putAt - menuAt))
+
+    -- packets the server drops (its rate limit): read again, and after two without any answer, chat lines again
+    local sv8 = stocked(1)
+    local h8 = harness(sv8, { channel = true, config = { direct = true } })
+    h8.settle()
+    check(h8.client.S.chan == true, 'fixture: the channel is on')
+    local dropped = 0
+    h8.drop = function(body)
+        if #h8.packets > 0 and h8.packets[#h8.packets].body == body and dropped < 4 then
+            dropped = dropped + 1
+            return 'request'
+        end
+    end
+    h8.client.refresh()
+    h8.settle(60)
+    check(h8.client.S.chan == false and h8.client.S.info ~= nil, 'two packets without an answer: chat lines again, and the reading still done')
+    check(h8.client.S.avail == nil and h8.client.S.scopeFresh == true, 'the window usable')
+
+    -- a change of area: asked again (another world may answer)
+    h.client.zone(true)
+    h.client.zone(false)
+    h.settle()
+    check(h.client.S.scopeFresh == true, 'named again after the change of area')
+end
+
+section('(0.5.9) Store all when the inventory moves under it (the game joins partial stacks)')
+do
+    -- DEV 2026-12-16: Withdraw all left 99 + 81 + 60 Wooden Arrows; Store all went for them while the game joined
+    -- the partial ones into 99 + 42. The server refused slot 6 ("stale": it held 99, the game still showed 81).
+    for _, chan in ipairs({ false, true }) do
+        local sv = server()
+        sv.bulk, sv.realFp, sv.chan = true, true, chan and 1 or nil
+        sv.inv[5] = { id = 17318, count = 99 }
+        sv.inv[6] = { id = 17318, count = 81 }
+        sv.inv[8] = { id = 17318, count = 60 }
+        local h = harness(sv, { channel = chan, config = { direct = true } })
+        h.client.set_catalog(true)
+        h.settle()
+        local puts = 0
+        h.mangle = function(body, lines)
+            if string.match(body, ' put ') then
+                puts = puts + 1
+                if puts == 1 then
+                    -- the first stack went in; the server joins the other two, the game still shows them as they were
+                    h.shown = { [6] = { id = 17318, count = 81 }, [8] = { id = 17318, count = 60 } }
+                    sv.inv[6], sv.inv[8] = { id = 17318, count = 99 }, { id = 17318, count = 42 }
+                elseif puts == 2 then
+                    h.shown = nil -- the game catches up
+                end
+            end
+
+            return lines
+        end
+        h.client.select_inventory(5)
+        h.run(3)
+        check(h.client.store_all() == true and h.client.confirm_store_all() == true, 'Store all of three stacks')
+        h.settle(60)
+        local S = h.client.S
+        check(sv.applied == 3 and sv.inv[5] == nil and sv.inv[6] == nil and sv.inv[8] == nil and S.batch == nil,
+            'all three stored after the inventory was read again (chan ' .. tostring(chan) .. '): ' .. tostring(sv.applied) .. ' / ' .. S.status.text)
+        check(string.find(S.status.text, 'Stored 3 of 3 stacks (240 x', 1, true) ~= nil, 'the count: ' .. S.status.text)
+        check(next(S.noDirect) == nil, 'nothing marked as "ask first": the slot was fine, it had moved')
+    end
+
+    -- a real difference between the game and the server: read again twice, then stopped as before
+    local sv = server()
+    sv.bulk, sv.realFp = true, true
+    sv.inv[5] = { id = 17318, count = 99 }
+    sv.inv[6] = { id = 17318, count = 99 }
+    local h = harness(sv, { config = { direct = true } })
+    h.client.set_catalog(true)
+    h.settle()
+    h.shown = { [5] = { id = 17318, count = 99 }, [6] = { id = 17318, count = 81 } }
+    h.mangle = function(body, lines)
+        if string.match(body, ' put ') and sv.inv[5] == nil then
+            h.shown[5] = nil
+        end
+
+        return lines
+    end
+    h.client.select_inventory(5)
+    h.run(3)
+    check(h.client.store_all() == true and h.client.confirm_store_all() == true, 'Store all of two stacks')
+    h.settle(60)
+    local S = h.client.S
+    check(sv.applied == 1 and sv.inv[6] ~= nil and S.batch == nil and string.find(S.status.text, 'Store all stopped', 1, true) ~= nil,
+        'stopped after reading again twice: ' .. tostring(sv.applied) .. ' / ' .. S.status.text)
+    local puts = 0
+    for _, body in ipairs(h.wire) do
+        puts = puts + (string.match(body, ' put ') and 1 or 0)
+    end
+    check(puts == 4, 'one deposit, then slot 6 three times: ' .. puts)
+end
+
+section('(0.6.1) a deposit packet the server dropped is sent again by itself; Store all waits and goes on')
+do
+    -- DEV 2026-12-16: Store all of 80 stopped at 14 ("Rate-limiting packet (0x1f0)" in the map log: the Squads menu's
+    -- packet and ours in the same moment). The server never handles a dropped packet later.
+    local function stocked(chan, n)
+        local sv = server()
+        sv.bulk, sv.realFp, sv.chan = true, true, chan
+        for slot = 1, n do
+            sv.inv[slot] = { id = 4096, count = 12 } -- (Store all: the stacks of one item)
+        end
+        return sv
+    end
+
+    -- a request without its tag (the tag is new each time a request goes): the same request sent again has the same key
+    local function key(body)
+        return (string.gsub(body or '', '^%S+ %S+ ', ''))
+    end
+
+    local function puts_on_wire(h)
+        local n = 0
+        for _, body in ipairs(h.wire) do
+            n = n + (string.match(body, ' put ') and 1 or 0)
+        end
+        return n
+    end
+
+    -- one packet of the run dropped: sent again, the run goes on to the end, every stack stored once
+    local sv = stocked(1, 5)
+    local h = harness(sv, { channel = true, config = { direct = true } })
+    h.client.set_catalog(true)
+    h.settle()
+    check(h.client.S.chan == true, 'fixture: the channel is on')
+    local seen, dropped = 0, 0
+    h.drop = function(body)
+        if string.match(body or '', ' put ') and #h.packets > 0 and h.packets[#h.packets].body == body then
+            if dropped == 0 then
+                seen = seen + 1
+                if seen == 3 then
+                    dropped = 1
+                    return 'request'
+                end
+            end
+        end
+    end
+    h.client.select_inventory(1)
+    h.run(3)
+    check(h.client.store_all() == true and h.client.confirm_store_all() == true, 'Store all of five stacks')
+    h.settle(120)
+    local S = h.client.S
+    check(dropped == 1, 'fixture: one deposit packet dropped')
+    check(sv.applied == 5 and S.pending == nil and S.batch == nil, 'all five stored, once each, the run done: ' .. tostring(sv.applied) .. ' / ' .. S.status.text)
+    check(string.find(S.status.text, 'Stored 5 of 5 stacks', 1, true) ~= nil, 'the count: ' .. S.status.text)
+    check(puts_on_wire(h) == 6 and h.sent('stat') >= 1, 'the dropped one asked about, then sent once more: puts ' .. puts_on_wire(h) .. ', stat ' .. h.sent('stat'))
+
+    -- dropped every time: two resends, then the buttons as before and the run stopped
+    local sv2 = stocked(1, 4)
+    local h2 = harness(sv2, { channel = true, config = { direct = true } })
+    h2.client.set_catalog(true)
+    h2.settle()
+    -- (drop is asked before the server and again after it: only the deposit of slot 3 is ever dropped, before)
+    local drops = 0
+    h2.drop = function(body)
+        if string.match(key(body), '^put %S+ %S+ 3 ') and sv2.inv[3] ~= nil then
+            drops = drops + 1
+            return 'request'
+        end
+    end
+    h2.client.select_inventory(1)
+    h2.run(3)
+    check(h2.client.store_all() == true and h2.client.confirm_store_all() == true, 'Store all of four stacks')
+    h2.settle(240)
+    local S2 = h2.client.S
+    check(drops == 3 and sv2.applied == 2, 'the third stack sent three times, never received: ' .. drops .. ' / ' .. tostring(sv2.applied))
+    check(S2.pending ~= nil and S2.pending.state == 'absent' and S2.pending.resendAt == nil and S2.batch == nil,
+        'then it waits for the player (Send again / Cancel), the run stopped: ' .. tostring(S2.pending and S2.pending.state))
+    check(string.find(S2.status.text, 'not received', 1, true) ~= nil or string.find(S2.status.text, 'Store all stopped', 1, true) ~= nil, 'said: ' .. S2.status.text)
+    -- (this harness keeps every field of the note; XITrove.lua's store.save writes a fixed list: the resends are not in it,
+    -- so a note read back from disk is never sent again by itself)
+    do
+        local dir = os.getenv('XITROVE_ADDON_DIR') or '../../addons-src/XITrove'
+        local f = io.open(dir .. '/XITrove.lua', 'rb')
+        local src = f and f:read('*a') or ''
+        if f then f:close() end
+        local save = string.match(src, 'function store%.save%(.-\nend') or ''
+        check(save ~= '' and not string.find(save, 'resend', 1, true) and not string.find(save, 'lostPacket', 1, true),
+            'the note on disk carries nothing of the resends (store.save in XITrove.lua)')
+    end
+    check(h2.client.retry_pending() == true, 'Send again still works')
+    h2.drop = nil
+    h2.settle(60)
+    check(sv2.applied == 3 and h2.client.S.pending == nil, 'and stores it once')
+
+    -- a chat line that got no answer (no packet): as before - never sent again by itself, the run stopped
+    local sv3 = stocked(nil, 3)
+    local h3 = harness(sv3, { config = { direct = true } })
+    h3.client.set_catalog(true)
+    h3.settle()
+    local lost3
+    h3.drop = function(body)
+        if string.match(key(body), '^put %S+ %S+ 2 ') and sv3.inv[2] ~= nil then
+            lost3 = key(body)
+            return 'request'
+        end
+    end
+    h3.client.select_inventory(1)
+    h3.run(3)
+    check(h3.client.store_all() == true and h3.client.confirm_store_all() == true, 'Store all of three stacks (chat lines)')
+    h3.settle(120)
+    local S3 = h3.client.S
+    local n3 = 0
+    for _, body in ipairs(h3.wire) do
+        n3 = n3 + ((key(body) == lost3) and 1 or 0)
+    end
+    check(n3 == 1 and S3.pending ~= nil and S3.pending.state == 'absent' and S3.batch == nil and sv3.applied == 1,
+        'a lost chat line is never sent again by itself: ' .. n3 .. ' / ' .. tostring(S3.pending and S3.pending.state))
+end
+
+section('(0.6.2) several stacks in one request: Store all and Store everything')
+do
+    local function stocked(n, opts)
+        opts = opts or {}
+        local sv = server()
+        sv.bulk, sv.realFp, sv.multi, sv.chan = true, true, opts.multi ~= false, opts.chan
+        for slot = 1, n do
+            sv.inv[slot] = { id = opts.mixed and (4096 + slot % 3) or 4096, count = 12 }
+        end
+        return sv
+    end
+
+    local function body_of(h, pattern)
+        local n = 0
+        for _, body in ipairs(h.wire) do
+            n = n + (string.match(body, pattern) and 1 or 0)
+        end
+        return n
+    end
+
+    local function run_all(sv, opts)
+        local h = harness(sv, { channel = opts and opts.channel, config = { direct = true } })
+        h.client.set_catalog(true)
+        h.settle()
+        h.client.select_inventory(1)
+        h.run(3)
+        return h
+    end
+
+    -- 30 stacks as packets: a few requests, every stack once, the run to its end - and much quicker than one at a time
+    local times = {}
+    for _, multi in ipairs({ true, false }) do
+        local sv = stocked(30, { multi = multi, chan = 1 })
+        local h = run_all(sv, { channel = true })
+        local start = h.clock
+        check(h.client.store_all() == true and h.client.confirm_store_all() == true, 'Store all of 30 (multi ' .. tostring(multi) .. ')')
+        h.settle(400)
+        local S = h.client.S
+        times[multi] = h.clock - start
+        check(sv.applied == 30 and next(sv.inv) == nil and S.batch == nil and S.pending == nil,
+            'all 30 stored once (multi ' .. tostring(multi) .. '): ' .. tostring(sv.applied) .. ' / ' .. S.status.text)
+        check(string.find(S.status.text, 'Stored 30 of 30 stacks (360 x', 1, true) ~= nil, 'the count: ' .. S.status.text)
+        if multi then
+            check((sv.multiReqs or 0) >= 3 and (sv.multiReqs or 0) <= 6 and h.sent('put') == 0, 'in a few requests: ' .. tostring(sv.multiReqs) .. ', single puts ' .. h.sent('put'))
+            for _, pk in ipairs(h.packets) do
+                check(#(pk.body or '') + #'!trove ' <= 120, 'a packet within 120 characters: ' .. #(pk.body or ''))
+            end
+        else
+            check(h.sent('put') == 30, 'one at a time without "several stacks": ' .. h.sent('put'))
+        end
+    end
+    check(times[true] * 3 < times[false], string.format('several stacks per request are much quicker: %.1f s against %.1f s', times[true], times[false]))
+    print(string.format('   (30 stacks: %.1f s with several per request, %.1f s one at a time; the test clock moves in steps)', times[true], times[false]))
+
+    -- chat lines (no channel): still several per line, within the line's length
+    local sv = stocked(14)
+    local h = run_all(sv)
+    h.client.store_all()
+    h.client.confirm_store_all()
+    h.settle(400)
+    check(sv.applied == 14 and h.client.S.batch == nil and (sv.multiReqs or 0) >= 2 and h.sent('put') <= 1, 'chat lines: 14 stored in ' .. tostring(sv.multiReqs) .. ' requests')
+
+    -- Store everything, several items: every word carries its item
+    sv = stocked(9, { mixed = true, chan = 1 })
+    h = harness(sv, { channel = true, config = { direct = true } })
+    h.client.set_catalog(true)
+    h.settle()
+    check(h.client.store_everything() == true and h.client.confirm_store_all() == true, 'Store everything')
+    h.settle(200)
+    check(sv.applied == 9 and next(sv.inv) == nil and (sv.multiReqs or 0) >= 1 and h.client.S.batch == nil, 'all nine of three items: ' .. tostring(sv.applied) .. ' / ' .. h.client.S.status.text)
+    local kinds = 0
+    for _, r in pairs(sv.rows) do
+        kinds = kinds + ((r.itemId == 4097) and 1 or 0)
+    end
+    check(kinds == 3, 'each stack under its own item: ' .. kinds)
+
+    -- a stack the game joined meanwhile: the server stops at it, the run reads the inventory again and goes on
+    sv = stocked(6, { chan = 1 })
+    local changed = false
+    sv.afterMulti = function(i)
+        if i == 2 and not changed then
+            changed, sv.inv[4] = true, { id = 4096, count = 11 } -- (stack 4 is not what the request named any more)
+        end
+    end
+    h = run_all(sv, { channel = true })
+    h.client.store_all()
+    h.client.confirm_store_all()
+    for _ = 1, 4 do
+        h.settle(100)
+        h.run(2) -- (the run waits a moment before it reads the inventory again)
+    end
+    local S = h.client.S
+    check(changed and sv.applied == 6 and next(sv.inv) == nil and S.batch == nil,
+        'stopped at the changed stack, read the inventory again, all six stored: ' .. tostring(sv.applied) .. ' / ' .. S.status.text)
+    check(string.find(S.status.text, 'Stored 6 of 6', 1, true) ~= nil, 'the count: ' .. S.status.text)
+
+    -- the answer lost (packet): statm finds them all, the run goes on, nothing carried out twice
+    sv = stocked(20, { chan = 1 })
+    h = run_all(sv, { channel = true })
+    local lost
+    h.drop = function(body)
+        if lost == nil and string.match(body or '', ' putm ') then
+            lost = body
+        end
+        return body == lost and 'answer' or nil
+    end
+    h.client.store_all()
+    h.client.confirm_store_all()
+    h.settle(400)
+    check(sv.applied == 20 and h.client.S.batch == nil and h.sent('statm') >= 1 and h.client.S.pending == nil,
+        'a lost answer: asked with statm, all 20 stored once: ' .. tostring(sv.applied) .. ' / ' .. h.client.S.status.text)
+
+    -- the request packet dropped (the rate limit): not found, sent again by itself, the run goes on
+    sv = stocked(20, { chan = 1 })
+    h = run_all(sv, { channel = true })
+    local dropped = 0
+    h.drop = function(body)
+        if dropped == 0 and string.match(body or '', ' putm ') and #h.packets > 0 and h.packets[#h.packets].body == body then
+            dropped = 1
+            return 'request'
+        end
+    end
+    h.client.store_all()
+    h.client.confirm_store_all()
+    h.settle(400)
+    check(dropped == 1 and sv.applied == 20 and h.client.S.batch == nil and h.client.S.pending == nil,
+        'a dropped request: sent again by itself, all 20 stored: ' .. tostring(sv.applied) .. ' / ' .. h.client.S.status.text)
+
+    -- chat line, the server stopped half way and the answer was lost: the buttons; Cancel -> what went counts, the rest
+    -- is cancelled on the server and never carried out
+    sv = stocked(5)
+    h = run_all(sv)
+    sv.afterMulti = function(i)
+        if i == 2 then
+            sv.refuseTransfer = 'busy'
+        end
+    end
+    local lost2
+    h.drop = function(body)
+        if lost2 == nil and string.match(body or '', ' putm ') then
+            lost2 = body
+        end
+        return body == lost2 and 'answer' or nil
+    end
+    h.client.store_all()
+    h.client.confirm_store_all()
+    h.settle(200)
+    local p = h.client.S.pending
+    check(sv.applied == 2 and p ~= nil and p.state == 'absent' and p.resendAt == nil and h.client.S.batch == nil,
+        'two of five went, the answer lost: it waits for the player: ' .. tostring(sv.applied) .. ' ' .. tostring(p and p.state))
+    check(h.note() ~= nil and h.note().op == 'putm', 'the note on disk names the request of several')
+    -- a new session reads the note back: the same question, the same buttons, nothing sent by itself
+    local h2 = harness(sv, { files = h.files, config = { direct = true } })
+    h2.settle(60)
+    local p2 = h2.client.S.pending
+    check(p2 ~= nil and p2.op == 'putm' and p2.state == 'absent' and sv.applied == 2 and h2.sent('putm') == 0, 'read back: asked, waits: ' .. tostring(p2 and p2.state))
+    sv.refuseTransfer = nil
+    check(h2.client.cancel_pending() == true, 'Cancel')
+    h2.settle(60)
+    check(h2.client.S.pending == nil and sv.applied == 2 and sv.voided[p2.reqid .. '-3'] and sv.voided[p2.reqid .. '-5'] and not sv.voided[p2.reqid .. '-1'],
+        'two counted, three cancelled for good: ' .. h2.client.S.status.text)
+    -- the same request now (a late line, a resend): the cancelled ones are refused, nothing more is stored
+    sv.answer('2 late putm ' .. sv.scope .. ' ' .. table.concat({ select(5, table.unpack and table.unpack(P.split(lost2, ' ')) or unpack(P.split(lost2, ' '))) }, ' '))
+    check(sv.applied == 2, 'a late copy of the request carries out nothing: ' .. sv.applied)
+
+    -- an older server (no "several stacks"): badreq once, then one at a time, every stack once
+    sv = stocked(6, { multi = false, chan = 1 })
+    h = run_all(sv, { channel = true })
+    h.client.store_all()
+    h.client.confirm_store_all()
+    h.settle(200)
+    check(sv.applied == 6 and h.client.S.batch == nil and h.client.S.multiOff == true and body_of(h, ' putm ') == 1 and h.sent('put') == 6,
+        'an older server: asked once, then six single deposits: ' .. tostring(sv.applied) .. ' / ' .. h.client.S.status.text)
+
+    -- (0.6.3) "/trove perf" shows the requests of several stacks and the whole run
+    sv = stocked(30, { chan = 1 })
+    h = run_all(sv, { channel = true })
+    h.client.store_all()
+    h.client.confirm_store_all()
+    h.settle(400)
+    local perf = table.concat(h.client.diag_lines(), '\n')
+    check(string.find(perf, 'putm x', 1, true) ~= nil and string.find(perf, 'stacks per request', 1, true) ~= nil, 'perf: the putm line: ' .. perf)
+    check(string.match(perf, 'last run %(Store all%): 30 stacks in %d+ requests') ~= nil, 'perf: the run')
+    -- a timeout is named: what it was, packet or chat line, and how much of the answer came
+    sv = stocked(20, { chan = 1 })
+    h = run_all(sv, { channel = true })
+    local gone
+    h.drop = function(body)
+        if gone == nil and string.match(body or '', ' putm ') then
+            gone = body
+        end
+        return body == gone and 'answer' or nil
+    end
+    h.client.store_all()
+    h.client.confirm_store_all()
+    h.settle(400)
+    perf = table.concat(h.client.diag_lines(), '\n')
+    check(string.find(perf, 'timeout 1: putm as a packet, not one answer line came', 1, true) ~= nil and string.find(perf, 'statm x', 1, true) ~= nil,
+        'perf: the timeout named: ' .. perf)
+    h.client.diag_reset()
+    check(not string.find(table.concat(h.client.diag_lines(), '\n'), 'timeout 1', 1, true), 'perf reset: the timeouts go too')
+    -- (0.6.4, owner: "lines sent 95" after a reset) the line counters start over as well
+    check(h.client.diag_lines()[1] == 'lines sent 0, answers 0, timeouts 0, damaged answers 0, lines the game refused 0', 'perf reset: ' .. h.client.diag_lines()[1])
+end
+
+section('(0.6.3) picked stacks: store_picked moves only the picked ones')
+do
+    local function stocked(n, mixed)
+        local sv = server()
+        sv.bulk, sv.realFp, sv.multi, sv.chan = true, true, true, 1
+        for slot = 1, n do
+            sv.inv[slot] = { id = mixed and (4096 + slot % 3) or 4096, count = 12 }
+        end
+        return sv
+    end
+
+    local function ready(sv)
+        local h = harness(sv, { channel = true, config = { direct = true } })
+        h.client.set_catalog(true)
+        h.settle()
+        return h
+    end
+
+    -- three of eight, of two items: only those go, in one request; the others stay
+    local sv = stocked(8, true)
+    local h = ready(sv)
+    check(h.client.store_picked({ 6, 2, 3, 2 }) == true, 'store_picked starts')
+    h.settle(200)
+    local S = h.client.S
+    check(sv.applied == 3 and sv.inv[2] == nil and sv.inv[3] == nil and sv.inv[6] == nil and sv.inv[1] ~= nil and sv.inv[8] ~= nil and S.batch == nil,
+        'only slots 2, 3 and 6 stored (the same slot twice counts once): ' .. tostring(sv.applied) .. ' / ' .. S.status.text)
+    check((sv.multiReqs or 0) == 1 and string.find(S.status.text, 'Stored 3 of 3 stacks', 1, true) ~= nil, 'one request; the count: ' .. S.status.text)
+    check(string.find(table.concat(h.client.diag_lines(), '\n'), 'last run (store of picked): 3 stacks in 1 requests', 1, true) ~= nil, 'perf names the run')
+
+    -- a picked stack with data of its own stays and is counted as left out
+    sv = stocked(4)
+    sv.inv[2].extra = string.rep('1', 48)
+    h = ready(sv)
+    h.client.store_picked({ 1, 2, 3 })
+    h.settle(200)
+    check(sv.applied == 2 and sv.inv[2] ~= nil and string.find(h.client.S.status.text, '1 left out', 1, true) ~= nil, 'a stack with its own data stays: ' .. h.client.S.status.text)
+
+    -- nothing that can go: nothing starts, the reason is said
+    sv = stocked(2)
+    sv.inv[1].extra = string.rep('1', 48)
+    h = ready(sv)
+    check(h.client.store_picked({ 1 }) == false and h.client.S.batch == nil and string.find(h.client.S.status.text, 'only plain stacks', 1, true) ~= nil,
+        'only an unplain stack picked: nothing starts: ' .. h.client.S.status.text)
+
+    -- the server stops at a stack that changed: the inventory is read again, but ONLY the picked slots go on - never
+    -- the other stacks of the bag (a run of picked stacks is not Store everything)
+    sv = stocked(8)
+    local changed = false
+    sv.afterMulti = function(i)
+        if i == 1 and not changed then
+            changed, sv.inv[3] = true, { id = 4096, count = 11 }
+        end
+    end
+    h = ready(sv)
+    h.client.store_picked({ 2, 3, 4 })
+    for _ = 1, 4 do
+        h.settle(100)
+        h.run(2)
+    end
+    check(changed and sv.applied == 3 and sv.inv[2] == nil and sv.inv[3] == nil and sv.inv[4] == nil and sv.inv[1] ~= nil and sv.inv[5] ~= nil and sv.inv[8] ~= nil
+        and h.client.S.batch == nil, 'read again after a changed stack: the three picked stored, slots 1 and 5-8 untouched: ' .. tostring(sv.applied) .. ' / ' .. h.client.S.status.text)
+
+    -- while a batch runs, or while blocked: nothing starts
+    sv = stocked(6)
+    h = ready(sv)
+    h.client.store_picked({ 1, 2 })
+    check(h.client.S.batch ~= nil and h.client.store_picked({ 3, 4 }) == false, 'a second run while one is under way: refused')
+    h.settle(200)
+    check(sv.applied == 2 and sv.inv[3] ~= nil, 'only the first run went: ' .. tostring(sv.applied))
 end
 
 print(string.format('client: %d checks, %d failures', checks, failures))

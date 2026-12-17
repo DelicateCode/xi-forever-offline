@@ -329,6 +329,12 @@ class CrystalPage(tk.Frame):
         self.drag, self.dirty = None, False
         self.sheet.bind("<Leave>", lambda e: (self.set_hover(None), self.hide_tip(back_to_category=True)))
         self.sheet.bind("<Motion>", self.tip_motion)
+        # (2026-12-16, the user: a typed value stayed in its box after a click elsewhere) a click anywhere on the page
+        # keeps what was typed and closes the box (a page canvas takes no keyboard focus, so the box never lost it);
+        # the page being left keeps it too
+        for canvas in (self.sheet, self.cv):
+            canvas.bind("<ButtonPress-1>", self.click_off_number, add="+")
+        self.bind("<Unmap>", lambda e: self.close_number_box(keep=True) if e.widget is self else None, add="+")
         self.watch()
         self.bind("<Map>", lambda e: self.start())
         self.bind("<Destroy>", lambda e: self.stop_ticking() if e.widget is self else None)
@@ -697,6 +703,7 @@ class CrystalPage(tk.Frame):
         if not self.size[0]:
             return
         s, pal = self.sheet, self.pal
+        self.close_number_box(keep=True)             # (2026-12-16) a number being typed: kept, and the box closed
         s.delete("content")
         self.rows_art = {}
         self.anim = [a for a in self.anim if a.get("canvas") is not s]
@@ -889,14 +896,19 @@ class CrystalPage(tk.Frame):
             value = float(var.get())
         except (TypeError, ValueError):
             value = float(lo)
-        sw, sh = 190, 26
-        num_w = 46
-        x = right - num_w - 10 - sw
+        # (2026-12-16, the user: on a 0-100x slider 20x could not be picked, it jumped from 19.75x to 20.25x) a track has
+        # fewer pixels than such a slider has values, so beside it: a - and a + of exactly one step each (held, they go on,
+        # faster after a while), and the number itself can be clicked to type any value
+        sw, sh = 160, 26
+        num_w, bw = 54, 20
+        num_right = right - bw - 6
+        minus_x = num_right - num_w - 6 - bw
+        x = minus_x - 8 - sw
         unit = entry.get("unit", "%" if kind == st.PERCENT else "x" if kind == st.RATE else "")
         special = {str(k): v for k, v in (entry.get("special") or {}).items()}
         curve = 2.0 if kind != st.COUNT and (hi - lo) / (step or 1) > 120 else 1.0
         shown_text = lambda v: special.get(w.number_text(v, integer), w.number_text(v, integer) + unit)
-        number = s.create_text(right, mid, text=shown_text(value), anchor="e",
+        number = s.create_text(num_right, mid, text=shown_text(value), anchor="e",
                       fill=pal.FG if enabled else pal.DIM, font=(pal.font, 11, "bold"), tags=("content", tag))
         item = s.create_image(x, mid - sh // 2, anchor="nw", tags=("content", tag))
         span = float(hi - lo) or 1.0
@@ -904,16 +916,35 @@ class CrystalPage(tk.Frame):
         place = max(0.0, min(1.0, (value - lo) / span)) ** (1.0 / curve)
         anim = {"kind": "slider", "canvas": s, "item": item, "art": art, "value": place, "shown": place, "enabled": enabled}
         self.anim.append(anim)
+        steppers = []
+        for sign, bx in ((-1, minus_x), (1, right - bw)):
+            box = self.photo(("stepbtn", enabled), lambda: rounded((bw, bw), 6, pal.BG, 170, outline=pal.FG,
+                                                                  outline_alpha=60 if enabled else 25), master=s)
+            steppers.append((sign, [s.create_image(bx, mid - bw // 2, image=box, anchor="nw", tags=("content", tag)),
+                                    s.create_text(bx + bw // 2, mid - 1, text="−" if sign < 0 else "+",
+                                                  fill=pal.GLOW if enabled else mix(pal.DIM, pal.BG, 0.4),
+                                                  font=(pal.font, 11, "bold"), tags=("content", tag))]))
         if not enabled:
             return
         # (2026-12-12, the user: "a real slider that I can move") pressing anywhere on it takes hold of it; the drag is
         # followed by the whole sheet (sheet_drag), so it keeps going even off the slider, and the sheet is not redrawn
         # under the mouse until the slider is let go
         meta = {"left": x + sh // 2, "length": float(sw - sh), "lo": lo, "hi": hi, "span": span, "step": step,
-                "integer": integer, "var": var, "number": number, "unit": unit, "anim": anim, "curve": curve, "text": shown_text}
+                "integer": integer, "var": var, "number": number, "unit": unit, "anim": anim, "curve": curve, "text": shown_text,
+                "special": special, "num_right": num_right, "mid": mid, "tag": tag,
+                "slot": (minus_x + bw, right - bw)}        # the room between the - and the +: the typing box stays inside it
         s.tag_bind(item, "<Button-1>", lambda e: self.drag_start(meta, e))
         s.tag_bind(item, "<Enter>", lambda e: s.configure(cursor="hand2"))
         s.tag_bind(item, "<Leave>", lambda e: s.configure(cursor=""))
+        for sign, items in steppers:
+            for part in items:
+                s.tag_bind(part, "<Button-1>", lambda e, d=sign: self.step_press(meta, d))
+                s.tag_bind(part, "<Enter>", lambda e, d=sign: (s.configure(cursor="hand2"),
+                                                               self.say(("One step down" if d < 0 else "One step up") + " (hold to keep going)")))
+                s.tag_bind(part, "<Leave>", lambda e: s.configure(cursor=""))
+        s.tag_bind(number, "<Button-1>", lambda e: self.type_number(meta))
+        s.tag_bind(number, "<Enter>", lambda e: (s.configure(cursor="xterm"), self.say("Click to type an exact value")))
+        s.tag_bind(number, "<Leave>", lambda e: s.configure(cursor=""))
 
     def drag_start(self, meta, event):
         self.drag, self.dirty = meta, False
@@ -924,27 +955,136 @@ class CrystalPage(tk.Frame):
         if meta is None:
             self.touch_move(event)
             return
+        if meta.get("stepping"):                   # a - or + held: the mouse moving does not move the slider
+            return
         frac = max(0.0, min(1.0, (self.sheet.canvasx(event.x) - meta["left"]) / meta["length"]))
         raw = meta["lo"] + (frac ** meta["curve"]) * meta["span"]
         snapped = round(raw / meta["step"]) * meta["step"] if meta["step"] else raw
-        snapped = max(meta["lo"], min(meta["hi"], snapped))
-        text = w.number_text(snapped, meta["integer"])
+        self.slider_set(meta, snapped)
+
+    def slider_set(self, meta, value):
+        """The slider's setting to this value (kept between its ends), its knob and number shown at once."""
+        value = max(meta["lo"], min(meta["hi"], value))
+        text = w.number_text(value, meta["integer"])
         if meta["var"].get() != text:
             meta["var"].set(text)
         try:                                       # what the setting really holds now (the launcher may keep it lower,
             real = float(meta["var"].get())        # e.g. bots online never above the roster size)
         except (TypeError, ValueError):
-            real = snapped
+            real = value
         meta["anim"]["value"] = meta["anim"]["shown"] = max(0.0, min(1.0, (real - meta["lo"]) / meta["span"])) ** (1.0 / meta["curve"])
         try:
             self.sheet.itemconfigure(meta["number"], text=meta["text"](real))
         except tk.TclError:
             pass
+        return real
+
+    # ----- (2026-12-16) - and + : one exact step; held, they go on (faster after a while); the sheet waits until let go
+    def step_press(self, meta, sign):
+        self.drag, self.dirty = meta, False
+        meta["stepping"], meta["steps"] = True, 0
+        self.step_once(meta, sign)
+        self._stepping = self.after(400, lambda: self.step_repeat(meta, sign))
+
+    def step_once(self, meta, sign, times=1):
+        step = meta["step"] or (1 if meta["integer"] else 0.25)
+        try:
+            now = float(meta["var"].get())
+        except (TypeError, ValueError):
+            now = meta["lo"]
+        target = round(now / step) * step               # an off-step value (typed) goes to the next step on that side
+        if (target - now) * sign <= 1e-9:
+            target += sign * step * times
+        else:
+            target += sign * step * (times - 1)
+        self.slider_set(meta, round(target, 6))
+
+    def step_repeat(self, meta, sign):
+        if getattr(self, "drag", None) is not meta or not meta.get("stepping"):
+            return
+        meta["steps"] += 1
+        n = meta["steps"]
+        self.step_once(meta, sign, 1 if n < 12 else 4 if n < 40 else 16)
+        self._stepping = self.after(70 if n < 12 else 50, lambda: self.step_repeat(meta, sign))
+
+    # ----- (2026-12-16) the number clicked: a box to type any value (Enter or a click elsewhere keeps it, Escape does not)
+    def type_number(self, meta):
+        s, pal = self.sheet, self.pal
+        self.close_number_box()
+        now = str(meta["var"].get())
+        try:                                         # the number itself (a named value, e.g. "two thirds", opens as its number;
+            now = w.number_text(float(now), meta["integer"])      # the name can still be typed)
+        except (TypeError, ValueError):
+            pass
+        # (2026-12-16, the user: the box was too wide and covered the -) a pill exactly inside the room between the - and
+        # the +, in the theme's colours with a gold edge; the box inside it has no frame of its own, the same fill, and
+        # the theme's light for the selected text; the number under it is hidden while typing
+        left, right = meta["slot"]
+        x0, x1, h = left + 3, right - 3, 24
+        fill = mix(pal.BG, pal.PANEL, 0.55)
+        pill = self.photo(("numbox", x1 - x0, h), lambda: rounded((x1 - x0, h), h // 2, fill, 255, outline=pal.GLOW, outline_alpha=230),
+                          master=s)
+        s.create_image(x0, meta["mid"] - h // 2, image=pill, anchor="nw", tags=("content", meta["tag"], "numbox"))
+        box = tk.Entry(s, justify="center", font=(pal.font, 10, "bold"), bg=fill, fg=pal.FG, relief="flat", bd=0,
+                       highlightthickness=0, insertbackground=pal.GLOW, insertwidth=2, selectbackground=pal.GLOW,
+                       selectforeground=pal.BG, exportselection=False)
+        box.insert(0, now)
+        s.create_window((x0 + x1) // 2, meta["mid"], window=box, anchor="center", width=x1 - x0 - 14, height=h - 6,
+                        tags=("content", meta["tag"], "numbox"))
+        try:
+            s.itemconfigure(meta["number"], state="hidden")
+        except tk.TclError:
+            pass
+        self.number_box = (box, meta)
+        self.number_box_born = self.clock()          # the click that opened it reaches the page too: not a click elsewhere
+        box.select_range(0, "end")
+        box.focus_set()
+        box.bind("<Return>", lambda e: self.close_number_box(keep=True))
+        box.bind("<KP_Enter>", lambda e: self.close_number_box(keep=True))
+        box.bind("<Escape>", lambda e: self.close_number_box(keep=False))
+        box.bind("<FocusOut>", lambda e: self.close_number_box(keep=True))
+
+    def click_off_number(self, event):
+        held = getattr(self, "number_box", None)
+        if held is None or event.widget is held[0] or self.clock() - getattr(self, "number_box_born", 0) < 0.2:
+            return
+        self.close_number_box(keep=True)
+
+    def close_number_box(self, keep=False):
+        held = getattr(self, "number_box", None)
+        if held is None:
+            return
+        self.number_box = None
+        box, meta = held
+        words = box.get().strip()
+        try:
+            self.sheet.delete("numbox")
+            box.destroy()
+            self.sheet.itemconfigure(meta["number"], state="normal")
+            self.focus_set()
+        except tk.TclError:
+            pass
+        if not keep:
+            return
+        named = {v.lower(): k for k, v in meta["special"].items()}
+        value = float(named[words.lower()]) if words.lower() in named else w.parse_number(words)
+        if value is None:
+            return
+        value = round(value) if meta["integer"] else round(value, 3)
+        self.slider_set(meta, value)
 
     def drag_end(self, _event=None):
         self.touch = None
+        timer = getattr(self, "_stepping", None)
+        if timer is not None:
+            self._stepping = None
+            try:
+                self.after_cancel(timer)
+            except (tk.TclError, ValueError):
+                pass
         if getattr(self, "drag", None) is None:
             return
+        self.drag["stepping"] = False
         self.drag = None
         if self.dirty:
             self.dirty = False
@@ -1399,7 +1539,7 @@ RULES = [
     ("Squad", "Calling your squad mates, their gear and how they behave.", [
         ("Calling", ["squad_call_cooldown", "main.SQUAD_FALLEN_RECALL", "main.SQUAD_MATES_RAISABLE"]),
         ("Gear and spells", ["squad_gear", "squad_keep_gear", "spell_scrolls"]),
-        ("In the field", ["squad_aggro", "training_dummies", "main.QUIET_CHATTER"]),
+        ("In the field", ["squad_aggro", "training_dummies", "main.QUIET_CHATTER", "main.SQUAD_ALLIANCES"]),
         (st.SQUAD_PERKS_SECTION, ["squad_perk_" + name for name in (
             "supplies", "spells", "maxSkills", "keepLevel", "callBack", "fastRest", "noShare", "ownerMerits", "ownerProgress",
             "jobAnywhere", "levelLimit", "noAfflictor")], st.SECTION_NOTES[st.SQUAD_PERKS_SECTION])]),
@@ -1444,7 +1584,7 @@ class CrystalRulesPage(CrystalPage):
 
     def presets_part(self, width):
         s, pal = self.sheet, self.pal
-        item = s.create_text(0, self.y + 2, text="Iron, Steel, Silver and Randomized characters play by their mode's own rules: "
+        item = s.create_text(0, self.y + 2, text="Iron, Steel, Silver, Randomized and Era characters play by their mode's own rules: "
                              "these settings are for your other characters.", anchor="nw", fill=pal.GOLD, font=self.f[9],
                              width=width, tags="content")
         self.y = s.bbox(item)[3] + 10

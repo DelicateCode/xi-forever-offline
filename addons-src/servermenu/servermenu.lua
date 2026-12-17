@@ -39,7 +39,7 @@ Settings (button place, last tab): config/addons/servermenu/settings.cfg
 
 addon.name    = 'servermenu';
 addon.author  = 'XI: Forever Offline';
-addon.version = '1.82';   -- (1.82, 2026-12-16, Discord blitz / Jaymz / Dragus) Next pull at, Healer MP, Others MP, Ready HP and Rest in fights are - [value] + with steps of 5, a box to type any value in the server's range, and a small list for Off / Default / No wait (no fixed list any more); the command goes once the value settles (Enter, leaving the box, or 0.8 s after the last click), and Rest in fights says "rests < N%, up at N+20%" beside it. (1.81, 2026-12-14, gear swaps for squads) the Gear view's third tab, Gear sets: your named gear sets for a mate's job (new, new from outfit, rename, copy, delete, pieces through the same draft and Save, Lock weapons, Try on; server cap3 gearsets1). (1.80, 2026-12-14, the owner) the Gear view sends nothing until you press Save: a click only changes a draft that the slots show at once, Save sends a whole outfit in one line (gear_draft.lua; server cap3 gearsave1, else one line per piece as before), a refused piece stays marked with its reason, Undo all, and closing with unsaved changes asks first. (1.80, 2026-12-14) the Profile has a Skills view: the mate's combat, defense and magic skills with the caps for its jobs and levels, read from the mate while it is out (gear included) (server cap3 skills1: !squad sheet <slot> skills, squadskills: lines kept out of the chat log). (1.79, 2026-12-13) the squad list asks for what changed only (panel_feed.lua; server cap3 paneldiff). (1.77, 2026-12-13, Discord tealeah) Merits only where a mate's own merits count, no Merits or Release on a Classic mate's card. (1.76, 2026-12-13, Discord blitz) the Puller and Profile lists follow your call order. (1.75, 2026-12-13, Discord #suggestions, 18 squad slots) the mates stand in your call order and a card is moved by drag & drop, or with Arrange (Top / Up / Down), pages of 5 or 6 (Options; the server is asked about the page that is shown only), and party presets (!squad preset); (1.74, 2026-12-12, Discord "Allow Squadmates to be defensive") the Fight row's "Sheathe: squad fights on / stops" is called "Defend the party: on / off"; (1.73, 2026-12-11, Nix) the mate list is read also when another add-on (the squad EXP box) has hidden its lines first: the menu showed no squad mates; (1.72, 2026-12-11, Squadmates V2 step 5: the world's perks under Recruits) (1.71, 2026-12-11, Squadmates V2: 18 squad slots) the Call order row wraps under its first name when the mates do not fit on one line, and reads the server's order with commas ("3,12,") once a slot is 10-18; a mate's Bag button opens slot 10-18 too (XITrove 0.5.4); (1.70, 2026-12-10, recruits: merits; server cap3 recmerits) a recruit in the Bots tab has a Merits button: its own merit points, limit points and merits by group, with + and - (!recruit merits / merit, squad_recruit_merits.lua; server lines recm, recmi, recmend); (1.69, 2026-12-10, recruits stage 1; server cap3 recruits) the Bots tab lists your recruits (bot players that belong to you, there while they are away too: Call, Dismiss, Release) and a bot player in your party has a Recruit button (!recruit, squad_recruits.lua; server lines rec, recend); (1.68, 2026-12-10, Discord #suggestions) Position "Behind tank" (cap3 behindtank), Food tab: forget a food you gave (cap3 foodforget); (1.67, 2026-12-09) Gear view: an item is listed once, also when an equip asks for the list again while its first answer still comes in (the owner: "the list doubles when I equip something"); the kept list is a copy. (1.66, 2026-12-08) Camp: Fight radius (how far from the camp spot the mates fight, 5-20 yalms; the server's campfight line), Options: "This window only" beside Theme (the Squads menu keeps its own colours); (1.65, 2026-12-07) the Auto-attack row's label is "Attack" (it was cut off) and Range is as wide as the rows below it; (1.64, 2026-12-07, the owner) a mate's Settings has Auto-attack (auto by its job / On / Off: !squad autoattack, cap autoattack, the server's atk line): only the swings, it never moves the mate; Range "auto" says what it means for the mate's job; the WS at row is gone when weapon skills go only by rules (cap wsrules). (1.63, 2026-12-07) 1.62 did not load (X used before it was declared): fixed. (1.62, 2026-12-07, Gambits-only plan phase 2; server cap stock1) a mate with no Rule Set of its own runs the Stock set of its job: the Rules line names it; Role, Mode, the action switches and Actions ON/OFF are gone from the card, Settings and the profile (the Rule Set decides what a mate does, the Gambits Party roles who is Tank or Healer); no role buttons for a bot and no "By role" automaton setup either. On a server without stock1 everything is as in 1.61. (1.61, 2026-12-06, Discord tealeah_) the Camp row has Others MP: the MP the mates that are not healers need before a pull (!squad camp othersmp; cap othersmp, campothersmp line). (1.60, 2026-12-05, VirtualReality's squad gear lab, squadkeep.lua) gear lists are built from the squad's owned set kept on your side (the server sends it once, with a stamp, !squadown) and the game's own item data: instant, and no cut at 150 pieces; the Profile keeps the part of a mate's sheet that does not move and asks for one live line instead of the whole sheet; the server still checks every piece put on, and an older server is used as before. (1.59, 2026-12-05, Discord notsensible) Pull levels has a "from" choice: the lowest level in the party (as before) or You (!squad camp levels from; cap pullfrom: the server's plvlfrom line names whose level it is). (1.58, 2026-12-05, Discord Jaymz) the Camp row has Ready HP (the HP everyone needs before a pull, !squad camp readyhp; cap readyhp: the server's campreadyhp line) and, with Opener Spell, a Spell list of what the puller can open with (!squad camp opener spell; cap pullspell: the server's pullspell and pullspells lines, the list in parts). (1.57, 2026-12-05, the owner: "the gear should have its icon, and sort by part") the Rewards view shows each item's icon, and has Part (Weapons, Head, Feet ... with counts) and Sort (Its job first / By part / Level / Name) lists; the server's r| line carries the slot bits as a fifth number (an older server's four still read). (1.56, squad bags; upstream's 1.55 is the Camp row fix below) the profile window has a Food view (cap food1: the server's squad_meals.lua, !squad food ui; its squadfood: lines stay out of the chat log), opened by the card's Food button: what the mate eats, what it ate last and how long that lasts; in a world without squad bags as it comes, the unlocked foods and the locked ones with their price and Unlock (asked first); at squad bags level the foods in the mate's own bag with counts and the choice This one, else whatever is there / Only this one / Eat nothing. A Bag button on every mate card opens that mate's own bag in the XITrove window, only in a world at squad bags level (cap bags3). At squad bags level the profile window also has a Rewards view (cap reward1: the server's squad_rewards.lua, !squad reward ui; its squadreward: lines stay out of the chat log): copies of one-time quest rewards (artifact gear and other Rare/Ex gear a quest gives) for the quests the player has completed, bought for item level x 500 gil into the mate's bag (asked first). (1.54, 2026-12-03) the Gear view's Look has a Cipher choice (cap cipher: the server's squad_ciphers.lua, !squad cipher): the mate drawn as a story character of its own race and gender whose look the squad has unlocked (a Cipher traded to a mate, or the story), None for its own look, and how many are still to find with how to find each; the server's answer stays out of the chat log. (1.53, 2026-12-03) the Profile window has an Automaton view for a Puppetmaster mate (cap puppet: the server's squad_puppet.lua, from Levi Masterson's squad automatons; its squadpup: lines stay out of the chat log): the setup (the preset of her Role, a preset you choose, or her own), frame and head, the capacity per element, the twelve attachment slots, the maneuvers she keeps up, and a list to add an attachment from (what fits, what needs room, what the squad does not have yet). (1.52, 2026-12-03 Discord batch) the Camp row says what the puller waits for (campwait: "Waiting for pops: ...", a mate's HP/MP, a knocked out mate, you), an Avoid links choice (cap avoidlinks), a Rest button beside Idle (cap idlerest), the Position With you (cap withyou); the server's cap2 line adds to the cap words. (1.51, Discord performance thread) lighter to draw: the Gear table keeps its rows and draws only the ones that can be seen, a cut text is kept and cut by halves, a tooltip's text is made only under the mouse; and the menu does not ask for the squad list or the sheet by itself again while the last answer is still on its way. (1.50, Hasuko) the Spells and abilities window has a "Needs a scroll" section: the spells the mate could cast at its levels now but still needs the scroll for, by job and level, and how many more come later (server lines lockedspell, lockedlater; only with spells from scrolls on). (1.49) the Gear view's Sort Level is highest level first (a given low-level piece came first). (1.48) the Gear view's stat search finds a stat where a word starts ("agi" no longer finds "Magic"), and the game's element symbols show as names (Fire+4, not ?4). (1.47) the Gear view's stats column uses the window's width (it was cut after a few letters) and shows the searched stat first. (1.46) the Gear view's list is a table (Lv, name, stats on one line) in a scrolling box with a Search bar for names and stats and a Sort choice (level, name, the searched stat); the server lists up to 150 pieces per slot (was 40). (1.45) the Camp row has Opener for a mate puller (Auto, Ranged, Spell, Provoke: !squad camp opener, cap pullopener, kept per mate; the server's pullopen line). (1.44) Range has more steps when the server offers them (cap range7): close 6, near 10 and long 18 yalms between melee, mid 15 and far 20 (!squad range). (1.43) a resting squad mate sits down (the /heal pose, set in the client: the game never shows a pose on a squad mate) and stands up when it stops resting or moves; the server says which mates rest and with which pose (cap restpose, !squad restpose, rest|<index>|<pose> lines: 33 /heal, 47 /sit); an "Idle" button in the Setup row (!squad idle, cap idlefun: emotes and /sit while you stand still). (1.42) a mate card names the action switches that are off, and says when its Rule Set makes the server ignore them (at the end of its info line); a "Sheathe: squad fights on / stops" toggle (!squad fighton) in the Fight row. (1.41, UnNamedKiller) Weapon type: a second weapon chosen for Sub that the server will not put on (no Dual Wield, a two-handed Main, Auto-equip off) is marked beside the choice with the reason; the server's answer to a weapon type choice is shown in the Gear view instead of only hidden; (1.40) a Bots tab: the bot players in your party, and for each one while it stays in your party a Gambits Rule Set of its job, a party role (tank, melee, mage, ranged) and a range (melee, mid, far), as a squad mate has them (!bots party panel, !bots gambit, !bots set; server lines botopt, botp, bots, botend); (1.39, UnNamedKiller) the Gear view's Weapon type: Main and Sub combos beside Weapons (!squad weapon, cap weapontype), choosing a kind unlocks that slot; the server's lines about a piece put on, taken off or a look changed from the Gear view are kept out of the chat log, and a line that says something went wrong is shown in the Gear view instead; (1.38) a Randomized world's random squad: a mate's Job and Sub lists hold only the jobs fate gave it, and the Jobs row names them (server line fj); (UnNamedKiller) gear locks: a padlock on each Equipment slot (!squad gearlock, cap gearlock, squadsheet:lock), a locked slot is left alone by Auto-equip, and the server's lock lines are kept out of the chat log after a click; (1.37) a card's Settings has Rest in fights (below an MP %, the mate may sit out a fight and rest: !squad restfight, cap restfight), the Camp row has Pull range (!squad camp range, the server's value: camprange), the compact Camp bar keeps one width at the menu's Size so its buttons stay put, Healer MP's tip names you as a White Mage healer; (1.36) the Squad tab has a Ventures button: it loads the venture add-on (the XIFO app's Ventures screen as a window; the launcher copies it but does not start it with the game), shows its window and shuts it again; (1.35) a card's Settings has Position (Normal, Behind enemy, TA partner: where the mate stands in a fight, !squad position), when the server offers it (cap matepos); it takes effect at once; (1.34) every window's text drawn at its Size (the font pushed at the scaled size, as the Gambits window does: sharper at 120 %), themed scrollbars, the launcher's Gambits half opens AND closes the editor and is lit while it is shown, Options > Show Gambits shortcut, the Camp row's groups wrap whole and the monster kinds wrap under Anything; (1.33) the Camp row shows what the camp is doing (Ready, Pulling, Fighting, Paused), "Next pull at" an enemy HP % and "Healer MP" (squad.lua campst), Move camp here keeps the puller and Start / Pause (cap campmove), and an optional compact Camp bar (state, Start / Pause, Move here, Camp off) that follows the server's changes; (1.32) the menu's opacity reaches the cards and panels too, and no layer is laid over another; a theme picked here or in Gambits is in both windows at their next frame; (1.31) the launcher is as high as the menu's buttons, with one outline around both halves, and has the character's theme from its first frame; Sub stands in the second column, where Mode and WS at stand; (1.30) a card's Settings in two columns under a thin line, "Save size"; the Profile's Stats in groups (Role / Mode / Race, Actions, Attributes, Combat; numbers end in line; "Live stats" only when they are read from the mate that is out); the launcher is one control with a Squads half and a Gambits half, and is there only while the character is in the world; (1.29) Jobs is a button of its own on the card again (Job and Sub; the unlocked-job help is their tooltip), Settings keeps its name with a mark for open / closed, one call status at a time (Away, Calling..., Out) with Call and Dismiss in one place, the Rules line says what is expected while a mate is called, Engage is a plain button, the Gear rows are really drawn as one strip in the game (Ashita's cursor position is two numbers); (1.28) one look with the Gambits window: ImGui's own title bar and close button, the same tabs (a smaller kind for choices inside a view), row states and spacing; the commands in groups (Squad, Fight, Camp, Setup) and a clearer Engage button; compact mate cards with the same first row on every card and the rarely changed settings behind Settings; "rules skipped"; the Profile begins with the mate row, its Gear view has clickable slot rows in three groups; (1.27) themes (Classic, Squad, Crimson; Crimson for a new installation, an existing one keeps its look) shared with Gambits per character, Options row (Theme, Size, Opacity), a top row and cards that fit their content, Apply for one mate, the Profile's Stats and Gear views, tooltips that never read a % as a format; (1.26n) the Rules line: the rules a called mate really runs (Gambits Rule Set or default job rules), the selected set and Apply needed; (1.26m) each job's level in the Job and Sub lists (Dugahst); (1.26l) Spells and abilities window on the profile (Frost); (1.26k) the Auto-equip tip names "Squad gets all gear"; (1.26j) Attack my target / Stop; (1.26i) the menu opens again (opacity helper stood below the menu); (1.26h) a click right after a refresh is no longer dropped by the game; (1.26g) opacity, one gear button
+addon.version = '1.83k';   -- (1.83k, 2026-12-17) wildthing's 1.82b Trove half merged with the plans menu (#92 + #102); (1.83j, 2026-12-17, plans: review of the start row) the orders bar file always holds the character's row, so saving a tactic or a button never resets a row; the shared orders_row is only read, never written; no Camp row before the plan is known; (1.83i, 2026-12-17) "Set primary target" (it was "Kill my target"), and Attack my target says that for everyone it also sets the primary target; (1.83h, 2026-12-17, plans: the owner's wording) the Orders bar tab and every text of the new menu in a player's words (no internal terms), a button says what it does (Toggle / Press: sends /p ...); the dead Forward to Gambits switch removed; (1.83g, 2026-12-17, plans: wildthing's layout review) Plan > Camp in one label column with Fight radius on its own line and nothing clipped; the Orders bar tab's orders not on the bar in a closed header, in columns; Members with air above each party and more cell padding; every dropdown as wide as its widest choice; (1.83f, 2026-12-16) MY AUTO sends the release's own lines with plans too (1.83a had made Off unload autobox and skip AutoBot where it is not installed: taken back, the release's behaviour stands); (1.83e, 2026-12-16, plans: fewer asks) the plan is asked less often while its answers come back the same (9, 18, 27 s on the Plan tab; 30, 60 s for the orders bar with the menu closed; at the usual pace within a minute of a click, on a zone change and when the Plan tab opens); the Squad tab asks every 30 s once two short answers in a row said nothing changed; the open Profile asks again only while its squadmate is out; the first open draws at once: the Squad tab keeps the rows it holds with Updating... while a newer answer comes, one squad ask waits in the queue at a time and the open's ask goes first, and the last session's server words (kept per character and server) are used only for one probe ask, the whole list as the addon packet; every other line waits for its answer, and without one in 4 s the release's first ask is typed and what waited follows typed; the tab bar's line ends before Orders bar and Options; (1.83d, 2026-12-16, plans: F16) Plan > Camp's pulling settings in two plain groups (Pull the next enemy early; Before each pull, wait until) with a number box each and one Reset to defaults; your own buttons are checked by the server before they are saved; a toggle lights by its chip's who in any spelling; (1.83c, 2026-12-16, plans: F14, F14b, F15) Plan > Orders bar: everything the bar can show, pinned or not, in the player's order, the bar's options, Restore the default bar, your own buttons (an order with who and value, a toggle lit by its In force chip, a press, or an Advanced line), kept per character; the top row's Orders bar button opens it; Go to mark on the bar is a dropdown of this area's marks; Marks: Send here and the orders by hand to a mark with End; (1.83b, 2026-12-16, plans: the owner's first client session) Defaults and a tactic's list read from the top with the rows for everyone last (base row 7: Rest in fights), arrows, Remove, a tooltip on every kind and value, a new row at the top; Members' Range and Attack name the job default, For my Trick Attack, Remove, no Rest column, party headers with Add a member / Dismiss party / Remove from plan / Orders; a tactic switch, a mark edit, a row change and a camp word show in the click's frame; Stop holding on Marks (Hold here only on the bar); camp words on Camp; turn order arrows; Kick for a friend in your party; orders leave as the direct command !p with their chat words in the log; (1.83a, 2026-12-16, plans: the look of the mockup) real tabs and dropdowns, pop-outs as a layer with a title and Close that never flicker, the Plan header as one band, party header lines; the Squad tab one table of every squadmate; Profile shows what is known at once and its ask goes first; the player's clicks go before the menu's own asks, and a line sent as the addon packet does not wait for the chat gap; a half squad answer is never taken in (the release's view no longer shows for a moment); the Gambits shortcut always shows; MY AUTO off unloads autobox; (1.82j, 2026-12-16, plans: the third check) a full members answer is the one the server opens with almbs (or the menu's own ask on a server without it), so a single pushed row never keeps a member taken out; an answer naming a member with nothing in flight ends no other member's edit; a waiting second line of a member edit is kept; a text-only cell shows one tooltip; the orders bar's Orders pop-up asks for a missing catalogue; (1.82i, 2026-12-16, plans: the second review) a members answer, asked or pushed, replaces the set; a tactic leaves the menu only on its own delete's answer; each line of a split member edit owns its fields; a member's answer with no row of its own ends the oldest; a change of character stops an import and drops the plans path's queued commands; a lost edit redraws what it touched and asks the plan; the catalogue asks back off; the menu opens 860 wide and keeps the whole Members row on Plan > Members, Call and take out before Rest in fights; a bot player not out shows its row's settings without controls; (1.82h, 2026-12-16, plans: the review fixes) a two-click button is armed for its own subject only; a list of Defaults or tactic rows waits for the answer of a change of its rows; a refusal and an answer are matched to the row and member they name; an edit is never lost in the frame its line leaves; the orders bar alone asks the plan every 30 s with the menu closed and once after an order; the orders catalogue is asked again while missing; another character's login forgets the plan; whole answers start afresh; renames keyed per plan; an import goes part by part behind other clicks, with progress and Cancel; every child and card ended when its body fails; the bar's entries and chips built once per change; a tactic's text fits its line or says why not; /menu diagnostics on this path; where each member is (coming, at home, could not come ...) with Call; the catalogue's off and row fields; the load question's words; (1.82g, 2026-12-16, plans: the parts put together) the builders' files merged and joined: one reader of the plan's camp row tick (al field 14) for Plan > Camp and the orders bar, a member's edits sent as field=value tokens (at most 7 a command), a party heading's click makes that party the orders bar's For, one job button and pop-up for Plan > Members, the Squad card and the selected friend (a squadmate through the plan's setter, a bot player through !botjob with its own jobs from almj), your own row in the party roles table (!squad plan role me), the camp's In list order / Page first, You (campprio's third field) and Pull my target, no camp bar toggle on this path, the Squad options' and the Friends tab's switches as the server says them (town, mount, chat, frset), turn-order answers, a tactic's text sent when the player leaves it, the members asked again after a line-up edit; the self-check draws the plans menu's screens from the real server's lines; the old Plan view, Raid bar and tactic editor of squadally.lua are gone; (1.82f, 2026-12-16, plans menu: Squad and Friends tabs; squadplan_squad.lua, squadplan_friends.lua) with plans1 the Squad tab is what the player owns: Call all, Dismiss all, Refresh, N squadmates, Ventures, Auto-equip and Idle emotes, Arrange and the pages, one card per squadmate with its job button (Main job / Sub job), Out / Away, Call / Dismiss, Gear, Bag, Food, Profile, Merits, and Release on a recruited one (two clicks); the Friends tab lists friends 20 a page (Friend, Job, Where, Doing, Friendship) with Party members, not friends and Know you well, and for the friend chosen its job button (!botjob), Invite, Add to plan..., Tell, Recruit (two clicks), and the count of friend requests waiting; (1.82e, 2026-12-16, plans menu parts) with plans1, Plan > Defaults, Tactics, Marks and Camp: one rows editor (Who / What / value from the server's catalogue, the chat line beside, a choice another row sets greyed with the reason), the six always-rows, a tactic's orders, on / off, On the orders bar, the chat words, the marks of the area, the camp row tick and the release's pulling settings (squadplan_rows.lua, squadplan_parts.lua); (1.82d, 2026-12-16, plans menu: Members and Roles) with plans1 the Plan tab's Members part (top bar by state, one table with a heading per party, a row per member: Job pop-up, Gambit + Edit, Range, Attack, Position, Rest in fights, take out; the name's and the heading's click menus; + Add a member) and Roles part (party roles table, turn orders), squadplan_members.lua and squadplan_roles.lua; the member menu has no Rest in fights entry any more; (1.82c, 2026-12-16, plans: plan bar and orders bar) the Plan tab's plan bar (the plan list with the load question, presets and import, Check with jumps to its parts, New, Save as, Rename, Share) and the orders bar (Orders with a row of your choice, For with a second party, pinned tactics, the camp row, In force chips and Reset all; comes up by itself when a member is out), squadplan_bar.lua and squadplan_orders.lua, plans1 only; (1.82b, 2026-12-16, plans menu core) with the server's plans1 word the new Squads menu: tabs Squad | Friends | Plan | Dualbox | Auto, an Orders bar button, the Plan tab's parts, a wider window, queued edits of one member merged into one command (squadplan.lua and the files that register with it); without plans1 the release menu, and the alliance branch's Alliance tab, Fight / Camp party selectors, Raid row and Bots tab party headings are gone; (1.82a, 2026-12-16, alliances over v0.4.29) the alliance build's work (1.82-1.99a marked alliances below, numbered on the branch before this release) over the release's 1.82; (1.82b, 2026-12-16, owner: a Trove button like Squads/Gambits) the launcher gets a third half, Trove, while XITrove 0.6.0 or later is loaded for this character: it shows and hides the XITrove window and is lit while that window is shown (trove.loaded / trove.open, the line /xifotrove); Options and the launcher's right-click menu: Show Trove shortcut; (1.82, 2026-12-16, Discord blitz / Jaymz / Dragus) Next pull at, Healer MP, Others MP, Ready HP and Rest in fights are - [value] + with steps of 5, a box to type any value in the server's range, and a small list for Off / Default / No wait (no fixed list any more); the command goes once the value settles (Enter, leaving the box, or 0.8 s after the last click), and Rest in fights says "rests < N%, up at N+20%" beside it. (1.99a, 2026-12-15, the owner: turning a tactic off returns what it changed to the plan's Defaults; server cap4 alliance7) on a server with alliance7 the tactic editor shows only what a tactic calls when it turns on, says that turning it off returns what it changed to the plan's Defaults, and has no When turned off and no Fill with the opposites (an alliance6 server: as 1.99); the server's new aldf and altw lines are not read yet; kiting is left out of this release (squadally.lua M.KITING false): no Routes part in Advanced, no kiters in the picker's Who, no routes or kiters in the tooltips; (1.99, 2026-12-15, the owner: "It should just be a plan (or a setup) and then a mechanism to save/load different ones") the Alliance tab has two views, Alliance and Plan: the Alliance view names the plan in use ("Plan: tiamat (changed)") with Open plan; the Plan view has a plan bar (the plan's name, changed since saved or not saved yet; Save, Save as, Load with the saved plans and their Load, Share and Delete, New, Import), then the plan's parts as folds: Line-up (open at first), Roles, Marks, Tactics (each with its state and Edit, and New tactic: the tactic editor, its own screen with Back to the plan), Check (the plan check), Advanced; Getting up is under Squad settings (the same for every plan). The Setup, Plans and Tactics views and the Alliance view's Check are gone into it; Load in a formed alliance says that members already out are not re-seated; (1.98, 2026-12-15, code review) a tactic's call or description goes to the server as one word, _ for its blanks: the !squad command drops what follows its ninth word, and a call kept cut is another call; the five-word limit of 1.97 is gone; the Rest in fights tooltip says who rests under a magic hold; (1.97, 2026-12-15, the owner and the developers: a tactic is a button the player designs; server cap4 alliance6) the Alliance tab has a Tactics view beside Setup and Plans: every tactic of the plan with its state (on for everyone, for some parties or members, off) and New; for the one picked its description, a new name, what it calls when it turns on and when it turns off (each call with Up, Down and x; Add a call: Who (everyone, a party, a role, a job, a member) and What (the calls of the Raid bar's More and pins), showing the exact line it keeps, or a call typed by hand, which the server checks), Fill with the opposites (proposes the undo of the on-list for the off-list; nothing is saved until Accept), how many Gambits rows use it and on how many members (labelled in the Gambits editor), Turn on / Turn off (for everyone or the party picked on the Raid bar), Pin to the raid bar (lit while on; asks first when a list calls a two-hour) and Delete (click twice); the Tactics block of the Alliance tab has Edit; the Setup view's Advanced fold sends you to the view. An older server shows the tactics as before; (1.96, 2026-12-15, the owner's first alliance play test and the review of the alliance PRs) the Alliance tab's party boxes show all six members without scrolling: one line per member (job, name, small HP / MP / TP bars; sub job, level, roles, calls and what its place asks for are in the name's tooltip; Kick is in the click menu), a box as high as six lines, the three boxes one under the other in a narrow window; a member's MP bar is hidden until it is seen with MP (the server says a percent only); the Setup view has the line-up, Form and the ready check's answer on top and Roles, Marks, Plan and Getting up as folds (closed at first, kept; Plan opens by itself for a plan check); the Squad tab's Raid row has Calls: shown in party chat (the default, as before) / not shown (!p): the same call as "!p <call>" with no party chat line (a two-hour stays a /p line); a member's click menu has its place in the tanks' order (1st: main tank, 2nd: off tank, Not a tank), Healer, and Rest in fights (cap restfight); Getting up has Default when the server says the player has not chosen (algu's second field, !squad getup default); a share code's import says how many parts follow (!squad plan code begin <parts>); an error inside a pop-up, a party box or a bar no longer leaves it open (each is ended, then the menu closes as before), and the self-check always puts the menu's ImGui functions back; (1.95, 2026-12-15, alliances switched off on the server) /menu alliance and /menu selfcheck work only when the server sends the alliance word alliance1; without it they are words the menu does not know and open or close the menu, as the release did, and selfcheck writes no file; (1.94, 2026-12-15, alliances switched off on the server) with no alliance word from the server the Alliance tab says "Alliances are not available: switched off on this server, or the server is older.", the Raid bar's settings (raidbar*, ally_advanced) are not written to settings.cfg, and /menu help is the release's line; (1.93, 2026-12-15, the owner after a wipe) Getting up: When safe, On my call or At once, for the squad in the Alliance tab's Setup view and for one member in its menu (cap alliance5, !squad getup); (1.92, 2026-12-15, the owner: "I'm not sure how to delete marks") the Alliance tab has a Marks block: every mark of this area as the game shows it (mark A, pillar), how far and which way, who holds it (held by PT2+PT3, PT1's mark while it follows you, nobody holds it), Rename (asks the new name) and Delete (click twice); six shown, then "n more"; the Setup view shows the same list above its Mark where I stand / at my target; (1.91,1.91, 2026-12-15, the owner: "could it be possible to remove default pins?") the Raid bar is the player's pins: every control is in More with Pin / Unpin, the default bar is Attack my target, Hold here, Follow, To marks, Hold melee, Hold magic, Sleep adds, Swap tank, Ready check (2hr only in More, and a two-hour anywhere asks first: click twice), up to 15 in rows of five in the order pinned, then More, Clear and ?; More has Back to the default bar; an older menu's four pins are kept after the default bar (raidbar_bar in the settings); (1.90,1.90, 2026-12-14, alliances, the owner: "one concept, marks"; server cap4 alliance4) a party's name menu has Hold here (a mark where you stand, named mark A, B, C ...; the party goes there and holds it), To mark with every mark of the area, Follow, Auto-assist: on / off, Hold, Stand back; the Raid bar has Follow and To marks (each party back to its mark; with none it says what to do) where Stay here was; Clear has no Positions (Follow is on the bar); More has Hold here, the marks and Auto-assist, no layouts; the Setup view has no layout editor; fight-only calls (Stand back, Spread) say so; each party's heading says "at mark A, waits for orders"; (1.89, 2026-12-14, alliances, the owner: "I walk around and tell them to stay"; server cap4 alliance4) a party's name menu has Assist: on / off ("/p pt2 assist off": they wait for your order and only defend themselves; on: they join fights by themselves, the default), More has Assist off / Assist on for the selection, each party's heading says where it is and whether it joins fights (follows you, holds its spot, at a mark; joins fights, waits for orders), and Stay here says what it does: the party holds the spot where each member stands, fights from there and comes back to it. An older server shows none of it(1.88, 2026-12-14, the owner: the menus were tested only against stand-ins that never fail) /menu selfcheck: draws every alliance screen in every state off the screen, one per frame, through imstrict.lua (the strict ImGui watcher: two controls with one id, a Begin without End, a nil text, a % read as a format ...) and writes selfcheck.txt in this folder, sending and changing nothing (squadcheck.lua, squadcheck_states.lua); a command longer than one chat line (120 bytes, e.g. a role list of seven long names) is no longer sent cut: its control is grey and says why; (1.87, 2026-12-14, alliances, the owner: "I would have expected to manually select my alliance members"; server cap4 alliance3) Form calls exactly the line-up: with nobody lined up for party 2 or 3 it opens the Setup view instead of forming; the Setup view has Fill by job (a proposal put into the line-up, nobody called; asks first, click twice, when the line-up has changes of your own), Clear (click twice), and everyone who can come and is not lined up (name, job, level, at home or out): click one, then Add here on a party; a picked member of the line-up has Take out; a member lined up at home reads "at home: comes at Form". An older server keeps 1.86's buttons; (1.86, 2026-12-14, alliances, v0.4.27) the server's alliance words alliance1 and alliance2 are read on a cap4 line as well (the cap3 line is full with upstream's gearsave1 and gearsets1); (1.85, 2026-12-14, alliances) no Careful in a member's click menu: the setting is gone (a hate condition on the rule in Gambits does it); an older server's alcf line is read as nothing; (1.84, 2026-12-14, alliances) no +rules marker or Add alliance rules: a member with no Rule Set of its own runs the Stock Alliance set (Gambits) by itself in a formed alliance; (1.83, 2026-12-14, alliances: the panel; server cap3 alliance2 for its state, alliance1 for the rest) a Raid bar: its own small window, shown by itself while an alliance is formed (with your party alone only when you turn it on: the Squad tab's Raid bar button, kept; where you leave it is kept too): the party selector, then Attack my target, Hold melee, Hold magic, Sleep adds, Swap tank, 2hr, Stay here, Ready check, More and Clear in fixed places; each sends its line as a /p line you see (its tooltip shows it, a right click copies it for a macro), a toggle is lit while it is on, a control that cannot work now is grey and says why; More holds the rarer calls (to a mark, stand back, spread, the kill order, a named tank, 2hr by job, burst element, support a party, the plan's tactics and layouts), up to four of them can be pinned to the bar; Clear ends the actions, the positions or everything; a line per party (tank, lowest HP, healer MP, down, ready) and what is in force as chips that end the call when clicked. It replaces the Plan row of the Squad tab (a Raid bar button there shows or hides it). The Alliance tab: click a member or a party's name for what you can tell them (main tank, sleeper, stunner, careful with its state, 2hr, move, send home, kick; hold, stay, follow, stand back, to a mark), roles read from jobs say "(by job)", and a Setup view (suggest by job, move, roles in order, marks here, the plan check, an Advanced fold). (1.82, 2026-12-13, alliances; server cap3 alliance1, squadally.lua beside this file) an Alliance tab: the line-up in three columns of six places, Form and Break up, each member's HP, MP and TP, its roles, tactics on and standing calls, and a Plans view (save, load, new, delete, a plan as a share code, Import); once an alliance is formed, the Fight and Camp rows have a party selector (All, PT1, PT2, PT3: Attack, Stop and the camp buttons act on the selection) and a Plan row (Hold, Hold off, the plan's tactics and layouts); the Bots tab lists the bots of every party of the alliance, by party. Nothing of it shows on a server without alliance1, and nothing changes for a player who forms no alliance; (1.81, 2026-12-14, gear swaps for squads) the Gear view's third tab, Gear sets: your named gear sets for a mate's job (new, new from outfit, rename, copy, delete, pieces through the same draft and Save, Lock weapons, Try on; server cap3 gearsets1). (1.80, 2026-12-14, the owner) the Gear view sends nothing until you press Save: a click only changes a draft that the slots show at once, Save sends a whole outfit in one line (gear_draft.lua; server cap3 gearsave1, else one line per piece as before), a refused piece stays marked with its reason, Undo all, and closing with unsaved changes asks first. (1.80, 2026-12-14) the Profile has a Skills view: the mate's combat, defense and magic skills with the caps for its jobs and levels, read from the mate while it is out (gear included) (server cap3 skills1: !squad sheet <slot> skills, squadskills: lines kept out of the chat log). (1.79, 2026-12-13) the squad list asks for what changed only (panel_feed.lua; server cap3 paneldiff). (1.77, 2026-12-13, Discord tealeah) Merits only where a mate's own merits count, no Merits or Release on a Classic mate's card. (1.76, 2026-12-13, Discord blitz) the Puller and Profile lists follow your call order. (1.75, 2026-12-13, Discord #suggestions, 18 squad slots) the mates stand in your call order and a card is moved by drag & drop, or with Arrange (Top / Up / Down), pages of 5 or 6 (Options; the server is asked about the page that is shown only), and party presets (!squad preset); (1.74, 2026-12-12, Discord "Allow Squadmates to be defensive") the Fight row's "Sheathe: squad fights on / stops" is called "Defend the party: on / off"; (1.73, 2026-12-11, Nix) the mate list is read also when another add-on (the squad EXP box) has hidden its lines first: the menu showed no squad mates; (1.72, 2026-12-11, Squadmates V2 step 5: the world's perks under Recruits) (1.71, 2026-12-11, Squadmates V2: 18 squad slots) the Call order row wraps under its first name when the mates do not fit on one line, and reads the server's order with commas ("3,12,") once a slot is 10-18; a mate's Bag button opens slot 10-18 too (XITrove 0.5.4); (1.70, 2026-12-10, recruits: merits; server cap3 recmerits) a recruit in the Bots tab has a Merits button: its own merit points, limit points and merits by group, with + and - (!recruit merits / merit, squad_recruit_merits.lua; server lines recm, recmi, recmend); (1.69, 2026-12-10, recruits stage 1; server cap3 recruits) the Bots tab lists your recruits (bot players that belong to you, there while they are away too: Call, Dismiss, Release) and a bot player in your party has a Recruit button (!recruit, squad_recruits.lua; server lines rec, recend); (1.68, 2026-12-10, Discord #suggestions) Position "Behind tank" (cap3 behindtank), Food tab: forget a food you gave (cap3 foodforget); (1.67, 2026-12-09) Gear view: an item is listed once, also when an equip asks for the list again while its first answer still comes in (the owner: "the list doubles when I equip something"); the kept list is a copy. (1.66, 2026-12-08) Camp: Fight radius (how far from the camp spot the mates fight, 5-20 yalms; the server's campfight line), Options: "This window only" beside Theme (the Squads menu keeps its own colours); (1.65, 2026-12-07) the Auto-attack row's label is "Attack" (it was cut off) and Range is as wide as the rows below it; (1.64, 2026-12-07, the owner) a mate's Settings has Auto-attack (auto by its job / On / Off: !squad autoattack, cap autoattack, the server's atk line): only the swings, it never moves the mate; Range "auto" says what it means for the mate's job; the WS at row is gone when weapon skills go only by rules (cap wsrules). (1.63, 2026-12-07) 1.62 did not load (X used before it was declared): fixed. (1.62, 2026-12-07, Gambits-only plan phase 2; server cap stock1) a mate with no Rule Set of its own runs the Stock set of its job: the Rules line names it; Role, Mode, the action switches and Actions ON/OFF are gone from the card, Settings and the profile (the Rule Set decides what a mate does, the Gambits Party roles who is Tank or Healer); no role buttons for a bot and no "By role" automaton setup either. On a server without stock1 everything is as in 1.61. (1.61, 2026-12-06, Discord tealeah_) the Camp row has Others MP: the MP the mates that are not healers need before a pull (!squad camp othersmp; cap othersmp, campothersmp line). (1.60, 2026-12-05, VirtualReality's squad gear lab, squadkeep.lua) gear lists are built from the squad's owned set kept on your side (the server sends it once, with a stamp, !squadown) and the game's own item data: instant, and no cut at 150 pieces; the Profile keeps the part of a mate's sheet that does not move and asks for one live line instead of the whole sheet; the server still checks every piece put on, and an older server is used as before. (1.59, 2026-12-05, Discord notsensible) Pull levels has a "from" choice: the lowest level in the party (as before) or You (!squad camp levels from; cap pullfrom: the server's plvlfrom line names whose level it is). (1.58, 2026-12-05, Discord Jaymz) the Camp row has Ready HP (the HP everyone needs before a pull, !squad camp readyhp; cap readyhp: the server's campreadyhp line) and, with Opener Spell, a Spell list of what the puller can open with (!squad camp opener spell; cap pullspell: the server's pullspell and pullspells lines, the list in parts). (1.57, 2026-12-05, the owner: "the gear should have its icon, and sort by part") the Rewards view shows each item's icon, and has Part (Weapons, Head, Feet ... with counts) and Sort (Its job first / By part / Level / Name) lists; the server's r| line carries the slot bits as a fifth number (an older server's four still read). (1.56, squad bags; upstream's 1.55 is the Camp row fix below) the profile window has a Food view (cap food1: the server's squad_meals.lua, !squad food ui; its squadfood: lines stay out of the chat log), opened by the card's Food button: what the mate eats, what it ate last and how long that lasts; in a world without squad bags as it comes, the unlocked foods and the locked ones with their price and Unlock (asked first); at squad bags level the foods in the mate's own bag with counts and the choice This one, else whatever is there / Only this one / Eat nothing. A Bag button on every mate card opens that mate's own bag in the XITrove window, only in a world at squad bags level (cap bags3). At squad bags level the profile window also has a Rewards view (cap reward1: the server's squad_rewards.lua, !squad reward ui; its squadreward: lines stay out of the chat log): copies of one-time quest rewards (artifact gear and other Rare/Ex gear a quest gives) for the quests the player has completed, bought for item level x 500 gil into the mate's bag (asked first). (1.54, 2026-12-03) the Gear view's Look has a Cipher choice (cap cipher: the server's squad_ciphers.lua, !squad cipher): the mate drawn as a story character of its own race and gender whose look the squad has unlocked (a Cipher traded to a mate, or the story), None for its own look, and how many are still to find with how to find each; the server's answer stays out of the chat log. (1.53, 2026-12-03) the Profile window has an Automaton view for a Puppetmaster mate (cap puppet: the server's squad_puppet.lua, from Levi Masterson's squad automatons; its squadpup: lines stay out of the chat log): the setup (the preset of her Role, a preset you choose, or her own), frame and head, the capacity per element, the twelve attachment slots, the maneuvers she keeps up, and a list to add an attachment from (what fits, what needs room, what the squad does not have yet). (1.52, 2026-12-03 Discord batch) the Camp row says what the puller waits for (campwait: "Waiting for pops: ...", a mate's HP/MP, a knocked out mate, you), an Avoid links choice (cap avoidlinks), a Rest button beside Idle (cap idlerest), the Position With you (cap withyou); the server's cap2 line adds to the cap words. (1.51, Discord performance thread) lighter to draw: the Gear table keeps its rows and draws only the ones that can be seen, a cut text is kept and cut by halves, a tooltip's text is made only under the mouse; and the menu does not ask for the squad list or the sheet by itself again while the last answer is still on its way. (1.50, Hasuko) the Spells and abilities window has a "Needs a scroll" section: the spells the mate could cast at its levels now but still needs the scroll for, by job and level, and how many more come later (server lines lockedspell, lockedlater; only with spells from scrolls on). (1.49) the Gear view's Sort Level is highest level first (a given low-level piece came first). (1.48) the Gear view's stat search finds a stat where a word starts ("agi" no longer finds "Magic"), and the game's element symbols show as names (Fire+4, not ?4). (1.47) the Gear view's stats column uses the window's width (it was cut after a few letters) and shows the searched stat first. (1.46) the Gear view's list is a table (Lv, name, stats on one line) in a scrolling box with a Search bar for names and stats and a Sort choice (level, name, the searched stat); the server lists up to 150 pieces per slot (was 40). (1.45) the Camp row has Opener for a mate puller (Auto, Ranged, Spell, Provoke: !squad camp opener, cap pullopener, kept per mate; the server's pullopen line). (1.44) Range has more steps when the server offers them (cap range7): close 6, near 10 and long 18 yalms between melee, mid 15 and far 20 (!squad range). (1.43) a resting squad mate sits down (the /heal pose, set in the client: the game never shows a pose on a squad mate) and stands up when it stops resting or moves; the server says which mates rest and with which pose (cap restpose, !squad restpose, rest|<index>|<pose> lines: 33 /heal, 47 /sit); an "Idle" button in the Setup row (!squad idle, cap idlefun: emotes and /sit while you stand still). (1.42) a mate card names the action switches that are off, and says when its Rule Set makes the server ignore them (at the end of its info line); a "Sheathe: squad fights on / stops" toggle (!squad fighton) in the Fight row. (1.41, UnNamedKiller) Weapon type: a second weapon chosen for Sub that the server will not put on (no Dual Wield, a two-handed Main, Auto-equip off) is marked beside the choice with the reason; the server's answer to a weapon type choice is shown in the Gear view instead of only hidden; (1.40) a Bots tab: the bot players in your party, and for each one while it stays in your party a Gambits Rule Set of its job, a party role (tank, melee, mage, ranged) and a range (melee, mid, far), as a squad mate has them (!bots party panel, !bots gambit, !bots set; server lines botopt, botp, bots, botend); (1.39, UnNamedKiller) the Gear view's Weapon type: Main and Sub combos beside Weapons (!squad weapon, cap weapontype), choosing a kind unlocks that slot; the server's lines about a piece put on, taken off or a look changed from the Gear view are kept out of the chat log, and a line that says something went wrong is shown in the Gear view instead; (1.38) a Randomized world's random squad: a mate's Job and Sub lists hold only the jobs fate gave it, and the Jobs row names them (server line fj); (UnNamedKiller) gear locks: a padlock on each Equipment slot (!squad gearlock, cap gearlock, squadsheet:lock), a locked slot is left alone by Auto-equip, and the server's lock lines are kept out of the chat log after a click; (1.37) a card's Settings has Rest in fights (below an MP %, the mate may sit out a fight and rest: !squad restfight, cap restfight), the Camp row has Pull range (!squad camp range, the server's value: camprange), the compact Camp bar keeps one width at the menu's Size so its buttons stay put, Healer MP's tip names you as a White Mage healer; (1.36) the Squad tab has a Ventures button: it loads the venture add-on (the XIFO app's Ventures screen as a window; the launcher copies it but does not start it with the game), shows its window and shuts it again; (1.35) a card's Settings has Position (Normal, Behind enemy, TA partner: where the mate stands in a fight, !squad position), when the server offers it (cap matepos); it takes effect at once; (1.34) every window's text drawn at its Size (the font pushed at the scaled size, as the Gambits window does: sharper at 120 %), themed scrollbars, the launcher's Gambits half opens AND closes the editor and is lit while it is shown, Options > Show Gambits shortcut, the Camp row's groups wrap whole and the monster kinds wrap under Anything; (1.33) the Camp row shows what the camp is doing (Ready, Pulling, Fighting, Paused), "Next pull at" an enemy HP % and "Healer MP" (squad.lua campst), Move camp here keeps the puller and Start / Pause (cap campmove), and an optional compact Camp bar (state, Start / Pause, Move here, Camp off) that follows the server's changes; (1.32) the menu's opacity reaches the cards and panels too, and no layer is laid over another; a theme picked here or in Gambits is in both windows at their next frame; (1.31) the launcher is as high as the menu's buttons, with one outline around both halves, and has the character's theme from its first frame; Sub stands in the second column, where Mode and WS at stand; (1.30) a card's Settings in two columns under a thin line, "Save size"; the Profile's Stats in groups (Role / Mode / Race, Actions, Attributes, Combat; numbers end in line; "Live stats" only when they are read from the mate that is out); the launcher is one control with a Squads half and a Gambits half, and is there only while the character is in the world; (1.29) Jobs is a button of its own on the card again (Job and Sub; the unlocked-job help is their tooltip), Settings keeps its name with a mark for open / closed, one call status at a time (Away, Calling..., Out) with Call and Dismiss in one place, the Rules line says what is expected while a mate is called, Engage is a plain button, the Gear rows are really drawn as one strip in the game (Ashita's cursor position is two numbers); (1.28) one look with the Gambits window: ImGui's own title bar and close button, the same tabs (a smaller kind for choices inside a view), row states and spacing; the commands in groups (Squad, Fight, Camp, Setup) and a clearer Engage button; compact mate cards with the same first row on every card and the rarely changed settings behind Settings; "rules skipped"; the Profile begins with the mate row, its Gear view has clickable slot rows in three groups; (1.27) themes (Classic, Squad, Crimson; Crimson for a new installation, an existing one keeps its look) shared with Gambits per character, Options row (Theme, Size, Opacity), a top row and cards that fit their content, Apply for one mate, the Profile's Stats and Gear views, tooltips that never read a % as a format; (1.26n) the Rules line: the rules a called mate really runs (Gambits Rule Set or default job rules), the selected set and Apply needed; (1.26m) each job's level in the Job and Sub lists (Dugahst); (1.26l) Spells and abilities window on the profile (Frost); (1.26k) the Auto-equip tip names "Squad gets all gear"; (1.26j) Attack my target / Stop; (1.26i) the menu opens again (opacity helper stood below the menu); (1.26h) a click right after a refresh is no longer dropped by the game; (1.26g) opacity, one gear button
 addon.desc    = 'The XI: Forever Offline menu: squad mates, and the dualbox character with his gambits.';
 addon.link    = '';
 
@@ -327,10 +327,16 @@ local S = {
             -- (1.34) the launcher's Gambits half (Options > Show Gambits shortcut), and the compact Camp bar of 1.33 (which
             -- had no default here, so it was saved but not read back after a reload: only keys listed here are read)
             launcher_gambits = 'true', camp_compact = 'false',
+            launcher_trove = 'true',   -- (1.82b) the launcher's Trove half (Options > Show Trove shortcut), shown while XITrove is loaded
             mates_page = '6',       -- (1.75) mates on a page of the Squad tab: 5, 6 or all
             own_colors = 'false',   -- (1.66) "This window only": the menu keeps its own theme (not "..._theme": a test reads the file for "theme=")
             theme = '' },   -- (1.27) classic | squad | crimson; '' = not decided yet (see the load event)
     cfgDirty = false, cfgSavedAt = -1000, buttonPos = nil, dragging = false, dragFrom = nil, dragMoved = false,
+    -- (1.94) keys an add-on part adds to cfg (squadally: raidbar*, ally_advanced), each with the cap word it belongs to.
+    -- Such a key is written only once the server has sent that word, or when the file had it already (a player who
+    -- used alliances and then switched them off keeps the Raid bar's place). A player who never sees alliances keeps
+    -- the release's settings file.
+    cfgCapKeys = {}, cfgHad = {},
 };
 
 local function now()
@@ -376,7 +382,7 @@ local function loadCfg()
         local k, v = line:match('^%s*([%w_]+)%s*=%s*(.-)%s*$');
         if k then
             if k == 'button_wide' then hadWide = true; end
-            if S.cfg[k] ~= nil then S.cfg[k] = v; end
+            if S.cfg[k] ~= nil then S.cfg[k] = v; S.cfgHad[k] = true; end
         end
     end
     f:close();
@@ -390,7 +396,10 @@ local function saveCfg()
     local f = io.open(path, 'w');
     if not f then return; end
     local keys = {};
-    for k in pairs(S.cfg) do keys[#keys + 1] = k; end
+    for k in pairs(S.cfg) do
+        local cap = S.cfgCapKeys[k];
+        if cap == nil or S.cfgHad[k] or (X.caps ~= nil and X.caps[cap] == true) then keys[#keys + 1] = k; end
+    end
     table.sort(keys);
     for _, k in ipairs(keys) do f:write(k .. '=' .. tostring(S.cfg[k]) .. '\n'); end
     f:close();
@@ -415,8 +424,28 @@ local function typing(chat)
 end
 
 -- who: (1.26c) the character a command is meant for; it is dropped if someone else is logged in when it is due
-local function enqueue(command, delay, who)
-    S.queue[#S.queue + 1] = { at = now() + (delay or 0), command = command, who = who };
+-- key: (1.82b, plans1) a plan edit that may still wait in the queue (squadplan.lua: "member:<Name>", "default:<n>" ...). A new
+-- edit with the same key takes the waiting one's place in the queue (squadplan merged the fields into it). Only the new
+-- menu passes a key, and only with the server's plans1 word: every other command queues as before.
+-- (1.83a, plans1) a command queued for now in the frame of a click (a button, a tab, a pick in a list: X.clicked) is the player's
+-- and goes before everything the menu asks by itself (pump); S.clickSeq keeps the clicks in the order they were made. Without
+-- plans1 nothing is marked and the queue is the release's.
+function X.clicked() S.clickFrame = S.frameNo; end
+local function enqueue(command, delay, who, key)
+    local click = nil;
+    -- (an ask the click queues after its command stays an ask: it goes after the clicks, as before; the Profile's sheet is what
+    -- its click is for, so it is a click)
+    if X.caps ~= nil and X.caps.plans1 == true and (delay or 0) <= 0 and S.clickFrame ~= nil and S.clickFrame == S.frameNo
+        and not (X.isRefresh and X.isRefresh(command) and command:find('^/say !squad sheet') == nil) then
+        S.clickSeq = (S.clickSeq or 0) + 1;
+        click = S.clickSeq;
+    end
+    if key ~= nil and X.caps ~= nil and X.caps.plans1 == true then
+        for _, item in ipairs(S.queue) do
+            if item.key == key then item.command = command; item.click = item.click or click; return; end
+        end
+    end
+    S.queue[#S.queue + 1] = { at = now() + (delay or 0), command = command, who = who, key = key, click = click };
     ROLE_INFO.rsCommand(command, now() + (delay or 0));
 end
 
@@ -450,15 +479,101 @@ do
     if ok and type(lib) == 'table' then X.gd, X.draft = lib, lib.new(); end
 end
 
-local function ask(delay)
-    enqueue('/say !squad panel', delay or 0);
-    S.waitUntil = now() + (delay or 0) + 5;
-    S.lastAsk = now();
-    S.panelAskedAt = now() + (delay or 0);
+-- (1.83a) the collection of an answer, emptied for the next one
+function X.panelReset()
     S.incoming = nil;
     S.incomingRs = nil;
     S.incomingCaps = nil;   -- (1.52) cap and cap2 lines add up within one answer
     S.incomingPage, S.incomingPresets = nil, nil;   -- (1.75)
+end
+-- (1.83a, plans1, F2: "the window briefly reverted to a simpler view that showed no squad mates") With the server's short answers
+-- (paneldiff) every answer starts with full| or ends with dend|, so the collection is emptied there (X.panelLine), not when an ask
+-- is queued: an ask queued while an answer was coming in (a click's ask, or another add-on's answer, which every add-on reads)
+-- emptied that answer halfway, and its end then took in no squadmates and no cap words: without plans1 the release's Squad tab
+-- was drawn, empty, until the next answer.
+function X.panelCollects()
+    if X.trusts('paneldiff') and X.feed ~= nil then return true; end
+    return X.caps ~= nil and X.caps.plans1 == true and X.caps.paneldiff == true and X.feed ~= nil;
+end
+-- (first open, plans1) What this character's server said in the last session (plans1, paneldiff, panelpage, chan), kept in a small
+-- file per character and server (config/addons/servermenu/serverwords_<Name>_<server id>.txt; written only with plans1, removed
+-- when an answer lacks it; the release's settings file is not touched). It is a hint, not a fact: until this session's server
+-- has answered, only ONE line uses it, the probe: the squad ask, sent as the addon packet with the short-answer words
+-- (!squad panel all k0 p1). Every other "!" line waits in the queue meanwhile (nothing goes as a packet the server may not
+-- take). The probe's answer (chan, then the whole list) turns the packet on for the queue; an answer without plans1 is the
+-- release's whole list and the words are forgotten. No answer in X.TRUST_WAIT seconds: the hint is dropped for this session,
+-- the release's first ask is typed, and what waited goes typed after it.
+X.TRUST_WAIT = 4;
+X.PROBE_STALL = 15;   -- s without a further line of a probe's answer that has started: lost
+function X.wordsFile()
+    local base = installPath();
+    if not base then return nil; end
+    local ok, name, id = pcall(function()
+        local party = AshitaCore:GetMemoryManager():GetParty();
+        return party:GetMemberName(0), party:GetMemberServerId(0);
+    end);
+    name = ok and tostring(name or ''):gsub('[^%w_]', '_') or '';
+    if name == '' or not ok or tonumber(id) == nil or tonumber(id) == 0 then return nil; end
+    return base .. 'config/addons/servermenu/', string.format('serverwords_%s_%d.txt', name, tonumber(id));
+end
+function X.serverWords()
+    local dir, file = X.wordsFile();
+    if not file then return ''; end
+    if S.wordsFor ~= file then
+        S.wordsFor, S.words = file, '';
+        local f = io.open(dir .. file, 'r');
+        if f then S.words = tostring(f:read('*l') or ''); f:close(); end
+    end
+    return S.words;
+end
+function X.trusts(word)
+    if X.caps ~= nil or S.trustOff then return false; end
+    -- (the hint is only ever used by the probe, which needs the channel: without chan in it nothing is trusted, the first ask is
+    -- the release's)
+    local words = ',' .. X.serverWords() .. ',';
+    return words:find(',chan,', 1, true) ~= nil and words:find(',' .. word .. ',', 1, true) ~= nil;
+end
+-- the probe went out and no answer has come yet: no other "!" line leaves meanwhile
+function X.probing()
+    return S.probeAt ~= nil and X.caps == nil and not S.trustOff;
+end
+-- the words for the next session, from the answer just taken in (with plans1; without it the file goes)
+function X.keepServerWords()
+    local dir, file = X.wordsFile();
+    if not file then return; end
+    local words = '';
+    if X.caps and X.caps.plans1 then
+        local list = { 'plans1' };
+        for _, w in ipairs({ 'paneldiff', 'panelpage' }) do if X.caps[w] then list[#list + 1] = w; end end
+        if S.channel then list[#list + 1] = 'chan'; end
+        words = table.concat(list, ',');
+    end
+    if S.wordsFor == file and S.words == words then return; end
+    S.wordsFor, S.words = file, words;
+    if words == '' then os.remove(dir .. file); return; end
+    mkdir(dir);
+    local f = io.open(dir .. file, 'w');
+    if f then f:write(words, '\n'); f:close(); end
+end
+-- (first open, plans1) one squad ask in the queue at a time: a new one moves the one waiting forward instead of adding a second
+-- answer of about a hundred and fifty lines (the login ask, the open, a click's follow-up)
+function X.panelQueued(delay)
+    if not ((X.caps and X.caps.plans1) or X.trusts('plans1')) then return false; end
+    for _, item in ipairs(S.queue) do
+        if item.command == '/say !squad panel' then
+            item.at = math.min(item.at, now() + (delay or 0));
+            return true;
+        end
+    end
+    return false;
+end
+local function ask(delay)
+    local queued = X.panelQueued(delay);
+    if not queued then enqueue('/say !squad panel', delay or 0); end
+    S.waitUntil = now() + (delay or 0) + 5;
+    S.lastAsk = now();
+    S.panelAskedAt = now() + (delay or 0);
+    if not X.panelCollects() then X.panelReset(); end
 end
 
 -- (1.26n) the Rules line: what a called mate really runs, from the server's rs| line (squad_rulesets.lua R.panelLine).
@@ -666,9 +781,12 @@ end
 -- (1.26h) the menu's own refreshes (the mate list, a mate's sheet, the Actions check): nobody waits for these
 local function isRefresh(command)
     return command:find('^/say !squad panel') ~= nil or command:find('^/say !squad sheet') ~= nil or command == '/say !actions'
+        or command:find('^/say !squad plan ui') ~= nil   -- (1.82) the plan's own asks (1.82b: ui, ui members, ui orders, ui plans)
+        or command:find('^/say !bots friends panel') ~= nil   -- (1.82b, friends1) the Friends tab's own ask
         or command == '/say !recruit panel'   -- (1.69) the Recruits list's own ask
         or command:find('^/say !recruit merits ') ~= nil;   -- (1.70) a recruit's merits page
 end
+X.isRefresh = isRefresh;   -- (1.83a: enqueue, above, asks it)
 
 -- The addon channel packet (id 0x1F0): [id][size][sync 2][version 1][reserved 3][text ... NUL][pad to 4]. The size byte is the dword count times two
 -- plus the ninth bit of the id; the client fills the sync bytes. Only used when the server said chan|1.
@@ -709,27 +827,60 @@ local function pump(t)
         end
     end
     -- the first command that is due; a click goes before any of the menu's own refreshes
-    local pick, refresh = nil, nil;
+    -- (1.83a, plans1) a command the player clicked (X.clicked) goes first of all, the oldest click first
+    -- (first open) the probe without an answer: the hint is dropped, the release's first ask is typed, the rest follows. "No
+    -- answer" is no line of it in X.TRUST_WAIT seconds; an answer that has started is waited for until it ends, unless no
+    -- further line comes for X.PROBE_STALL seconds (a slow line brings a long answer over several seconds)
+    if X.probing() and ((S.probeLineAt == nil and t - S.probeAt > X.TRUST_WAIT)
+                        or (S.probeLineAt ~= nil and t - S.probeLineAt > X.PROBE_STALL)) then
+        S.probeAt, S.probeLineAt, S.trustOff, S.channel = nil, nil, true, false;
+        if X.feed then X.feed:drop(); end
+        X.panelReset();
+        -- (click 0: before every click that waited; the squad is what the probe was for)
+        table.insert(S.queue, 1, { at = t, command = '/say !squad panel', click = 0 });
+        S.panelAskedAt, S.waitUntil = t, t + 5;
+    end
+    local holding = X.probing();
+    local pick, refresh, clicked = nil, nil, nil;
     for i, item in ipairs(S.queue) do
-        if item.at <= t then
-            if not isRefresh(item.command) then pick = i; break; end
-            refresh = refresh or i;
+        if item.at <= t and not (holding and item.command:find('^/say !') ~= nil) then
+            if item.click and (clicked == nil or item.click < S.queue[clicked].click) then clicked = i; end
+            if not pick and not isRefresh(item.command) then pick = i; end
+            if not pick then refresh = refresh or i; end
         end
     end
-    pick = pick or refresh;
+    pick = clicked or pick or refresh;
     if not pick then return; end
     -- (1.26h, Dugahst: "all the buttons randomly do it": the click showed up as ">> /say !squad camp start" and nothing
     -- happened) The game drops a chat line that follows another too closely, whatever the first one was. A click used
     -- to wait only after another click, so one that came right after a refresh of the menu was lost. Now every line
     -- the menu says waits its turn after the last one it said, refreshes included.
-    if S.queue[pick].command:find('^/say ') and t - (S.lastSay or -1000) < SAY_GAP then return; end
+    -- (1.83) a /p line of the Raid bar is a chat line too: it waits as a /say line does
+    local chatLine = S.queue[pick].command:find('^/say ') ~= nil or S.queue[pick].command:find('^/p ') ~= nil;
+    -- (1.83a, plans1) a "!" line that goes as the addon channel packet is not a chat line: the game's own wait between two chat
+    -- lines is not for it (the server takes the packet as it comes, packets/c2s/0x1f0_addon_channel.cpp), so it waits only the
+    -- 0.6 s between any two sends above, and it does not make the next typed line wait
+    local packet = X.caps ~= nil and X.caps.plans1 == true and S.channel and S.queue[pick].command:find('^/say !') ~= nil;
+    -- (first open) the probe: the squad ask, as the packet, once, on the last session's words
+    local probe = not packet and not S.channel and S.probeAt == nil and X.trusts('chan') and S.queue[pick].command == '/say !squad panel';
+    packet = packet or probe;
+    if chatLine and not packet and t - (S.lastSay or -1000) < SAY_GAP then return; end
     -- (1.26n, M1) the same wait after a chat line another add-on or you sent (Gambits' !gsq / !squad lines), but only for
     -- a line this menu will TYPE: one that goes as the addon channel packet is not a chat line and need not wait
-    local typed = S.queue[pick].command:find('^/say ') and not (S.channel and S.queue[pick].command:find('^/say !'));
+    local typed = chatLine and not (S.channel and S.queue[pick].command:find('^/say !'));
     if typed and t - (S.otherSayAt or -1000) < SAY_GAP then return; end
     local chat = chatManager();
     if chat == nil or typing(chat) then return; end
     local first = table.remove(S.queue, pick);
+    -- (1.83c, plans1) a line that is made as it leaves (a row of a plan's list named by its number then, an order's echo):
+    -- onLeave(item) -> the line to send, nil to send it as it is, false to drop it
+    if first.onLeave then
+        local fn = first.onLeave;
+        first.onLeave = nil;
+        local okL, made = pcall(fn, first);
+        if okL and made == false then return; end
+        if okL and type(made) == 'string' then first.command = made; end
+    end
     first.command = X.panelCommand(first.command);   -- (1.75) the page that is shown now, not when it was queued
     if first.command:find('^/say !squad panel') then ROLE_INFO.rsSent(t); end
     if first.who then   -- (1.26c) meant for one character: not for whoever is logged in now, if that is someone else
@@ -738,7 +889,7 @@ local function pump(t)
         if (name:gsub('[^%w_]', '_')) ~= first.who then return; end
     end
     S.lastSend = t;
-    if first.command:find('^/say ') then S.lastSay = t; end
+    if (first.command:find('^/say ') or first.command:find('^/p ')) and not packet then S.lastSay = t; end
     -- the game drops chat lines sent close together: every Squads action (call, dismiss, switches, options) goes out 2.2 seconds after the one before, however fast you click
     -- (1.26h: that wait is SAY_GAP above, and it counts from any line the menu said)
     S.hideUntil = t + 6;   -- (1.25: was 2.5 s; a busy server answers later than that)
@@ -749,7 +900,24 @@ local function pump(t)
         S.ownAutobox[#S.ownAutobox + 1] = { text = first.command, at = t };
     end
     -- the server handles the addon channel packet: a "!" line goes out as that packet, so it is not typed, not echoed, not a chat line
-    if S.channel and first.command:find('^/say !') and channelSend(first.command:sub(6)) then return; end
+    if (S.channel or probe) and first.command:find('^/say !') and channelSend(first.command:sub(6)) then
+        if probe then S.probeAt = t; end
+        return;
+    end
+    -- (first open) the probe could not go as a packet: no hint for this session, the release's ask, typed
+    if probe then
+        S.trustOff = true;
+        if X.feed then X.feed:drop(); end
+        table.insert(S.queue, 1, { at = t, command = '/say !squad panel' });
+        return;
+    end
+    -- (1.83a, plans1) a line that was to go as the packet and could not: it waits its turn as a typed chat line (put back at the
+    -- front; the menu types from now on until the server says chan again)
+    if packet then
+        S.channel = false;
+        table.insert(S.queue, 1, first);
+        return;
+    end
     if first.command:find('^/say ') then ROLE_INFO.rsOwnSay(first.command, t); end   -- (M1: not counted as another add-on's line)
     pcall(function() chat:QueueCommand(1, first.command); end);
 end
@@ -775,6 +943,8 @@ end
 local queueDuo -- (the second window's command batch, defined further down)
 
 local function onLine(payload)
+    -- (1.82b) the plan's lines (squadplan.lua keeps them by key; 1.82g: the only reader of them)
+    if X.plan ~= nil and X.plan.line(payload) then return; end
     if X.botLine and X.botLine(payload) then return; end   -- (1.40) the Bots tab's lines
     if X.recruitLine and X.recruitLine(payload) then return; end   -- (1.69) the Bots tab's Recruits list
     if X.restLine and X.restLine(payload) then return; end -- (1.43) which squad mates sit and rest
@@ -782,7 +952,11 @@ local function onLine(payload)
     local chanVersion = payload:match('^chan|(%d+)$');
     if chanVersion then
         -- (only as the answer to a line this menu sent a moment ago: a player who types the words in chat changes nothing)
-        if now() < S.hideUntil then S.incomingChannel = chanVersion == '1'; end
+        if now() < S.hideUntil then
+            S.incomingChannel = chanVersion == '1';
+            -- (1.83c, plans1) taken in when it arrives (the server says it first, after full|), not at the answer's end
+            if (X.caps and X.caps.plans1) or X.trusts('plans1') then S.channel = chanVersion == '1'; end
+        end
         return;
     end
     -- (1.19) a Blue Mage mate's set blue magic: blu|slot|slots|points|used|auto, blus|slot|id|name|level|points|set, blue|slot
@@ -839,9 +1013,20 @@ local function onLine(payload)
     -- (1.81) the player's gear sets of a mate's job (!squad gearset, the server's squad_gearset_ui.lua)
     if payload:find('^gst?[tfe]|') and X.gearSetLine and X.gearSetLine(payload) then return; end
     if payload == 'end' then
+        -- (1.83a, plans1) an answer without its first cap line was not read from its start: it is dropped and asked again, so
+        -- the menu never takes in a half answer (no squadmates, no plans1: the release's view)
+        if X.caps ~= nil and X.caps.plans1 == true and not (S.incomingCaps and S.incomingCaps.campmove) then
+            X.panelReset();
+            S.panelAskedAt = nil;
+            S.halfAnswers = (S.halfAnswers or 0) + 1;
+            ask(0.4);
+            return;
+        end
         S.panelAskedAt = nil;                    -- (1.51) the answer is in: the menu may ask again
-        S.channel = S.incomingChannel == true;   -- (an older server never says chan|1, so the menu keeps typing)
+        -- (an older server never says chan|1, so the menu keeps typing; 1.83c, plans1: an answer without chan keeps what was said)
+        if not (S.incomingChannel == nil and ((X.caps and X.caps.plans1) or X.trusts('plans1'))) then S.channel = S.incomingChannel == true; end
         S.incomingChannel = nil;
+        S.probeAt, S.probeLineAt = nil, nil;     -- (first open: the probe's answer came)
         -- (1.26n) the Rules lines of this answer (nil from an older server: no Rules line is drawn), and which ask it answers
         if S.incomingPage then X.mergePage(S.incomingPage); end   -- (1.75) the answer about one page: the others keep what was known
         S.incomingPage = nil;
@@ -856,8 +1041,6 @@ local function onLine(payload)
         X.settlePending();
         reconcileActions();
         S.incoming = nil;
-        S.behs = S.incomingBeh;                 -- (nil from an older server: the Forward to Gambits button stays hidden)
-        S.incomingBeh = nil;
         S.camp = S.incomingCamp;                -- (nil from a server without camps: the Camp row stays hidden)
         S.incomingCamp = nil;
         S.engage = S.incomingEngage;            -- (nil from an older server: the engage button and the Style row stay hidden)
@@ -875,6 +1058,9 @@ local function onLine(payload)
         X.keepOrder();                          -- (1.75) an order just sent is not undone by an answer from before it
         S.readyAt = S.incomingReady or {};      -- (1.12) [slot] = os.time() when that mate can be called again
         S.incomingReady = nil;
+        -- (first open, plans1) the words for the next session's first ask; after the first answer (one squadmate's details) the
+        -- whole list is asked for behind it
+        X.keepServerWords();
         -- the second window holds the camp too: no following while a camp is set
         local hold = S.camp ~= nil and S.camp.on == true;
         if hold ~= S.duoHold then
@@ -889,7 +1075,8 @@ local function onLine(payload)
     -- (1.52) cap2|<words>: more words, on a line of their own (the cap line reached the game's 150-byte chat line);
     -- both add to the words of this answer (S.incomingCaps is emptied when the answer is taken in)
     -- (1.68) cap3|<words>: a third such line (the cap2 line is full too)
-    local caps = payload:match('^cap[23]?|([%w_,]+)$');
+    -- (1.86, alliances) cap4|<words>: a fourth (cap3 is full with gearsave1 and gearsets1; alliance1, alliance2, alliance3 come here)
+    local caps = payload:match('^cap[234]?|([%w_,]+)$');
     if caps then
         S.incomingCaps = S.incomingCaps or {};
         for word in caps:gmatch('[%w_]+') do S.incomingCaps[word] = true; end
@@ -1087,9 +1274,13 @@ local function onLine(payload)
     end
     -- (2026-12-16, Discord blitz, Takabe) campprio|<pull priority 1/0>|<Valor page bonus 1/0>: a server that has both
     -- switches (squad_camp_prio.lua). An older server sends none: the switches and the ordered list stay hidden.
-    local cpPrio, cpPage = payload:match('^campprio|([01])|([01])$');
+    -- (1.82g) with plans the server adds |<wait 1/0> (!squad camp wait): kept as prio.wait for the plans menu's Camp part
+    local cpPrio, cpPage, cpWait = payload:match('^campprio|([01])|([01])|?([01]?)$');
     if cpPrio then
-        if S.incomingCamp then S.incomingCamp.prio = { on = cpPrio == '1', page = cpPage == '1' }; end
+        if S.incomingCamp then
+            S.incomingCamp.prio = { on = cpPrio == '1', page = cpPage == '1' };
+            if cpWait ~= '' then S.incomingCamp.prio.wait = cpWait == '1'; end
+        end
         return;
     end
     local mname, mlo, mhi, mcount, mfits = payload:match('^campmob|([^|]+)|(%d+)|(%d+)|(%d+)|([01])$');
@@ -1098,13 +1289,7 @@ local function onLine(payload)
         table.insert(S.incomingCamp.kinds, { name = mname, lo = tonumber(mlo), hi = tonumber(mhi), count = tonumber(mcount), fits = mfits == '1' });
         return;
     end
-    -- (Jon + Deed 2026-11-21) beh|<key>|<on|off|mixed>|<label>: the squad AI switches, for the Forward to Gambits button
-    local bkey, bstate, blabel = payload:match('^beh|([%w_]+)|(%a+)|(.+)$');
-    if bkey then
-        S.incomingBeh = S.incomingBeh or {};
-        table.insert(S.incomingBeh, { key = bkey, state = bstate, label = blabel });
-        return;
-    end
+    -- (1.83h) the "Forward to Gambits" switch went: no server sends its beh| lines or takes !squad behave (it could never show)
     -- (1.26n) rs|<slot>|<state>|<why>|<live num>|<live name>|<chosen num>|<chosen name>|<fallback>|<left out>|<job at the call>
     local rsSlot, rsState, rsWhy, rsLive, rsLiveName, rsSel, rsSelName, rsFb, rsDrop, rsJob =
         payload:match('^rs|(%d+)|(%a+)|([%a-]+)|(%d+)|([^|]*)|(%d+)|([^|]*)|(%d+)|(%d+)|([^|]*)$');
@@ -1634,6 +1819,7 @@ local function button(label, id, w, h, look)
     local ok, clicked = pcall(imgui.Button, label .. '##' .. id, { px(w or 0), px(h or 0) });
     if n > 0 then imgui.PopStyleColor(n); end
     if not ok then error(clicked, 0); end
+    if clicked == true and look ~= 'busy' then X.clicked(); end   -- (1.83a: what it queues now is the player's)
     return clicked == true and look ~= 'busy';
 end
 
@@ -1751,7 +1937,9 @@ end
 
 -- a drop-down list; falls back to a row of buttons when this ImGui has no combo boxes
 -- (1.26m) labels: what to show for an item ("WHM (34)"), the item itself is still what is returned
-local function combo(id, current, items, width, help, tip, labels)
+-- (1.82b, plans1) greyed: { [item] = true or the reason }: such an item is listed greyed, its reason as its tooltip, and a
+-- click on it chooses nothing (X.greyedItem). Every caller without it lists as before.
+local function combo(id, current, items, width, help, tip, labels, greyed)
     local chosen = nil;
     tip = tip or tooltip;   -- (role clarity) the Role and Mode lists pass ROLE_INFO.tip (wrapped)
     labels = labels or {};
@@ -1759,8 +1947,13 @@ local function combo(id, current, items, width, help, tip, labels)
         if has('PushItemWidth') then imgui.PushItemWidth(px(width)); end
         if imgui.BeginCombo('##' .. id, labels[current] or current or '?') then
             for _, item in ipairs(items) do
-                if imgui.Selectable((labels[item] or item) .. '##' .. id .. item, item == current) then chosen = item; end
-                if help and help[item] then tip(help[item]); end
+                local why = greyed and greyed[item];
+                if why then
+                    X.greyedItem((labels[item] or item) .. '##' .. id .. item, item == current, why, tip);
+                else
+                    if imgui.Selectable((labels[item] or item) .. '##' .. id .. item, item == current) then chosen = item; end
+                    if help and help[item] then tip(help[item]); end
+                end
             end
             imgui.EndCombo();
         end
@@ -1769,11 +1962,26 @@ local function combo(id, current, items, width, help, tip, labels)
     else
         for i, item in ipairs(items) do
             if i > 1 then imgui.SameLine(0, 3); end
-            if button(labels[item] or item, id .. item, 0, 0, item == current and 'selected' or nil) then chosen = item; end
+            local why = greyed and greyed[item];
+            if button(labels[item] or item, id .. item, 0, 0, (why and 'busy') or (item == current and 'selected') or nil) then chosen = item; end
+            if why and type(why) == 'string' then tip(why); end
         end
     end
     if chosen == current then chosen = nil; end
+    if chosen ~= nil then X.clicked(); end   -- (1.83a)
     return chosen;
+end
+
+-- (1.82b, plans1) an item of a list that cannot be chosen now: drawn in the muted colour, the reason (why: a text, or true for
+-- none) as its tooltip, and a click on it does nothing. (Not ImGui's own disabled look: a disabled item shows no tooltip
+-- unless the binding passes a hover flag, and the reason is the point.) -> false (never chosen)
+function X.greyedItem(label, selected, why, tip)
+    local n = pushColors({ { 'ImGuiCol_Text', C.dim } });
+    local ok, err = pcall(imgui.Selectable, label, selected);
+    if n > 0 then imgui.PopStyleColor(n); end
+    if not ok then error(err, 0); end
+    if type(why) == 'string' then (tip or tooltip)(why); end
+    return false;
 end
 
 -- ---------------------------------------------------------------- (1.82) a percentage: - [value] + and its special values
@@ -2011,10 +2219,18 @@ local function campRow()
         end
     end
     X.campSettings(camp, someonePulls, contentX);
-    -- what the mate pulls: any number of kinds of monster around the camp, each one toggles
-    if camp.on and someonePulls and camp.kinds then
+    if camp.on and someonePulls then X.campPullKinds(camp, contentX, 'Pull'); end
+end
+
+-- what the mate pulls: any number of kinds of monster around the camp, each one toggles (1.82g: a callable of its own, for
+-- the plans menu's Camp part too; word: the row's word)
+-- (1.83g, plans) labelW: the plans path's label column (its control starts that far from the label's start); nil: as before
+function X.campPullKinds(camp, contentX, word, labelW)
+    if camp.kinds then
         X.lineAt(contentX);
-        dimText('Pull'); imgui.SameLine(0, 8);
+        local x0 = X.cursorX();
+        dimText(word);
+        if labelW and x0 then imgui.SameLine(x0 + labelW, 0); else imgui.SameLine(0, 8); end
         local wants = camp.wants or {};
         local any = true;
         for _ in pairs(wants) do any = false; end
@@ -2070,15 +2286,21 @@ function X.campPrio(camp, anyX)
     local pr = camp.prio;
     if pr == nil then return; end   -- (an older server: no campprio line, nothing to show)
     X.lineAt(anyX);
-    if button('Priority', 'campprio', 0, 0, pr.on and 'on' or nil) then
+    -- (1.82g, the owner's picks from the command audit) on the plans path the two switches read "In list order" and "Page
+    -- first"; the release's words otherwise
+    local plans = X.plan ~= nil and X.plan.on();
+    if button(plans and 'In list order' or 'Priority', 'campprio', 0, 0, pr.on and 'on' or nil) then
         campCommand('camp priority ' .. (pr.on and 'off' or 'on')); pr.on = not pr.on;
     end
-    tooltip('On: a picked kind higher on the list counts as a few yalms closer (8 per place, at most 24). A much closer monster still wins.\n\nOff: the nearest picked kind, as always.');
-    X.fitAt(X.textW('Page bonus') + X.sv(12), anyX);
-    if button('Page bonus', 'camppage', 0, 0, pr.page and 'on' or nil) then
+    tooltip(plans and 'On: the puller prefers the kinds in the order of your list (a kind higher up counts as a few yalms closer, 8 per place, at most 24; a much closer monster still wins).\nOff: the nearest picked kind.\nChat: !squad camp priority on | off'
+        or 'On: a picked kind higher on the list counts as a few yalms closer (8 per place, at most 24). A much closer monster still wins.\n\nOff: the nearest picked kind, as always.');
+    local pageLabel = plans and 'Page first' or 'Page bonus';
+    X.fitAt(X.textW(pageLabel) + X.sv(12), anyX);
+    if button(pageLabel, 'camppage', 0, 0, pr.page and 'on' or nil) then
         campCommand('camp page ' .. (pr.page and 'off' or 'on')); pr.page = not pr.page;
     end
-    tooltip('On: with a Grounds or Fields of Valor page taken, a monster the page still needs counts as 10 yalms closer.');
+    tooltip(plans and 'On: with a Grounds or Fields of Valor page taken, a monster the page still needs is pulled first (it counts as 10 yalms closer).\nChat: !squad camp page on | off'
+        or 'On: with a Grounds or Fields of Valor page taken, a monster the page still needs counts as 10 yalms closer.');
     local list = camp.wantList or {};
     if not pr.on or #list < 2 then return; end
     X.lineAt(anyX);
@@ -2411,6 +2633,8 @@ function X.campSettings(camp, someonePulls, contentX)
             .. 'A distance: it never pulls a monster with another one that close (they could link). Fewer monsters qualify, so pulls can come slower.');
         first = false;
     end
+    -- (1.82g) on the plans path the camp's buttons are the orders bar's Camp row: no camp bar toggle here
+    if X.plan ~= nil and X.plan.on() then return; end
     local compact = S.cfg.camp_compact == 'true';
     local barLabel = compact and 'Hide camp bar' or 'Camp bar';
     if not first then X.fitAt(X.textW(barLabel) + X.sv(12), contentX, 12); end
@@ -2834,6 +3058,63 @@ local function orderTextWidth(text)
     return type(value) == 'number' and value or nil;
 end
 
+-- (1.82b) Rest at camp, as a callable: the Advanced panel draws it, and the new menu's Plan > Camp (squadplan.lua) does too
+function X.restAtCamp(adv)
+    if button(adv.rest and 'Rest at camp: on' or 'Rest at camp: off', 'advrest', 140, 0, adv.rest and 'on' or nil) then
+        enqueue('/say !squad camp rest ' .. (adv.rest and 'off' or 'on'));
+        adv.rest = not adv.rest;
+        ask(1.5);
+    end
+    tooltip('With a camp set, mates sit and rest between fights while the pull is out');
+end
+
+-- (1.82b) Pull levels (from, to, Default, counted from), as a callable: the Advanced panel draws it, and Plan > Camp too
+function X.pullLevels(adv, labelW)
+    local x0 = X.cursorX();
+    dimText('Pull levels');
+    -- (1.83g, plans: the label column of Plan > Camp; nil: as before)
+    if labelW and x0 then imgui.SameLine(x0 + labelW, 0); else imgui.SameLine(0, 8); end
+    local lowItems, highItems = {}, {};
+    for v = -30, 0 do lowItems[#lowItems + 1] = string.format('%+d', v); end
+    for v = -10, 10 do highItems[#highItems + 1] = string.format('%+d', v); end
+    local low = combo('advplow', string.format('%+d', adv.pull.low), lowItems, 60);
+    imgui.SameLine(0, 6); dimText('to'); imgui.SameLine(0, 6);
+    local high = combo('advphigh', string.format('%+d', adv.pull.high), highItems, 60);
+    if low or high then
+        local l, h = tonumber(low or adv.pull.low), tonumber(high or adv.pull.high);
+        if l > h then if low then h = l; else l = h; end end
+        enqueue(string.format('/say !squad camp levels %d %d', l, h));
+        adv.pull.low, adv.pull.high, adv.pull.own = l, h, true;
+        ask(1.5);
+    end
+    local pf = X.pullFrom;
+    local fromTip = (X.caps and X.caps.pullfrom and pf and not pf.you)
+        and string.format(' (counted from the lowest level in your party: %s, level %d)', tostring(pf.who or '?'), pf.level or 0)
+        or (pf and pf.you and ' (counted from your level)' or ' (counted from the lowest level in your party)');
+    tooltip('Levels below / above the base level the camp puller brings back (default -6 to +2)' .. fromTip);
+    imgui.SameLine(0, 10);
+    if adv.pull.own and button('Default', 'advplreset', 64, 0) then
+        enqueue('/say !squad camp levels reset');
+        adv.pull.low, adv.pull.high, adv.pull.own = -6, 2, false;
+        ask(1.5);
+    end
+    -- (1.59, 2026-12-05, Discord notsensible) whose level the window is counted from (cap pullfrom)
+    if X.caps and X.caps.pullfrom and pf then
+        imgui.SameLine(0, 10); dimText('from'); imgui.SameLine(0, 6);
+        local cur = pf.you and 'you' or 'lowest';
+        local lowLabel = (pf.you or not pf.who or pf.who == '') and 'Lowest in party' or string.format('Lowest (%s %d)', pf.who, pf.level or 0);
+        local pick = combo('advplfrom', cur, { 'lowest', 'you' }, 150,
+            { lowest = 'Counted from the lowest level in your party: a pull fits everyone who has to fight it (the default)',
+              you = 'Counted from your own level: a lower mate may meet monsters too strong for it' },
+            nil, { lowest = lowLabel, you = 'You' });
+        if pick and pick ~= cur then
+            enqueue('/say !squad camp levels from ' .. pick);
+            pf.you = pick == 'you';
+            ask(1.5);
+        end
+    end
+end
+
 local function advancedPanel()
     local adv = S.adv;
     -- (1.71) the Call order row wraps with up to 18 mates: the lines it took at the last frame make the panel taller
@@ -2847,55 +3128,11 @@ local function advancedPanel()
             ask(1.5);
         end
         imgui.SameLine(0, 18);
-        if button(adv.rest and 'Rest at camp: on' or 'Rest at camp: off', 'advrest', 140, 0, adv.rest and 'on' or nil) then
-            enqueue('/say !squad camp rest ' .. (adv.rest and 'off' or 'on'));
-            adv.rest = not adv.rest;
-            ask(1.5);
-        end
-        tooltip('With a camp set, mates sit and rest between fights while the pull is out');
+        X.restAtCamp(adv);
 
         if adv.pull then                         -- (1.14) the monster levels the camp puller goes for, against yours
             gap(2);
-            dimText('Pull levels'); imgui.SameLine(0, 8);
-            local lowItems, highItems = {}, {};
-            for v = -30, 0 do lowItems[#lowItems + 1] = string.format('%+d', v); end
-            for v = -10, 10 do highItems[#highItems + 1] = string.format('%+d', v); end
-            local low = combo('advplow', string.format('%+d', adv.pull.low), lowItems, 60);
-            imgui.SameLine(0, 6); dimText('to'); imgui.SameLine(0, 6);
-            local high = combo('advphigh', string.format('%+d', adv.pull.high), highItems, 60);
-            if low or high then
-                local l, h = tonumber(low or adv.pull.low), tonumber(high or adv.pull.high);
-                if l > h then if low then h = l; else l = h; end end
-                enqueue(string.format('/say !squad camp levels %d %d', l, h));
-                adv.pull.low, adv.pull.high, adv.pull.own = l, h, true;
-                ask(1.5);
-            end
-            local pf = X.pullFrom;
-            local fromTip = (X.caps and X.caps.pullfrom and pf and not pf.you)
-                and string.format(' (counted from the lowest level in your party: %s, level %d)', tostring(pf.who or '?'), pf.level or 0)
-                or (pf and pf.you and ' (counted from your level)' or ' (counted from the lowest level in your party)');
-            tooltip('Levels below / above the base level the camp puller brings back (default -6 to +2)' .. fromTip);
-            imgui.SameLine(0, 10);
-            if adv.pull.own and button('Default', 'advplreset', 64, 0) then
-                enqueue('/say !squad camp levels reset');
-                adv.pull.low, adv.pull.high, adv.pull.own = -6, 2, false;
-                ask(1.5);
-            end
-            -- (1.59, 2026-12-05, Discord notsensible) whose level the window is counted from (cap pullfrom)
-            if X.caps and X.caps.pullfrom and pf then
-                imgui.SameLine(0, 10); dimText('from'); imgui.SameLine(0, 6);
-                local cur = pf.you and 'you' or 'lowest';
-                local lowLabel = (pf.you or not pf.who or pf.who == '') and 'Lowest in party' or string.format('Lowest (%s %d)', pf.who, pf.level or 0);
-                local pick = combo('advplfrom', cur, { 'lowest', 'you' }, 150,
-                    { lowest = 'Counted from the lowest level in your party: a pull fits everyone who has to fight it (the default)',
-                      you = 'Counted from your own level: a lower mate may meet monsters too strong for it' },
-                    nil, { lowest = lowLabel, you = 'You' });
-                if pick and pick ~= cur then
-                    enqueue('/say !squad camp levels from ' .. pick);
-                    pf.you = pick == 'you';
-                    ask(1.5);
-                end
-            end
+            X.pullLevels(adv);
         end
 
         gap(2);
@@ -2974,7 +3211,41 @@ end
 
 -- (1.34) Options > "Show Gambits shortcut" (setting launcher_gambits; on unless it was turned off)
 function X.gambitsShortcut()
+    if X.caps and X.caps.plans1 then return true; end   -- (1.83a, F8: with the plan menu, always)
     return S.cfg.launcher_gambits ~= 'false';
+end
+
+-- (1.82b, owner 2026-12-16: "a button like Squads/Gambits, maybe joined to them, as an option") The launcher's Trove
+-- half. XITrove 0.6.0 keeps two small files in this character's folder, as Gambits does: trove.loaded while it is
+-- loaded and trove.open while its window is shown, each with the game process's id, and says "/xifotrove" whenever the
+-- window was shown or shut (it stops that line itself; it is read here all the same). The half is drawn only while
+-- XITrove is loaded (XITrove is off unless the player turned it on: nobody else sees an extra half), and only with
+-- Options > "Show Trove shortcut" (on unless turned off). Its click is "/trove show" or "/trove hide".
+X.TROVE_SIGNAL = '/xifotrove';
+function X.troveMark(name)
+    local dir = U.pref_dir(installPath(), (X.follow and X.follow.id) or U.current_identity());
+    return dir ~= nil and U.presence_valid(dir .. name);
+end
+function X.troveLoaded(force)
+    local t = now();
+    if force or X.trvAt == nil or t - X.trvAt > 2 then X.trvAt, X.trvOn = t, X.troveMark('trove.loaded'); end
+    return X.trvOn == true;
+end
+function X.troveShown(force)
+    local t = now();
+    if force or X.trvOpenAt == nil or t - X.trvOpenAt > 1 then X.trvOpenAt, X.trvOpen = t, X.troveMark('trove.open'); end
+    local guess = X.trvShownGuess;
+    if guess and t - guess.at < 1 then return guess.value; end
+    return X.trvOpen == true;
+end
+function X.toggleTrove()
+    local chat = chatManager();
+    local show = not X.troveShown();
+    if chat then pcall(function() chat:QueueCommand(1, show and '/trove show' or '/trove hide'); end); end
+    X.trvShownGuess = { value = show, at = now() };   -- (lit at once; XITrove's own word follows in a frame or two)
+end
+function X.troveShortcut()
+    return S.cfg.launcher_trove ~= 'false';
 end
 
 -- (1.36) Ventures: the window of the add-on "venture" (the XIFO app's Ventures screen: send squad mates off to level at
@@ -3191,7 +3462,25 @@ function X.optionsRow()
     local om = combo('smopmenu', X.opacityText('menu_opacity'), steps, 64);
     if om then setCfg('menu_opacity', om); end
     tooltip('How see-through the menu\'s background is');
+    -- (1.82b) the launcher's Trove half (XITrove 0.6.0 or later loaded): on by default
+    if X.troveLoaded() then
+        X.fit(190, 16);
+        local trove = X.troveShortcut();
+        if has('Checkbox') then
+            local box = { trove };
+            if imgui.Checkbox('Show Trove shortcut##smtroveshortcut', box) and box[1] ~= trove then setCfg('launcher_trove', box[1] and 'true' or 'false'); end
+        elseif button((trove and '[x] ' or '[ ] ') .. 'Show Trove shortcut', 'smtroveshortcut', 0, 0, trove and 'selected' or nil) then
+            setCfg('launcher_trove', trove and 'false' or 'true');
+        end
+        tooltip('The Trove half of the Squads | Gambits | Trove launcher: shows and hides the XITrove window. /trove stays, and XITrove can have a button of its own (its window: Own button).');
+    end
     -- (1.34) the launcher's Gambits half: on by default; off leaves a Squads-only button at the same place
+    -- (1.83a, plans1, F8) with the plan menu the shortcut always shows: no tick to hide it, and no pages to choose (the Squad tab
+    -- lists every squadmate)
+    if X.caps and X.caps.plans1 then
+        if has('Separator') then imgui.Separator(); end
+        return;
+    end
     X.fit(190, 16);
     local shortcut = X.gambitsShortcut();
     if has('Checkbox') then
@@ -3578,16 +3867,23 @@ end
 function X.panelCommand(command)
     if command ~= '/say !squad panel' then return command; end
     local slots = {};
-    if X.caps and X.caps.panelpage and S.open[1] and S.tab == 'Squad' then
+    -- (first open) the probe on the last session's words: the whole list, slim (p1), with the short-answer word; on a server
+    -- with plans off it is the whole list as the release gets it (p1 and k0 change nothing there but the answer's frame)
+    local plans = (X.caps and X.caps.plans1) or X.trusts('plans1');
+    -- (1.83a, plans1) the Squad tab is one table of every squadmate: no pages, the whole list is asked for
+    if X.caps and X.caps.panelpage and S.open[1] and S.tab == 'Squad' and not X.caps.plans1 then
         local list, _, pages = X.pageMates();
         if pages >= 2 then
             for _, m in ipairs(list) do slots[#slots + 1] = tostring(m.slot); end
         end
     end
-    if X.feed and X.caps and X.caps.paneldiff then
-        return command .. ' ' .. (#slots > 0 and table.concat(slots, ',') or 'all') .. ' ' .. X.feed:word();
+    -- (1.83c, plans1) p1: an answer with no page carries per squadmate only what the plans path reads (main, jl, fj, cd), and
+    -- chan first; a named page (the Profile) still everything. Without plans1 known the ask is the release's
+    local p1 = plans and ' p1' or '';
+    if X.feed and ((X.caps and X.caps.paneldiff) or X.trusts('paneldiff')) then
+        return command .. ' ' .. (#slots > 0 and table.concat(slots, ',') or 'all') .. ' ' .. X.feed:word() .. p1;
     end
-    return #slots > 0 and (command .. ' ' .. table.concat(slots, ',')) or command;
+    return (#slots > 0 and (command .. ' ' .. table.concat(slots, ',')) or command) .. p1;
 end
 -- another page is shown: its mates are asked about now (one ask, however fast the pages are turned)
 function X.askPage()
@@ -4005,18 +4301,6 @@ local function squadTab()
         setupRow(84);
         if button('Advanced', 'advanced', 84, 0, S.showAdvanced and 'selected' or nil) then S.showAdvanced = not S.showAdvanced; end
         tooltip('Follow distance, resting at camp, call order and each mate\'s wait before fighting');
-    end
-    if S.behs and #S.behs > 0 then
-        setupRow(160);
-        local allOff = true;
-        for _, b in ipairs(S.behs) do if b.state ~= 'off' then allOff = false; end end
-        if button(allOff and 'Forwarded to Gambits' or 'Forward to Gambits', 'behall', 160, 0, allOff and 'on' or nil) then
-            enqueue('/say !squad behave all ' .. (allOff and 'on' or 'off'));
-            for _, b in ipairs(S.behs) do b.state = allOff and 'on' or 'off'; end
-            ask(1.5);
-        end
-        tooltip(allOff and 'The built-in squad AI is off. Everything is set in Gambits. Click to take it back.'
-            or 'Turns the built-in squad AI off for every job so each mate runs on what you set in Gambits.');
     end
     if S.adv and S.showAdvanced then
         gap(2);
@@ -5062,7 +5346,8 @@ end
 local TAB_DRAW = { Squad = squadTab, Bots = X.botsTab, Dualbox = dualboxTab, Auto = autoTab, Diagnostics = diagnosticsTab };
 
 local function setTab(name)
-    if TAB_DRAW[name] then S.tab = name; setCfg('tab', name); end
+    -- (1.82b, plans1) the new menu's tabs too (Friends, Plan: squadplan.lua)
+    if TAB_DRAW[name] or (X.plan ~= nil and X.plan.on() and X.plan.isTab(name)) then S.tab = name; setCfg('tab', name); end
 end
 
 local function setOpen(open)
@@ -5070,6 +5355,15 @@ local function setOpen(open)
     if open then
         X.syncTheme(now(), true);   -- (1.32) a menu that opens has the character's theme in its first frame
         ask();
+        -- (first open, plans1) opening is the player's click: the squad ask goes before the menu's own asks
+        if (X.caps and X.caps.plans1) or X.trusts('plans1') then
+            for _, item in ipairs(S.queue) do
+                if item.command == '/say !squad panel' and not item.click then
+                    S.clickSeq = (S.clickSeq or 0) + 1;
+                    item.click, item.at = S.clickSeq, math.min(item.at, now());
+                end
+            end
+        end
     end
 end
 
@@ -5093,10 +5387,63 @@ function X.childBg(op)
     return X.childBgColor;
 end
 
+-- (1.83a+, plans1) the main tabs and, right of them, Orders bar and Options: see menuWindow
+function X.optionsButton(h)
+    if button('Options', 'options', 72, h, S.showOptions and 'selected' or nil) then S.showOptions = not S.showOptions; end
+    tooltip('Theme, size and opacity of the Squads windows');
+end
+function X.tabRow(plan)
+    local btnW = px(plan.BAR_BUTTON_W) + X.sv(6) + px(72) + X.sv(10);
+    local avail = U.avail(imgui) or px(plan.SIZE[1]);
+    local G2 = function(n) return G(n) or 0; end
+    if not (has('BeginTable') and has('TableSetupColumn') and has('TableNextRow') and has('TableNextColumn') and has('EndTable'))
+        or not imgui.BeginTable('##smtabrow', 2, 0, { 0, 0 }) then
+        -- (an ImGui without tables: the tabs, and the buttons on their line at the right)
+        local pick = plan.style.tabs('tab', plan.TABS, S.tab);
+        if pick then setTab(pick); end
+        imgui.SameLine(math.max(px(320), (X.cursorX() or 0) + avail - btnW), 0);
+        plan.barButton();
+        imgui.SameLine(0, 6);
+        X.optionsButton(U.SIZE.tab);
+        return;
+    end
+    local ok, err = pcall(function()
+        imgui.TableSetupColumn('tabs', G2('ImGuiTableColumnFlags_WidthStretch'), math.max(px(300), avail - btnW));
+        imgui.TableSetupColumn('buttons', G2('ImGuiTableColumnFlags_WidthFixed'), btnW);
+        imgui.TableNextRow();
+        imgui.TableNextColumn();
+        local pick = plan.style.tabs('tab', plan.TABS, S.tab);
+        if pick then setTab(pick); end
+        imgui.TableNextColumn();
+        -- (as high as a tab: the tabs' frame padding, the frame's own height)
+        local token = U.push(imgui, nil, { { 'ImGuiStyleVar_FramePadding', { px(8), X.sv(4) } } });
+        local okB, errB = pcall(function()
+            local open = plan.barOpen();
+            -- (1.83c, F14) opens Plan > Orders bar, where the bar is shown or hidden
+            if button('Orders bar', 'ordersbar', plan.BAR_BUTTON_W, 0, open and 'on' or nil) then plan.openBarTab(); end
+            tooltip(plan.BAR_TIP);
+            imgui.SameLine(0, X.sv(6));
+            X.optionsButton(0);
+        end);
+        U.pop(imgui, token);
+        if not okB then error(errB, 0); end
+    end);
+    imgui.EndTable();
+    if not ok then error(err, 0); end
+end
+
 local function menuWindow()
     if not S.open[1] then return; end
-    imgui.SetNextWindowSize({ px(620), px(560) }, G('ImGuiCond_FirstUseEver') or 4);
-    if has('SetNextWindowSizeConstraints') then imgui.SetNextWindowSizeConstraints({ px(600), px(420) }, { px(1200), px(1000) }); end
+    -- (1.82b) with the server's plans1 word: the new menu (squadplan.lua), wider at first use and never narrower than its
+    -- Members table needs (an existing window keeps its size, widened to that minimum); without it, as the release
+    local plan = (X.plan ~= nil and X.plan.on()) and X.plan or nil;
+    if plan then
+        imgui.SetNextWindowSize({ px(plan.SIZE[1]), px(plan.SIZE[2]) }, G('ImGuiCond_FirstUseEver') or 4);
+        if has('SetNextWindowSizeConstraints') then imgui.SetNextWindowSizeConstraints({ px(plan.minWidth and plan.minWidth() or plan.MIN_W), px(420) }, { px(1400), px(1000) }); end
+    else
+        imgui.SetNextWindowSize({ px(620), px(560) }, G('ImGuiCond_FirstUseEver') or 4);
+        if has('SetNextWindowSizeConstraints') then imgui.SetNextWindowSizeConstraints({ px(600), px(420) }, { px(1200), px(1000) }); end
+    end
     -- (1.27) the theme's colours and the shared metrics (xifo_ui: the Gambits editor's padding, spacing and rounding).
     -- Whatever is pushed is popped again, also when something in the window fails (1.26g left 19 pushes open).
     local token = U.push(imgui, X.menu.window, X.vars());
@@ -5119,17 +5466,35 @@ local function menuWindow()
         if not shown then return; end
         scaleWindow();
         -- the main tabs, and Options at the right end of their row (Theme, Size, Opacity)
-        for i, name in ipairs(TABS) do
-            if i > 1 then imgui.SameLine(0, X.sv(4)); end
-            if X.tab(name, 'tab' .. name, S.tab == name) then setTab(name); end
+        -- (1.82b, plans1) the new menu's tabs, and its Orders bar button left of Options
+        if plan and plan.style then
+            -- (1.83a) real tabs (squadplan's style: the selected one joins the panel under it). (1.83a+, the owner: "the line
+            -- underneath the tabs intersects the Orders bar and Options buttons") The row is a table of two cells: the tab bar
+            -- in the left one, so its line ends where the cell ends, and Orders bar and Options in the right one, as high as the
+            -- tabs (the tabs' frame padding) and on their line, as the mockup's header has them
+            X.tabRow(plan);
+        else
+            for i, name in ipairs(plan and plan.TABS or TABS) do
+                if i > 1 then imgui.SameLine(0, X.sv(4)); end
+                if X.tab(name, 'tab' .. name, S.tab == name) then setTab(name); end
+            end
+            if plan then
+                X.right(plan.BAR_BUTTON_W + 6 + 72);
+                plan.barButton();
+                imgui.SameLine(0, 6);
+            else
+                X.right(72);
+            end
+            if button('Options', 'options', 72, U.SIZE.tab, S.showOptions and 'selected' or nil) then S.showOptions = not S.showOptions; end
+            tooltip('Theme, size and opacity of the Squads windows');
         end
-        X.right(72);
-        if button('Options', 'options', 72, U.SIZE.tab, S.showOptions and 'selected' or nil) then S.showOptions = not S.showOptions; end
-        tooltip('Theme, size and opacity of the Squads windows');
-        if S.showOptions then X.optionsRow(); end
-        if has('Separator') then imgui.Separator(); end
+        if S.showOptions then
+            X.optionsRow();
+            if plan then plan.options(); end
+        end
+        if has('Separator') and not (plan and plan.style) then imgui.Separator(); end   -- (1.83a: the tab bar draws its own line)
         gap(2);
-        local draw = TAB_DRAW[S.tab] or squadTab;
+        local draw = (plan and plan.drawer(S.tab)) or TAB_DRAW[S.tab] or squadTab;
         draw();
     end);
     S.scaledNow = false;
@@ -5209,7 +5574,9 @@ function X.restTick(t)
         end
     elseif not R.asked and next(X.caps or {}) == nil then
         R.asked = true;
-        ask(5);
+        -- (first open, plans1) with the last session's words the ask is the probe, at once (the menu then holds the squad well
+        -- before anyone opens it), and none when the menu's own open has asked already; else as the release, 5 s in
+        if not (X.trusts('chan') and S.panelAskedAt ~= nil) then ask(X.trusts('chan') and 0.5 or 5); end
     end
     if next(R.sit) == nil and next(R.shown) == nil then return; end
     -- the mates in the party now (a dismissed one is gone: forget it)
@@ -5259,8 +5626,13 @@ function X.launcherMenu(id)
                     setCfg('button_opacity', pct);
                 end
             end
-            if imgui.MenuItem(X.gambitsShortcut() and 'Hide Gambits shortcut' or 'Show Gambits shortcut') then   -- (1.34)
+            -- (1.34; 1.83a, F8: not with the plan menu, where the shortcut always shows)
+            if not (X.caps and X.caps.plans1) and imgui.MenuItem(X.gambitsShortcut() and 'Hide Gambits shortcut' or 'Show Gambits shortcut') then
                 setCfg('launcher_gambits', X.gambitsShortcut() and 'false' or 'true');
+            end
+            -- (1.82b) only while XITrove is loaded: nobody else has a Trove half to show or hide
+            if X.troveLoaded() and imgui.MenuItem(X.troveShortcut() and 'Hide Trove shortcut' or 'Show Trove shortcut') then
+                setCfg('launcher_trove', X.troveShortcut() and 'false' or 'true');
             end
             if imgui.MenuItem('Hide button  (/menu button brings it back)') then
                 setCfg('button_hidden', 'true');
@@ -5378,6 +5750,18 @@ local function buttonWindow()
                 if not loaded then say('Gambits is not loaded: /addon load gambits'); return; end
                 if X.gambitsShown() then X.closeGambits(); else X.openGambits(); end
             end);
+        end
+        -- (1.82b) the Trove half: while XITrove is loaded for this character, unless Options > Show Trove shortcut is off
+        if X.troveShortcut() and X.troveLoaded() then
+            imgui.SameLine(0, 0);
+            local pos = U.cursor(imgui);
+            if pos then U.frame(imgui, pos[1], pos[2] + px(3), 1, px(X.LAUNCHER_H - 6), C.line, nil, 0); end
+            if has('Dummy') then imgui.Dummy({ 1, px(X.LAUNCHER_H) }); end
+            imgui.SameLine(0, 0);
+            local shownNow = X.troveShown();
+            half('Trove', 'sm_trove', 50, shownNow, false,
+                shownNow and 'Trove: close the XITrove window   (drag to move)' or 'Trove: your account-wide storage (XITrove)   (drag to move)',
+                function () X.toggleTrove(); end);
         end
         S.buttonHot = hot;
         -- when ImGui moved the window by its edge, remember where it went
@@ -8659,6 +9043,19 @@ local function renderSheet()
             dimText('Squad mate ' .. tostring(S.sheetSlot or ''));
         end
         if d == nil or d.hdr == nil then
+            -- (1.83a, plans1, F2) what the squad list already says shows at once (its jobs, out or away); the sheet fills in the
+            -- rest when it comes (its ask goes before the menu's own asks: a click)
+            if X.caps and X.caps.plans1 then
+                for _, m in ipairs(S.mates or {}) do
+                    if m.slot == S.sheetSlot then
+                        imgui.SameLine(0, 10);
+                        colorText(C.text, string.format('%s%d', tostring(m.main or '?'), tonumber(m.mainLevel) or 0)
+                            .. ((m.sub and m.sub ~= '-' and m.sub ~= '') and string.format(' / %s%d', m.sub, tonumber(m.subLevel) or 0) or ''));
+                        imgui.SameLine(0, 10);
+                        colorText(m.out and C.good or C.dim, m.out and 'Out' or 'Away');
+                    end
+                end
+            end
             X.fit(260, 12);
             dimText(now() < (S.sheetWaitUntil or 0) and 'Asking the server...' or 'No answer from the server. Press Sheet again.');
             return;
@@ -8836,7 +9233,8 @@ local function render()
     if not imgui then return; end
     buttonWindow();
     menuWindow();
-    X.campBar();   -- (1.33) the compact camp bar, when switched on
+    -- (1.82b, plans1) the new menu's orders bar (squadplan.lua) instead of the compact camp bar: its Camp row replaces it
+    if X.plan ~= nil and X.plan.on() then X.plan.render(); else X.campBar(); end   -- (1.33) the compact camp bar, when switched on
     renderSheet();
     renderActions();
 end
@@ -8844,6 +9242,13 @@ end
 -- (1.78) a squadpanel: line: as it is, or the whole answer a short one stands for. A short answer to the menu's own ask that
 -- it could not use (a line was lost): asked again at once, for everything.
 function X.panelLine(payload)
+    if X.probing() then S.probeLineAt = now(); end   -- (first open: the probe's answer has started)
+    -- (1.83a, plans1) a whole answer begins (full|) or a short one is complete (dend|): the collection starts empty (X.panelCollects)
+    if X.panelCollects() and (payload:find('^full|') or payload:find('^dend|')) then X.panelReset(); end
+    -- (1.83e) how many short answers in a row said nothing changed (dend|<id>|0); a whole answer or a change starts again
+    local fresh = payload:match('^dend|%d+|(%d+)$');
+    if fresh then S.panelSame = (fresh == '0') and ((S.panelSame or 0) + 1) or 0;
+    elseif payload:find('^full|') then S.panelSame = 0; end
     local lines = X.feed and X.feed:take(payload) or nil;
     if lines == nil then onLine(payload); return; end
     for _, line in ipairs(lines) do onLine(line); end
@@ -8882,7 +9287,22 @@ ashita.events.register('load', 'servermenu_load', function ()
     say('servermenu ' .. tostring(addon.version) .. ' loaded. Click the Squads button, or type /menu.');
 end);
 
+-- (1.83e, plans1) the squad asked every 15 s while the Squad tab is shown, every 30 s once two short answers in a row said nothing
+-- changed (X.panelLine counts them); the release: every 15 s
+function X.panelEvery()
+    if X.caps and X.caps.plans1 and (S.panelSame or 0) >= 2 then return 30; end
+    return 15;
+end
+-- (1.83e, plans1) the open Profile asked again every 5 s only while its squadmate is out (its HP, MP and TP move); one that is
+-- away has nothing that moves (the release: always)
+function X.sheetPolls()
+    if not (X.caps and X.caps.plans1) then return true; end
+    for _, m in ipairs(S.mates or {}) do if m.slot == S.sheetSlot then return m.out == true; end end
+    return true;
+end
+
 ashita.events.register('d3d_present', 'servermenu_present', function ()
+    S.frameNo = (S.frameNo or 0) + 1;   -- (1.83a) X.clicked: a command queued in the frame of a click is the player's
     syncAutoFlag()
     local t = now();
     pump(t);
@@ -8891,13 +9311,15 @@ ashita.events.register('d3d_present', 'servermenu_present', function ()
     X.ventureTick(t);           -- (1.36) a click on Ventures that waits for the add-on to load or to answer
     pcall(X.restTick, t);       -- (1.43) resting squad mates sit down in the client
     -- (1.51) only when the last answer is in (X.answerIn)
-    if S.open[1] and #S.queue == 0 and t - S.lastAsk > 15 and S.tab == 'Squad' and X.answerIn(S.panelAskedAt, t) then ask(); end   -- keeps the squad current while it is shown
-    if S.sheetOpen[1] and #S.queue == 0 and t - S.lastSheetAsk > 5 and X.answerIn(S.sheetAskedAt, t) then askSheet(); end          -- hit points and TP move
+    if S.open[1] and #S.queue == 0 and t - S.lastAsk > X.panelEvery() and S.tab == 'Squad' and X.answerIn(S.panelAskedAt, t) then ask(); end   -- keeps the squad current while it is shown
+    if S.sheetOpen[1] and #S.queue == 0 and t - S.lastSheetAsk > 5 and X.answerIn(S.sheetAskedAt, t) and X.sheetPolls() then askSheet(); end          -- hit points and TP move
     if t - S.duoRead >= 1 then readDuo(); end
     flushDuo(t);
     if S.open[1] and S.tab == 'Dualbox' and S.duoGambits and t - S.sheetRead >= 1.5 then readSheet(t); end
     if S.cfgDirty and not S.dragging and t - S.cfgSavedAt > 1 then saveCfg(); end
     local ok, err = pcall(render);
+    if X.selfcheck then pcall(X.selfcheckTick); end   -- (1.88) /menu selfcheck: one screen per frame, after the menu
+    if X.plan then pcall(X.plan.tick, t); end   -- (1.82b, plans1) the plan kept current while it is shown (squadplan.lua)
     if not ok and not S.renderError then
         S.renderError = true;
         say('the menu hit a problem and was closed: ' .. tostring(err));
@@ -8974,6 +9396,14 @@ ashita.events.register('command', 'servermenu_command', function (e)
         e.blocked = true;
         X.gsqShownGuess = nil;
         X.gambitsShown(true);
+        return;
+    end
+    -- (1.82b) the XITrove window was just shown or hidden (XITrove 0.6.0 says so and stops the line itself)
+    if first == X.TROVE_SIGNAL then
+        e.blocked = true;
+        X.trvShownGuess = nil;
+        X.troveLoaded(true);
+        X.troveShown(true);
         return;
     end
     -- (1.36) the Ventures add-on was just loaded, or its window shown or shut (it says so, and stops the line itself
@@ -9062,11 +9492,21 @@ ashita.events.register('command', 'servermenu_command', function (e)
         setTab('Dualbox');
         S.duoGambits = true;
         setOpen(true);
+    elseif X.plan ~= nil and X.plan.on() and X.plan.command(sub, args) then
+        setOpen(true);   -- (1.82b, plans1) /menu plan [<part>], /menu friends (squadplan.lua)
+    elseif sub == 'selfcheck' and not (X.plan ~= nil and X.plan.on()) then
+        -- (1.95) without the server's word (1.82b: plans1) this word did not exist in the release: give its answer for a word
+        -- it does not know, so nothing alliance-only runs and the self-check writes no file
+        setOpen(not S.open[1]);
     elseif TAB_DRAW[sub:sub(1, 1):upper() .. sub:sub(2)] then
         setTab(sub:sub(1, 1):upper() .. sub:sub(2));
         setOpen(true);
+    elseif sub == 'selfcheck' then
+        X.startSelfCheck();   -- (1.88) the alliance screens' self-check (squadcheck.lua)
     elseif sub == 'help' then
-        say('/menu  open or close  |  /menu squad|dualbox  |  /menu gambits (dualbox)  |  /menu button  |  /menu resetbutton  |  /menu scale <0.75-3>  |  /menu opacity <10-100>  |  /menu theme classic|squad|crimson  |  /sq  |  /sq gear [slot]');
+        -- (1.94) /menu selfcheck checks the alliance screens: named only when the server has plans (1.82b; else the release's line)
+        local check = (X.plan ~= nil and X.plan.on()) and '  |  /menu plan [part]  |  /menu friends  |  /menu selfcheck' or '';
+        say(string.format('/menu  open or close%s  |  /menu squad|dualbox  |  /menu gambits (dualbox)  |  /menu button  |  /menu resetbutton  |  /menu scale <0.75-3>  |  /menu opacity <10-100>  |  /menu theme classic|squad|crimson  |  /sq  |  /sq gear [slot]', check));
     else
         setOpen(not S.open[1]);
     end
@@ -9080,3 +9520,77 @@ do
     end
 end
 -- SQUADKEEP end
+-- SQUADALLY begin (1.82, squadally.lua; 1.82g: the click menus of Plan > Members and the turn orders, for squadplan.lua)
+do
+    local ok, mod = pcall(require, 'squadally');
+    if not (ok and type(mod) == 'table') then
+        local base = (type(addon) == 'table' and type(addon.path) == 'string') and addon.path or '';
+        if base ~= '' and not base:match('[/\\]$') then base = base .. '/'; end
+        local here = (debug and debug.getinfo and (debug.getinfo(1, 'S').source or '') or ''):match('^@(.*[/\\])') or '';
+        for _, dir in ipairs({ base, here }) do
+            if not (ok and type(mod) == 'table') then ok, mod = pcall(dofile, dir .. 'squadally.lua'); end
+        end
+    end
+    if ok and type(mod) == 'table' and imgui then
+        local k = { S = S, X = X, C = C, U = U, imgui = imgui, enqueue = enqueue, now = now, button = button,
+            tooltip = tooltip, dimText = dimText, colorText = colorText, wrapped = wrapped, px = px, has = has, bar = bar, gap = gap, G = G,
+            VITAL_COLORS = VITAL_COLORS, setCfg = setCfg, scaleWindow = scaleWindow };   -- (1.83) setCfg, scaleWindow: the Raid bar
+        local inited = pcall(mod.init, k);
+        if inited then X.ally, X.allyK = mod, k; end
+    end
+end
+-- SQUADALLY end
+-- SELFCHECK begin (1.88, squadcheck.lua + imstrict.lua; 1.82g the plans menu's screens: /menu selfcheck draws every screen in every state off the
+-- screen, one per frame, through the strict ImGui watcher, and writes selfcheck.txt in this add-on's folder. It sends and
+-- changes nothing.)
+function X.addonDir()
+    local base = (type(addon) == 'table' and type(addon.path) == 'string') and addon.path or '';
+    if base ~= '' and not base:match('[/\\]$') then base = base .. '/'; end
+    if base ~= '' then return base; end
+    return (debug and debug.getinfo and (debug.getinfo(1, 'S').source or '') or ''):match('^@(.*[/\\])') or '';
+end
+function X.startSelfCheck()
+    if not imgui then say('the self-check needs ImGui.'); return; end
+    if not (X.plan and X.plan.K) then say('the self-check needs squadplan.lua beside servermenu.lua.'); return; end
+    if X.selfcheck and not X.selfcheck.done then say('the self-check is running already.'); return; end
+    local dir = X.addonDir();
+    local okS, strict = pcall(dofile, dir .. 'imstrict.lua');
+    local okC, check = pcall(dofile, dir .. 'squadcheck.lua');
+    if not (okS and type(strict) == 'table' and okC and type(check) == 'table') then
+        say('the self-check needs imstrict.lua and squadcheck.lua beside servermenu.lua: ' .. tostring(okS and check or strict));
+        return;
+    end
+    local flags = 0;
+    for _, name in ipairs({ 'ImGuiWindowFlags_NoTitleBar', 'ImGuiWindowFlags_NoInputs', 'ImGuiWindowFlags_NoNav', 'ImGuiWindowFlags_NoSavedSettings',
+                            'ImGuiWindowFlags_NoFocusOnAppearing', 'ImGuiWindowFlags_NoBringToFrontOnFocus', 'ImGuiWindowFlags_NoBackground' }) do
+        flags = flags + (G(name) or 0);
+    end
+    X.selfcheckLib = check;
+    X.selfcheck = check.new({ imgui = imgui, S = S, X = X, K = X.plan.K, dir = dir, now = now, say = say, version = addon.version,
+        flags = flags, strict = strict });
+    say('self-check: drawing every plans menu screen off the screen, one per frame (nothing is sent)...');
+end
+function X.selfcheckTick()
+    local run = X.selfcheck;
+    if run == nil or run.reported then return; end
+    local ok, err = pcall(X.selfcheckLib.frame, run);
+    if not ok then run.fail, run.done = 'the self-check itself failed: ' .. tostring(err), true; end
+    if run.done then run.reported = true; pcall(X.selfcheckLib.finish, run); end
+end
+-- SELFCHECK end
+-- SQUADPLAN begin (1.82b, squadplan.lua: the new Squads menu with the server's plans1 word, and the files that register with
+-- it. Without the file, or without plans1, the menu is the release's.)
+do
+    local ok, mod = pcall(require, 'squadplan');
+    if not (ok and type(mod) == 'table') then ok, mod = pcall(dofile, X.addonDir() .. 'squadplan.lua'); end
+    if ok and type(mod) == 'table' and imgui then
+        package.loaded['squadplan'] = mod;
+        local k = { S = S, X = X, C = C, U = U, imgui = imgui, enqueue = enqueue, ask = ask, now = now, say = say, button = button,
+            tooltip = tooltip, dimText = dimText, colorText = colorText, wrapped = wrapped, px = px, has = has, gap = gap, G = G,
+            setCfg = setCfg, combo = combo, pushColors = pushColors, scaleWindow = scaleWindow, openSheet = openSheet, chatManager = chatManager,
+            ally = X.ally, dir = X.addonDir() };
+        local inited, err = pcall(mod.init, k);
+        if inited then X.plan = mod; else say('squadplan.lua did not start: ' .. tostring(err)); end
+    end
+end
+-- SQUADPLAN end

@@ -55,7 +55,7 @@ class GameFiles(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def build(self, **kw):
-        return gf.build(self.new_f, self.new_v, self.out, "game-2026-11", log=lambda *_: None, game_build=(2026, 11, 2), **kw)
+        return gf.build(self.new_f, self.new_v, self.out, "game-2026-11", log=lambda *_: None, game_build=(2026, 12, 3), **kw)
 
     def fake_download(self, got):
         def download(url, path, log=None, context=None):
@@ -70,7 +70,7 @@ class GameFiles(unittest.TestCase):
         self.assertIn("ffxi/ROM9/0/0.DAT", paths)
         self.assertIn("viewer/polcore.dll", paths)
         self.assertFalse(any("/USER/" in p or "/usr/" in p or p.endswith(".log") for p in paths))
-        self.assertEqual(manifest["game_build"], [2026, 11, 2])
+        self.assertEqual(manifest["game_build"], [2026, 12, 3])
         with open(os.path.join(self.out, "gamefiles.json")) as handle:
             self.assertEqual(json.load(handle)["tag"], "game-2026-11")
 

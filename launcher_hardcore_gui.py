@@ -22,8 +22,9 @@ import launcher_hardcore as hc
 import launcher_widgets as w
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-EMBER = {1: ("#c8ccd6", "#8c919e"), 2: ("#96bef0", "#4a6fa8"), 3: ("#ff6a4a", "#e8e8f8"), 4: ("#d6b4ff", "#8c5ad8")}
-CARD_KEYS = {1: "iron", 2: "steel", 3: "silver", 4: "random"}
+EMBER = {1: ("#c8ccd6", "#8c919e"), 2: ("#96bef0", "#4a6fa8"), 3: ("#ff6a4a", "#e8e8f8"), 4: ("#d6b4ff", "#8c5ad8"),
+         hc.ERA: ("#f0d890", "#b08a3a")}
+CARD_KEYS = {1: "iron", 2: "steel", 3: "silver", 4: "random", hc.ERA: "era"}    # (Era has no card picture yet: its name is drawn)
 
 
 def _image(name, suffix=""):
@@ -82,7 +83,10 @@ def before_play(app, rates):
         app.say(f"Hardcore: the server's hardcore files could not be written ({problem}).")
     if mode in hc.MODES:
         what = "Randomized permadeath" if (mode == 4 and perma) else hc.MODES[mode]
-        app.say(f"PLAY HARDCORE: this session uses the {what} rules (your own rules on the RULES page are kept for PLAY).")
+        if mode == hc.ERA:
+            app.say(f"PLAY ERA: {hc.ERA_LABEL}. This session uses them (your own rules on the RULES page are kept for PLAY).")
+        else:
+            app.say(f"PLAY HARDCORE: this session uses the {what} rules (your own rules on the RULES page are kept for PLAY).")
         return hc.session_rates(HERE, rates, mode, perma)
     return rates
 
@@ -207,7 +211,7 @@ class HardcoreMenu(tk.Toplevel):
     # ----- the list of hardcore characters
     def show_list(self):
         body = self.clear()
-        self.header(body, "HARDCORE", "Iron, Steel and Silver characters. Their rates are locked, they earn everything "
+        self.header(body, "HARDCORE", "Iron, Steel and Silver characters (and Era). Their rates are locked, they earn everything "
                                       "themselves, and the harder the mode, the more a fall costs.")
         top = tk.Frame(body, bg=w.BG)
         top.pack(fill="x")
@@ -266,9 +270,9 @@ class HardcoreMenu(tk.Toplevel):
         row = tk.Frame(self.cards, bg=w.PANEL, highlightbackground=w.BORDER, highlightthickness=1)
         row.pack(fill="x", pady=4)
         mode = int(entry.get("mode", 1))
-        tk.Label(row, text=f"{entry.get('name')}  ·  {hc.MODES.get(mode, '?')}  ·  waiting for its first log in", bg=w.PANEL,
+        tk.Label(row, text=f"{entry.get('name')}  ·  {hc.label(mode)}  ·  waiting for its first log in", bg=w.PANEL,
                  fg=w.FG, font=(w.UI_FONT, 11, "bold")).pack(side="left", padx=12, pady=10)
-        w.button(row, "PLAY RANDOMIZED" if mode == 4 else "PLAY HARDCORE", lambda m=mode: self.play(m), primary=True,
+        w.button(row, {4: "PLAY RANDOMIZED", hc.ERA: "PLAY ERA"}.get(mode, "PLAY HARDCORE"), lambda m=mode: self.play(m), primary=True,
                  small=True).pack(side="right", padx=8)
         w.button(row, "Cancel", lambda n=entry.get("name"): self.cancel_pending(n), small=True).pack(side="right")
 
@@ -283,11 +287,11 @@ class HardcoreMenu(tk.Toplevel):
             tk.Label(row, image=small, bg=w.PANEL).pack(side="left", padx=(8, 12), pady=6)
         text = tk.Frame(row, bg=w.PANEL)
         text.pack(side="left", fill="x", expand=True)
-        title = f"{c['name']}  ·  {hc.MODES[c['mode']]}"
+        title = f"{c['name']}  ·  {hc.label(c['mode'])}"
         tk.Label(text, text=title, bg=w.PANEL, fg=w.GOLD, font=(w.UI_FONT, 13, "bold"), anchor="w").pack(fill="x")
         import time
         lasted = hc.survival_text((c["dead"] or time.time()) - c["start"]) if c["start"] else "?"
-        line = f"{c['job']} {c['level']}  ·  hardcore for {lasted}  ·  deaths {c['deaths']}"
+        line = f"{c['job']} {c['level']}  ·  {'Era' if c['mode'] == hc.ERA else 'hardcore'} for {lasted}  ·  deaths {c['deaths']}"
         if c["mode"] == 2:
             line += f"  ·  jobs back to 1: {c['resets']}"
         if c["milestones"]:
@@ -299,7 +303,7 @@ class HardcoreMenu(tk.Toplevel):
             if not self.app.cfg.get("mariadb_dir"):           # the dev PC: a Silver that fell to a bug can be brought back
                 w.button(row, "RESTORE (bug)", lambda cid=c["charid"], n=c["name"]: self.restore(cid, n), small=True).pack(side="right", padx=8)
             return
-        w.button(row, "PLAY HARDCORE" if c["mode"] in hc.HARDCORE else "PLAY RANDOMIZED", lambda m=c["mode"]: self.play(m),
+        w.button(row, {4: "PLAY RANDOMIZED", hc.ERA: "PLAY ERA"}.get(c["mode"], "PLAY HARDCORE"), lambda m=c["mode"]: self.play(m),
                  primary=True, small=True).pack(side="right", padx=8)
         # (2026-12-02, the user: "always on for randomized characters, shouldn't give the randomized character an option")
         # no Random squad ON / OFF button any more: a Randomized character's squad is always random
@@ -329,7 +333,8 @@ class HardcoreMenu(tk.Toplevel):
     def play(self, mode):
         if self.app.running:
             messagebox.showinfo("Hardcore", f"Your world is already running with its usual rules. Your hardcore characters still "
-                                f"keep their own rates. For the full {hc.MODES[mode]} world rules, press STOP, then PLAY HARDCORE.",
+                                f"keep their own rates. For the full {hc.MODES[mode]} world rules, press STOP, then "
+                                f"{'PLAY ERA' if mode == hc.ERA else 'PLAY HARDCORE'}.",
                                 parent=self)
             return
         self.app.hardcore_mode = mode
@@ -423,7 +428,7 @@ class HardcoreMenu(tk.Toplevel):
         self.rules_box = tk.Label(body, text="", bg="#07060a", fg="#e8dcc0", font=(w.UI_FONT, 11), justify="center")
         self.rules_box.pack(pady=(16, 6))
         self.mode_cards = []
-        for mode in (1, 2, 3, 4):
+        for mode in (1, 2, 3, 4, hc.ERA):
             self.mode_cards.append(ModeCard(row, self, mode))
         bottom = tk.Frame(body, bg="#07060a")
         bottom.pack(side="bottom", fill="x")
@@ -436,7 +441,7 @@ class HardcoreMenu(tk.Toplevel):
 
     def hovered(self, mode):
         if mode in hc.RULES:
-            self.rules_box.configure(text=hc.MODES[mode].upper() + "\n" + "\n".join(hc.RULES[mode]))
+            self.rules_box.configure(text=hc.label(mode).upper() + "\n" + "\n".join(hc.RULES[mode]))
         else:
             self.rules_box.configure(text="")
 
@@ -458,7 +463,7 @@ class HardcoreMenu(tk.Toplevel):
         body = self.clear()
         body.configure(bg="#07060a")
         name = hc.MODES[mode]
-        tk.Label(body, text=f"{name.upper()} HARDCORE" if mode in hc.HARDCORE else "RANDOMIZED", bg="#07060a", fg=w.GOLD, font=(w.UI_FONT, 24, "bold")).pack(pady=(4, 8))
+        tk.Label(body, text=f"{name.upper()} HARDCORE" if mode in hc.HARDCORE else hc.label(mode).upper(), bg="#07060a", fg=w.GOLD, font=(w.UI_FONT, 24, "bold")).pack(pady=(4, 8))
         tk.Label(body, text="\n".join(hc.RULES[mode]), bg="#07060a", fg="#e8dcc0", font=(w.UI_FONT, 11), justify="left").pack()
         if mode == 3:
             tk.Label(body, text="When a Silver character falls, it is gone. There is no coming back.", bg="#07060a", fg="#ff5a4a",
@@ -559,7 +564,7 @@ class HardcoreMenu(tk.Toplevel):
             messagebox.showinfo("Hardcore", f"Could not save it ({e}).", parent=self)
             return
         messagebox.showinfo("Hardcore", f"{name} will become {hc.MODES[mode]} the first time it logs in.\n\n"
-                            f"Press PLAY HARDCORE, then make {name} on the character screen (or log in, if it already exists). "
+                            f"Press {'PLAY ERA' if mode == hc.ERA else 'PLAY HARDCORE'}, then make {name} on the character screen (or log in, if it already exists). "
                             f"Its first level must still be ahead of it.", parent=self)
         self.configure(bg=w.BG)
         self.show_list()

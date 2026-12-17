@@ -96,7 +96,7 @@ CZ.worldOf = function(player)
         spec   = tonumber(map.CRAFT_SPECIALIZATION_POINTS) or 400,
         modern = truthy(map.CRAFT_MODERN_SYSTEM),
         ahRate = math.max(0.1, math.min(10, setting(player, 'main.AH_PRICE_RATE', 1))),
-        ah     = not (mode >= 1 and mode <= 3),
+        ah     = not ((mode >= 1 and mode <= 3) or mode == 6), -- (2026-12-15) 6 = Era: no auction house either
         mode   = mode,
         tags   = tags,
     }

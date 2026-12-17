@@ -51,7 +51,7 @@ check(numbered ~= nil and SC.decode(numbered).rules[1].gs == '2', 'a set named w
 -- a code that was changed on the way is still refused
 local broken = code and (code:sub(1, #code - 3) .. (code:sub(-3, -3) == 'z' and 'y' or 'z') .. code:sub(-2)) or ''
 check(SC.decode(broken) == nil, 'a changed code is refused (the check number)')
-check(SC.VERSION == 11, 'this file writes up to format 11')
+check(SC.VERSION >= 11 and SC.wire(10) == 'A' and SC.wire(11) == 'B', 'this file writes format 10 as "A" and 11 as "B" (alliances: 12 and 13 after it)')
 
 section('the share code: a gear set for the start of a cast (format 11, "B")')
 check(code ~= nil and code:match('^' .. SC.PREFIX .. 'A') ~= nil, 'a set without a start set is still format 10: ' .. tostring(code))
@@ -71,7 +71,7 @@ check(SC.encode({ job = 'WHM', name = 'x', rules = { { on = true, target = 'PART
 
 section('the editor\'s rule line')
 local src = readAll(ADDON .. '/squad_editor.lua')
-check(src:find("if #f < 8 or (#f > 11 and #f ~= 16 and #f ~= 17 and #f ~= 18) then", 1, true) ~= nil, 'decode_rule takes 17 and 18 fields')
+check(src:find("if #f < 8 or (#f > 11 and #f ~= 16 and #f ~= 17 and #f ~= 18 and #f ~= 27 and #f ~= 28) then", 1, true) ~= nil, 'decode_rule takes 17 and 18 fields (alliances: 28, and 27 of the test builds)')
 check(src:find("fields[17] = (string.gsub(tostring(r.gs), ' ', '_'))", 1, true) ~= nil, 'encode_rule writes the 17th')
 check(src:find("or r.early == true or r.gs ~= nil or r.gss ~= nil then", 1, true) ~= nil, 'a rule with a gear set is always the long form')
 check(src:find("fields[18] = (string.gsub(tostring(r.gss), ' ', '_'))", 1, true) ~= nil and src:find("M.gear_combo('##gsq-rulegearstart', d.job, r.gss)", 1, true) ~= nil, 'the start set is written as the 18th field and drawn')

@@ -278,9 +278,12 @@ def face_path(c):
 
 # ------------------------------------------------------------------ the looks: every launcher theme, every kind of character
 # kind: "regular", "iron", "steel", "silver", "random" (the Hardcore modes, [HC]Mode 1-4) or "dualbox" (the second window)
-KINDS = ("regular", "iron", "steel", "silver", "random", "dualbox")
-HC_KEYS = {1: "iron", 2: "steel", 3: "silver", 4: "random"}
-KIND_LABEL = {"regular": "", "iron": "IRON", "steel": "STEEL", "silver": "SILVER", "random": "RANDOMIZED", "dualbox": "2ND WINDOW"}
+# (2026-12-14, Era mode step P1) "era" = [HC]Mode 6. Its ribbon always says the rules are self-reported. Its shield is
+# hc_icon_era.png (art-src\scripts\era_shield_art.py) and its border the shield's bronze (set under METALS).
+KINDS = ("regular", "iron", "steel", "silver", "random", "era", "dualbox")
+HC_KEYS = {1: "iron", 2: "steel", 3: "silver", 4: "random", 6: "era"}
+KIND_LABEL = {"regular": "", "iron": "IRON", "steel": "STEEL", "silver": "SILVER", "random": "RANDOMIZED", "dualbox": "2ND WINDOW",
+              "era": "ERA RULES (SELF-REPORTED)"}
 # each look's border colours per kind: (light, dark, accent for the name and the sparks)
 METALS = {
     "playoffline": {
@@ -316,6 +319,10 @@ METALS = {
               "steel": ((176, 210, 240), (52, 96, 150), (120, 170, 220)), "silver": ((252, 248, 236), (78, 48, 30), (236, 176, 52)),
               "random": ((220, 236, 200), (70, 120, 60), (170, 210, 140)), "dualbox": ((168, 216, 240), (58, 132, 204), (255, 204, 60))},
 }
+# (2026-12-15) Era: the bronze of its shield in every look (the 8-bit look's from its own palette)
+for _name, _look in METALS.items():
+    _look.setdefault("era", ((248, 184, 0), (172, 124, 0), (252, 224, 168)) if _name == "8bit"
+                     else ((236, 196, 112), (126, 74, 30), (250, 210, 120)))
 # each look's colours round the picture: card top, card bottom, the panel under the name, the small text
 LOOK_PANELS = {
     "playoffline": ((75, 113, 145), (31, 56, 78), (28, 51, 72, 242), (212, 232, 246)),
@@ -382,7 +389,7 @@ def _icon(kind, look, size, perma=False):
     """The Hardcore mode's shield (assets\\ui\\hc_icon_<mode>.png), or the second window's "2" badge. perma: a Randomized
     character with permadeath has its own shield (hc_icon_random_perma.png, art-src\\scripts\\perma_shield_art.py)."""
     from PIL import Image, ImageDraw
-    if kind in ("iron", "steel", "silver", "random"):
+    if kind in ("iron", "steel", "silver", "random", "era"):
         file = "hc_icon_random_perma.png" if (perma and kind == "random") else f"hc_icon_{kind}.png"
         try:
             im = Image.open(os.path.join(HERE, "assets", "ui", file)).convert("RGBA")

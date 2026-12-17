@@ -280,6 +280,44 @@ local function server()
             else
                 line(string.format('stat|%s|0|-|0|0|0|0|%d', w[4], sv.rev))
             end
+        elseif sv.multi and (op == 'putm' or op == 'takem' or op == 'statm') then
+            -- (0.6.2; without sv.multi an older server: err|badreq below) each stack as the single request goes here
+            sv.multiReqs = (sv.multiReqs or 0) + 1
+            local base = w[4]
+            local function one(single, rest)
+                local lines = sv.answer(string.format('2 tsub %s %s %s', single, sv.scope, rest))
+                return (string.gsub(lines[1], '^XT1|tsub|1|', ''))
+            end
+
+            if op == 'statm' then
+                for i = 1, tonumber(w[5]) do
+                    line(one('stat', base .. '-' .. i))
+                end
+            else
+                local carried, count = 0, #w - 5
+                for i = 1, count do
+                    local id, rest = base .. '-' .. i, nil
+                    if op == 'putm' then
+                        local s, item, q = string.match(w[5 + i], '^(%d+)x(%d+)x(%d+)$')
+                        rest = string.format('%s %s %s %s %s %s', id, s, item, q, P.fingerprint(tonumber(item), tonumber(q), '', EXTRA), w[5])
+                    else
+                        local row, q = string.match(w[5 + i], '^(%d+)x(%d+)$')
+                        rest = string.format('%s %s %s %s', id, row, w[5], q)
+                    end
+
+                    local text = one(op == 'putm' and 'put' or 'take', rest)
+                    if string.sub(text, 1, 3) ~= 'ok|' then
+                        local code, detail = string.match(text, '^err|([^|]+)|(.*)$')
+                        line(string.format('mstop|%d|%s|%s', i, code or 'server', detail or '-'))
+                        break
+                    end
+
+                    line(text)
+                    carried = carried + 1
+                end
+
+                line(string.format('mdone|%d|%d', carried, count))
+            end
         else
             line('err|badreq|-')
         end
@@ -616,6 +654,120 @@ do
     h.settle()
     check(#sv.takes == 1, 'one withdrawal: ' .. #sv.takes)
     check(string.find(h.client.S.status.text, 'Withdraw all stopped', 1, true) ~= nil, 'status: ' .. h.client.S.status.text)
+end
+
+section('(0.6.2) Withdraw all with several stacks in one request (takem)')
+do
+    local sv = server()
+    sv.multi = true
+    for i = 1, 8 do
+        sv.rows[i] = { itemId = CRYSTAL, qty = 12 }
+    end
+    sv.rows[9] = { itemId = DROPS, qty = 5 }
+    sv.nextRow = 10
+    local h = harness(sv)
+    h.settle()
+    h.client.select_row(trove_row(h, CRYSTAL))
+    check(h.client.withdraw_all() and h.client.confirm_withdraw_all(), 'Withdraw all of eight')
+    h.settle(200)
+    local n, qty = rows(sv)
+    check(sv.takes ~= nil and #sv.takes == 8 and n == 1 and qty == 5 and (sv.multiReqs or 0) >= 1, 'eight withdrawals in ' .. tostring(sv.multiReqs) .. ' request(s): ' .. (sv.takes and #sv.takes or 0))
+    check(h.client.S.batch == nil and h.client.S.pending == nil and string.find(h.client.S.status.text, 'Withdrew 8 of 8', 1, true) ~= nil, 'status: ' .. h.client.S.status.text)
+
+    -- the second row refused: the first counts, the rest was not tried, the run stops
+    sv = server()
+    sv.multi = true
+    for i = 1, 4 do
+        sv.rows[i] = { itemId = CRYSTAL, qty = 12 }
+    end
+    sv.nextRow, sv.refuseTakeAt = 5, 2
+    h = harness(sv)
+    h.settle()
+    h.client.select_row(trove_row(h, CRYSTAL))
+    h.client.withdraw_all()
+    h.client.confirm_withdraw_all()
+    h.settle(200)
+    check(#sv.takes == 1 and h.client.S.batch == nil and h.client.S.pending == nil, 'one withdrawal, then stopped: ' .. #sv.takes)
+    check(string.find(h.client.S.status.text, 'Withdraw all stopped', 1, true) ~= nil, 'status: ' .. h.client.S.status.text)
+end
+
+section('(0.6.2) Store all from the Mog Satchel with several stacks in one request (putm names the bag)')
+do
+    local sv = server()
+    sv.multi = true
+    for slot = 1, 5 do
+        sv.bags[5][slot] = { id = CRYSTAL, count = 12 }
+    end
+    local h = harness(sv)
+    h.settle()
+    h.client.set_source(5)
+    h.settle()
+    h.client.select_inventory(1)
+    h.settle()
+    check(h.client.store_all() and h.client.confirm_store_all(), 'Store all from the satchel')
+    h.settle(200)
+    check(next(sv.bags[5]) == nil and (sv.multiReqs or 0) >= 1 and h.client.S.batch == nil, 'all five out of the satchel: ' .. h.client.S.status.text)
+end
+
+section('(0.6.3) picked trove rows: withdraw_picked, one item per request')
+do
+    local sv = server()
+    sv.multi = true
+    sv.rows[1] = { itemId = CRYSTAL, qty = 12 }
+    sv.rows[2] = { itemId = DROPS, qty = 5 }
+    sv.rows[3] = { itemId = CRYSTAL, qty = 12 }
+    sv.rows[4] = { itemId = DROPS, qty = 4 }
+    sv.rows[5] = { itemId = CRYSTAL, qty = 7 }
+    sv.nextRow = 6
+    local h = harness(sv)
+    h.settle()
+    check(h.client.withdraw_picked({ 4, 1, 2, 3 }) == true, 'withdraw_picked starts')
+    h.settle(200)
+    local n, qty = rows(sv)
+    check(#sv.takes == 4 and n == 1 and qty == 7 and (sv.multiReqs or 0) == 2, 'rows 1-4 out, in two requests (one per item), row 5 stays: '
+        .. #sv.takes .. ' takes, ' .. tostring(sv.multiReqs) .. ' requests')
+    check(h.client.S.batch == nil and string.find(h.client.S.status.text, 'Withdrew 4 of 4 stacks', 1, true) ~= nil, 'status: ' .. h.client.S.status.text)
+
+    -- only as many as the inventory has free slots
+    sv = server()
+    sv.multi = true
+    for i = 1, 28 do
+        sv.bags[0][i] = { id = DROPS, count = 1 }
+    end
+    for i = 1, 4 do
+        sv.rows[i] = { itemId = CRYSTAL, qty = 12 }
+    end
+    sv.nextRow = 5
+    h = harness(sv)
+    h.settle()
+    h.client.withdraw_picked({ 1, 2, 3, 4 })
+    h.settle(200)
+    check(#sv.takes == 2 and string.find(h.client.S.status.text, '2 left out', 1, true) ~= nil, 'two fit, two left out: ' .. h.client.S.status.text)
+
+    -- a row gone meanwhile is left out; nothing picked that can go: nothing starts
+    sv = server()
+    sv.multi = true
+    sv.rows[1] = { itemId = CRYSTAL, qty = 12 }
+    sv.nextRow = 2
+    h = harness(sv)
+    h.settle()
+    check(h.client.withdraw_picked({ 99 }) == false and h.client.S.batch == nil and sv.takes == nil, 'a row that is not there: nothing starts')
+    check(h.client.withdraw_picked({ 1, 99 }) == true, 'one row and a gone one: starts')
+    h.settle(200)
+    check(#sv.takes == 1 and string.find(h.client.S.status.text, '1 left out', 1, true) ~= nil, 'the gone one counted: ' .. h.client.S.status.text)
+
+    -- an older server (no "several stacks"): one at a time, each row once
+    sv = server()
+    sv.rows[1] = { itemId = CRYSTAL, qty = 12 }
+    sv.rows[2] = { itemId = DROPS, qty = 5 }
+    sv.rows[3] = { itemId = CRYSTAL, qty = 3 }
+    sv.nextRow = 4
+    h = harness(sv)
+    h.settle()
+    h.client.withdraw_picked({ 1, 2, 3 })
+    h.settle(200)
+    local n2 = rows(sv)
+    check(#sv.takes == 3 and n2 == 0 and h.client.S.batch == nil, 'an older server: three single withdrawals: ' .. #sv.takes)
 end
 
 section('Withdraw all: one stack is not offered (Withdraw does it)')

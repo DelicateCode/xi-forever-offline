@@ -599,7 +599,7 @@ def build_card(conn, charid, world="", rates=None, tm_rates=None, craft=None, tr
         card["craft"] = {"bags": [[i, q] for i, q in sorted(bags.items())][:400], "keys": [k for k in craft["keys"] if has_key_item(blob, k)],
                          "rate": round(pick("rate"), 3), "hq": round(pick("hq"), 3), "ahRate": round(pick("ahRate"), 3),
                          "cap": craft["cap"], "spec": craft["spec"], "modern": craft["modern"], "tags": list(craft["tags"]),
-                         "ah": bool(craft["ah"]) and mode not in (1, 2, 3)}
+                         "ah": bool(craft["ah"]) and mode not in (1, 2, 3, 6)}
     # (2026-12-09, app 2.0) Market > My bags: every bag (gil left out), then XITrove when it is on: [item, count, name, worn]
     order = list(BAG_NAMES)
     per_bag = {}
@@ -898,11 +898,12 @@ def deliver(cur, charid, name, stacks, sender, storage=True, trove=None, seq="f"
             room = int(getattr(_core, "XITROVE_CAPACITY", 1000))
         except Exception:
             room = 1000
+        by_rank = app_trove.rank_sizes_on()             # (2026-12-16) the trove's size by nation rank, as the server
         # (a failure in here stops the whole report, as app_trove.take's does: the caller rolls back and the report is
         #  taken again at the next PLAY, so nothing is ever in the trove and in the delivery box at once)
         for item in sorted(stacks):
             if item in sizes and not int(flags.get(item, 0)) & (RARE | EX):
-                went = app_trove.put(cur, charid, item, stacks[item], sizes[item], trove, f"{seq}{item}", room)
+                went = app_trove.put(cur, charid, item, stacks[item], sizes[item], trove, f"{seq}{item}", room, rank_sizes=by_rank)
                 stacks[item] -= went
                 last_trove[0] += went
         stacks = {i: n for i, n in stacks.items() if n > 0}

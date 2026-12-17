@@ -838,6 +838,8 @@ local function bench(x, y, w)
     y = y + px(30);
     if Z.world.mode >= 1 and Z.world.mode <= 3 then
         y = y + para(x, y, w, 'Hardcore: you buy only what guild and NPC shops sell (no auction house).', px(12), gfx.col(C.dim)) + px(2);
+    elseif Z.world.mode == 6 then
+        y = y + para(x, y, w, 'Era rules: you buy only what guild and NPC shops sell (no auction house).', px(12), gfx.col(C.dim)) + px(2);
     end
 
     -- what happened lately

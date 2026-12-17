@@ -20,7 +20,7 @@ still being checked). The theme a character picked is shared with the other XI: 
 
 addon.name    = 'XITrove'
 addon.author  = 'XI: Forever Offline'
-addon.version = '0.5.8'
+addon.version = '0.6.4'
 addon.desc    = 'XITrove: account-wide item storage.'
 addon.link    = ''
 
@@ -350,7 +350,10 @@ end
 
 -- what is kept besides the window size: the theme ('' = none picked here: the character's shared choice, else the
 -- default) and each list's category and order
-local PREFS = { theme = '', inv_cat = 'all', inv_sort = 'order', trove_cat = 'all', trove_sort = 'order' }
+local PREFS = { theme = '', inv_cat = 'all', inv_sort = 'order', trove_cat = 'all', trove_sort = 'order',
+                inv_job = 'any', inv_slot = 'all', trove_job = 'any', trove_slot = 'all',
+                -- (0.6.0) XITrove's own small Trove button (off: the Squads | Gambits | Trove launcher has one), and where it stands
+                own_button = 'false', button_x = '', button_y = '' }
 
 local function load_settings()
     local s
@@ -481,6 +484,199 @@ local function render()
     end
 end
 
+-- ---------------------------------------------------------------- the launcher's Trove half, and the own button
+-- (0.6.0, owner 2026-12-16: "a button like Squads/Gambits, maybe joined to them, as an option") As Gambits does it: a
+-- small file trove.loaded in this character's folder (config/addons/xiforever/<Name>_<ServerId>/) while XITrove is
+-- loaded, and trove.open beside it while the window is shown, each with the game process's id (xifo_ui). The Squads
+-- menu shows its Trove half only while trove.loaded is there and lights it while trove.open is. The line "/xifotrove"
+-- says the window was shown or shut, so the half follows at once; XITrove stops that line itself.
+X.OPEN_SIGNAL = '/xifotrove'
+
+local function install_dir()
+    local ok, base = pcall(function() return AshitaCore:GetInstallPath() end)
+    return (ok and type(base) == 'string' and base ~= '') and base or nil
+end
+
+local function make_dir(dir)
+    if ashita and ashita.fs and type(ashita.fs.create_directory) == 'function' then
+        pcall(ashita.fs.create_directory, dir)
+    end
+end
+
+local function write_mark(path)
+    local f = io.open(path, 'w')
+    if f then
+        f:write(Xifo.presence_text(addon.version))
+        f:close()
+    end
+end
+
+function X.presence(id)
+    if id == X.presenceId then
+        return
+    end
+
+    local base = install_dir()
+    if X.presenceId and base then
+        local old = Xifo.pref_dir(base, X.presenceId)
+        if old then
+            os.remove(old .. 'trove.loaded')
+            os.remove(old .. 'trove.open')
+        end
+    end
+
+    X.presenceId, X.openSaid = id, nil
+    local dir = (base and id) and Xifo.pref_dir(base, id) or nil
+    if dir then
+        make_dir((dir:gsub('[^/\\]+[/\\]$', '')))
+        make_dir(dir)
+        write_mark(dir .. 'trove.loaded')
+    end
+end
+
+function X.announce_open()
+    local shown = X.open[1] == true
+    if shown == X.openSaid or X.presenceId == nil then
+        return
+    end
+
+    X.openSaid = shown
+    local base = install_dir()
+    local dir = base and Xifo.pref_dir(base, X.presenceId) or nil
+    if dir then
+        if shown then
+            write_mark(dir .. 'trove.open')
+        else
+            os.remove(dir .. 'trove.open')
+        end
+    end
+
+    local c = (function() local ok, m = pcall(function() return AshitaCore:GetChatManager() end); return ok and m or nil end)()
+    if c then
+        pcall(function() c:QueueCommand(1, X.OPEN_SIGNAL) end)
+    end
+end
+
+-- the own button: a small window with one "Trove" button, lit while the window is shown; drag it to move it
+local function flags_of(names)
+    local n = 0
+    for _, name in ipairs(names) do
+        n = n + (rawget(_G, name) or 0)
+    end
+
+    return n
+end
+
+function X.own_button_on()
+    return X.settings ~= nil and X.settings.own_button == 'true'
+end
+
+function X.set_own_button(on)
+    X.settings.own_button = on and 'true' or 'false'
+    save_settings()
+end
+
+local function xy(a, b)
+    local x = type(a) == 'table' and (a[1] or a.x) or a
+    local y = type(a) == 'table' and (a[2] or a.y) or b
+    return tonumber(x), tonumber(y)
+end
+
+local function own_button()
+    if imgui == nil or not X.own_button_on() or X.presenceId == nil then
+        X.drag = nil
+        return
+    end
+
+    local x, y = tonumber(X.settings.button_x) or 18, tonumber(X.settings.button_y) or 270
+    if imgui.SetNextWindowPos then
+        imgui.SetNextWindowPos({ x, y }, X.drag and (rawget(_G, 'ImGuiCond_Always') or 1) or (rawget(_G, 'ImGuiCond_FirstUseEver') or 4))
+    end
+
+    -- (0.6.1, owner: "if you detach the button it does not look the same") drawn as the Squads | Gambits | Trove launcher
+    -- draws itself (servermenu buttonWindow): the window IS the button - the theme's launcher face as its background, the
+    -- one rounded outline in the theme's gold, the text in gold - and the button inside has no face of its own, only the
+    -- highlight under the mouse, or the theme's selected colour while the trove is open. 50 x 20, as the Trove half.
+    local m = Xifo.menu and Xifo.menu(Theme.name) or nil
+    local colors, face = {}, nil
+    for _, item in ipairs(m and m.button or {}) do
+        colors[#colors + 1] = item
+        if item[1] == 'ImGuiCol_Button' then face = item[2] end
+    end
+    if face then colors[#colors + 1] = { 'ImGuiCol_WindowBg', face } end
+    colors[#colors + 1] = { 'ImGuiCol_Button', { 0, 0, 0, 0 } }
+    local token = Theme.push(imgui)
+    local look = Xifo.push and Xifo.push(imgui, colors, { { 'ImGuiStyleVar_WindowRounding', Theme.s(6) }, { 'ImGuiStyleVar_WindowBorderSize', 1 },
+                                                         { 'ImGuiStyleVar_WindowPadding', { 1, 1 } }, { 'ImGuiStyleVar_WindowMinSize', { 1, 1 } },
+                                                         { 'ImGuiStyleVar_FrameRounding', Theme.s(5) }, { 'ImGuiStyleVar_FrameBorderSize', 0 },
+                                                         { 'ImGuiStyleVar_ItemSpacing', { 0, 0 } } }) or nil
+    local began = false
+    local ok, err = pcall(function()
+        local flags = flags_of({ 'ImGuiWindowFlags_NoTitleBar', 'ImGuiWindowFlags_NoResize', 'ImGuiWindowFlags_NoScrollbar', 'ImGuiWindowFlags_NoCollapse',
+                                 'ImGuiWindowFlags_AlwaysAutoResize', 'ImGuiWindowFlags_NoSavedSettings', 'ImGuiWindowFlags_NoFocusOnAppearing',
+                                 'ImGuiWindowFlags_NoMove' })
+        local shown = imgui.Begin('##xitrove_button', { true }, flags)
+        began = true
+        if not shown then
+            return
+        end
+
+        local lit = X.open[1] == true
+        local litToken = nil
+        if lit and m and m.c and m.c.sel and Xifo.push then
+            litToken = Xifo.push(imgui, { { 'ImGuiCol_Button', m.c.sel }, { 'ImGuiCol_ButtonHovered', m.c.selHi or m.c.sel }, { 'ImGuiCol_ButtonActive', m.c.selHi or m.c.sel } })
+        end
+
+        local clicked = imgui.Button('Trove##xitrove_own', { Theme.s(50), Theme.s(20) })
+        if litToken ~= nil then
+            Xifo.pop(imgui, litToken)
+        end
+
+        -- dragging the button moves it (as the Squads | Gambits launcher); a drag is never a click
+        if imgui.IsItemActive and imgui.IsMouseDragging and imgui.GetMouseDragDelta and imgui.IsItemActive() and imgui.IsMouseDragging(0, 3) then
+            local dx, dy = xy(imgui.GetMouseDragDelta(0))
+            if dx and dy then
+                X.drag = X.drag or { x = x, y = y }
+                X.drag.moved = true
+                X.settings.button_x, X.settings.button_y = tostring(math.floor(X.drag.x + dx)), tostring(math.floor(X.drag.y + dy))
+            end
+        elseif X.drag and not (imgui.IsItemActive and imgui.IsItemActive()) then
+            X.drag = nil
+            save_settings() -- (the place, once the mouse lets go)
+            clicked = false
+        end
+
+        if clicked and not (X.drag and X.drag.moved) then
+            X.open[1] = not X.open[1]
+        end
+
+        if imgui.IsItemHovered and imgui.IsItemHovered() and imgui.SetTooltip and X.drag == nil then
+            imgui.SetTooltip('XITrove: show or hide the trove   (drag to move;  /trove button hides it)')
+        end
+    end)
+
+    if began then
+        pcall(imgui.End)
+    end
+
+    if look ~= nil then
+        Xifo.pop(imgui, look)
+    end
+    Theme.pop(imgui, token)
+    if not ok then
+        report('button', err)
+    end
+end
+-- once a second: which character this is (its folder holds the marks)
+local function follow_presence(t)
+    if X.presenceAt ~= nil and t - X.presenceAt < 1 then
+        return
+    end
+
+    X.presenceAt = t
+    X.presence(Xifo.current_identity())
+end
+
 -- ---------------------------------------------------------------- start
 local function chat()
     local ok, c = pcall(function() return AshitaCore:GetChatManager() end)
@@ -497,6 +693,20 @@ local function start()
             if c then
                 pcall(function() c:QueueCommand(1, line) end)
             end
+        end,
+        -- (0.5.9) a request as the add-on channel packet (0x1F0), once the server has said it takes it ("chan"): handed
+        -- to the game's packet manager as the Squads menu does it; false when the game would not take it
+        channel_send = function(bytes)
+            local okM, pm = pcall(function() return AshitaCore:GetPacketManager() end)
+            if not okM or pm == nil then
+                return false
+            end
+
+            if pcall(pm.AddOutgoingPacket, pm, P.CHANNEL_ID, bytes) then
+                return true
+            end
+
+            return pcall(pm.AddOutgoingPacket, pm, P.CHANNEL_ID, #bytes, bytes) == true
         end,
         input_open = function()
             local c = chat()
@@ -546,7 +756,19 @@ local function start()
     Ui.init({
         imgui = imgui, theme = Theme, client = X.client, protocol = P, view = View, xifo = Xifo, inventory = inventory,
         item_name = item_name, item = item_resource, icon = X.icons.get,
+        -- (2026-12-16) the character's main job and level, for the lists' "My job" gear filter
+        player_job = function()
+            local player = memory():GetPlayer()
+            if player == nil then
+                return nil
+            end
+
+            return player:GetMainJob(), player:GetMainJobLevel()
+        end,
         prefs = X.settings, on_prefs = save_settings,
+        -- (0.6.0) the window's "Own button" tick
+        own_button = function() return X.own_button_on() end,
+        on_own_button = function(on) X.set_own_button(on) end,
         on_theme = function(name)
             if not Xifo.valid(name) then
                 return
@@ -565,7 +787,10 @@ end
 
 ashita.events.register('load', 'xitrove_load', guarded('load', start))
 
-ashita.events.register('unload', 'xitrove_unload', guarded('unload', save_settings))
+ashita.events.register('unload', 'xitrove_unload', guarded('unload', function()
+    save_settings()
+    X.presence(nil) -- (0.6.0: removes trove.loaded and trove.open)
+end))
 
 ashita.events.register('command', 'xitrove_command', guarded('command', function(e)
     if e.blocked or type(e.command) ~= 'string' then
@@ -578,6 +803,11 @@ ashita.events.register('command', 'xitrove_command', guarded('command', function
     end
 
     local first = string.lower(words[1] or '')
+    if first == X.OPEN_SIGNAL then
+        e.blocked = true -- (0.6.0: our own word to the Squads menu, which reads it even when stopped; never sent on)
+        return
+    end
+
     if first == '/trove' or first == '/xitrove' then
         e.blocked = true
         local sub = string.lower(words[2] or '')
@@ -605,6 +835,12 @@ ashita.events.register('command', 'xitrove_command', guarded('command', function
                 X.client.set_bag(slot)
                 X.client.refresh_bags()
             end
+        elseif sub == 'button' then
+            -- (0.6.0) XITrove's own small Trove button: on or off
+            if X.settings then
+                X.set_own_button(not X.own_button_on())
+                print('[XITrove] own Trove button ' .. (X.own_button_on() and 'shown' or 'hidden') .. '.')
+            end
         elseif sub == 'perf' then
             -- timing counters of this session, printed for the player only (nothing is sent or written to a file)
             if string.lower(words[3] or '') == 'reset' then
@@ -626,7 +862,7 @@ ashita.events.register('command', 'xitrove_command', guarded('command', function
                 end
             end
         else
-            print('[XITrove] /trove - show or hide the window;  /trove refresh - ask the server again;  /trove bag <slot> - a squad mate\'s bag;  /trove perf [reset] - timing counters')
+            print('[XITrove] /trove - show or hide the window;  /trove refresh - ask the server again;  /trove bag <slot> - a squad mate\'s bag;  /trove button - XITrove\'s own Trove button on or off;  /trove perf [reset] - timing counters')
         end
 
         return
@@ -660,13 +896,24 @@ ashita.events.register('packet_in', 'xitrove_packet_in', guarded('packet_in', fu
     end
 end))
 
+-- (0.5.9) every add-on channel packet the game sends (the Squads menu's and this add-on's): the server takes one per
+-- 200 ms, so the next request of this add-on keeps its distance (client.lua channelGap). Only looked at, never changed.
+ashita.events.register('packet_out', 'xitrove_packet_out', guarded('packet_out', function(e)
+    if X.client ~= nil and e.id == P.CHANNEL_ID and X.client.channel_seen then
+        X.client.channel_seen()
+    end
+end))
+
 ashita.events.register('d3d_present', 'xitrove_present', guarded('present', function()
     if X.client == nil then
         return
     end
 
     X.client.tick()
+    follow_presence(now())
     render()
+    own_button()
+    X.announce_open() -- (after the window was drawn: its X may have closed it in this frame)
 end))
 
 return X

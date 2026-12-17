@@ -13,6 +13,7 @@ holds. Greetings and personality are typed in boxes of this page, copied into th
 install() (from launcher_crystal.install) adds the page, points the SQUADS button at it and sends app.go("Squad") here."""
 import os
 import tkinter as tk
+import tkinter.font as tkfont
 
 import launcher_crystal as cr
 import launcher_crystal_options as co
@@ -174,12 +175,53 @@ class CrystalSquadPage(co.CrystalOptionsPage):
         self.push_texts()
         super().act(action)
 
+    # ----- (2026-12-16, a player: the old list showed each mate's job and level) the job beside each name -----
+    def mate_jobs(self):
+        """Beside each mate's name, smaller and dimmer, what fits between the name and the slot number: the main and
+        sub job ("RNG 75 / NIN 37"), else the main job ("RNG 75"), else nothing (the help line and the sheet say it)."""
+        # (2026-12-16, the user picked it from dev/launcher-mockups/squad-jobs.html, style C, in italic) tiny bold italic
+        # capitals, spaced out (a hair space between letters: Tk has no letter spacing), a little lower than the name's
+        # middle, in a dim grey with a hint of the theme's light
+        cv, pal = self.cv, self.pal
+        cv.delete("matejob")
+        size = 6 if self.slab_h >= 34 else 5               # (2026-12-16, the user: one size smaller than 7)
+        fonts = self.__dict__.setdefault("_job_fonts", {})
+        if size not in fonts:
+            fonts[size] = tkfont.Font(root=self, family=pal.font, size=size, weight="bold", slant="italic")
+        font = fonts[size]
+        spaced = lambda t: " ".join(t.upper())
+        for i, (name, words, parts) in enumerate(self.categories):
+            if not parts or not str(parts[0]).startswith("@mate:") or not words:
+                continue
+            name_box, count_box = cv.bbox(f"catname{i}"), cv.bbox(f"catn{i}")
+            if not name_box or not count_box:
+                continue
+            left, room = name_box[2] + 9, count_box[0] - 10 - (name_box[2] + 9)
+            shown = next((spaced(t) for t in (words, words.split(" / ")[0]) if font.measure(spaced(t)) <= room), None)
+            if shown is None:
+                continue
+            mid = (name_box[1] + name_box[3]) / 2 + 3
+            cv.create_text(left, mid, text=shown, anchor="w", font=font, fill=self.job_colour(i == self.cat),
+                           tags=("chrome", f"cat{i}", f"catjob{i}", "matejob"),
+                           state="normal" if self.cat_shown(i) else "hidden")
+
+    def job_colour(self, on):
+        pal = self.pal
+        return cr.mix(pal.GLOW, pal.FG, 0.2) if on else cr.mix(pal.DIM, pal.GLOW, 0.45)
+
+    def mark_cats(self):
+        super().mark_cats()
+        for i in range(len(self.categories)):          # the job beside the name: brighter on the mate picked, above the light
+            self.cv.itemconfigure(f"catjob{i}", fill=self.job_colour(i == self.cat))
+            self.cv.tag_raise(f"catjob{i}")
+
     # ----- under the mates: the character and the squad's buttons -----
     def draw_frame(self):
         super().draw_frame()
         cv, pal, L, tab = self.cv, self.pal, self.L, self.squad
         if tab is None:
             return
+        self.mate_jobs()
         y = L["cats_y"] + min(len(self.categories), self.cat_room) * (self.slab_h + self.SLAB_GAP) + 18
         x, right = L["cats_x"], L["cats_x"] + L["cats_w"]
         who = tab.char_var.get() or "(no character)"
@@ -193,6 +235,9 @@ class CrystalSquadPage(co.CrystalOptionsPage):
                  ("⬇", "Back up", "Back up squad", tab.backup_squad, ""), ("⬆", "Restore", "Restore a backup", tab.restore_squad, "")]
         if callable(getattr(tab, "recruit_merits", None)) and getattr(pages.G, "recmeritsgui", None) is not None:
             cells.append(("★", "Merits", "Recruits' merits", tab.recruit_merits, ""))
+        # (2026-12-13, alliances) the alliance plans, only with alliances switched on (as on the Squad tab)
+        if getattr(tab, "alliance_plans_on", False) and callable(getattr(tab, "alliance_plans", None)):
+            cells.append(("☰", "Plans", "Alliance plans", tab.alliance_plans, ""))
         gap = 6
         cw = (L["cats_w"] - 2 * gap) // 3
         for i, (sign, text, tip, command, kind) in enumerate(cells):
