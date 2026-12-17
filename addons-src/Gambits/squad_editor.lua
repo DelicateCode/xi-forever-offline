@@ -4068,8 +4068,7 @@ M.ALLIANCE_DELTA = {
         { after = 'PARTY_FALLEN family:RAISE', add = { sleepAdd('SLEEP', 'DARK_SLEEP') } },
         { before = 'TARGET burst', add = { reraiseSelf() } },
     },
-    PLD = { about = 'Shield Bash on every recast, for enmity (its own hate tool without a /WAR Provoke), so it is seldom left to '
-            .. 'interrupt a spell; /WAR: Provoke on every recast; Cure on the '
+    PLD = { about = 'Shield Bash on every recast (its own hate tool without a /WAR Provoke); /WAR: Provoke on every recast; Cure on the '
             .. 'main tank below 40 % in any party (after its own party).',
         { before = 'TARGET ja:PROVOKE', add = { hateOnRecast('PROVOKE') } },
         { after = 'TARGET spell:FLASH', add = { hateOnRecast('SHIELD_BASH') } },
@@ -4077,8 +4076,8 @@ M.ALLIANCE_DELTA = {
     },
     DRK = { about = 'Stun (37), else Weapon Bash (20), in turn when the enemy readies an area move or casts an area spell; Sleep (30) '
             .. 'on an add nobody fights while the adds are kept asleep (the mages sleep first).',
-        { change = 'TARGET spell:STUN', set = { tacticsNot = 'alliance' } },
         { after = 'SELF ja:SOULEATER', add = { stunArea('spell', 'STUN'), stunArea('ja', 'WEAPON_BASH'), sleepAdd('SLEEP', 'DARK_SLEEP') } },
+        { change = 'TARGET spell:STUN', set = { tacticsNot = 'alliance' } },
     },
     BRD = { about = 'Horde Lullaby (27) on an add nobody fights with another add near it, else Foe Lullaby (16), while the adds are '
             .. 'kept asleep; /WHM: Cure on the main tank below 40 % in any party (after its own party);' .. RERAISE_NOTE .. ' (from level 50).',
