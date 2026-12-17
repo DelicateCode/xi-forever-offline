@@ -29,7 +29,7 @@ require('common');
 local bit = require('bit');
 addon.name = 'autobox';
 addon.author = 'XI: Forever Offline';
-addon.version = '2.2.210';
+addon.version = '2.2.211';
 addon.desc = 'Autobox: rules for your own character (and the dualbox one), Parser, EXP Watch, Enemy Info. Formerly Gambits.';
 addon.link = '';
 
@@ -5243,7 +5243,9 @@ function E.command_event(e)
         end
         return;
     end
-    if first~='!gambit' and not line:match('^/say%s+!gambit%s+') then
+    -- (issue #26) only a line the player typed pauses the engine: commands other addons send on their own cadence (and
+    -- autobox's own) are marked injected by Ashita, and counting them kept "Player chat active" on almost all the time
+    if first~='!gambit' and not line:match('^/say%s+!gambit%s+') and not e.injected then
         S.userChatUntil=E.now()+1.25;
     end
     if E.open_utility_shortcut(first) then e.blocked=true; return; end
