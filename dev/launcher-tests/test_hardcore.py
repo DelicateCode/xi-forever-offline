@@ -166,7 +166,19 @@ try:
     data = open(os.path.join(game, "ROM", "180", "78.DAT"), "rb").read()
     check(first and lc._title_text(data, 1081) == "Altana's Wild Card" and lc._title_text(data, 1077) == "Eternal Master",
           "mode titles written into slots 1078 - 1081, the rest untouched")
+    check(lc._title_text(data, 1082) == "Keeper of the Bygone Age" and lc._title_text(data, 1083) == "",
+          "the Era title in slot 1082 (2026-12-15)")
     check(lc.mode_titles(tmp, game) is None, "mode titles: nothing to do the second time")
+    # a game whose list got the four older titles before Era came: only Era's is added
+    at = 0x40 + 1082 * lc.TITLE_ENTRY
+    old = bytearray(data)
+    old[at:at + lc.TITLE_ENTRY] = lc._title_entry("")
+    with open(os.path.join(game, "ROM", "180", "78.DAT"), "wb") as handle:
+        handle.write(bytes(old))
+    added = lc.mode_titles(tmp, game)
+    data = open(os.path.join(game, "ROM", "180", "78.DAT"), "rb").read()
+    check(added and "Keeper of the Bygone Age" in added and "Forged" not in added and lc._title_text(data, 1082) == "Keeper of the Bygone Age",
+          "an older title list gets only the Era title")
     # the mode marks go into an icon sheet laid out like the game's ("ustats" in ROM/0/1.DAT)
     import shutil as _sh
     os.makedirs(os.path.join(game, "ROM", "0"))
@@ -188,8 +200,10 @@ try:
     check(first and b"".join(data[o:o + 16] for o in offs) == bytes.fromhex(iron["dxt3"]) and data[:len(other)] == other
           and data[-len(other):] == other, "mode marks: the Iron shield lands in the leaf's cell, nothing else moves")
     check(lc.mode_marks(tmp, game) is None, "mode marks: nothing to do the second time")
-    check(len(marks) == 6 and {m["name"] for m in marks} == {"iron", "steel", "silver", "random", "newplayer", "random_perma"},
-          "mode marks: five shields (the cursed Randomized one since 2026-12-01) and the new-player mark")
+    check(len(marks) == 7 and {m["name"] for m in marks} == {"iron", "steel", "silver", "random", "newplayer", "random_perma", "era"},
+          "mode marks: six shields (the cursed Randomized one since 2026-12-01, Era since 2026-12-15) and the new-player mark")
+    era = [m for m in marks if m["name"] == "era"][0]
+    check((era["row"], era["col"]) == (0, 1), "mode marks: the Era shield goes in the link-dead mark's cell")
     import random as _random
     rolls = [hc.roll_randomized(_random.Random(n)) for n in range(200)]
     check(all(1 <= r["race"] <= 8 and 0 <= r["face"] <= 15 and 0 <= r["size"] <= 2 and r["zone"] in hc.START_ZONES[r["nation"]] for r in rolls)

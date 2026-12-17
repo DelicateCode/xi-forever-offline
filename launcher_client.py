@@ -17,9 +17,9 @@
      Magic Fruit) and job abilities (Cover, Accomplice, Collaborator, Martyr, Devotion, Shikikoyo, Healing Waltz,
      Healing Ruby) get the "NPC" target, so the game lets you aim them at a squad mate (the game's spell and ability
      tables in ROM\\118\\114.DAT; client-patches\\spell_targets.json).
-  7. Mode titles: the four game-mode titles (Iron, Steel, Silver, Randomized) in empty slots 1078 - 1081 of the game's
+  7. Mode titles: the game-mode titles (Iron, Steel, Silver, Randomized, Era) in empty slots 1078 - 1082 of the game's
      English title list (ROM\\180\\78.DAT), so the title the server puts on those characters has a name.
-  8. Mode marks: the four mode shields and XI: Forever's own new-player "?" in the game's icon sheet ("ustats" in
+  8. Mode marks: the mode shields and XI: Forever's own new-player "?" in the game's icon sheet ("ustats" in
      ROM\\0\\1.DAT and three more copies), the marks the game draws beside a name (client-patches\\mode_marks.json).
 
   9. Mount files: the skateboard mount (the game's mount 50): its model in ROM\\508, the file tables, the mount name
@@ -539,7 +539,7 @@ def spell_targets(kit, game, log=print):
 TITLE_FILE = ("ROM", "180", "78.DAT")
 TITLE_ENTRY = 0x100
 MODE_TITLES = {1078: "Forged in Solitude", 1079: "Tempered by Ruin", 1080: "Bearer of a Single Flame",
-               1081: "Altana's Wild Card"}
+               1081: "Altana's Wild Card", 1082: "Keeper of the Bygone Age"}       # (2026-12-15) 1082: Era
 
 
 def _title_text(data, title_id):
@@ -617,7 +617,8 @@ def restore_mode_titles(kit, game):
 # (2026-11-23) The game draws its own marks beside a name from one icon sheet, the texture "ustats" in ROM\0\1.DAT:
 # 128x64 pixels of 16x16 cells, DXT3. The server shows four marks the era never uses on the mode characters
 # (hardcoreutils::modeMarks): Iron the trial-account leaf, Steel the PlayOnline orb, Silver the mentor globe,
-# Randomized the "accepting party requests" goblet; and every new character's "?" becomes XI: Forever's own.
+# Randomized the "accepting party requests" goblet, Era (2026-12-15) the link-dead mark; and every new character's
+# "?" becomes XI: Forever's own.
 # client-patches\mode_marks.json holds the five pictures already in the game's format (art-src\scripts\mode_marks_art.py).
 MARKS_FILES = (("ROM", "0", "1.DAT"), ("ROM", "0", "13.DAT"), ("ROM", "118", "111.DAT"), ("ROM", "280", "15.DAT"))
 # the high-resolution copy "ustatshd" (256x256): large nameplates draw from it. Its 32x32 cells get mode_marks.json's
@@ -724,7 +725,7 @@ def mode_marks(kit, game, log=print):
     if not changed:
         return None
     note = (" (%s)" % "; ".join(problems)) if problems else ""
-    return "Mode marks: the hardcore and Randomized shields and the new-player mark are in the game's icon sheet." + note
+    return "Mode marks: the hardcore, Randomized and Era shields and the new-player mark are in the game's icon sheet." + note
 
 
 def restore_mode_marks(kit, game):
