@@ -93,10 +93,12 @@ local function world(opts)
         W.winColors[title] = { TitleBg = W.cur('cTitleBg'), TitleBgActive = W.cur('cTitleBgActive'), WindowBg = W.cur('cWindowBg'), Text = W.cur('cText') }
         W.bgAlpha = W.bgAlpha or {}; W.bgAlpha[title] = W.nextBgAlpha; W.nextBgAlpha = nil
         W.winAlpha = W.winAlpha or {}; W.winAlpha[title] = W.pushed.vAlpha
+        -- (a window begun inside another one: the outer one's line goes on after its End)
+        W.outer = W.outer or {}; if W.begins - 1 > W.ends then W.outer[#W.outer + 1] = L end
         L = { x = 0, endX = 0, same = false, w = W.width * W.scale - 16 * W.scale, stack = {}, inTip = false }
         if title:find('servermenu_button', 1, true) then L.w = 0 end   -- (auto-sized: nothing can be cut off in it)
         return true end
-    function im.End() W.ends = W.ends + 1 end
+    function im.End() W.ends = W.ends + 1; if W.outer and #W.outer > 0 then L = table.remove(W.outer) end end
     function im.SetNextWindowBgAlpha(a) W.nextBgAlpha = a end
     function im.BeginChild(id, size)
         L.stack[#L.stack + 1] = { x = L.x, endX = L.endX, same = L.same, w = L.w }

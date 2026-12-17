@@ -9597,7 +9597,7 @@ do
 end
 -- SQUADALLY end
 -- SELFCHECK begin (1.88, squadcheck.lua + imstrict.lua; 1.82g the plans menu's screens: /menu selfcheck draws every screen in every state off the
--- screen, one per frame, through the strict ImGui watcher, and writes selfcheck.txt in this add-on's folder. It sends and
+-- screen, one per frame, through the strict ImGui watcher, and writes selfcheck-<Size>.txt in this add-on's folder. It sends and
 -- changes nothing.)
 function X.addonDir()
     local base = (type(addon) == 'table' and type(addon.path) == 'string') and addon.path or '';
@@ -9623,7 +9623,7 @@ function X.startSelfCheck()
     end
     X.selfcheckLib = check;
     X.selfcheck = check.new({ imgui = imgui, S = S, X = X, K = X.plan.K, dir = dir, now = now, say = say, version = addon.version,
-        flags = flags, strict = strict });
+        flags = flags, strict = strict, minW = X.plan.MIN_W });
     say('self-check: drawing every plans menu screen off the screen, one per frame (nothing is sent)...');
 end
 function X.selfcheckTick()

@@ -86,7 +86,7 @@ for _, us in ipairs({ 0.8, 1, 1.3 }) do
     for _, text in ipairs({ 1, 1.15 }) do
         for _, width in ipairs({ 640, 860, 1200 }) do
             local all, short = {}, {}
-            for _, st in ipairs({ 'party', 'formed' }) do
+            for _, st in ipairs({ 'party', 'lined', 'formed' }) do
                 local W, srv, plan = open(st, { size = us, text = text, win = { math.floor(width * us), math.floor(600 * us) }, screen = { 2560, 1440 } })
                 W.cellOver = {}
                 walk(W, srv, plan, function(where)

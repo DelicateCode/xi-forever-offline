@@ -303,8 +303,10 @@ local function memberRow(T, r)
     local items, labels = M.gambitItems(r, job, cur);
     local g = nil;
     if M.botAway(r) then
-        K.dimText(tostring(labels[cur] or cur));
-        if plan.hovered() then K.tooltip(M.AWAY_BOT); end
+        -- (a text, no dropdown: cut to the room the dropdown has, so the button beside it stays in the cell)
+        local text = tostring(labels[cur] or cur);
+        K.dimText(K.X.clip and K.X.clip(text, K.px(M.cellW.gambit or 108)) or text);
+        if plan.hovered() then K.tooltip(text .. '\n' .. M.AWAY_BOT); end
     else
         g = plan.combo('k3gs' .. name, cur, items, M.cellW.gambit or 108, { labels = labels, exact = true });
     end
