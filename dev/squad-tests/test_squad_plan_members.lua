@@ -327,7 +327,7 @@ do
     W.hover = true; W.frame(); W.hover = false
     check(not anyTip(W, 'orders bar\'s orders'), 'no "gets the orders bar\'s orders" wording')
     check(W.button('Orders##k3ptyfor2') and W.button('Add a member##k3add2') and W.button('Dismiss party##k3ptyhome2')
-          and W.button('Remove from plan##k3ptyclear2'), 'party 2\'s header: Orders, Add a member, Dismiss party, Remove from plan')
+          and W.button('Remove party##k3ptyclear2'), 'party 2\'s header: Orders, Add a member, Dismiss party, Remove party')
     W.click('##k3ptyfor2', 2)
     check(plan.orders.sel == 2 and plan.barOpen(), 'Orders: the orders bar\'s For is party 2, the bar shown (the old header click, kept)')
     plan.setBarOpen(false)
@@ -340,7 +340,7 @@ do
     W.click('##k3ptyclear2', 0); W.click('##k3ptyclear2', 2)
     W.hover = true; W.frame(); W.hover = false
     check(said(W, 'alliance clear', n + 1) == 0 and said(W, 'alliance home', n + 1) == 0 and anyTip(W, 'Break up the alliance first.'),
-          'formed: Remove from plan is shown disabled, says why, sends nothing')
+          'formed: Remove party is shown disabled, says why, sends nothing')
     check(not W.button('##k3ptyclear1') and W.button('Dismiss party##k3ptyhome1'), 'party 1: only Dismiss party')
     W.close()
     W, srv, plan = open('lined')
@@ -351,7 +351,7 @@ do
         if W.sent[i] == '/say !squad alliance home pt3' then home = home or i end
         if W.sent[i] == '/say !squad alliance clear pt3' then clear = clear or i end
     end
-    check(home == nil and clear, 'lined up, nobody of pt3 out: Remove from plan sends clear pt3 only (home would be refused)')
+    check(home == nil and clear, 'lined up, nobody of pt3 out: Remove party sends clear pt3 only (home would be refused)')
     local before = #W.sent
     W.click('##k3ptyhome3', 0); W.click('##k3ptyhome3', 2)
     W.hover = true; W.frame(); W.hover = false

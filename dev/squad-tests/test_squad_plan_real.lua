@@ -484,7 +484,7 @@ do
     W.close()
 end
 
-section('feedback round 1: the party header\'s Remove from plan (lined up) is taken by the server')
+section('feedback round 1: the party header\'s Remove party (lined up) is taken by the server')
 do
     local W, srv, plan = open('lined')
     W.command('/menu plan members'); frames(W, srv, 8)

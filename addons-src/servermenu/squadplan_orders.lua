@@ -7,8 +7,8 @@ nothing here is drawn or sent). Design: DESIGN-plan-menu.md, the owner's changes
              Attack my target, Stop, Hold here, Follow)
   For        All, PT1, PT2, PT3: only when the plan has a second party. An order goes to the party chosen here
   Tactics    only while a tactic is pinned: the pinned ones, lit while on; a click turns it on or off
-  Camp       only when the plan shows the camp row: Camp here, Camp: on / off, Pulling: on / off, Pull target, Puller,
-             the state
+  Camp       only when the plan shows the camp row: Here, Camp: on / off, Pulls: on / off, Pull target, Puller; the row's name
+             is the camp's state while there is one to say
   In force   only while something differs from the Defaults: a chip per tactic that is on and per order given by hand
              (a click removes just that one, by who and kind), then Reset all
 
@@ -437,8 +437,9 @@ local function ordersPopup()
 end
 
 -- ---------------------------------------------------------------- the rows
-local function caption(text)
-    K.colorText(K.C.gold, text);
+local function caption(text, color, tip)
+    K.colorText(color or K.C.gold, text);
+    if tip then K.tooltip(tip); end
     K.imgui.SameLine(K.px(64), 0);
 end
 
@@ -505,15 +506,15 @@ function O.campText(camp)
     return string.format(W.ready, camp.pulls or 0);
 end
 
--- (1.83p, the owner: the Camp row was the bar's longest) the state at the row's end: nothing that the buttons beside it say already
--- ("Camp: off", "Pulling: off" with no pulls), else one word; the sentence is its tooltip. -> text, tooltip
+-- (1.83p, the owner: the Camp row was the bar's longest) the state, where the row's name stands: nothing that the buttons beside it say already
+-- ("Camp: off", "Pulls: off" with no pulls), else one word; the sentence is its tooltip. -> text, tooltip
 function O.campShort(camp)
     if not (camp and camp.on) then return '', nil; end
     local n = camp.pulls or 0;
     local count = n == 1 and '1 pull' or string.format('%d pulls', n);
     if camp.paused then
         if n == 0 then return '', nil; end
-        return count, string.format('Pulling is off. %s so far at this camp.', count);
+        return count, string.format('Pulls are off. %s so far at this camp.', count);
     end
     if camp.state == 'pulling' then return O.WORDS.pulling, string.format('The puller is out for the next monster. %s so far.', count); end
     if camp.state == 'fighting' then return O.WORDS.fighting, string.format('They fight at the camp. %s so far.', count); end
@@ -536,9 +537,12 @@ local function campRow()
     local camp = S.camp or { on = false, puller = 0 };
     -- (the camp's state comes with the squad panel: with the menu closed, ask once in a while, as the release's camp bar)
     if not S.open[1] and K.now() - (S.lastAsk or 0) > 600 and K.ask then K.ask(0); end
-    caption('Camp');
+    -- (1.83p) the row's name is the place of the camp's state: what the puller does now stands there in green while it says more
+    -- than the buttons, so the row (the bar's longest) needs no room for it at its end and keeps its width
+    local state, stateTip = O.campShort(camp);
+    caption(state ~= '' and state or 'Camp', state ~= '' and (K.C.good or K.C.gold) or nil, stateTip and ('Camp: ' .. stateTip) or nil);
     local here = camp.on and W.campMove or W.campHere;
-    if K.button('Camp here', 'k2camphere', 0, 0) then campSay(here); end
+    if K.button('Here', 'k2camphere', 0, 0) then campSay(here); end
     K.tooltip((camp.on and 'Moves the camp to where you stand.' or 'Sets the camp where you stand.') .. '\nSends:  ' .. here);
     imgui.SameLine(0, 4);
     local onOff = camp.on and W.campOff or W.campOn;
@@ -548,7 +552,7 @@ local function campRow()
     imgui.SameLine(0, 4);
     local pulling = camp.on and not camp.paused;
     local pullLine = pulling and W.pullOff or W.pullOn;
-    if K.button(pulling and 'Pulling: on' or 'Pulling: off', 'k2pull', plan.buttonNeed('Pulling: off'), 0, (not camp.on and 'busy') or (pulling and 'on') or nil) and camp.on then
+    if K.button(pulling and 'Pulls: on' or 'Pulls: off', 'k2pull', plan.buttonNeed('Pulls: off'), 0, (not camp.on and 'busy') or (pulling and 'on') or nil) and camp.on then
         campSay(pullLine);
     end
     K.tooltip(not camp.on and 'No camp: Camp: on first.' or ((pulling and 'The puller waits (the squad still holds camp).' or 'The puller pulls.') .. '\nSends:  ' .. pullLine));
@@ -556,7 +560,7 @@ local function campRow()
     -- Pull target: the plan's puller (not you) pulls your current target once, to the camp (no camp: to you)
     local someone = (camp.puller or 0) ~= 0 or camp.botPuller ~= nil;
     if K.button('Pull target', 'k2pulltarget', 0, 0, (not someone) and 'busy' or nil) and someone then campSay(W.pullTarget); end
-    K.tooltip(someone and ('The puller pulls your current target once and brings it back. Works with Pulling off.  !squad camp pull')
+    K.tooltip(someone and ('The puller pulls your current target once and brings it back. Works with Pulls: off.  !squad camp pull')
         or 'You are the puller: set a puller first.');
     imgui.SameLine(0, 4);
     K.dimText('Puller');
@@ -575,23 +579,13 @@ local function campRow()
         if camp.botPuller == b then current = b; end
     end
     -- (a long name is cut in the field; whole in the tooltip and in the open list, which is as wide as its longest name)
-    local pick = plan.combo('k2puller', current, names, 90, { exact = true });
+    -- (room for four letters and the arrow)
+    local pick = plan.combo('k2puller', current, names, math.min(90, plan.style.comboNeed({ 'Mmmm' })), { exact = true });
     K.tooltip(current == 'You' and 'You pull. Pick who pulls.' or (current .. ' pulls. Pick who pulls.'));
     if pick and pick ~= current then
         if pick == 'You' then campSay(W.pullMe);
         elseif bots[pick] then campSay(string.format(W.pullName, pick));
         elseif bySlot[pick] then campSay(string.format(W.pullSlot, bySlot[pick])); end
-    end
-    if not camp.on then return; end
-    -- (the room of its longest word while the camp is on, so the bar keeps its width as the state changes)
-    local text, tip = O.campShort(camp);
-    local room = math.max(K.X.textW(O.WORDS.fighting), K.X.textW('99 pulls'), K.X.textW(text));
-    imgui.SameLine(0, 6);
-    if text ~= '' then K.colorText(K.C.good or K.C.gold, text); K.tooltip(tip); end
-    local rest = room - K.X.textW(text);
-    if rest > 0 and K.has('Dummy') then
-        if text ~= '' then imgui.SameLine(0, 0); end
-        imgui.Dummy({ rest, 1 });
     end
 end
 
@@ -1280,7 +1274,7 @@ local function barPart()
     -- the Camp row (the plan's tick, as on Plan > Camp)
     plan.style.section('Camp');
     local shown = plan.campRowShown();
-    if tickButton('Show the camp row on the bar', 'k6camprow', shown, 'Camp here, Camp on / off, Pulling and Puller on the bar.') then
+    if tickButton('Show the camp row on the bar', 'k6camprow', shown, 'The camp\'s buttons on the bar: Here, Camp on / off, Pulls on / off, Pull target and Puller.') then
         plan.edit('plan', 'camprow', 'plan:camprow', string.format('/say !squad plan camprow %s', shown and 'off' or 'on'), { on = not shown });
     end
     plan.style.section('For');
@@ -1299,6 +1293,7 @@ function O.init(p)
     p.orders = O;
     p.setOrdersFor = O.setFor;
     p.registerBar(bar);
+    p.OPTIONS_W = 150;   -- (what options() takes, at the usual size: X.optionsRow)
     p.registerOptions(options);
     p.registerPart('Orders bar', barPart);
 end

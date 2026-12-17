@@ -557,7 +557,7 @@ M.CAMP_HELP = 'Hunt from one spot: someone pulls, the rest wait at the camp. Sav
 M.CAMP_WAIT_LABEL = { off = 'No wait', on = 'Wait while I rest or am low on MP' };
 M.CAMP_WAIT_HELP = { off = 'The puller keeps pulling while you rest; it waits only while you are on your feet and hurt, or a mate needs HP or MP (the default).',
                      on = 'The puller waits while you rest or are low on HP or MP.' };
-M.CAMP_ROW_HAS = 'Camp here, Camp on / off, Pulling on / off, Puller';
+M.CAMP_ROW_HAS = 'Here (sets the camp), Camp on / off, Pulls on / off, Pull target, Puller';
 
 -- (1.83b, F8) the camp words in the Camp part too, as buttons: the same commands as the orders bar's Camp row (its row stays
 -- an option). A click shows at once: the camp shown on or off, pulling or paused, until the squad panel says so or CAMP_SHOWN s

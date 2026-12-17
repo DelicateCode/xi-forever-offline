@@ -318,28 +318,28 @@ do
     local W, srv, plan = open('formed')
     plan.setBarOpen(true); srv.frames(6)
     local O = plan.orders
-    check(W.button('Camp here##k2camphere') and W.button('Camp: off##k2campon') and not W.text('No camp') and W.button('Pull target##k2pulltarget'), 'the plan has a camp spot: the row, no camp on (1.83p: "Camp: off" says it)')
+    check(W.button('Here##k2camphere') and W.button('Camp: off##k2campon') and not W.text('No camp') and W.button('Pull target##k2pulltarget'), 'the plan has a camp spot: the row, no camp on (1.83p: "Camp: off" says it)')
     W.click('##k2camphere', 0); W.click('##k2campon', 0); W.click('##k2pull', 0); srv.frames(4)
     check(said(W, '/say !squad camp here') == 1 and said(W, '/say !squad camp on') == 1 and said(W, 'camp start') == 0,
-          'Camp here: camp here; Camp: off: camp on; Pulling is grey without a camp')
+          'Here: camp here; Camp: off: camp on; Pulls is grey without a camp')
     plan.K.S.camp = { on = true, paused = true, pulls = 0, puller = 0, state = 'idle' }
     for _, m in ipairs(plan.K.S.mates) do m.out = m.name == 'Oriel' end
     W.frame()
-    check(W.button('Pulling: off##k2pull') and W.button('Camp: on##k2campon') and O.campShort(plan.K.S.camp) == '', 'a new camp: Camp: on, Pulling: off, and nothing that says it again')
+    check(W.button('Pulls: off##k2pull') and W.button('Camp: on##k2campon') and O.campShort(plan.K.S.camp) == '', 'a new camp: Camp: on, Pulls: off, and nothing that says it again')
     W.click('##k2camphere', 0); W.click('##k2pull', 0); W.click('##k2campon', 0); srv.frames(4)
     check(said(W, '/say !squad camp move') == 1 and said(W, '/say !squad camp start') == 1 and said(W, '/say !squad camp off') == 1,
           'with a camp: camp move, camp start, camp off')
     plan.K.S.camp = { on = true, paused = false, pulls = 3, puller = 0, state = 'idle' }
     W.frame()
-    check(W.text('Ready') and W.button('Pulling: on##k2pull'), 'pulling: Ready')
+    check(W.text('Ready') and W.button('Pulls: on##k2pull'), 'pulling: Ready')
     W.hover = true; W.frame(); W.hover = false
-    check(tipHas(W, 'Ready for the next pull. 3 pulls so far.'), 'the sentence in its tooltip')
+    check(tipHas(W, 'Camp: Ready for the next pull. 3 pulls so far.'), 'the sentence in its tooltip')
     plan.K.X.campWait = 'waiting for pops: no Exoray up'; W.hover = true; W.frame(); W.hover = false
     check(W.text('Waiting') and tipHas(W, 'Waiting for pops: no Exoray up. The puller goes on by itself when this changes. 3 pulls so far.'), 'what the puller waits for: Waiting, the reason in its tooltip')
     plan.K.X.campWait = nil
     -- the bar keeps its width as the state changes, and a long name does not widen it
     local function barWidth() W.frame(); local at, w = nil, 0
-        for i, e in ipairs(W.at) do if e.label == 'Camp' then at = i elseif at and e.x == 0 then at = nil end if at then w = math.max(w, e.x + e.w) end end return w end
+        for i, e in ipairs(W.at) do if e.label:find('##k2camphere', 1, true) then at = i elseif at and e.x == 0 then at = nil end if at then w = math.max(w, e.x + e.w) end end return w end
     local widths, words = {}, {}
     for _, c in ipairs({ { state = 'idle', pulls = 3 }, { state = 'pulling', pulls = 3 }, { state = 'fighting', pulls = 4 }, { state = 'idle', pulls = 1, paused = true }, { state = 'idle', pulls = 0, paused = true } }) do
         plan.K.S.camp = { on = true, paused = c.paused or false, pulls = c.pulls, puller = 0, state = c.state }

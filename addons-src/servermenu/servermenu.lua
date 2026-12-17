@@ -3477,6 +3477,8 @@ function X.optionsRow()
     -- (1.83a, plans1, F8) with the plan menu the shortcut always shows: no tick to hide it, and no pages to choose (the Squad tab
     -- lists every squadmate)
     if X.caps and X.caps.plans1 then
+        -- (1.83p) the plans menu's own options on the same line where they fit
+        if X.plan and X.plan.on() then X.fit(X.plan.OPTIONS_W or 150, 16); X.plan.options(); end
         if has('Separator') then imgui.Separator(); end
         return;
     end
@@ -5546,7 +5548,6 @@ local function menuWindow()
         end
         if S.showOptions then
             X.optionsRow();
-            if plan then plan.options(); end
         end
         if has('Separator') and not (plan and plan.style) then imgui.Separator(); end   -- (1.83a: the tab bar draws its own line)
         gap(2);

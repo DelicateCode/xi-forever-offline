@@ -433,7 +433,7 @@ do
     W.command('/menu plan camp'); srv.frames(6)
     check(W.ticks['Show the camp row on the orders bar##k4camprow'] == true and plan.campRowShown() == true,
           '(1.83h) a plan that never chose, even without a camp: the camp row is on')
-    check(W.text('Camp here, Camp on / off, Pulling on / off, Puller') ~= nil, 'the line naming what the row has')
+    check(W.text('Here (sets the camp), Camp on / off, Pulls on / off, Pull target, Puller') ~= nil, 'the line naming what the row has')
     check(W.text('No camp is set here') ~= nil, 'no camp: says where it is set')
     W.clicks['Show the camp row on the orders bar##k4camprow'] = true; W.frame()
     check(plan.campRowShown() == false, 'unticked: hidden at once')

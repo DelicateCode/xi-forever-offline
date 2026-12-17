@@ -19,15 +19,20 @@ local function has(text, needle) return tostring(text):find(needle, 1, true) ~= 
 -- opts = { size = the Size setting (1 = 100 %), screen = { w, h }, win = { w, h } in pixels, text = how much wider the font }
 local function open(scenario, opts)
     opts = opts or {}
+    -- opts.font = { size = px, char = px of one letter }: the font of the owner's game (measured on his screenshot of 2026-12-17: at
+    -- Size 100 % a letter is 9 px wide, px() is 1.43, so the font is 18.6 px)
     local us = opts.size or 1
+    local base = opts.font and opts.font.size or 13
+    local scale = math.max(1, base / 13) * us   -- (what px() makes of 1)
+    if opts.font then opts.text = opts.font.char / 7 end
     local W = LIB.world({ cfg = string.format('scale=%s\n', tostring(us)) })
     W.scale, W.textMul = us, opts.text
     local im = package.loaded['imgui']
     local screen = opts.screen or { 1920, 1080 }
-    W.win = opts.win or { math.floor(640 * us + 0.5), math.floor(600 * us + 0.5) }
+    W.win = opts.win or { math.floor(640 * scale + 0.5), math.floor(600 * scale + 0.5) }
     W.limits, W.bad = {}, {}
     -- (outside a window the font is the usual one; inside, the menu has pushed the scaled one)
-    im.GetFontSize = function() return 13 * ((#W.fontPushes > W.fontPops) and us or 1) end
+    im.GetFontSize = function() return base * ((#W.fontPushes > W.fontPops) and us or 1) end
     im.GetIO = function() return { DisplaySize = { x = screen[1], y = screen[2] } } end
     local pending
     im.SetNextWindowSizeConstraints = function(lo, hi)
@@ -108,6 +113,45 @@ for _, us in ipairs({ 0.8, 1, 1.3 }) do
     end
 end
 
+section('the owner\'s screen (1918 x 1075, his font) at Size 85, 100 and 105 %: nothing is cut off, nothing lies under its neighbour')
+do
+    local FONT = { size = 18.6, char = 9 }
+    for _, us in ipairs({ 0.85, 1, 1.05 }) do
+        for _, width in ipairs({ false, 1200, 1900 }) do
+            local all = {}
+            for _, st in ipairs({ 'party', 'lined', 'formed' }) do
+                local W, srv, plan = open(st, { size = us, font = FONT, screen = { 1918, 1075 }, win = width and { width, 900 } or nil })
+                W.cellOver = {}
+                walk(W, srv, plan, function(where)
+                    for _, o in ipairs(W.cellOver) do all[where .. ': ' .. o] = true end
+                    for _, o in ipairs(W.over) do all[where .. ', past the edge: ' .. o] = true end
+                    W.cellOver = {}
+                end)
+                if us == 1 and width == 1900 and st == 'formed' then
+                    W.command('/menu plan members'); srv.frames(4)
+                    local t, l, sum = W.tables['##k3members'], {}, 0
+                    for i, c in ipairs(t.cols) do l[#l + 1] = (c.label ~= '' and c.label or 'Remove') .. ' ' .. c.w end
+                    io.write('  Members at 100 % on his screen, 1900 wide: ', table.concat(l, ', '), '\n')
+                    io.write(string.format('  the whole row: %d px of window\n', math.ceil(plan.members.needW * 18.6 / 13)))
+                    plan.setBarOpen(true); srv.frames(3)
+                    for _, m in ipairs(plan.K.S.mates) do m.out = true end
+                    for _, c in ipairs({ { on = false, puller = 0 }, { on = true, pulls = 3, puller = 0, state = 'fighting' } }) do
+                        plan.K.S.camp = c; W.frame()
+                        local rows, cur = {}, nil
+                        for _, e in ipairs(W.at) do if e.x == 0 then cur = { e.label, 0 }; rows[#rows + 1] = cur end if cur then cur[2] = math.max(cur[2], e.x + e.w) end end
+                        local out = {}
+                        for _, r in ipairs(rows) do if r[1] == 'For' or r[1] == '##k2orders' or r[1] == 'Tactics' or r[1] == 'Camp' or r[1] == 'Fighting' then out[#out + 1] = r[1]:gsub('#', '') .. ' ' .. math.ceil(r[2]) + 16 end end
+                        io.write('  the orders bar, camp ', c.on and 'on' or 'off', ': ', table.concat(out, ', '), '\n')
+                    end
+                end
+                W.close()
+            end
+            local l = {}; for k in pairs(all) do l[#l + 1] = k end; table.sort(l)
+            check(#l == 0, string.format('his screen, Size %d %%, %s wide: %d: %s', us * 100, tostring(width or 'the least'), #l, table.concat(l, ' | '):sub(1, 900)))
+        end
+    end
+end
+
 section('a tab change never changes the window, and its limits are never the wrong way round')
 for _, us in ipairs({ 0.8, 0.9, 1, 1.1, 1.25, 1.5 }) do
     for _, screen in ipairs({ { 1280, 720 }, { 1920, 1080 } }) do
@@ -154,9 +198,9 @@ do
     local full = cells(1400)
     local need = full.needW
     io.write(string.format('  the Members row needs %d (17 members, PT1 to PT3)\n', need))
-    local exact, less, least = cells(need), cells(need - 30), cells(640)
+    local exact, less, least = cells(need), cells(need - 12), cells(640)
     check(full.gambit > exact.gambit and full.pos == exact.pos and full.range == exact.range and full.attack == exact.attack, 'wide: the room goes to the Gambit dropdown: ' .. full.gambit .. ', ' .. exact.gambit)
-    check(less.gambit < exact.gambit and less.pos == exact.pos, '30 less: the Gambit dropdown gives first: ' .. less.gambit)
+    check(less.gambit < exact.gambit and less.pos == exact.pos, '12 less: the Gambit dropdown gives first: ' .. less.gambit)
     check(least.gambit < less.gambit and least.pos < exact.pos and least.range == exact.range and least.attack == exact.attack, '640: then Position; Range and Attack never: ' .. least.gambit .. ', ' .. least.pos)
     check(least.gambits == full.gambits and least.tip, 'the Gambits button is whole at any width; a Position shown cut is whole in its tooltip')
     check(least.table.freeze[1] == 1 and least.table.flags % (2 * 16777216) >= 16777216, 'then the table scrolls sideways with the Member column kept')

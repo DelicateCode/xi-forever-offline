@@ -242,6 +242,6 @@ function M.memberMenuBody(m, plan)
 end
 
 -- (1.83b, F4) the party heading's click menu went: its Send this party home is the header's Dismiss party, its Empty this party
--- is in Remove from plan, and its For is the header's Orders button (squadplan_members.lua)
+-- is in Remove party, and its For is the header's Orders button (squadplan_members.lua)
 
 return M;

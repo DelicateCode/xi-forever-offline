@@ -85,7 +85,7 @@ M.COLUMNS = { { 'Squadmate', 118, min = 100 }, { 'Job', 124 }, { 'State', 116, m
               { 'Recruit', 60, fit = { 'Merits', 'Release' }, when = function() return M.anyRecruit; end } };
 function M.columns(list)
     M.anyRecruit = false;
-    local jobs = {};
+    local jobs = { 'WWW75 / WWW37' };
     for _, mate in ipairs(list) do
         local sub = (mate.sub and mate.sub ~= '-') and mate.sub or nil;
         jobs[#jobs + 1] = plan.jobText(mate.main, mate.mainLevel, sub, mate.subLevel);
