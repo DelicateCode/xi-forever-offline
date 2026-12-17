@@ -270,6 +270,22 @@ M.SUBJECTLESS = { ALWAYS = true, RANDOM = true, TIMER = true, PARTY_COUNT = true
                   ENEMY_WATCH = true, ENEMY_EFFECTS = true, ENEMY_KILL_NEXT = true, -- (0.4.41, alliances)
                   HATE_LT_TANK = true, MAIN_TANK_NOT_ON = true } -- (0.4.45; 0.4.61)
 
+-- (0.4.62) takes a condition out of a row; the ones after it move up
+function M.drop_cond(r, name)
+    for i = #M.COND_SLOTS, 1, -1 do
+        if r[M.COND_SLOTS[i][1]] == name then
+            for j = i, #M.COND_SLOTS do
+                local to, from = M.COND_SLOTS[j], M.COND_SLOTS[j + 1]
+                for k = 1, 4 do
+                    r[to[k]] = from ~= nil and r[from[k]] or nil
+                end
+            end
+        end
+    end
+
+    r.or1 = nil -- (never on the first)
+end
+
 -- the conditions of a row in order: { { cond, arg, of }, ... } (slots after an empty one are not read)
 function M.cond_pairs(r)
     local out = {}
@@ -4336,6 +4352,12 @@ function M.new_from_template(job, index, cat, asStock)
             end
 
             copy.target = 'PARTY'
+        end
+
+        -- (0.4.62) a server without "The main tank is not on this monster" (cap maintank1) holds those rules back by itself: the
+        -- rule stays, only that condition goes
+        if cat and cat.conds and cat.conds[M.NOT_MAIN_TANKS] == nil then
+            M.drop_cond(copy, M.NOT_MAIN_TANKS)
         end
 
         for _, p in ipairs(M.cond_pairs(copy)) do -- (F22: every condition)

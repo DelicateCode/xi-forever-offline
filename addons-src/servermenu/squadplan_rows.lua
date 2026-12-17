@@ -123,8 +123,8 @@ R.KIND_TIPS3 = {
     here = 'Position here: Puts a mark where you stand and sends them there.',
     tomark = 'Go to mark: They go to that mark and fight from there, as far as the Engage distance. In the Defaults: in every area that has a mark of this name.',
     join = 'Join fights: When they fight by themselves.',
-    engagedist = 'Engage distance: The furthest they go to fight, from their mark, the camp, else from you. A monster they fight is fought until it is dead. An attack order goes further, up to 60 yalms.',
-    weakness = 'Weakness: After a Raise, until the weakness is over. Rest: it stays out of the fight and sits, at the recovery mark if there is one. Its cures and Raises go on. Act normally: it fights on.',
+    engagedist = 'Engage distance: The furthest they go to fight, from their mark, the camp, else from you; when you have fallen, from where they stand. A monster that attacks a member within it counts too, up to 60 yalms away. A monster they fight is fought until it is dead. An attack order goes further, up to 60 yalms.',
+    weakness = 'Weakness: After a Raise, until the weakness is over. Rest: it stays out of the fight and sits, at the recovery mark if there is one. Its cures and Raises go on. When you walk on it gets up, comes along, and rests again where you stop. Act normally: it fights on.',
     raisewait = 'Wait for Raise: With no Raise after this many minutes it goes to its Home Point. In an alliance or a battlefield it stays down.',
     support = 'Support a party: Cures and buffs go to that party first, also for rules on the lowest HP.',
     attack = 'Attack my target: Everyone fights it until it is dead, also beyond the Engage distance and when you turn to another one. Ends at Stop, Follow, Position here or a new attack. Lifts their holds for this monster, not Hold two-hours.',
@@ -133,7 +133,7 @@ R.VALUE_TIPS3 = {
     join = { defend = 'They join when you engage, and fight what attacks the party, also while you fight nothing.',
              me = 'They fight only while you do. What attacks them is ignored. When you have fallen they fight what is on the party.',
              order = 'They never start by themselves, also when you have fallen. Only an attack order sends them. Cures and Raises go on.' },
-    weakness = { rest = 'Until the weakness is over it stays out of the fight and sits, at the recovery mark if there is one. Its cures and Raises go on.',
+    weakness = { rest = 'Until the weakness is over it stays out of the fight and sits, at the recovery mark if there is one. Its cures and Raises go on. When you walk on it gets up, comes along, and rests again where you stop.',
                  act = 'It fights on.' },
     hold = { all = 'All damage, also the two-hour abilities that deal it. Cures, hate and enfeebles go on; Dia, Bio and Poison count as damage.' },
 };
@@ -203,7 +203,7 @@ function R.valueTip(e, v, job)
     if field then
         local tip = R.MEMBER_TIPS[field][v] or '';
         if v == 'auto' then tip = (job and (R.jobDefault(field, job) .. ': ') or '') .. R.MEMBER_TIPS[field].auto; end
-        if field == 'range' and v ~= 'melee' then tip = tip .. ' ' .. R.rangeNote(); end
+        if field == 'range' and v ~= 'melee' and not (v == 'auto' and R.round3()) then tip = tip .. ' ' .. R.rangeNote(); end
         return tip .. R.jobNote(field, v, job);
     end
     if e.id == 'rest' then return R.REST_TIP; end
@@ -995,7 +995,7 @@ function R.editor(spec)
     plan.style.hint(R.RULE);
     local fw, fe = free(spec, all);
     local full = spec.max ~= nil and #all >= spec.max;
-    local why = (full and string.format('%d orders at most: remove one first', spec.max)) or (fe == nil and 'every order is set for everyone already') or nil;
+    local why = (full and string.format(spec.defaults and '%d rows at most, the ones for everyone included: remove one first' or '%d orders at most: remove one first', spec.max)) or (fe == nil and 'every order is set for everyone already') or nil;
     if K.button('+ Add an order', spec.id .. 'add', 120, 0, why and 'busy' or nil) and not why then
         local value = R.firstValue(fe);
         local call = R.callOf(fe, value);
@@ -1032,6 +1032,7 @@ local function defaults()
     K.wrapped(R.HAND_HELP, K.C.dim);
     K.gap(K.X.sv(3));
     defaultsSpec.rows = plan.data.defaults.list;
+    defaultsSpec.max = R.round3() and 18 or 16;   -- (alliance_plans.lua plans.DEFAULT_CALLS)
     R.editor(defaultsSpec);
     K.gap(K.X.sv(3));
     K.wrapped(R.NOTHING_ELSE, K.C.dim);

@@ -136,6 +136,18 @@ check(R.kindText('stop') == 'They stop and take no monster by themselves, until 
           and R.valueTip(R.entry('position'), 'behind', 'THF'):find('Sneak or Trick', 1, true), 'what a White Mage and a Thief add')
     check(R.kindText('attack'):find('Lifts their holds for it, not Hold two-hours', 1, true) and #R.kindText('attack') <= 165 and R.KIND_TIPS.hold:find('An attack order lifts it for that monster', 1, true)
           and R.KIND_TIPS.kill:find('lifts no hold', 1, true), '(1.83t) an attack lifts holds, a primary target does not; Attack my target stays short: ' .. #R.kindText('attack'))
+    -- (1.85) full: + Add an order is greyed and says why (16 rows on this server of before round 3)
+    do
+        local D = plan.data.defaults
+        local keep, list = D.list, {}
+        for i = 1, 16 do list[i] = D.list[i] or { n = i, call = 'mira hold', who = 'mira', kind = 'hold', id = 'hold', value = 'all', base = i > 10 } end
+        for i, r in ipairs(list) do r.n = i end
+        D.list = list
+        W.hover = true; W.frame(); W.hover = false
+        local why = false; for _, t in ipairs(W.tips) do why = why or t:find('16 rows at most', 1, true) ~= nil end
+        check(why, 'the Defaults are full: the button says so')
+        D.list = keep; for i, r in ipairs(keep) do r.n = i end; W.frame()
+    end
     -- a row that does nothing (aldf's last field): grey, why, Remove
     local D = plan.data.defaults
     local row1 = D.byN[1]; row1.dead = true

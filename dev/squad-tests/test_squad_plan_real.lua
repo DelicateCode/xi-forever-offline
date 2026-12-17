@@ -593,6 +593,65 @@ do
     W.close()
 end
 
+section('1.85: every order the bar offers is sent in words the real server takes')
+for _, sc in ipairs({ 'party', 'formed' }) do
+    local W, srv, plan = open(sc)
+    W.command('/menu plan orders'); frames(W, srv, 6)
+    local O, R = plan.orders, plan.rows.R
+    -- (asked one by one of the server's own check of an order, plans.checkCall, past the menu)
+    local bad, count, seen = {}, 0, {}
+    local function ask(key, text)
+        count, seen[key] = count + 1, true
+        local got = table.concat(srv.world.command('/say !squad plan check call ' .. tostring(text):gsub('%s+', '_')), ' ')
+        -- (taken, or refused for what the group is now: never as words that are no order)
+        if not got:find('squadpanel:alok|call|', 1, true) then bad[#bad + 1] = key .. ' "' .. text .. '": ' .. got:sub(1, 120) end
+    end
+    local marks = O.marksHere()
+    for _, e in ipairs(O.entries()) do
+        if e.picker then if marks[1] then ask(e.key, (e.picker.call:gsub('{v}', marks[1]))) end
+        elseif not e.custom then ask(e.key, e.words) end
+    end
+    local real = {}
+    for _, b in ipairs(bad) do if not b:find('needs? a formed alliance') and not b:find('no party %d') and not b:find('is empty') then real[#real + 1] = b end end
+    check(count > 30 and #real == 0, sc .. ': ' .. count .. ' orders, refused: ' .. table.concat(real, ' | '):sub(1, 1500))
+    -- and every order and value of the form of your own buttons, as it would be sent
+    bad = {}
+    for _, e in ipairs(plan.data.orders.list) do
+        local values = R.valuesOf(e)
+        for _, v in ipairs(#values > 0 and values or { false }) do
+            local o = O.customOrder({ who = 'all', order = e.id, value = v or nil })
+            ask('own ' .. e.id .. ' ' .. tostring(v), o and o.call or '?')
+        end
+    end
+    real = {}
+    for _, b in ipairs(bad) do if not b:find('needs? a formed alliance') and not b:find('no party %d') and not b:find('is empty') then real[#real + 1] = b end end
+    check(#real == 0, sc .. ': your own buttons, refused: ' .. table.concat(real, ' | '):sub(1, 1500))
+    if R.round3() then
+        -- a button of the bar, clicked: what goes out
+        O.store().row = { 'c:join:engage', 'c:defend:off', 'c:engagedist:30', 'c:raisewait:5', 'c:weakness:act' }
+        plan.setBarOpen(true); frames(W, srv, 2)
+        local sent = {}
+        for i = 1, 5 do
+            local from = #srv.said
+            W.clicks['##k2row' .. i] = true; W.frame(); frames(W, srv, 3)
+            for j = from + 1, #srv.said do if srv.said[j].cmd:find('^!p ') then sent[#sent + 1] = srv.said[j].cmd end end
+        end
+        check(table.concat(sent, ' ; ') == '!p join defend ; !p join me ; !p engagedist 30 ; !p raisewait 5 ; !p weakness act', 'sent: ' .. table.concat(sent, ' ; '))
+        -- an own button made from Defend the party: its form opens as Join fights, and typed old words light a button
+        O.store().custom = { { id = 95, who = 'pt1', order = 'defend', value = 'off', standing = true, kind = 'defend' }, { id = 96, who = 'all', line = 'pt1 defend off', standing = true, kind = 'defend' } }
+        local chip = { who = 'pt1', kind = 'join', text = 'pt1 defend off' }
+        plan.data.chips = { chip }; plan.version = (plan.version or 0) + 1
+        check(O.customChip(O.store().custom[1]) == chip and O.customChip(O.store().custom[2]) == chip, 'typed "pt1 defend off" lights the button saved as it, and the typed one')
+        O.store().row = { 'attack', 'u:95' }; O.store().ver = (O.store().ver or 0) + 1; plan.setBarOpen(false); W.command('/menu plan orders'); W.frame()
+        local edit = nil
+        for _, b in ipairs(W.buttons) do if b:find('^Edit##') and b:find('u:95', 1, true) then edit = b:match('##.*$') end end
+        check(edit ~= nil, 'an Edit button for it')
+        if edit then W.clicks[edit] = true; W.frame(); W.frame() end
+        check(O.form.order == 'join' and O.form.value == 'me' and W.combos['##k6order'] == 'Join fights', 'Edit opens it as Join fights, With me only: ' .. tostring(O.form.order) .. ' ' .. tostring(O.form.value))
+    end
+    W.close()
+end
+
 section('the Friends tab against the real friends panel')
 do
     local W, srv, plan = open('formed')

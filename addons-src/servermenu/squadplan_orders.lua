@@ -363,10 +363,12 @@ function O.buildEntries()
                 end
             end
             for _, v in ipairs(values) do
-                local shown = v:gsub('_', ' ');
+                -- (1.85) what is sent is the value as the server writes it; the player's words are for the label only
+                local said = v:gsub('_', ' ');
+                local shown = said;
                 local R = plan.rows and plan.rows.R;
                 if R and R.round3() and (R.VALUE_LABELS3[o.id] or R.BOXES[o.id]) then shown = R.valueLabel(o, v); end
-                local words = (o.id == 'follow' and O.WORDS.value[v]) or o.call:gsub('{v}', shown);
+                local words = (o.id == 'follow' and O.WORDS.value[v]) or o.call:gsub('{v}', said);
                 if not seen[words] then
                     seen[words] = true;
                     out[#out + 1] = { key = string.format('c:%s:%s', o.id, v), label = string.format('%s: %s', o.label, shown), words = words, group = o.label };
@@ -444,7 +446,7 @@ local function ordersPopup()
         K.tooltip(on and 'Click to take it off the bar.' or (full and string.format('The bar holds %d buttons. Take one off first.', O.ROW_MAX) or 'Click to add it to the bar.'));
     end
     if K.button('Back to the usual row', 'k2orowdefault', 0, 0) then O.defaultRow(); end
-    K.tooltip('Attack my target, Stop, Position here, Follow, To marks, Hold melee, Hold magic, Swap tank.');
+    K.tooltip('Back to Attack my target, Stop, Position here and Follow. Your own buttons stay saved, off the bar.');
 end
 
 -- ---------------------------------------------------------------- the rows
@@ -668,8 +670,9 @@ local function inForceRow()
             local who = (c.who and c.who ~= 'all') and c.who or nil;
             if who and made:lower():sub(1, #who + 1) ~= who:lower() .. ' ' then made = who .. ' ' .. made; end
             if c.kind == 'stop' then
-                K.tooltip(string.format('%s.\nClick to end it: they fight again as Join fights and Defend the party say.',
-                    (who == nil and 'Everyone' or O.chipWho(c)) .. ' was told to stop'));
+                local R = plan.rows and plan.rows.R;
+                K.tooltip(string.format('%s.\nClick to end it: they fight again as Join fights %s.',
+                    (who == nil and 'Everyone' or O.chipWho(c)) .. ' was told to stop', R and R.round3() and 'says' or 'and Defend the party say'));
             elseif c.kind == 'lift' then
                 K.tooltip(string.format('Attacking in spite of a hold: %s. They hold again when the attack order ends.\nClick: they hold again now, the attack goes on.',
                     who == nil and 'everyone told to hold' or O.chipWho(c)));
@@ -768,12 +771,29 @@ local function lower(v) return tostring(v or ''):lower(); end
 -- what the button gives: { e (catalogue entry), call, toggle, who }
 -- (1.84) a button saved before round 3 whose order is another one there: Defend the party is a value of Join fights, and so is
 -- "after my first hit" (the server reads the old words alike: alliance_calls.lua C.JOIN_OLD, CALL.defend)
-O.MOVED = { defend = { on = 'defend', off = 'me' }, join = { engage = 'defend', first = 'defend' } };
+O.MOVED = { defend = { on = 'defend', off = 'me' }, join = { engage = 'defend', first = 'defend' }, assist = { on = 'defend', off = 'order' } };
 function O.moved(order, value)
     local R = plan.rows and plan.rows.R;
     local to = R and R.round3() and O.MOVED[order] and O.MOVED[order][value or 'on'];
     if to then return 'join', to; end
     return order, value;
+end
+
+-- (1.85) a typed order in the words of now ("defend off" is "join me"), and the kind it has there
+function O.callNow(call)
+    local R = plan.rows and plan.rows.R;
+    if not (R and R.round3()) then return call; end
+    local was, v = call:match('^(%a+) (%a+)$');
+    if was then
+        local now, to = O.moved(was, v);
+        if now ~= was or to ~= v then return now .. ' ' .. to; end
+    end
+    if call == 'position here' then return 'stay'; end
+    return (call:gsub('^engage distance ', 'engagedist '));
+end
+function O.kindNow(kind)
+    local R = plan.rows and plan.rows.R;
+    return (kind == 'defend' and R and R.round3()) and 'join' or kind;
 end
 
 function O.customOrder(c)
@@ -786,7 +806,7 @@ function O.customOrder(c)
     local toggle = not e.once and e.id ~= 'kill' and e.kind ~= nil and e.kind ~= '-';
     -- (1.83d) the server's check says it when the button was made: a standing order is a toggle, else a press
     if c.standing ~= nil then toggle = c.standing; end
-    return { e = e, call = call, toggle = toggle, who = (c.who and c.who ~= 'all') and c.who or nil, kind = (order == c.order and c.kind) or e.kind };
+    return { e = e, call = call, toggle = toggle, who = (c.who and c.who ~= 'all') and c.who or nil, kind = O.kindNow((order == c.order and c.kind) or e.kind) };
 end
 
 function O.customLabel(c)
@@ -875,7 +895,7 @@ function O.customChip(c)
         local t = O.lineToggle(c);
         if t == nil then return nil; end
         for _, chip in ipairs(O.chips()) do
-            if not chip.tactic and chip.kind == c.kind and O.canonWho(chip.who) == t.who and O.chipSays(chip, t.call) then return chip; end
+            if not chip.tactic and chip.kind == O.kindNow(c.kind) and O.canonWho(chip.who) == t.who and O.chipSays(chip, t.call) then return chip; end
         end
         return nil;
     end
@@ -901,12 +921,9 @@ function O.chipSays(chip, call)
         for x in words(part):gmatch('%S+') do toks[#toks + 1] = x; end
         local i = 1;
         while toks[i] and whoSet[toks[i]] and toks[i + 1] do i = i + 1; end
-        said[table.concat(toks, ' ', i)] = true;
+        said[O.callNow(table.concat(toks, ' ', i))] = true;
     end
-    call = words(call);
-    -- (1.84: an Advanced line typed in the words of before)
-    local was, v = call:match('^(%a+) (%a+)$');
-    if was then local now, to = O.moved(was, v); if now ~= was or to ~= v then call = now .. ' ' .. to; end end
+    call = O.callNow(words(call));   -- (1.84, 1.85: typed in the words of before, the button's line or the order in force)
     if said[call] then return true; end
     -- (F17) keep asleep: one monster at a time per who, and the chip may name it: any keep asleep chip is this order's
     if chip.kind == 'keepasleep' and call:find('^keep asleep') then return true; end
@@ -1069,7 +1086,8 @@ local function orderLine(e, i, shownRow, at, grid)
         imgui.SameLine(0, 4);
         if K.button('Edit', id .. 'edit', 44, 0) then
             local c = e.custom;
-            O.form = { who = c.who or 'all', order = c.order, value = c.value, label = { c.label or '' }, line = { c.line or '' }, adv = c.line ~= nil, editing = c.id };
+            local order, value = O.moved(c.order, c.value);   -- (1.85: an order of before opens as the one it is now)
+            O.form = { who = c.who or 'all', order = order, value = value, label = { c.label or '' }, line = { c.line or '' }, adv = c.line ~= nil, editing = c.id };
         end
         imgui.SameLine(0, 4);
         if plan.confirm('Remove', id .. 'rm', 60, 'Sure?', e.key) then
