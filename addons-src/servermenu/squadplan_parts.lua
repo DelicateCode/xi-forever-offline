@@ -241,6 +241,7 @@ local function tacticsRight(t)
     -- the orders it gives
     X.group();
     K.colorText(C.gold, 'When it is turned on, it gives these orders:');
+    K.tooltip('They win over the Defaults while the tactic is on. When two tactics that are on say different things to the same member, the one turned on later wins.');
     plan.rows.editor({ id = 'k4tac' .. t.name, what = 'tactic', key = 'tactic:' .. t.name,
         prefix = string.format('/say !squad plan tactic %s ', t.name), once = true, max = K.ally.TAC_CALLS, rows = orders(t),
         source = function() local now = plan.data.tactics.byName[t.name]; return now and orders(now) or {}; end,
@@ -519,7 +520,7 @@ local function marks()
                         K.tooltip(string.format('%s go to %s.\nIn chat:  %s', w[2], m.name, select(2, plan.orderLine('to ' .. m.name, w[1] ~= 'all' and w[1] or nil))));
                     end
                 end, { title = 'Send to ' .. m.name, sub = 'who goes there', popW = 240,
-                       tip = 'They go to that mark and fight from there: melee members attack what comes within 8 yalms of it, members who stay back cast on what the group fights within 21 yalms.' });
+                       tip = 'They go to that mark and hold it: ' .. plan.rows.R.MARK_TIP });
                 imgui.SameLine(0, 4);
             end
             if m.sending or m.was then
@@ -821,7 +822,7 @@ function M.campSettings(camp, someonePulls)
         M.label('Fight radius');
         local pickF = plan.combo('campfight', cur, list, 140, { labels = labels, help = X.FIGHT_RADIUS_HELP });
         if pickF and pickF ~= cur then campSay('camp fight ' .. pickF); X.campFight = tonumber(pickF); end
-        K.tooltip('How far from the camp spot your squadmates fight a monster. A small radius keeps the fight on the spot. 20 is the default.\nA monster that stops farther out than this (one that casts or shoots from a distance) is not fought until it comes closer.');
+        K.tooltip('Monsters this close to the camp are fought. One that attacks a member is fought up to twice this far, and a pulled one that stops short up to 20 yalms. 20 is the default.');
     end
     if someonePulls and caps.avoidlinks and X.campLinks ~= nil then
         local cur = tostring(X.campLinks);

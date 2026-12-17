@@ -217,7 +217,7 @@ function M.memberMenuBody(m, plan)
     local getupNow = P.value('member', name, 'getup', P.word('getup', m.getup) or 'default') or 'default';
     local g = P.combo('k3getup' .. name, getupNow, M.GETUP_ITEMS, 130, { labels = M.GETUP_LABELS });
     if g then P.member(name, 'getup', g); end
-    K.tooltip(string.format('%s\'s own exception to the Defaults row "After a Raise" ("as the Defaults": none).\nChat: !squad plan member %s getup <default | safe | now | call>', name, name));
+    K.tooltip(string.format('%s\'s own After a Raise. It wins over the row "After a Raise" of the Defaults; an order or a tactic wins over both. "as the Defaults": no exception.\nChat: !squad plan member %s getup <default | safe | now | call>', name, name));
     -- another party, take out
     K.colorText(C.gold, 'Party');
     local parties = P.data and P.data.plan and P.data.plan.state ~= 'o';

@@ -125,6 +125,23 @@ do
     end
     check(W.combos['##k4def3val'] == 'Follow me: normal distance' and W.combos['##k4def4val'] == 'when I engage' and W.ints['##k4defrestb6v'] == 0,
           'base rows: only the value to choose (Follow me: normal distance, when I engage; Rest in fights Off as a number box)')
+    -- (1.83r) the texts of the plain-meaning audit
+    local R = plan.rows.R
+    check(R.WHO_TIP:find('Mages: White', 1, true) and R.WHO_TIP:find('Sleepers: everyone whose Gambits rules', 1, true) and R.WHO_TIP:find('Melee: by job', 1, true), 'Who says what each group means')
+    check(R.KIND_TIPS.position:find('wins over its own Position', 1, true) and R.KIND_TIPS.getup:find('own After a Raise', 1, true) and R.MEMBER_TIPS.attack.on:find('too far away to swing', 1, true)
+          and R.RANGE_NOTE:find('stands still and casts', 1, true) and R.MARK_TIP:find('60 yalms', 1, true), 'what wins over what, and what really happens')
+check(R.kindText('stop') == 'They stop and take no monster by themselves, until you order an attack or put your weapon away and engage again.'
+          and plan.orders.tipOf({ key = 'stop' }) == R.kindText('stop') and plan.orders.tipOf({ key = 'attack' }) == R.kindText('attack'), 'one text for Stop and for Attack my target, bar and rows')
+    check(R.valueTip(R.entry('range'), 'far', 'WHM'):find('out of its Cure range', 1, true) and not R.valueTip(R.entry('range'), 'far', 'BLM'):find('Cure', 1, true)
+          and R.valueTip(R.entry('position'), 'behind', 'THF'):find('Sneak or Trick', 1, true), 'what a White Mage and a Thief add')
+    -- a row that does nothing (aldf's last field): grey, why, Remove
+    local D = plan.data.defaults
+    local row1 = D.byN[1]; row1.dead = true
+    W.hover = true; W.frame(); W.hover = false
+    local why = false; for _, t in ipairs(W.tips) do why = why or t:find('Bringing the enemy is done once, for one fight', 1, true) ~= nil end
+    check(not W.combos['##k4def1what'] and W.text('does nothing') and W.button('Remove##k4def1rm') and W.combos['##k4def2what'] and why, 'a row that does nothing is grey, says why and can be removed')
+    row1.dead = false; W.frame()
+    check(W.combos['##k4def1what'] == 'Go to mark', 'and is a row again without it')
     check(W.text('Rest in fights') and W.text('Where they are') and W.text('Join fights'), 'the kinds as fixed text')
     check(W.text('/p pt2 to ledge') and W.text('/p hold 2hr') and W.text('/p join engage') and W.text('/p restfight off') and not W.text('sleep adds'),
           'the chat line beside each row')
@@ -142,9 +159,9 @@ do
     W.openCombo = nil
     -- every kind and every value has a tooltip, on the selected value and on each choice of the open list
     W.hover = true; W.openCombo = '##k4def4val'; W.frame(); W.hover = false; W.openCombo = nil
-    check(tipHas(W, 'They attack your target as soon as you are engaged') and tipHas(W, 'They never start a fight by themselves'),
+    check(tipHas(W, 'They attack your target as soon as you are engaged') and tipHas(W, 'They leave the monster you fight to you'),
           '"join fights: order" says what it means')
-    local R = plan.rows
+    local R = plan.rows.R
     local missing = {}
     for _, e in ipairs(plan.data.orders.list) do
         if R.kindTip(e) == nil or R.kindTip(e) == '' then missing[#missing + 1] = e.id end
@@ -682,7 +699,7 @@ do
     W.command('/menu plan marks'); srv.frames(6)
     check(W.combos['##k4marksendwall'] == 'Send here' and W.combos['##k4marksendledge'] == 'Send here', 'every mark row: a Send here dropdown')
     W.hover = true; W.frame(); W.hover = false
-    check(tipHas(W, 'They go to that mark and fight from there'), 'its tooltip (ORDER-TERMS.md)')
+    check(tipHas(W, 'They go to that mark and hold it'), 'its tooltip (ORDER-TERMS.md)')
     for _, c in ipairs({ { 'all', '/say !p to wall', 'Everyone' }, { 'pt2', '/say !p pt2 to wall', 'PT2' }, { 'mages', '/say !p mages to wall', 'Mages' },
                          { 'mira', '/say !p mira to wall', 'Mira' } }) do
         W.openCombos['##k4marksendwall'] = true; W.frame()

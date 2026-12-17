@@ -187,7 +187,7 @@ ANSWERS['!squad plan ui orders'] = function()
         'aldw|hold2hr|Hold two-hours|hold2hr|0|hold 2hr|-|0|1|1|all', 'aldw|standback|Stand back|away|0|stand back {v}|10,15,20,off|0|-|1|all',
         'aldw|side|Side of the enemy|side|0|side|-|0|1|1|all', 'aldw|front|Front of the enemy|side|0|front|-|0|1|1|all',
         'aldw|spread|Spread out|spread|0|spread|-|0|1|1|all', 'aldw|stack|Stack up|spread|0|stack|-|0|1|1|all',
-        'aldw|bring|Bring the enemy to|bring|0|bring to {v}|<marks>|0|-|1|all', 'aldw|support|Support a party|support|0|support {v}|pt1,pt2,pt3,off|0|-|1|all',
+        'aldw|bring|Bring the enemy to|bring|0|bring to {v}|<marks>|0|-|0|all', 'aldw|support|Support a party|support|0|support {v}|pt1,pt2,pt3,off|0|-|1|all',
         'aldw|mb|Burst element|mb|0|mb {v}|fire,ice,wind,earth,thunder,water,light,dark,off|0|-|1|all',
         'aldw|attack|Attack my target|-|1|attack|-|0|0|0|all', 'aldw|stop|Stop|-|1|stop|-|0|0|0|all', 'aldw|twohour|Two-hour now|-|1|2hr|-|0|0|0|all',
         'aldw|getupnow|Get up|-|1|get up|-|0|0|0|all', 'aldw|tankswap|Swap tank|-|1|tank swap|-|0|0|0|member', 'aldw|kill|Set primary target|kill|0|kill it|-|0|0|0|none',

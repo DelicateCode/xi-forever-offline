@@ -50,11 +50,11 @@ local O = {
     },
     -- the orders of the row (keys: these, or 'c:<catalogue id>:<value>'); words without the who
     FIXED = {
-        { key = 'attack', label = 'Attack my target', words = 'attack', tip = 'They attack your target now. For everyone, it also becomes the primary target.' },
-        { key = 'stop', label = 'Stop', words = 'stop', tip = 'They stop fighting and come back.' },
-        { key = 'here', label = 'Hold here', words = 'stay', tip = 'A mark where you stand; they go there and hold it. Follow brings them back.' },
-        { key = 'follow', label = 'Follow', words = 'follow', tip = 'They follow you again.' },
-        { key = 'tomarks', label = 'To marks', words = 'to marks', tip = 'Each party goes to its mark and holds it.' },
+        { key = 'attack', label = 'Attack my target', words = 'attack' },
+        { key = 'stop', label = 'Stop', words = 'stop' },
+        { key = 'here', label = 'Hold here', words = 'stay' },
+        { key = 'follow', label = 'Follow', words = 'follow' },
+        { key = 'tomarks', label = 'To marks', words = 'to marks' },
         { key = 'holdmelee', label = 'Hold melee', words = 'hold melee', tip = 'They stay in the fight but do not swing. Cures and hate go on.' },
         { key = 'holdmagic', label = 'Hold magic', words = 'hold magic', tip = 'No damage spells. Cures and support go on.' },
         { key = 'swap', label = 'Swap tank', words = 'tank swap', everyone = true, tip = 'The next tank takes over.' },
@@ -407,7 +407,8 @@ local function orderButton(e, id)
     if e.twice then clicked = plan.confirm(e.label, id, 0, nil, e.key);
     else clicked = K.button(e.label, id, 0, 0); end
     if clicked then O.send(e.words, e.everyone); end
-    K.tooltip((e.tip and (e.tip .. '\n') or '') .. line);
+    local tip = e.tip or O.tipOf(e);
+    K.tooltip((tip and (tip .. '\n') or '') .. line);
     return clicked;
 end
 
@@ -594,6 +595,13 @@ function O.chipText(text)
     text = tostring(text or '');
     text = text:gsub('%f[%w]restfight (%d+)%f[^%w]', 'rest in fights below %1%%');
     return (text:gsub('%f[%w]rest (%d+)%f[^%w]', 'rest below %1%%'));
+end
+
+-- (1.83r) the basic orders say the same here as in the rows of the Defaults and the tactics (squadplan_rows.lua KIND_TIPS)
+function O.tipOf(e)
+    local R = plan.rows and plan.rows.R;
+    local t = R and R.KIND_TIPS[e.key] and R.kindText(e.key) or '';
+    return t ~= '' and t or nil;
 end
 
 local function inForceRow()
@@ -993,7 +1001,7 @@ local function orderLine(e, i, shownRow, at, grid)
     elseif K.has('Dummy') and not grid then
         imgui.Dummy({ K.px(44), 1 }); imgui.SameLine(0, 6);
     end
-    plan.style.fixed(e.label, 200, e.tip or (e.picker and ('A dropdown of this area\'s marks on the bar. ' .. ((plan.rows and plan.rows.kindTip(e.picker)) or '')))
+    plan.style.fixed(e.label, 200, e.tip or O.tipOf(e) or (e.picker and ('A dropdown of this area\'s marks on the bar. ' .. ((plan.rows and plan.rows.kindTip(e.picker)) or '')))
         or (e.custom and (O.customWhy(e.custom) or O.describe(e.custom))) or nil);
     imgui.SameLine(0, 6);
     local full = not pinned and #row >= O.ROW_MAX;

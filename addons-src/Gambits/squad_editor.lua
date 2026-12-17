@@ -6022,7 +6022,7 @@ M.RULE_STATES = {
     [13] = { 'off by tactic or state', 'The rule\'s tactics or game state keep it out of play now: a tactic it is in is off, '
         .. 'one it is not in is on, or its Game state (In an alliance) does not hold.' },
     [14] = { 'held', 'A hold call stops this kind of rule now: hold, hold melee, hold magic, hold 2hr or kite.' },
-    [15] = { 'another member\'s turn', 'Another member takes this one: the rule is "In turn", or the mate is an off tank and the main tank stands.' },
+    [15] = { 'another member\'s turn', 'Another member takes this one: the rule is "In turn".' },
     [16] = { 'target asleep', 'It would wake a sleeping monster that is not the kill target.' },
     [20] = { 'cannot be used now', 'Left out when the mate got its rules: its level, sub job or weapon does not allow it. Check says why.' },
     [21] = { 'waits', 'Used a short time ago: the rule waits the seconds its "Then wait" says.' },
@@ -6040,6 +6040,17 @@ function M.rule_status_text(r, e, cat)
     end
 
     local short, long, tone = words[1], words[2], 'note'
+    -- (0.4.60, the audit of 2026-12-17) the engine has one number for two cases each: a hate rule left to the main tank is not a
+    -- rule "In turn" (gambits_container.cpp HateLeftToTank, MyTurn), and a cure whose target fits has "nothing to use" when
+    -- another member is casting one on them already (HealComing; only the spells the server picks can have nothing to do)
+    if e.state == 15 and not r.turn then
+        short, long = 'main tank holds it', 'The main tank holds this monster: rules that take its attention are left to the main tank.'
+    elseif e.state == 8 and (r.kind == 'spell' or r.kind == 'family') then
+        short, long = 'someone is casting it', 'Another member is casting it on them already, so this one saves the MP.'
+    elseif e.state == 8 and (r.kind == 'curefit' or r.kind == 'cleanse') then
+        long = long .. ' Or another member is casting a cure on them already.'
+    end
+
     if (e.state == 9 or e.state == 10) and M.RULE_DETAILS[e.arg] then
         short, long = M.RULE_DETAILS[e.arg][1], M.RULE_DETAILS[e.arg][2]
     elseif e.state == 7 then
@@ -6644,12 +6655,12 @@ M.TARGET_HELP = {
         .. 'only after the fight (the Stock White Mage and Red Mage do), or "This mate: MP at least 30%" to save MP.',
     SELF = 'The squad mate itself.',
     PARTY = 'The first party member, in party order, that matches the conditions.',
-    PARTY_LOWEST_HPP = 'The party member with the lowest HP % that matches the conditions (alive, within 15 yalms; '
+    PARTY_LOWEST_HPP = 'The party member with the lowest HP % that matches the conditions (alive, within reach of the rule\'s spell; '
         .. 'equal HP % keeps party order). Good for healing.',
     TANK = 'A party member whose main job is PLD or RUN, or one given the role tank in Party roles (below).',
-    CASTER = 'A party member whose main job is WHM, BLM, RDM, BRD, SMN, BLU, SCH, GEO or RUN, or one given the role mage '
+    CASTER = 'A party member whose main job is WHM, BLM, RDM, BRD, SMN, BLU, SCH or GEO, or one given the role mage '
         .. 'in Party roles (below).',
-    MELEE = 'A party member whose main job is a melee job (WAR MNK THF PLD DRK BST SAM NIN DRG BLU PUP DNC RUN), or one '
+    MELEE = 'A party member whose main job is a melee job (WAR MNK THF DRK BST SAM NIN DRG PUP DNC; not PLD or RUN, they are Tanks), or one '
         .. 'given the role melee in Party roles (below).',
     RANGED = 'A party member whose main job is RNG or COR, or one given the role ranged in Party roles (below).',
     TOP_ENMITY = 'The party member the enemy is attacking (highest enmity).',
@@ -6998,7 +7009,7 @@ M.SUBJECT_HELP = {
         .. 'standing nearby do not count. E.g. at least 3 above 30% -> Stonega, otherwise -> Stone.',
     ECOSYS     = 'The enemy the mate fights is of this ecosystem (Undead, Arcana, Aquan ...), whatever the rule\'s target. '
         .. 'E.g. Undead -> Banish, or for the party: Aquan -> Barthundra.',
-    OOC        = 'Nobody is fighting: not the mate, not you. The rule also runs between fights, when the squad gathers, '
+    OOC        = 'Nobody of the party is fighting, you are not in a town, and you have stood still for 3 seconds. The rule also runs between fights, when the squad gathers, '
         .. 'and never in a fight. E.g. Protect missing -> Protectra, so everyone is in reach when it lands.',
     SKILLCHAIN = 'The enemy\'s skillchain state: an open skillchain, or a magic burst window now. It is always about the enemy: '
         .. 'with another target (Self: a magic burst is possible -> Elemental Seal) the condition is set to Enemy for you.',
@@ -10644,7 +10655,7 @@ local function rf_roles(r, cat, labelW, label)
 
         colored(M.theme.secondary, 'Roles')
         tooltip('For each other role: ignore it, Include it (its members also count) or Exclude it (its members never count, '
-            .. 'even with an included role). E.g. Melee, Tank: Exclude = melee members, but not a Paladin on Auto (Tank and Melee).')
+            .. 'even with an included role). E.g. Melee, Tank: Exclude = melee members, but nobody who is also a Tank (you can tick both).')
         local states = { 'none', 'in', 'out' }
         local stateLabel = { none = '-', ['in'] = 'Include', out = 'Exclude' }
         for _, role in ipairs(M.ROLE_ORDER) do

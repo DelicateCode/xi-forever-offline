@@ -537,6 +537,7 @@ H.aldf = function(f)
     if not n then return; end
     local r = orderRow(n, f, 3);
     r.base = f[2] == '1';
+    r.dead = f[8] == '1';   -- (1.83r) the row does nothing (a bring row of an older plan)
     P.data.defaults.byN = P.data.defaults.byN or {};
     P.data.defaults.byN[n] = r;
     mark('defaults', n);

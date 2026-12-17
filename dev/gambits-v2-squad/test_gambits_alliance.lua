@@ -764,6 +764,19 @@ do
     end
     check(M.RULE_STATES[13][1] == 'off by tactic or state' and M.RULE_STATES[14][1] == 'held' and M.RULE_STATES[15][1] == 'another member\'s turn'
           and M.RULE_STATES[16][1] == 'target asleep', 'their short words')
+    -- (0.4.60) one number, two cases: told apart by the rule
+    local function said(r, state) local a, _, c = M.rule_status_text(r, { state = state, arg = 0 }) return a, c end
+    local hate = { on = true, target = 'TARGET', cond = 'ALWAYS', kind = 'ja', name = 'PROVOKE' }
+    local short, long = said(hate, 15)
+    check(short == 'main tank holds it' and long:find('The main tank holds this monster', 1, true) ~= nil, 'a hate rule held back names the main tank: ' .. tostring(short))
+    hate.turn = true
+    check(said(hate, 15) == 'another member\'s turn', 'a rule In turn keeps its words')
+    check(said({ on = true, target = 'PARTY', cond = 'HPP_LT', arg = '70', kind = 'family', name = 'CURE' }, 8) == 'someone is casting it', 'a Cure left out: another member is casting it')
+    local cs, cl = said({ on = true, target = 'PARTY', cond = 'HPP_LT', arg = '70', kind = 'curefit' }, 8)
+    check(cs == 'nothing to use' and cl:find('Or another member is casting a cure', 1, true) ~= nil, 'Cure to fit: either')
+    -- (0.4.60) the help names the jobs the server counts (squad_party_role.h ByJob)
+    check(not M.TARGET_HELP.CASTER:find('RUN', 1, true) and not M.TARGET_HELP.MELEE:find('BLU', 1, true) and M.TARGET_HELP.MELEE:find('not PLD or RUN', 1, true) ~= nil
+          and not M.TARGET_HELP.PARTY_LOWEST_HPP:find('15 yalms', 1, true) and M.SUBJECT_HELP.OOC:find('3 seconds', 1, true) ~= nil, 'targets and Out of combat say what the server does')
     check(text == '' or text:match('Careful%s*=') == nil, '(0.4.44) the engine has no careful state any more')
     check(M.RULE_STATES[17] == nil and M.rule_status_text({ on = true, target = 'TARGET', cond = 'ALWAYS', kind = 'nuke' }, { state = 17, arg = 0 }) == nil,
           '(0.4.44) an older server\'s careful state 17 shows no status (quiet)')

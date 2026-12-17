@@ -251,6 +251,7 @@ function M.choices(field, job)
             labels[v] = (v == 'auto' and ownLabel) or rows.MEMBER_LABELS[field][v] or v;
             local tip = v == 'auto' and rows.autoTip(field, job) or rows.MEMBER_TIPS[field][v] or '';
             if field == 'range' and v ~= 'melee' and v ~= 'auto' then tip = tip .. ' ' .. rows.R.RANGE_NOTE; end
+            tip = tip .. rows.R.jobNote(field, v, job);
             if field == 'pos' then tip = labels[v] .. ': ' .. tip; end   -- (the cell may show it cut)
             if v == own then tip = tip .. string.format('\nThe job\'s own value for %s.', tostring(job)); end
             help[v] = tip;
