@@ -28,13 +28,17 @@ def wanted(app):
 
 
 def play_pressed(app):
-    """PLAY: the card screen (when it's on and there are cards to show), else straight to the game as before."""
+    """PLAY: the card screen (your characters and CREATE A CHARACTER), else straight to the game as before."""
     if app.running:
         return
-    if not wanted(app) or not cc.load_cache(cc.HERE, app.cfg.get("game_user", "")) and not _db_up(app):
+    if not wanted(app):
         app.autologin_slot = None
         app.start()
         return
+    # (2026-12-17, the user: a new install's PLAY "just takes me in game? How do I choose if I want the player to be era")
+    # an account with no characters yet used to skip this screen and go straight to the game's own creation screen, so a
+    # new player never saw Hardcore, Randomized or Era. It opens now, CREATE A CHARACTER always among its cards (load_live starts the
+    # world's database to find characters the saved list doesn't know).
     if getattr(app, "card_window", None) is not None:
         try:
             app.card_window.lift()
@@ -81,14 +85,6 @@ def _open_db(app):
         else:
             raise
         return _connect(app)
-
-
-def _db_up(app):
-    try:
-        cc.refresh(cc.HERE, app.cfg, lambda: _connect(app))
-        return bool(cc.load_cache(cc.HERE, app.cfg.get("game_user", "")))
-    except Exception:
-        return False
 
 
 def refresh_after_game(app):
@@ -353,8 +349,11 @@ class CardScreen(tk.Toplevel):
     # ------------------------------------------------------------ the list
     def load_live(self):
         """The database, when it's up, may know newer levels and places than the saved list."""
+        # (2026-12-17) nothing saved yet (a new install, or the list was lost): the database is started to look, as the
+        # bin and Rename do, so characters made before still show up and a new account shows CREATE A CHARACTER
+        connect = _connect if self.chars else _open_db
         try:
-            chars = cc.refresh(cc.HERE, self.app.cfg, lambda: _connect(self.app))
+            chars = cc.refresh(cc.HERE, self.app.cfg, lambda: connect(self.app))
         except Exception:
             return
         if chars is not None:
