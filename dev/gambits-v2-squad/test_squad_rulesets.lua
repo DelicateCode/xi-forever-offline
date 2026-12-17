@@ -205,7 +205,7 @@ st = RS.load()
 check(#st.list == 0 and st.problems[1] and st.problems[1]:find('must return', 1, true), 'a file of another format is refused')
 
 local bad = {
-    { whmSet(nil, { format = 'xifo-ruleset', version = 2 }), 'format must be' },
+    { whmSet(nil, { format = 'xifo-ruleset', version = 3 }), 'format must be' }, -- (2 is a set with rows of alliances, R.ALLY_VERSION)
     { whmSet(nil, { num = 0 }), 'num must be' },
     { whmSet(nil, { num = 1.5 }), 'num must be' },
     { whmSet(nil, { id = 'has space' }), 'id must be' },

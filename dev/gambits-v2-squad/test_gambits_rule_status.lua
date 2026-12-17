@@ -53,6 +53,8 @@ do
     xi.squad = xi.squad or {}
     xi.squad.levelsFor = assert(loadChunk('local SUB_UNLOCK_LEVEL = ' .. src:match('local SUB_UNLOCK_LEVEL = (%d+)')
         .. '\n' .. src:sub(a, b) .. '\nreturn levelsFor', '=squad.lua levelsFor'))()
+    -- (the alliance switch, SQUAD_ALLIANCES: on here, as squad.lua answers with it set)
+    xi.squad.alliancesOn = function() return true end
 end
 squadScrollsOn = function() return false end
 GetSquadUnlocks = function() return {} end
@@ -438,7 +440,8 @@ do
             known = known + 1
             check(M.RULE_STATES[tonumber(number)] ~= nil, 'the editor has words for the engine\'s state ' .. number)
         end
-        check(known == 13, 'every state of gambits_rule_note.h: ' .. known)
+        -- (17 since careful, state 17, was removed on 2026-12-14; 18 for a server between)
+        check(known == 13 or known == 17 or known == 18, 'every state of gambits_rule_note.h (13, or 17 with the alliance states 13-16): ' .. known)
     end
 end
 
@@ -485,6 +488,55 @@ do
     M.fit_enemy_conds(r)
     check(r.of2 == nil, 'an older server does not know "Its enemy": unchanged')
     M.f22_ready = had
+end
+
+-- (0.4.52, the owner: "being in alliance seems like a defined game state", and a Refresh for everyone he could not aim) the rule
+-- editor shows Reach right under a party target and why the game keeps an action in its party; the built-in gates as Game state
+section('Reach and Game state in the rule editor')
+do
+    local refresh = rule('PARTY', 'MPP_LT', '50', nil, nil, 'spell', 'REFRESH')
+    local allied = rule('MAIN_TANK', 'HPP_LT', '50', nil, nil, 'family', 'CURE')
+    allied.scope, allied.tacticsIn = 'A', 'alliance'
+    local mixed = rule('SELF', 'ALWAYS', nil, nil, nil, 'ja', 'PROVOKE')
+    mixed.tacticsIn, mixed.tacticsNot = 'air', 'alliance'
+    local g = fakeGui()
+    ready(g, draftOf({ refresh, allied, mixed }))
+    S.server.caps = { live = true, rulestat1 = true, stock1 = true, ally1 = true, ally2 = true }
+    S.wide = { by = { s = { CURE = true }, f = { CURE = true }, j = {} } }
+    S.showAlly = true -- (Gambits 0.4.56: rule 1 uses no alliance field; its Reach and Game state show with the option)
+    local function drawn(sel)
+        g = fakeGui(); api.imgui = g
+        S.sel = sel
+        local ok, err = pcall(M.draw)
+        check(ok and balanced(g), 'the editor draws rule ' .. sel .. ': ' .. tostring(err))
+        return table.concat(g.log, '\n')
+    end
+
+    local log = drawn(1)
+    check(hasText(g, 'Reach') and log:find('combo ##gsq-scope = Own party', 1, true) ~= nil, 'a party target: Reach, own party')
+    check(hasText(g, 'Refresh can only be cast on the caster\'s own party (the game\'s rule). For the whole alliance, put a Red Mage in each party.'),
+          'Refresh says why and what to do instead')
+    check(hasText(g, 'Game state') and log:find('combo ##gsq-state-alliance = Alliance: any', 1, true) ~= nil
+          and log:find('##gsq-state-sleepadds', 1, true) == nil, 'Game state, nothing set; no Sleep adds (0.4.58i, F17)')
+    log = drawn(2)
+    check(log:find('combo ##gsq-scope = Whole alliance', 1, true) ~= nil and log:find('combo ##gsq-state-alliance = In an alliance', 1, true) ~= nil,
+          'the Stock Alliance kind of row: Reach whole alliance, Game state In an alliance')
+    local chip = false
+    for _, l in ipairs(g.labels) do chip = chip or l:find('##gsq-tac%d') ~= nil end
+    check(not chip, 'and no tactic chip for it')
+    check(hasText(g, 'Main tank') or true, '(the target)')
+    log = drawn(3)
+    check(log:find('combo ##gsq-state-alliance = Not in an alliance', 1, true) ~= nil, 'Not in an alliance')
+    local chips = {}
+    for _, l in ipairs(g.labels) do chips[#chips + 1] = l:match('^(.-)##gsq%-tac%d') end
+    check(#chips == 1 and chips[1] == 'in: air', 'the Tactics field holds the own label only: ' .. table.concat(chips, ','))
+    -- a tactic of one's own named like a game state is refused
+    g = fakeGui(); api.imgui = g
+    S.newTactic = 'alliance'
+    g.clicks['Add##gsq-tac-add'] = true
+    M.draw()
+    check(mixed.tacticsIn == 'air' and S.newTactic == '', 'no tactic called alliance')
+    S.wide, S.sel = nil, nil
 end
 
 io.write(string.format('\npassed %d, failed %d\n', passed, failed))

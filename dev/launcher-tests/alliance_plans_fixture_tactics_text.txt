@@ -1,0 +1,25 @@
+CODE
+AP16Z1CLW4CJec2EhDaGeTsZ7u3Xf6VDYWNLhnDRg8p2FBzYzoc6BzjhAhUDTkKXrHEUoJiHPF86Fw7KBzjeVge7wKJjsS7wKNWy1DEZfKezF86Cqtg7wKNBQaBzNrFA9CZ9Yoq54rcukpBCJetU8tE8zMJkCF86Jx8zDuppxcA4rhQJW7BzZG8qYEUBiErP4rhQJVvE8RLLVWDzM72QG6f1fXm3F86KHd6CRUKeqNBzXiu7F61nzsGFEgnXCHSE16H8moBX851EnDuxBAfW61r3Y7EE16H8mX6grRYxU7wJyaRG6DGJAGjCn8aoGGDuvSrRP4yJzx41F86LzUkDTd923U7wJyaRG6DHn3PP4yLUwFw5ynzvTX6f4i8J7BzZGF8xEtjzVoj6YWi5Mt6YpXcBEF86LysLE91WWjUEvbBCMS4sY7rBT61sZXWL4siS5vRF86PfZxC5qj6kH9UeXmFzC5qj7tC9hk4eHqEw2MKjf7u3HWRj4rcyTZj7u3LX9s4tgecfBDZreTSn9A7dHjGEF7qSJ59cHkiU4625TTGrC5qj6bM9hjbRYYC5qj8By9hk4Y9gD1UUcFb8UqCkWwE2XA1E9AHKr8Zz625P5dWCJvnon4BzWGFboFAAVFeBBzH1Pd4E16H9FEDtYEQFiBzXiu7DCZDwjGv7ZMoiGS6vCDUfGCSUUZZk6t6eVYw4fCAvsACBeiD15EfeyuyKCSjM7Ba7u32oBhEUBjfk3DEQk8F47wKStcLDSNcujeC7EEM6kE8eawHNDuuFeXs5yoQBRbDufqxUyDZqUGhSF86PLU5CSrY4an7FHU9poBzqbTLFE16H9FEDtYkEK8BzWJVtP4tFmwZpCQnMEoVCSUYKtdFAA28aLDuiu1UnDEJj7u67wKUVoz6tW4WMz6YvSaHS623cZnF6UJ6EMEDEUsxco7uRMD9K6zx7AtU6ms3r5w6SKwmbiF86LeckE8f4k5GDEZchgpEtkR5rjCfagithEUBgzZ7FAAVMor61wv8t2Ctw1otk3A
+FILE
+-- An alliance plan for XI: Forever Offline (tiamat). Import it in the launcher (Squad tab, Alliance plans), or put this
+-- file in the server folder modules/custom/alliance_plans and type: !squad plan import tiamat
+{format="xifo-plan",version=1,plan={
+    cautions={"wyrm"},
+    defaults={[0]={follow=3},[2]={engage="first",hold2hr=true}},
+    macros={"/p tank swap","/p it\039s \092 ok"},
+    name="tiamat",
+    partyNames={[2]="north"},
+    roles={["2hr"]={"#3.1"},healers={"#2.2"},stunners={"#3.2","#3.1","#1.2"},tanks={"#2.1","#1.1"}},
+    slots={{{job="PLD",sub="WAR"},{job="DRK",sub="SAM"}},{{job="NIN",sub="WAR"},{job="WHM",sub="BLM"}},{{job="BLM",sub="WHM"},{job="BLM",sub="RDM"},{need="healer"}}},
+    tactics={air="Tiamat flies: \034ranged\034 and magic only",["end"]=""},
+    watchlists={stun={"absolute terror","horrid roar"}},
+    zones={[7]={layouts={air={"wall","ledge","ledge"}},marks={ledge={x=-40,y=12.55,z=180},wall={x=10.25,y=-3,z=200.5}},routes={loop={"ledge","wall"}}}},
+}}
+STORE
+-- Saved alliance plans (alliance_plans.lua). One plan on each line: a line that cannot be read is left out and
+-- kept below as a comment, the other plans stay. Data only (the map server runs this file). The previous file is kept as .bak.
+return {
+{name="tiamat",owner=4,plan={cautions={"wyrm"},defaults={[0]={follow=3},[2]={engage="first",hold2hr=true}},lineup={{"oriel"},{"koten","mira"},{"paku","wabu"}},macros={"/p tank swap","/p it\039s \092 ok"},name="tiamat",partyNames={[2]="north"},roles={["2hr"]={"paku"},healers={"mira"},stunners={"wabu","paku","zed"},tanks={"koten","oriel"}},slots={{{auto=true,job="PLD",name="oriel",sub="WAR"}},{{auto=true,job="NIN",name="koten",sub="WAR"},{auto=true,job="WHM",name="mira",sub="BLM"}},{{auto=true,job="BLM",name="paku",sub="WHM"},{auto=true,job="BLM",name="wabu",sub="RDM"},{need="healer"}}},tactics={air="Tiamat flies: \034ranged\034 and magic only",["end"]=""},watchlists={stun={"absolute terror","horrid roar"}},zones={[7]={layouts={air={"wall","ledge","ledge"}},marks={ledge={x=-40,y=12.55,z=180},wall={x=10.25,y=-3,z=200.5}},routes={loop={"ledge","wall"}}}}},saved=1765600000},
+{name="shared",owner=9,plan={cautions={"wyrm"},defaults={[0]={follow=3},[2]={engage="first",hold2hr=true}},lineup={{},{},{}},macros={"/p tank swap","/p it\039s \092 ok"},name="shared",partyNames={[2]="north"},roles={["2hr"]={"#3.1"},healers={"#2.2"},stunners={"#3.2","#3.1","#1.2"},tanks={"#2.1","#1.1"}},slots={{{job="PLD",sub="WAR"},{job="DRK",sub="SAM"}},{{job="NIN",sub="WAR"},{job="WHM",sub="BLM"}},{{job="BLM",sub="WHM"},{job="BLM",sub="RDM"},{need="healer"}}},tactics={air="Tiamat flies: \034ranged\034 and magic only",["end"]=""},watchlists={stun={"absolute terror","horrid roar"}},zones={[7]={layouts={air={"wall","ledge","ledge"}},marks={ledge={x=-40,y=12.55,z=180},wall={x=10.25,y=-3,z=200.5}},routes={loop={"ledge","wall"}}}}},saved=1765600000,shared=true},
+{name="#working",owner=4,plan={cautions={},defaults={},lineup={{"oriel"},{"koten","mira"},{"paku","wabu"}},macros={"/p tank swap","/p it\039s \092 ok"},name="tiamat",partyNames={},roles={stunners={"wabu","paku"},tanks={"oriel"}},slots={{{auto=true,job="PLD",name="oriel",sub="WAR"}},{{auto=true,job="NIN",name="koten",sub="WAR"},{auto=true,job="WHM",name="mira",sub="BLM"}},{{auto=true,job="BLM",name="paku",sub="WHM"},{auto=true,job="BLM",name="wabu",sub="RDM"}}},tactics={},watchlists={},zones={[7]={layouts={air={"wall"}},marks={wall={x=1,y=2,z=3}},routes={}}}},saved=1765600000},
+}

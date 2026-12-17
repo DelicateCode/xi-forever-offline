@@ -1,0 +1,26 @@
+CODE
+AP1CKyfGjc7LkhpiqDaGeTsZ7u3Xf6VDYWNLhnDRg8p2FBzYzoc6BzjhAhUDTkKXsr61VELtYEFNyq7vDEVC1uU4t6wPJTDaPd977BzgirevE6tkKQV5yoTsVNCSmvKo9CLJrAaPCKxV9GYDEh3vAEF86Jx8zDuppxcAF86KHd6CRUKeqNBzXiu7F61nzsGFEgnXCHSE16HBMmDupnfH47wKTCeHD87j3RT4yHWxmfFAA28xkDEJp9yVE16HBE1DZreTSn9A7dHjBBzXkArD9jxWH919hjbRU8DEJp6w44sY4AxsB6ZZdRqBkbfHss6UGwjNSAdK9m4o4sY4AxsB5pZJ9h9c69bJp9cYkxTkF3bLpDf8NDG25XFAAVFeADEZePKiEw2T2YeC5qj8By9hjbRU67wKSsU77uRo56JEF7qSJ59cHkiSfEvbBCMS4sY7rBT61r4pSMBzjhB8d61sZXWL4siS5vRFAA29eaD1UUcFb8UqCkWwDuvSjfeDEV8hpqCDQZWWg625U9fRE8Z3VRSCDmUQJp61yNnPCCnK1QdHE16HBMmEpB3yP87wKWG67EMk88yvDaASKyn
+FILE
+-- An alliance plan for XI: Forever Offline (tiamat). Import it in the launcher (Squad tab, Alliance plans), or put this
+-- file in the server folder modules/custom/alliance_plans and type: !squad plan import tiamat
+{format="xifo-plan",version=1,plan={
+    cautions={},
+    defaultCalls={"follow","assist on","sleep adds"},
+    defaults={},
+    macros={},
+    name="tiamat",
+    partyNames={},
+    roles={tanks={"#1.2"}},
+    rulesets={{job="WHM",name="My WHM",rules={"PARTY|HPP_LT|60|f|CURE","PARTY_FALLEN|ALWAYS||f|RAISE"}}},
+    slots={{{job="WHM",rs={set=1},sub="BLM"},{job="PLD",rs="auto",sub="WAR"}},{{job="BLM",rs="alliance"}},{}},
+    tactics={},
+    watchlists={},
+    zones={},
+}}
+STORE
+-- Saved alliance plans (alliance_plans.lua). One plan on each line: a line that cannot be read is left out and
+-- kept below as a comment, the other plans stay. Data only (the map server runs this file). The previous file is kept as .bak.
+return {
+{name="tiamat",owner=4,plan={cautions={},defaultCalls={"follow","assist on","sleep adds"},defaults={},lineup={{"mira","oriel"},{"paku"},{}},macros={},name="tiamat",partyNames={},roles={tanks={"oriel"}},rsOn=true,slots={{{job="WHM",name="mira",rs={hash=123456789,job="WHM",name="My WHM",num=3},sub="BLM"},{job="PLD",name="oriel",rs="auto",sub="WAR"}},{{job="BLM",name="paku",rs="alliance"}},{}},tactics={},watchlists={},zones={}},saved=1765600000},
+{name="#working",owner=4,plan={cautions={},defaultCalls={"follow","assist on","sleep adds"},defaults={},lineup={{"mira","oriel"},{"paku"},{}},macros={},name="tiamat",partyNames={},roles={tanks={"oriel"}},rsOn=true,slots={{{job="WHM",name="mira",rs={hash=123456789,job="WHM",name="My WHM",num=3},sub="BLM"},{job="PLD",name="oriel",rs="auto",sub="WAR"}},{{job="BLM",name="paku",rs="alliance"}},{}},tactics={},watchlists={},zones={}},saved=1765600000},
+}

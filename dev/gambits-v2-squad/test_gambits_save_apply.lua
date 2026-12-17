@@ -612,6 +612,26 @@ do
         S.server.caps = keep
         refresh_mates()
     end
+
+    -- (k) (0.4.58b, server cap savenow1) the plans window: no bar under the rules (one Save over them, test_gambits_plan_window.lua);
+    -- a Save is followed by nothing the editor sends itself: no Assign, no Apply, whoever runs the set
+    do
+        local keep = S.server.caps
+        local caps = {}
+        for k, v in pairs(keep) do caps[k] = v end
+        caps.savenow1 = true
+        S.server.caps = caps
+        check(Ed.footer_height(S.draft) > 0, 'the release bar has a height')
+        S.draft.rules[1].arg = '67'; S.draft.dirty = true
+        from = #game.sends + 1
+        Ed.save()
+        settle(90)
+        check(not S.draft.dirty and sends('!squad reapply', from) == 0 and sends('!squad ruleset', from) == 0,
+              'savenow1: Save sends no reapply and no ruleset')
+        check(S.message and S.message:find('Saved "', 1, true) and not S.message:find('called again (Apply)', 1, true), 'the message asks for no Apply: ' .. tostring(S.message))
+        S.server.caps = keep
+        refresh_mates()
+    end
 end
 end
 

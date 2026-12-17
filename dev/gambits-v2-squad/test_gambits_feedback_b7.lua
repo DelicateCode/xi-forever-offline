@@ -130,8 +130,9 @@ do
         'a burst rule with "Self: MP at least 30%" is valid')
     check(problems(r({ target = 'PARTY', conds = { { 'HPP_LT', 50 }, { 'HPP_LT', 80, of = 'ENEMY' }, { 'MPP_GTE', 20, of = 'SELF' },
         { 'NOT_STATUS', 'SLEEP_I' } }, action = { 'family', 'CURE' } })) == '', 'four conditions on three subjects are valid')
-    check(has(problems(r({ target = 'PARTY', conds = { { 'ALWAYS' }, { 'ALWAYS' }, { 'ALWAYS' }, { 'ALWAYS' }, { 'ALWAYS' } },
-        action = { 'family', 'CURE' } })), 'list of 1-4'), 'five conditions are refused')
+    -- (alliances, 2026-12-13) eight conditions a rule, was four
+    check(has(problems(r({ target = 'PARTY', conds = { { 'ALWAYS' }, { 'ALWAYS' }, { 'ALWAYS' }, { 'ALWAYS' }, { 'ALWAYS' }, { 'ALWAYS' },
+        { 'ALWAYS' }, { 'ALWAYS' }, { 'ALWAYS' } }, action = { 'family', 'CURE' } })), 'list of 1-8'), 'nine conditions are refused')
     check(has(problems(r({ target = 'PARTY', cond = { 'HPP_LT', 50 }, conds = { { 'HPP_LT', 50 } }, action = { 'family', 'CURE' } })),
         'one or the other'), 'cond and conds together are refused')
     check(has(problems(r({ target = 'PARTY', conds = { { 'PARTY_COUNT', { cmp = 'AT_LEAST', count = 2 }, of = 'SELF' } },

@@ -35,13 +35,16 @@ end
 
 -- ---------------------------------------------------------------- one game session: Gambits loaded in an install folder
 -- files: { ['defaults'] = { theme, scale }, ['Aldo_1'] = { ... } } written before the add-on loads (an existing installation)
-local function session(dir, who)
+-- preload (0.4.54): modules put in package.preload before the add-on loads (a broken squad_editor.lua); W.loadPrints: what
+-- the add-on printed while it loaded
+local function session(dir, who, preload)
     local W = { dir = dir, who = who, handlers = {}, clock = 100 }
     for k in pairs(package.loaded) do
         if k == 'settings' or k == 'squad_editor' or k == 'transport' or k == 'xifo_ui' or k == 'gambits_data' or k == 'trust_spells'
             or k == 'share_code' or k == 'chat' or k == 'imgui' or (k == 'common' and not LIBS) then package.loaded[k] = nil end   -- (the real library's own modules stay loaded: they define the global T once)
     end
     for k in pairs(package.preload) do if not basePreload[k] then package.preload[k] = nil end end
+    for k, fn in pairs(preload or {}) do package.preload[k] = fn end
     package.path = ADDON_DIR .. '/?.lua;' .. basePath
     rawset(_G, 'GambitsV2', nil)
     addon = { name = 'Gambits', path = ADDON_DIR .. '/' }
@@ -126,7 +129,8 @@ local function session(dir, who)
         local okLib, errLib = pcall(require, 'settings')
         assert(okLib, 'the real settings library did not load: ' .. tostring(errLib))
     end
-    print = function() end
+    W.loadPrints = {}
+    print = function(...) W.loadPrints[#W.loadPrints + 1] = table.concat({ ... }, ' ') end
     W.G = dofile(ADDON_DIR .. '/Gambits.lua')
     W.handlers.load.gv2_load()
     print = realPrint
@@ -394,6 +398,50 @@ do
     a = limits[#limits]
     check(a[1] == 1280 and a[2] == 720 and a[3] == 1280 and a[4] == 720, 'at 200 % the smallest size (1440 x 840) gives way to the screen: exactly 1280 x 720')
     W.unload()
+end
+
+-- ================================================================= (0.4.54) alliances switched off on the server
+section('(0.4.54) the Stock Alliance choice without allyset1, and a Stock Alliance build that throws at load')
+do
+    local dir = install({})
+    local W = session(dir, { 'Aldo', 1 })
+    local S = W.Ed._S
+    S.server = { caps = { stock1 = true } }
+    check(W.Ed.set_label(-1) == 'Stock set', 'no allyset1 (switched off, or an older server): -1 is named as the server runs it, the Stock set: '
+          .. tostring(W.Ed.set_label(-1)))
+    S.server = { caps = { stock1 = true, allyset1 = true } }
+    check(W.Ed.set_label(-1) == 'Stock Alliance set', 'with allyset1: the Stock Alliance set')
+    check(next(W.Ed.ALLIANCE_TEMPLATES) ~= nil and #W.Ed.ALLIANCE_PROBLEMS == 0, 'as shipped the Stock Alliance sets are built, with no problem')
+    W.unload()
+    remove(dir)
+
+    -- squad_editor.lua as shipped, with M.stock_alliance throwing (an upstream Stock row the delta code cannot read)
+    local f = assert(io.open(ADDON_DIR .. '/squad_editor.lua', 'rb'))
+    local src = f:read('*a'); f:close()
+    local broken, n = src:gsub('\nfunction M%.stock_alliance%(job%)\n', '\nfunction M.stock_alliance(job)\n    error(\'test: a Stock row of a shape nobody expected\')\n', 1)
+    check(n == 1, 'the build is found in squad_editor.lua (M.stock_alliance)')
+    dir = install({})
+    -- (both ways Gambits.lua loads it: require, then dofile of the file beside it)
+    local function loadBroken() return assert((loadstring or load)(broken, '@squad_editor.lua'))() end
+    local realDofile = dofile
+    dofile = function(path, ...) if tostring(path):find('squad_editor%.lua$') then return loadBroken() end return realDofile(path, ...) end
+    local okLoad, Wb = pcall(session, dir, { 'Aldo', 1 }, { squad_editor = loadBroken })
+    dofile = realDofile
+    check(okLoad, 'Gambits still loads: ' .. tostring(okLoad or Wb))
+    if okLoad then
+        local said = nil
+        for _, line in ipairs(Wb.loadPrints) do if line:find('Stock Alliance sets could not be built', 1, true) then said = line end end
+        check(said ~= nil and said:find('a Stock row of a shape nobody expected', 1, true) ~= nil, 'and says once why: ' .. tostring(said))
+        check(next(Wb.Ed.ALLIANCE_TEMPLATES) == nil, 'no Stock Alliance set is offered')
+        check(Wb.Ed.STOCK_TEMPLATES.WAR ~= nil, 'the Stock sets are there')
+        local listed = false
+        for _, line in ipairs(Wb.Ed.ALLIANCE_PROBLEMS) do if line:find('not built', 1, true) then listed = true end end
+        check(listed, 'the error is kept in M.ALLIANCE_PROBLEMS (the generator and the tests refuse it)')
+        Wb.login('Aldo', 1); Wb.command('/gv2'); Wb.frame(); Wb.frame()
+        check(Wb.G.open[1] == true, 'the window opens and draws')
+        Wb.unload()
+    end
+    remove(dir)
 end
 
 io.write(string.format('\npassed %d, failed %d\n', passed, failed))
