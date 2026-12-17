@@ -2331,18 +2331,24 @@ end
 function M.load_mates()
     M.read_mates(function()
         -- (0.3.4) "/gambits show <slot>" (the Squads menu's Gambits button): that mate, once the squad is known
-        if S.wantSlot ~= nil then
-            local want = S.wantSlot
-            S.wantSlot = nil
+        if S.wantSlot ~= nil and S.mateSlot == nil then
             for _, m in ipairs(S.mates) do
-                if m.slot == want and S.mateSlot == nil then
-                    S.mateSlot = want -- (the first load: nothing is open yet)
+                if m.slot == S.wantSlot then
+                    S.mateSlot, S.wantSlot, S.wantName = m.slot, nil, nil -- (the first load: nothing is open yet)
+                    break
                 end
             end
         end
 
         if S.mateSlot == nil and S.mates[1] then
             S.mateSlot = S.mates[1].slot
+        end
+
+        -- (0.4.59) still wanted: another member was open (switched to it as a pick in the list does), or it is not in the list
+        local open = S.mateSlot
+        M.land_wanted()
+        if S.mateSlot ~= open then
+            return -- (M.switch_mate loads that member's sets and choices)
         end
 
         local m = M.mate()
@@ -3205,21 +3211,53 @@ end
 
 -- (0.3.4) "/gambits show <slot>": the window on that squad mate. With the squad known it is the same as picking the
 -- mate in the list (unsaved edits are kept as the unsaved draft); before the first answer it is remembered.
-function M.want_mate(slot)
+-- (0.4.59) name: who it is ("/gambits show <slot> <Name>", the Squads menu says it). A member the window does not know (a bot
+-- that joined, a mate made since the list was read) is asked for: the window goes to it when the list comes, also when it is
+-- open on somebody else, and says so when the list does not have it, instead of showing another member without a word.
+function M.want_mate(slot, name)
     slot = tonumber(slot)
     if slot == nil then
         return false
     end
 
+    S.wantSlot, S.wantName = slot, name
     for _, m in ipairs(S.mates) do
         if m.slot == slot then
-            M.switch_mate(slot)
+            M.land_wanted()
             return true
         end
     end
 
-    S.wantSlot = slot
+    -- (with no list yet the first read of the window brings it: M.load_mates lands there)
+    if S.server and S.liveAt ~= nil then
+        M.read_mates(M.land_wanted, function(why)
+            S.wantSlot, S.wantName = nil, nil
+            say('Could not load your squad: ' .. why, false)
+        end)
+    end
+
     return true
+end
+
+-- (0.4.59) the member list is here: the window goes to the member asked for, or says that it is not in the list
+function M.land_wanted()
+    local want, name = S.wantSlot, S.wantName
+    if want == nil then
+        return
+    end
+
+    S.wantSlot, S.wantName = nil, nil
+    for _, m in ipairs(S.mates) do
+        if m.slot == want then
+            M.switch_mate(want)
+            return
+        end
+    end
+
+    local cur = M.mate()
+    say(string.format('%s\'s Gambits cannot be shown: %s.%s', name or 'That member', want > 99
+        and 'a bot player is listed only while it is in your party or alliance' or 'it is not in your squad',
+        cur and string.format(' This is %s.', M.kind_of(cur) == 'me' and 'you' or cur.name) or ''), 'warn')
 end
 
 function M.new_set(job)
