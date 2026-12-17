@@ -577,6 +577,50 @@ class Armory:
     def save(self):
         self._write(os.path.join(self.folder, "state.json"), self.state)
 
+    # (2026-12-16, Hasuko: the app's sends timed out all evening and his day of crafting looked gone) every phone report,
+    # Ventures roster and sync wrote a whole state file (the armory's is 5 MB) under the one lock, so with many phones the
+    # lock was never free: requests queued past the app's 20 s and the character list took over 30 s. In the server, a
+    # save now only marks the state as changed; one thread writes each changed state at most every `every` seconds,
+    # and once more when the service stops. (Tests and tools keep the old save-at-once.)
+    def defer_saves(self, every=2.0):
+        import signal
+        owners = [o for o in (self, self.ventures, self.recruits, self.tackle, self.crystalboy, self.gear, self.tetra)
+                  if o is not None and callable(getattr(o, "save", None))]
+        dirty, now_save = set(), {}
+        for o in owners:
+            now_save[id(o)] = (o, o.save)
+
+            def later(o=o):
+                dirty.add(id(o))
+            o.save = later
+
+        def flush():
+            with self.lock:
+                for key in list(dirty):
+                    dirty.discard(key)
+                    try:
+                        now_save[key][1]()
+                    except Exception as e:                  # kept as changed: tried again next round
+                        dirty.add(key)
+                        print("save failed:", type(now_save[key][0]).__name__, e, flush=True)
+
+        def loop():
+            while True:
+                time.sleep(every)
+                if dirty:
+                    flush()
+
+        threading.Thread(target=loop, name="saver", daemon=True).start()
+
+        def stop(_sig, _frame):
+            flush()
+            raise SystemExit(0)
+        try:
+            signal.signal(signal.SIGTERM, stop)
+        except ValueError:
+            pass
+        return flush
+
     def _market_path(self, owner):
         return os.path.join(self.folder, "market", hashlib.sha256(str(owner).encode()).hexdigest()[:32] + ".json")
 
@@ -1458,10 +1502,14 @@ def main():
         faulthandler.register(signal.SIGUSR1, all_threads=True)
     except (ImportError, AttributeError, ValueError):
         pass
+    flush = arm.defer_saves()
     server = ThreadingHTTPServer((args.host, args.port), make_handler(arm, args.static))
     server.daemon_threads = True
     print(f"armory on {args.host}:{args.port}, {len(arm.cards)} characters", flush=True)
-    server.serve_forever()
+    try:
+        server.serve_forever()
+    finally:
+        flush()
 
 
 if __name__ == "__main__":
