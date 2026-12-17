@@ -67,6 +67,37 @@ do
     W.close()
 end
 
+section('(1.83m) Squad options: New or Classic, so a New player can go back')
+do
+    local CAP3 = 'perjob,presets1,recruits,recrow,recmerits,bags3,food1,bodymode'
+    local W = open({ cap3 = CAP3 })
+    W.line('squadpanel:body|new|1'); W.frame()
+    W.click('##sqoptions', 0); W.frame()
+    check(W.button('New##sqbody1') and W.button('Classic##sqbody2') and W.text('Squadmates'), 'bodymode without bodies1: Squadmates: New, Classic')
+    check(W.look['New##sqbody1'] ~= W.look['Classic##sqbody2'], 'New is lit')
+    local lit, from = W.look['New##sqbody1'], #W.sent
+    W.click('##sqbody2', 2)
+    check(sentSince(W, from, '!recruit body') == '/say !recruit body classic', 'Classic: !recruit body classic')
+    check(W.look['New##sqbody1'] == lit, 'still New until the server says so (it refuses while a squadmate is out)')
+    W.line('squadpanel:body|classic|1'); W.frame()
+    check(W.look['Classic##sqbody2'] == lit and W.look['New##sqbody1'] ~= lit, 'the server says Classic: Classic is lit')
+    from = #W.sent
+    W.click('##sqbody1', 2)
+    check(sentSince(W, from, '!recruit body') == '/say !recruit body new', 'New: !recruit body new')
+    W.close()
+    -- the launcher decides for everyone
+    W = open({ cap3 = CAP3 .. ',bodies1' })
+    W.line('squadpanel:body|new|1'); W.frame()
+    W.click('##sqoptions', 0); W.frame()
+    check(not W.button('##sqbody1') and not W.button('##sqbody2'), 'bodies1: no New or Classic button')
+    check(W.text('Squadmates: New. Set in the launcher: RULES > Squad > Squadmates.'), 'bodies1: the line says where it is set')
+    W.close()
+    -- a server without the switch
+    W = open(); W.click('##sqoptions', 0); W.frame()
+    check(not W.button('##sqbody1') and not W.text('Set in the launcher'), 'no bodymode: neither')
+    W.close()
+end
+
 section('Squad tab: the bar and the second line')
 do
     local W, srv, plan = open()

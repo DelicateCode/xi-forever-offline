@@ -149,6 +149,12 @@ def main():
     for rel in releases:
         kit_old = fwd(extract(KIT, rel, KIT_PARTS, os.path.join(work, 'kit-' + rel)))
         srv_old = fwd(extract(server, rel, SERVER_PARTS, os.path.join(work, 'srv-' + rel)))
+        # (2026-12-17) from v0.4.30 on some enum files are made by the build and are not in the tag: taken from this server
+        enums = os.path.join(server, 'scripts', 'enum')
+        for name in os.listdir(enums):
+            there = os.path.join(srv_old, 'scripts', 'enum', name)
+            if name.endswith('.codegen.lua') and not os.path.exists(there) and not os.path.exists(there.replace('.codegen', '')):
+                shutil.copy2(os.path.join(enums, name), there)
         g_old, m_old = kit_old + '/addons-src/Gambits', kit_old + '/addons-src/servermenu'
         stock = work + '/stock-' + rel + '.txt'
         panel_old = work + '/panel-' + rel + '.txt'

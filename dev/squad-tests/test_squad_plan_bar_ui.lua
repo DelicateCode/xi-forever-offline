@@ -230,6 +230,24 @@ do
     W.close()
 end
 
+section('the orders bar: the tactic buttons keep their places when a tactic is heard again (2026-12-17)')
+do
+    local W, srv, plan = open('party')
+    plan.setBarOpen(true); srv.frames(6)
+    local function order()
+        local got = {}
+        for _, b in ipairs(W.buttons) do got[#got + 1] = b:match('##k2tac(%a+)') end
+        return table.concat(got, ' ')
+    end
+    W.line('squadpanel:alt|fallback|0|Step back|1'); W.line('squadpanel:alt|nomagic|0|No magic|1'); W.frame()
+    check(order() == 'burn fallback nomagic', 'as the server lists them: ' .. order())
+    W.line('squadpanel:alt|burn|0|Burn it down: two-hours and nukes|1'); W.frame()
+    check(order() == 'burn fallback nomagic', 'in the middle of a refresh: ' .. order())
+    W.line('squadpanel:alt|fallback|0|Step back|1'); W.frame()
+    check(order() == 'burn fallback nomagic', 'one tactic heard again alone: ' .. order())
+    W.close()
+end
+
 section('the orders bar: pinned tactics, In force for a tactic that is on')
 do
     local W, srv, plan = open('party')

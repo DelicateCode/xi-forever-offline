@@ -44,7 +44,8 @@ for _, e in ipairs({ 'effect', 'mod', 'job', 'merit', 'skill', 'inv', 'element',
     if chunk then pcall(chunk) end
 end
 pcall(dofile, SERVER .. '/scripts/enum/magic.lua')
-dofile(SERVER .. '/scripts/enum/job_ability.lua')
+-- (2026-12-17) from v0.4.30 on the ability ids are generated
+dofile(SERVER .. (exists(SERVER .. '/scripts/enum/job_ability.codegen.lua') and '/scripts/enum/job_ability.codegen.lua' or '/scripts/enum/job_ability.lua'))
 xi.msg = xi.msg or {}
 xi.msg.channel = xi.msg.channel or { SYSTEM_3 = 121 }
 xi.module = xi.module or { registerCommand = function() end }
