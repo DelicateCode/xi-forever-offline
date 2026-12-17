@@ -193,6 +193,9 @@ class CrystalSquadPage(co.CrystalOptionsPage):
                  ("⬇", "Back up", "Back up squad", tab.backup_squad, ""), ("⬆", "Restore", "Restore a backup", tab.restore_squad, "")]
         if callable(getattr(tab, "recruit_merits", None)) and getattr(pages.G, "recmeritsgui", None) is not None:
             cells.append(("★", "Merits", "Recruits' merits", tab.recruit_merits, ""))
+        # (2026-12-13, alliances) the alliance plans, only with alliances switched on (as on the Squad tab)
+        if getattr(tab, "alliance_plans_on", False) and callable(getattr(tab, "alliance_plans", None)):
+            cells.append(("☰", "Plans", "Alliance plans", tab.alliance_plans, ""))
         gap = 6
         cw = (L["cats_w"] - 2 * gap) // 3
         for i, (sign, text, tip, command, kind) in enumerate(cells):

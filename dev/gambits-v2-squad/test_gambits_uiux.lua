@@ -367,6 +367,9 @@ local function fakeGui(opts)
         local want = g.picks[g.combo or ''] if want and label:find(want, 1, true) == 1 then g.picks[g.combo] = nil; return true end
         if g.clicks[label] then g.clicks[label] = nil; return true end return false end
     g.Checkbox = function(label, t) g.labels[#g.labels + 1] = label; item(); if g.clicks[label] then g.clicks[label] = nil; t[1] = not t[1]; return true end return false end
+    -- (Gambits 0.4.58d) ImGui's arrow button, logged as "arrow <id>"
+    g.ArrowButton = function(id) g.labels[#g.labels + 1] = id; item(); g.log[#g.log + 1] = 'arrow ' .. id
+        if g.clicks[id] then g.clicks[id] = nil; return true end return false end
     g.InputText = function(id, buf) item(); g.log[#g.log + 1] = 'input ' .. id
         if g.typed[id] ~= nil then buf[1] = g.typed[id]; g.typed[id] = nil; return true end return false end
     g.IsItemDeactivatedAfterEdit = (opts.noDeact ~= true) and function() local d = g.deact.now; g.deact.now = nil; return d == true end or nil
@@ -402,6 +405,9 @@ local function hasTip(g, part) for _, t in ipairs(g.tips) do if tostring(t):find
 local function logHas(g, part) for _, l in ipairs(g.log) do if l:find(part, 1, true) then return true end end return false end
 for _, name in ipairs({ 'ImGuiCol_Text', 'ImGuiCol_Border', 'ImGuiCol_Button', 'ImGuiCol_ButtonHovered', 'ImGuiCol_Header',
     'ImGuiCol_HeaderHovered', 'ImGuiChildFlags_Borders' }) do rawset(_G, name, 1) end
+rawset(_G, 'ImGuiDir_Up', 2)
+rawset(_G, 'ImGuiDir_Down', 3)
+local function logAt(g, line) for i, l in ipairs(g.log) do if l == line then return i end end return nil end
 
 local function setup(g, mateIndex, draft, sScale)
     api.imgui = g
@@ -1986,6 +1992,60 @@ do
         check(n == ((job == 'WHM' or job == 'RDM') and 1 or 0) and M.raise_misplaced({ rules = tpl.rules }) == nil, 'Stock ' .. job .. ': ' .. n .. ' Raise row(s)')
     end
     S.server.caps = caps
+end
+section('0.4.58b (server cap savenow1): the plans window - four groups at 2 and 32 rules, three themes, Party roles absent / present')
+do
+    local function draft(nRules)
+        local rules = {}
+        for i = 1, nRules do rules[i] = rule('PARTY', 'HPP_LT', tostring(10 + i), nil, nil, 'family', 'CURE') end
+        return { num = 3, job = 'RDM', name = 'Mage 28', flags = 'o', rules = rules, dirty = false }
+    end
+    local caps = { savenow1 = true, ally1 = true, ally2 = true, rulestat1 = true }
+    for _, theme in ipairs({ 'classic', 'squad', 'crimson' }) do
+        for _, nRules in ipairs({ 2, 32 }) do
+            local g = fakeGui({ hover = true })
+            local m = setup(g, 2, draft(nRules))
+            S.server.caps = caps
+            S.planInfo = { key = m.slot .. ':3', num = 3, name = 'General', uses = { 'General', 'Kirin' }, tactics = { 'air' } }
+            M.set_theme(theme)
+            local ok, err = pcall(function() M.draw(); M.draw() end)
+            local tag = string.format('%s, %d rules: ', theme, nRules)
+            check(ok and balanced(g) and g.formats == 0, tag .. 'draws, balanced, no format calls: ' .. tostring(err))
+            local order = {}
+            for _, t in ipairs(g.texts) do
+                if t == 'Who' or t == 'When' or t == 'Do' or t == 'With others' then order[#order + 1] = t end
+            end
+            check(table.concat(order, ',', 1, math.min(4, #order)) == 'Who,When,Do,With others', tag .. 'the four groups: ' .. table.concat(order, ','))
+            check(hasLabel(g, 'Use for Lyra##gsq-usefor') and hasLabel(g, 'Save##gsq-plan-save') and not logHas(g, '##gsq-save-apply')
+                and not logHas(g, 'button Save##gsq-save'), tag .. 'Use for and one Save; no save bar')
+            check(not logHas(g, 'header Party roles') and not hasLabel(g, 'Advanced conditions##gsq-more'), tag .. 'no Party roles section, no Advanced tick')
+            check(hasText(g, 'RDM28 / WHM14') and hasText(g, 'General') and hasText(g, string.format('#3 - %d of 32 rules', nRules)),
+                tag .. 'jobs as main / sub, the plan, the number and the rule count')
+            check(hasText(g, '"Mage 28" is used by the plans General and Kirin: a change to its rules shows in both.'), tag .. 'the plans note')
+            check(g.sizes['##gsq-rules'] ~= nil, tag .. 'the rule list is drawn')
+            -- (0.4.58d) Save above the scrolling child; the list's buttons right under the list, arrows, the bar under them
+            local saveAt, bodyAt = logAt(g, 'button Save##gsq-plan-save'), logAt(g, 'child ##gsq-right-body')
+            check(saveAt and bodyAt and saveAt < bodyAt, tag .. 'Save is drawn before (outside) the scrolling child')
+            local addAt, upAt, gripAt = logAt(g, 'button Add rule##gsq-add'), logAt(g, 'arrow ##gsq-up'), logAt(g, 'button ##gsq-list-grip')
+            check(addAt and upAt and gripAt and addAt < upAt and upAt < gripAt and not logAt(g, 'button Up##gsq-up'),
+                tag .. 'Add rule, the arrows, then the resize bar')
+        end
+    end
+    for _, key in ipairs({ 'on', 'rowSel', 'warn', 'goGold', 'goText', 'gold', 'muted', 'secondary', 'ok', 'bad' }) do
+        for _, name in ipairs(M.THEME_ORDER) do
+            check(M.THEMES[name][key] ~= nil, 'theme ' .. name .. ' has ' .. key .. ' (used by the plans window)')
+        end
+    end
+    M.set_theme('classic')
+    -- without savenow1: the release window, its Party roles section and Advanced tick
+    local g = fakeGui()
+    setup(g, 2, draft(2))
+    S.server.caps = { ally1 = true, ally2 = true, rulestat1 = true }
+    M.draw()
+    check(logHas(g, 'header Party roles') and hasLabel(g, 'Advanced conditions##gsq-more') and not hasLabel(g, 'Use for'),
+        'without savenow1: Party roles section, Advanced tick, no Use for')
+    check(balanced(g), 'without savenow1: balanced')
+    S.server.caps, S.planInfo = nil, nil
 end
 io.write(string.format('\npassed %d, failed %d\n', passed, failed))
 os.exit(failed == 0 and 0 or 1)

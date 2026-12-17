@@ -6,6 +6,8 @@
 # -BaseRef  the server revision WITHOUT the GambitsV2 hooks, for the "built-in behaviour unchanged" comparison
 #           (default origin/dev; its modules/custom/lua/squad.lua is read with git show)
 # -RuleSetData  optional: a COPY of a squad_rulesets_data.lua to load (never a live server's file)
+# -StockBase  optional: the upstream kit commit this branch is based on (87b2d24 today); the editor's Stock starters block
+#           must equal that commit's (check_stock_untouched.py). Give the new upstream commit after a rebase.
 # Tools are found on PATH unless given: luajit, lua (5.4), luac (5.4), python (3.8+), git.
 # Lua 5.4: the server's !squad command wrapper uses the LuaJIT/5.1 global unpack (the server runs LuaJIT), so the 5.4
 # runs get  -e "unpack = unpack or table.unpack"  on the command line. No test or server file is changed for it.
@@ -15,6 +17,7 @@ param(
     [string]$Kit = '',
     [string]$Work = (Join-Path ([IO.Path]::GetTempPath()) ('gambitsv2-tests-' + (Get-Random))),
     [string]$RuleSetData = '',
+    [string]$StockBase = '',
     [string]$LuaJitExe = 'luajit', [string]$LuaExe = 'lua', [string]$LuacExe = 'luac', [string]$PythonExe = 'python', [string]$GitExe = 'git'
 )
 $ErrorActionPreference = 'Stop'
@@ -51,6 +54,9 @@ foreach ($f in $files) {
 & $PythonExe -I (Join-Path $t 'make_gambits_addon_data.py') --check $Server (Join-Path $add 'gambits_data.lua'); Write-Result 'addon gambits_data.lua' $LASTEXITCODE
 # (Gambits-only plan, phase 2) the server's default Rule Sets are made from the editor's Stock starters
 & $LuaJitExe (Join-Path $t 'make_squad_default_sets.lua') $lua $gl $ja $add $Server --check; Write-Result 'squad_default_sets.lua (the Stock starters)' $LASTEXITCODE
+# (Gambits 0.4.46) the Stock starters block is upstream's (the Stock Alliance sets are a difference over it)
+# (the git this script uses, by its path: python's own PATH may not have it)
+if ($StockBase) { & $PythonExe -I (Join-Path $t 'check_stock_untouched.py') $StockBase $Kit --git (Get-Command $GitExe).Source; Write-Result "Stock starters block unchanged from $StockBase" $LASTEXITCODE }
 
 Push-Location $t
 try {
@@ -76,6 +82,13 @@ try {
     @{ n = 'rule status 0.4.40 (test_gambits_rule_status.lua)'; a = @('test_gambits_rule_status.lua', $lua, $gl, $ja, $add, $Work, $Server) },
     @{ n = 'share codes with Its pet and Healer, format 9 (test_gambits_share_format9.lua)'; a = @('test_gambits_share_format9.lua', $add) },
     @{ n = 'hate, name and move 0.4.40 (test_gambits_hate_name.lua)'; a = @('test_gambits_hate_name.lua', $lua, $gl, $ja, $add, $Work, $Server) },
+    @{ n = 'my hate below N% of the tank''s 0.4.45 (test_gambits_hate_tank.lua)'; a = @('test_gambits_hate_tank.lua', $lua, $gl, $ja, $add, $Work, $Server) },
+    @{ n = 'held alliance rows with the switch off 0.4.55 (test_gambits_held_rows.lua)'; a = @('test_gambits_held_rows.lua', $lua, $gl, $ja, $add, $Work) },
+    @{ n = 'Show alliance fields, Export with held rows 0.4.56 (test_gambits_ally_fields.lua)'; a = @('test_gambits_ally_fields.lua', $lua, $gl, $ja, $add, $Work) },
+    @{ n = 'the plans window, server cap savenow1 0.4.58b (test_gambits_plan_window.lua)'; a = @('test_gambits_plan_window.lua', $lua, $gl, $ja, $add, $Work) },
+    @{ n = 'a set loaded and saved unedited comes out the same 0.4.58c (test_gambits_round_trip.lua)'; a = @('test_gambits_round_trip.lua', $lua, $gl, $ja, $add, $Work) },
+    @{ n = 'the plans window: lines and seconds for a member change and a Save 0.4.58e (test_gambits_timing.lua)'; a = @('test_gambits_timing.lua', $lua, $gl, $ja, $add, $Work) },
+    @{ n = 'the plans window: lines sent per situation over 5 minutes 0.4.58j (test_gambits_traffic.lua)'; a = @('test_gambits_traffic.lua', $lua, $gl, $ja, $add, $Work) },
     @{ n = 'squad ability checks and merits (test_squad_ability_checks.lua)'; a = @('test_squad_ability_checks.lua', $Server) },
     @{ n = 'Stock sets as the default, pets and weapon skills as rows (server test_squad_stock_sets.lua)'; a = @((Join-Path $Server 'modules\custom\tests\test_squad_stock_sets.lua'), $Server) }
         )

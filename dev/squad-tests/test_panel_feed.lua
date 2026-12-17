@@ -166,5 +166,6 @@ do
     check(sheets['1'] and sheets['5'], 'it still knows every mate')
 end
 
+failed = failed + STRICT_DONE()   -- (servermenu 1.88) what the strict ImGui watcher found (imstrict.lua)
 io.write(string.format('\n%d checks passed, %d failed%s\n', passed, failed, D and ' (with the server\'s squad_panel_diff.lua)' or ''))
 os.exit(failed == 0 and 0 or 1)

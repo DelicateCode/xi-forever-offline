@@ -251,5 +251,6 @@ check(W.combos['##gsetpick1'] == 'TP' and has(cellText(W, '##slot1_4'), '(no cha
 listSets({})
 check(W.text('Type a name and press New') ~= nil and not W.button('##slot1_4'), 'no sets: said how to make one')
 W.close()
+failed = failed + STRICT_DONE()   -- (servermenu 1.88) what the strict ImGui watcher found (imstrict.lua)
 io.write(string.format('\npassed %d, failed %d\n', passed, failed))
 os.exit(failed == 0 and 0 or 1)

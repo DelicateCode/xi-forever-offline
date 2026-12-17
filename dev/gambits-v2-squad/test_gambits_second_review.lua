@@ -263,8 +263,13 @@ section('squad.lua: the default Erase rules use ERASABLE (no loop on a permanent
 do
     -- (the sweep, 2026-12-07) the built-in lists are gone: the Erase rules are rows of the Stock sets (WHM and SCH-less: two jobs)
     local sq = readAll(LUA_DIR .. '/squad_default_sets.lua') or ''
-    local _, n = sq:gsub("cond = { 'ERASABLE' }, action = { 'spell', 'ERASE' }", '')
+    -- (2026-12-14, alliances) the Stock sets, then the Stock Alliance sets (there the WHM Erase for the party has a scope
+    -- between the two): four rows in each
+    local allyAt = sq:find('\n    alliance = {', 1, true) or (#sq + 1)
+    local _, n = sq:sub(1, allyAt):gsub("cond = { 'ERASABLE' }, action = { 'spell', 'ERASE' }", '')
+    local _, a = sq:sub(allyAt):gsub("cond = { 'ERASABLE' }, [^{}]-action = { 'spell', 'ERASE' }", '')
     check(n == 4, 'all four Stock Erase rules use ERASABLE (' .. n .. ')')
+    check(a == 4 or allyAt > #sq, 'and the four of the Stock Alliance sets (' .. a .. ')')
 end
 
 section('squad.cpp: a grip is never a second weapon (Discord Syfin, 2026-12-01)')

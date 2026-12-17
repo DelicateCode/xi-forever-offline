@@ -73,12 +73,13 @@ function M.init(a)
     S.rolesOpen = api.get_pref ~= nil and api.get_pref('roles_open') == true -- (0.3.2) the Party roles section open
     S.hideRuleStatus = api.get_pref ~= nil and api.get_pref('hide_rule_status') == true or nil -- (0.4.40)
     S.moreConds = api.get_pref ~= nil and api.get_pref('more_conds') == true -- (0.4.9) Advanced conditions, remembered
+    S.showAlly = api.get_pref ~= nil and api.get_pref('show_ally') == true -- (0.4.56) Show alliance fields, off by default
     -- (0.4.39, Discord Jaymz "expandable gambit window") the rule list's own height in rows, dragged by the bar under it
     -- (0 = automatic: M.rule_list_height)
     S.listRows = M.clamp_list_rows(api.get_pref ~= nil and api.get_pref('list_rows') or 0)
 
     T.init({ now = api.now, queue_command = api.queue_command, input_open = api.input_open, log = api.log,
-             config = api.transport_config })
+             send_packet = api.send_packet, config = api.transport_config })
     M.T = T
     M.load_draft()
 end
@@ -249,9 +250,13 @@ M.MIN_SERVER    = 3                                             -- the wire form
 -- (F22, server version 12) up to four conditions, all of them must hold; each about a subject: the rule's target (nil),
 -- 'SELF' (the squad mate itself) or 'ENEMY' (the mate's combat target). The row keys of each slot:
 -- (0.4.11) the 4th key: "or" with the condition above (true), else "and"; never on the first
+-- (0.4.41, alliances; server cap ally1) up to eight conditions: the fifth to the eighth only with that server, each row shown
+-- once the one before it is set
 M.COND_SLOTS  = { { 'cond', 'arg', 'of1', 'or1' }, { 'cond2', 'arg2', 'of2', 'or2' }, { 'cond3', 'arg3', 'of3', 'or3' },
-                  { 'cond4', 'arg4', 'of4', 'or4' } }
-M.MAX_CONDS   = 4
+                  { 'cond4', 'arg4', 'of4', 'or4' }, { 'cond5', 'arg5', 'of5', 'or5' }, { 'cond6', 'arg6', 'of6', 'or6' },
+                  { 'cond7', 'arg7', 'of7', 'or7' }, { 'cond8', 'arg8', 'of8', 'or8' } }
+M.MAX_CONDS   = 8
+M.LONG_CONDS  = 4 -- (what the 16-field form carries)
 M.F22_SERVER  = 12
 -- (0.4.6) T: the one the mate's enemy is attacking (server capability "rcond")
 -- (0.4.21, Gambits-only plan) P: the mate's own pet (server capability "pet1")
@@ -261,7 +266,9 @@ M.SUFFIX_SUBJECT = { S = 'SELF', E = 'ENEMY', T = 'ENEMY_TARGET', P = 'PET' }
 M.SUBJECTLESS = { ALWAYS = true, RANDOM = true, TIMER = true, PARTY_COUNT = true, ENEMY_COUNT = true, ENEMY_FAMILY = true,
                   PT_HAS_TANK = true, NOT_PT_HAS_TANK = true, JA_ON_COOLDOWN = true, JA_READY = true, ENEMY_ECOSYSTEM = true, OUT_OF_COMBAT = true,
                   NOT_ENEMY_ECOSYSTEM = true, SC_PARTNER_READY = true, NOT_IN_MELEE_REACH = true, IN_MELEE_REACH = true,
-                  HATE_LT = true, HATE_GTE = true, ENEMY_NAMED = true, NOT_ENEMY_NAMED = true, ENEMY_MOVE = true }
+                  HATE_LT = true, HATE_GTE = true, ENEMY_NAMED = true, NOT_ENEMY_NAMED = true, ENEMY_MOVE = true,
+                  ENEMY_WATCH = true, ENEMY_EFFECTS = true, ENEMY_KILL_NEXT = true, -- (0.4.41, alliances)
+                  HATE_LT_TANK = true } -- (0.4.45)
 
 -- the conditions of a row in order: { { cond, arg, of }, ... } (slots after an empty one are not read)
 function M.cond_pairs(r)
@@ -386,10 +393,342 @@ function M.subject_label(of)
     return M.SUBJECT_NAMES[of or 'TARGET'] or tostring(of)
 end
 
+-- (0.4.41, alliances; server cap ally1) what a rule may carry beside its conditions. In the row:
+--   r.scope       'A' the alliance, '1' / '2' / '3' that party; nil = the member's own party. Only on a party target, and only
+--                 for an action whose data reaches that far (M.scope_allowed: the server's list "awd"); the engine keeps
+--                 any other rule in its own party whatever the row says.
+--   r.tacticsIn   the tactics the rule is in, names joined by "." ("air.cleave"): in play only while one of them is on
+--   r.tacticsNot  the tactics it is not in ("burn"): out of play while one of them is on
+--   r.turn        in turn: one member takes each event, by the role's turn order
+--   r.free2hr     fires on its own: a two-hour that "hold 2hr" does not stop
+-- Such a row travels in 28 fields: the 16 of the long form, the gear set and the one for the start of the cast ("" for none,
+-- v0.4.27 / v0.4.29), COND5,ARG5 .. COND8,ARG8, SCOPE, TACTICS ("air.cleave-burn"). (27 fields, without the start set: read too.)
+M.SCOPE_ORDER  = { 'OWN', 'A', '1', '2', '3' }
+-- (0.4.52, the owner could not find it) shown as "Reach", right under the target: whom a party target may mean
+M.SCOPE_LABELS = { OWN = 'Own party', A = 'Whole alliance', ['1'] = 'Party 1', ['2'] = 'Party 2', ['3'] = 'Party 3' }
+M.SCOPE_TARGETS = { PARTY = true, PARTY_LOWEST_HPP = true, TANK = true, MELEE = true, RANGED = true, CASTER = true, HEALER = true,
+                    TOP_ENMITY = true, PARTY_FALLEN = true, MAIN_TANK = true, OFF_TANK = true }
+M.ALLY_TARGETS = { MAIN_TANK = true, OFF_TANK = true } -- (0.4.56) offered with Show alliance fields (M.ally_fields)
+M.MAX_TACTICS = 32
+function M.needs_wide(r)
+    for slot = M.LONG_CONDS + 1, M.MAX_CONDS do
+        if r[M.COND_SLOTS[slot][1]] ~= nil then
+            return true
+        end
+    end
+
+    return r.scope ~= nil or r.tacticsIn ~= nil or r.tacticsNot ~= nil or r.turn == true or r.free2hr == true
+end
+
+function M.is_tactic_name(text)
+    return type(text) == 'string' and #text <= 16 and string.match(text, '^[a-z][a-z0-9]*$') ~= nil
+end
+
+-- (0.4.52, the owner: "being in alliance seems like a defined game state") the built-in gate is the game's state, not a
+-- label the player calls. It stays stored as a tactic (tacticsIn / tacticsNot, field 28), but the editor shows and offers it
+-- as a condition, in "Game state" under the conditions. It does not use one of a rule's eight condition places. The server
+-- (alliance.lua A.builtinTactics) turns it on per member:
+--   alliance   the member stands in a formed alliance (also a second player's members in his alliance)
+-- (0.4.58i, design F17: "Sleep adds" is not a switch any more) the second gate, sleepadds, is gone: sleeping adds is plain
+-- Gambits rules. The server keeps the word reserved (alliance.lua A.reserve: no tactic, mark or plan may be called it), and
+-- so does this editor (M.RESERVED_TACTICS); a rule that still names it has it taken off when it is read (M.decode_rule).
+M.STATE_GATES = { 'alliance' }
+M.STATE_WORDS = {
+    alliance  = { ['in'] = 'In an alliance', ['not'] = 'Not in an alliance' },
+}
+M.STATE_HELP = {
+    alliance  = 'Whether this member stands in a formed alliance (!squad alliance form). In a party of six it is not.',
+}
+function M.is_state_gate(name)
+    return M.STATE_WORDS[name or ''] ~= nil
+end
+
+-- (0.4.58i) names no tactic may have: the gates that are gone (the server reserves them too)
+M.RESERVED_TACTICS = { sleepadds = 'it was the Sleep adds switch, which is gone' }
+function M.is_reserved_tactic(name)
+    return M.RESERVED_TACTICS[name or ''] ~= nil
+end
+
+-- (0.4.58i; 0.4.58k as the server's R.dropSleepAdds) the gone Sleep adds switch taken off a rule: "only while Sleep adds is
+-- on" (in) -> the name goes and the rule runs by its own conditions; "only while Sleep adds is off" (not) -> the name goes
+-- and the rule is switched OFF (it would otherwise fire where it never did). Marked on the rule (r.sleepGone) for the note.
+local function drop_sleep(r, tin, tnot)
+    local mark = nil
+    local function without(list, kind)
+        local out = {}
+        for _, name in ipairs(list) do
+            if M.is_reserved_tactic(name) then
+                mark = mark or {}
+                mark[kind] = true
+            else
+                out[#out + 1] = name
+            end
+        end
+
+        return out
+    end
+
+    tin, tnot = without(tin, 'in'), without(tnot, 'not')
+    if mark then
+        r.sleepGone = mark
+        if mark['not'] then
+            r.on = false
+        end
+    end
+
+    return tin, tnot
+end
+M._drop_sleep = drop_sleep
+
+-- (0.4.58k) what was taken off the rules of ONE load (a set opened, a code applied, a draft restored), and the marks cleared:
+-- { { i = rule number, off = true when it was switched off, still = 'air.burn' or nil }, ... }
+function M.sleep_report(rules)
+    local out = {}
+    for i, r in ipairs(type(rules) == 'table' and rules or {}) do
+        if type(r) == 'table' and r.sleepGone then
+            local still = {}
+            for _, key in ipairs({ 'tacticsIn', 'tacticsNot' }) do
+                if r[key] then
+                    still[#still + 1] = r[key]
+                end
+            end
+
+            out[#out + 1] = { i = i, off = r.sleepGone['not'] == true, still = #still > 0 and table.concat(still, '.') or nil }
+            r.sleepGone = nil
+        end
+    end
+
+    return out
+end
+
+-- (0.4.58i) a loaded set's rows (tables): the reserved names taken off as above -> the report of this load
+function M.strip_reserved(rules)
+    for _, r in ipairs(type(rules) == 'table' and rules or {}) do
+        if type(r) == 'table' then
+            local lists = {}
+            for _, key in ipairs({ 'tacticsIn', 'tacticsNot' }) do
+                local list = {}
+                for name in string.gmatch(type(r[key]) == 'string' and r[key] or '', '[^%.]+') do
+                    list[#list + 1] = name
+                end
+
+                lists[key] = list
+            end
+
+            local tin, tnot = drop_sleep(r, lists.tacticsIn, lists.tacticsNot)
+            if r.sleepGone then
+                r.tacticsIn = #tin > 0 and table.concat(tin, '.') or nil
+                r.tacticsNot = #tnot > 0 and table.concat(tnot, '.') or nil
+            end
+        end
+    end
+
+    return M.sleep_report(rules)
+end
+
+-- (0.4.58k) the note of one load, said only for the set or draft actually opened or applied
+function M.sleep_note_text(report)
+    if type(report) ~= 'table' or #report == 0 then
+        return nil
+    end
+
+    local parts = {}
+    for _, e in ipairs(report) do
+        local text = e.off and string.format('rule %d ran only while Sleep adds was off: it is switched off now; switch it on again if '
+            .. 'you want it', e.i) or string.format('rule %d waited for Sleep adds: it runs by its own conditions now', e.i)
+        if e.still then
+            text = text .. string.format(' (it still waits for its tactics: %s)', string.gsub(e.still, '%.', ', '))
+        end
+
+        parts[#parts + 1] = text
+    end
+
+    return '"Sleep adds" is no switch any more. ' .. string.upper(string.sub(table.concat(parts, '; '), 1, 1))
+        .. string.sub(table.concat(parts, '; '), 2) .. '.'
+end
+
+function M.sleep_note(report)
+    local text = M.sleep_note_text(report)
+    if text then
+        say(text, 'warn')
+    end
+
+    return text
+end
+
+-- the game-state conditions of a row, in words, in order: { 'In an alliance', ... } (the "in" ones, any of which is enough,
+-- then the "not" ones)
+function M.state_words(r)
+    local ins, nots = {}, {}
+    for _, name in ipairs(M.STATE_GATES) do
+        local state = M.tactic_state(r, name)
+        if state == 'in' then
+            ins[#ins + 1] = M.STATE_WORDS[name]['in']
+        elseif state == 'not' then
+            nots[#nots + 1] = M.STATE_WORDS[name]['not']
+        end
+    end
+
+    return ins, nots
+end
+
+-- "air.cleave" -> { air = true, cleave = true }
+function M.tactic_set(text)
+    local set = {}
+    for name in string.gmatch(text or '', '[^%.]+') do
+        set[name] = true
+    end
+
+    return set
+end
+
+-- the state of one tactic in a row: 'in', 'not' or nil; and the next one a click gives (in -> not -> off -> in)
+function M.tactic_state(r, name)
+    if M.tactic_set(r.tacticsIn)[name] then
+        return 'in'
+    end
+
+    return M.tactic_set(r.tacticsNot)[name] and 'not' or nil
+end
+
+function M.set_tactic_state(r, name, state)
+    for _, key in ipairs({ 'tacticsIn', 'tacticsNot' }) do
+        local names, want = {}, (key == 'tacticsIn' and state == 'in') or (key == 'tacticsNot' and state == 'not')
+        local had = false
+        for old in string.gmatch(r[key] or '', '[^%.]+') do
+            had = had or old == name
+            if old ~= name or want then
+                names[#names + 1] = old
+            end
+        end
+
+        if want and not had then
+            names[#names + 1] = name
+        end
+
+        r[key] = #names > 0 and table.concat(names, '.') or nil
+    end
+end
+
+-- every tactic the rules of a draft name, in the order they first appear; the game-state gates only with withState (the
+-- server counts them among a set's tactics)
+function M.tactic_names(rules, withState)
+    local out, seen = {}, {}
+    for _, r in ipairs(rules or {}) do
+        for _, key in ipairs({ 'tacticsIn', 'tacticsNot' }) do
+            for name in string.gmatch(type(r) == 'table' and r[key] or '', '[^%.]+') do
+                if not seen[name] and (withState or not M.is_state_gate(name)) then
+                    seen[name] = true
+                    out[#out + 1] = name
+                end
+            end
+        end
+    end
+
+    return out
+end
+
+-- (fix pass, 2026-12-16) may a rule of this set name this tactic? A name the set already has (another rule names it) costs
+-- no room; a new one only while the set names fewer than M.MAX_TACTICS
+function M.tactic_fits(rules, name)
+    local names = M.tactic_names(rules)
+    for _, have in ipairs(names) do
+        if have == name then
+            return true
+        end
+    end
+
+    return #names < M.MAX_TACTICS
+end
+
+-- "tactic air or cleave; not burn" (nil without one): the player's own tactics only (the game-state gates are conditions,
+-- M.state_words). (0.4.52) A rule "in" both a tactic and a game state is in play while any of them holds: then the game
+-- state is named in the same group ("tactic air or In an alliance").
+function M.tactics_text(r)
+    local ins, nots = {}, {}
+    for name in string.gmatch(r.tacticsIn or '', '[^%.]+') do
+        ins[#ins + 1] = not M.is_state_gate(name) and name or nil
+    end
+
+    for name in string.gmatch(r.tacticsNot or '', '[^%.]+') do
+        nots[#nots + 1] = not M.is_state_gate(name) and name or nil
+    end
+
+    local parts = {}
+    if #ins > 0 then
+        local stateIns = M.state_words(r)
+        parts[#parts + 1] = 'tactic ' .. table.concat(ins, ' or ') .. (#stateIns > 0 and (' or ' .. table.concat(stateIns, ' or ')) or '')
+    end
+
+    if #nots > 0 then
+        parts[#parts + 1] = 'not tactic ' .. table.concat(nots, ', ')
+    end
+
+    return #parts > 0 and table.concat(parts, '; ') or nil
+end
+
+-- true when the rule is "in" a tactic of the player's own (then its "in" game states are named with it, M.tactics_text)
+function M.has_own_in_tactic(r)
+    for name in string.gmatch(r.tacticsIn or '', '[^%.]+') do
+        if not M.is_state_gate(name) then
+            return true
+        end
+    end
+
+    return false
+end
+
+-- does the game data let this row's action reach past the member's own party? true / false, nil while the server's list
+-- (S.wide, request awd) is not here
+function M.scope_allowed(r)
+    if r.kind == 'curefit' or r.kind == 'cleanse' then
+        return true
+    end
+
+    local list = S.wide and S.wide.by and ({ family = S.wide.by.f, spell = S.wide.by.s, ja = S.wide.by.j })[r.kind or '']
+    if S.wide == nil or S.wide.by == nil then
+        return nil
+    end
+
+    return list ~= nil and list[r.name or ''] == true
+end
+
+-- (0.4.52, the owner: Refresh for everyone) why a party action stays in the caster's party, and what to do instead: one
+-- sentence for the Reach field when the game's data keeps this action in its own party (M.scope_allowed false)
+M.REACH_WHO = {
+    { 'REFRESH', 'Refresh', 'a Red Mage' }, { 'REGEN', 'Regen', 'a White Mage' }, { 'CURAGA', 'Curaga', 'a healer' },
+    { 'ERASE', 'Erase', 'a White Mage' }, { 'PROTECTRA', 'Protectra', 'a White Mage' }, { 'SHELLRA', 'Shellra', 'a White Mage' },
+    { '_ROLL', 'A Phantom Roll', 'a Corsair' },
+}
+M.SONG_NAMES = { MINUET = true, MADRIGAL = true, MARCH = true, BALLAD = true, MINNE = true, PAEON = true, MAMBO = true, ETUDE = true,
+                 CAROL = true, PRELUDE = true, MAZURKA = true, HYMNUS = true, MINNE_ = true }
+function M.reach_note(r)
+    local name = string.upper(r.name or '')
+    for _, entry in ipairs(M.REACH_WHO) do
+        if string.find(name, entry[1], 1, true) then
+            return string.format('%s can only be cast on the caster\'s own party (the game\'s rule). For the whole alliance, put %s in '
+                .. 'each party.', entry[2], entry[3])
+        end
+    end
+
+    for song in pairs(M.SONG_NAMES) do
+        if string.find(name, song, 1, true) then
+            return 'A song reaches only the Bard\'s own party (the game\'s rule). For the whole alliance, put a Bard in each party.'
+        end
+    end
+
+    return 'This action can only reach the caster\'s own party (the game\'s rule). For the whole alliance, give a member of each '
+        .. 'party a rule like this one.'
+end
+
 -- true when a row needs the long wire form (server version 12): a third or fourth condition, a subject, Wake to act,
 -- (0.4.17) Also out of combat
 function M.needs_long(r)
     if r.cond3 ~= nil or r.cond4 ~= nil or r.wake == true or r.ooc == true or r.early == true or r.gs ~= nil or r.gss ~= nil then -- (0.4.25: Refresh early; 0.4.42: a gear set; 0.4.46: one for the start)
+        return true
+    end
+
+    if M.needs_wide(r) then -- (0.4.41: the 28 fields are the long form and more)
         return true
     end
 
@@ -682,6 +1021,22 @@ function M.encode_rule(r)
             fields[18] = (string.gsub(tostring(r.gss), ' ', '_'))
         end
 
+        if M.needs_wide(r) then
+            -- (0.4.46, server cap ally1) the 28 fields (17: the gear set, 18: the one for the start, "" for none; v0.4.29):
+            -- FLAGS may also hold "t" in turn and "x" fires on its own
+            fields[16] = fields[16] .. (r.turn == true and 't' or '') .. (r.free2hr == true and 'x' or '')
+            fields[17] = fields[17] or ''
+            fields[18] = fields[18] or ''
+            for slot = M.LONG_CONDS + 1, M.MAX_CONDS do
+                local keys = M.COND_SLOTS[slot]
+                fields[#fields + 1] = c(keys[1], keys[3], keys[4])
+                fields[#fields + 1] = s(r[keys[2]])
+            end
+
+            fields[27] = s(r.scope)
+            fields[28] = (r.tacticsIn or '') .. (r.tacticsNot and ('-' .. string.gsub(r.tacticsNot, '%.', '-')) or '')
+        end
+
         return table.concat(fields, ',')
     end
 
@@ -699,7 +1054,15 @@ end
 -- nil for "?" (a rule the server could not send exactly) or anything malformed
 function M.decode_rule(text)
     local f = split(text or '', ',')
-    if #f < 8 or (#f > 11 and #f ~= 16 and #f ~= 17 and #f ~= 18) then -- (0.4.42: 17 = with the rule's gear set; 0.4.46: 18 = its start set)
+    if #f < 8 or (#f > 11 and #f ~= 16 and #f ~= 17 and #f ~= 18 and #f ~= 27 and #f ~= 28) then -- (0.4.42: 17 = with the rule's gear set; 0.4.46: 18 = its start set; 28, server cap ally1)
+        return nil
+    end
+
+    if #f == 27 then
+        table.insert(f, 18, '') -- (the alliance test builds before v0.4.29 sent 27 fields: no start set)
+    end
+
+    if #f == 28 and (#f[17] > M.GEAR_NAME_MAX or #f[18] > M.GEAR_NAME_MAX) then
         return nil
     end
 
@@ -757,19 +1120,69 @@ function M.decode_rule(text)
     r.cond2, r.of2, r.or2 = c(f[5])
     if #f >= 17 and f[17] ~= '' then
         r.gs = (string.gsub(f[17], '_', ' '))
+    elseif #f == 17 then
+        return nil -- (the 17-field form always names a gear set)
     end
 
-    if #f == 18 then
+    if #f >= 18 and f[18] ~= '' then
         r.gss = (string.gsub(f[18], '_', ' '))
     end
 
-    if #f >= 16 and #f <= 18 then
+    if #f >= 16 then
         r.cond3, r.of3, r.or3 = c(f[12])
         r.arg3 = v(f[13])
         r.cond4, r.of4, r.or4 = c(f[14])
         r.arg4 = v(f[15])
-        if string.match(f[16], '^w?o?e?$') == nil then
+        if string.match(f[16], #f == 28 and '^w?o?e?t?x?$' or '^w?o?e?$') == nil then
             return nil
+        end
+
+        if #f == 28 then
+            -- (0.4.46, server cap ally1) conditions 5 to 8 (fields 19-26), the scope, the tactics gate, in turn, fires on its own
+            for slot = M.LONG_CONDS + 1, M.MAX_CONDS do
+                local keys, at = M.COND_SLOTS[slot], 19 + (slot - M.LONG_CONDS - 1) * 2
+                r[keys[1]], r[keys[3]], r[keys[4]] = c(f[at])
+                r[keys[2]] = v(f[at + 1])
+                if r[keys[1]] ~= nil and r[M.COND_SLOTS[slot - 1][1]] == nil then
+                    return nil -- (conditions in order)
+                end
+            end
+
+            if string.match(f[27], '^[A123]?$') == nil then
+                return nil
+            end
+
+            r.scope = v(f[27])
+            local parts = split(f[28], '-')
+            local tin, tnot = {}, {}
+            for name in string.gmatch(parts[1] or '', '[^%.]+') do
+                tin[#tin + 1] = name
+            end
+
+            for i = 2, #parts do
+                tnot[#tnot + 1] = parts[i]
+            end
+
+            for _, name in ipairs(tin) do
+                if not M.is_tactic_name(name) then
+                    return nil
+                end
+            end
+
+            for _, name in ipairs(tnot) do
+                if not M.is_tactic_name(name) then
+                    return nil
+                end
+            end
+
+            -- (0.4.58i, F17; 0.4.58k as the server) the Sleep adds switch is gone: a rule that still names it (a code or a draft
+            -- made before) has it taken off, and "only while off" switches the rule off; marked on the rule for the loader's note
+            tin, tnot = drop_sleep(r, tin, tnot)
+
+            r.tacticsIn = #tin > 0 and table.concat(tin, '.') or nil
+            r.tacticsNot = #tnot > 0 and table.concat(tnot, '.') or nil
+            r.turn = string.find(f[16], 't', 1, true) ~= nil or nil
+            r.free2hr = string.find(f[16], 'x', 1, true) ~= nil or nil
         end
 
         r.wake = string.find(f[16], 'w', 1, true) ~= nil or nil
@@ -1003,7 +1416,8 @@ function M.count_problem(kind, arg, cond)
     if kind == 'w' then
         local name = tostring(arg or '')
         if name == '' or M.plain_name(name) ~= name or string.match(name, '[A-Z]') == nil then
-            return cond == 'ENEMY_MOVE' and 'needs the name of a move' or 'needs the name of a monster'
+            return cond == 'ENEMY_WATCH' and 'needs the name of a watchlist' -- (0.4.41, alliances: the same kind, another name)
+                or cond == 'ENEMY_MOVE' and 'needs the name of a move' or 'needs the name of a monster'
         end
 
         return #name > M.ENEMY_NAME_MAX and string.format('the name is longer than %d characters', M.ENEMY_NAME_MAX) or nil
@@ -1134,8 +1548,10 @@ function M.check_draft(d, cat)
         return 'add at least one rule'
     end
 
-    if #d.rules > M.MAX_RULES then
-        return 'at most ' .. M.MAX_RULES .. ' rules'
+    -- (0.4.55) the held rows stay in the set: they count toward the server's limit
+    local heldCount = d.held and #d.held or 0
+    if #d.rules + heldCount > M.MAX_RULES then
+        return string.format('at most %d rules%s', M.MAX_RULES, heldCount > 0 and string.format(' (%d of them held)', heldCount) or '')
     end
 
     local on = 0
@@ -1208,6 +1624,19 @@ function M.check_draft(d, cat)
         end
 
         -- (F22 / F10 / F18) what needs the server version 12 with its map server
+        -- (0.4.41, alliances) the scope, tactics, in turn, fires on its own and conditions 5-8 need the server that reads them
+        if M.needs_wide(r) and not M.cap('ally1') then
+            return 'rule ' .. i .. ': a scope, tactics, "In turn", "Fires on its own" and more than four conditions need the server update (alliances)'
+        end
+
+        if r.scope ~= nil and not M.SCOPE_TARGETS[r.target or ''] then
+            return 'rule ' .. i .. ': a scope only works with a party target (Party member, Tank, Main tank, Fallen party member ...)'
+        end
+
+        if #M.tactic_names(d.rules, true) > M.MAX_TACTICS then
+            return string.format('a Rule Set can name at most %d tactics', M.MAX_TACTICS)
+        end
+
         if (M.needs_long(r) or r.kind == 'burstcap') and not M.f22_ready() then
             return 'rule ' .. i .. ': more than two conditions, a condition about yourself or the enemy, a burst tier cap and '
                 .. 'Wake to act need the server update (gambits_squad.lua version ' .. M.F22_SERVER .. ' and its map server)'
@@ -1299,6 +1728,15 @@ function M.check_draft(d, cat)
                 end
             elseif c and c.kind == 'n' and pair[2] ~= nil and pair[2] ~= '' then
                 return string.format('rule %d: %s takes no value', i, M.cond_label(pair[1]))
+            elseif c and c.kind == 'x' then -- (0.4.41) one to three status effects joined by "."
+                local count = 0
+                for name in string.gmatch(pair[2] or '', '[^%.]+') do
+                    count = string.match(name, '^[A-Z][A-Z0-9_]*$') and count + 1 or 99
+                end
+
+                if count < 1 or count > 3 or string.find(pair[2] or '', '..', 1, true) or string.match(pair[2] or '', '^%.') or string.match(pair[2] or '', '%.$') then
+                    return string.format('rule %d: %s needs one to three status effects, like CHAINSPELL.MANAFONT', i, M.cond_label(pair[1]))
+                end
             end
 
             -- (2026-12-14) about "Its enemy" it fits any target: the server reads it on the mate's enemy
@@ -1425,12 +1863,31 @@ local function next_id()
 end
 M.next_id = next_id
 
+-- (0.4.58e, the owner: "gambit loading and changes tends to feel sluggish") on the plans path (server cap savenow1) what
+-- the player asks for goes ahead of the editor's own quiet questions waiting in the queue (transport.lua job.front)
 function M.enqueue(job)
+    if M.plan_path() and not job.quiet then
+        job.front = true
+    end
+
     return T.enqueue(job)
 end
 
 function M.busy()
     return T.working()
+end
+
+-- (0.4.58e) the questions that only read (a Save may go while one of them is under way: it is sent right after it)
+M.READ_VERBS = { get = true, list = true, mates = true, cat = true, catm = true, pln = true, hello = true }
+
+-- (0.4.58e) what holds a Save back on the plans path: a write of the player's in flight or waiting (a save, an assign, an
+-- apply), not a read. The release's path keeps M.busy (any question of the player's).
+function M.save_blocked()
+    if not M.plan_path() then
+        return M.busy() or S.apply ~= nil
+    end
+
+    return T.writing() or S.apply ~= nil
 end
 
 function M.owns_command(line)
@@ -1444,6 +1901,7 @@ end
 -- text_in: message = e.message_modified, original = e.message. true = hide this line
 function M.text_in(message, original)
     M.panel_seen(original or message)
+    M.channel_seen(original or message)
     return T.text_in(original, message)
 end
 
@@ -1501,6 +1959,7 @@ local function read_request(words, on_items, on_fail, what, quiet)
         end,
         on_fail = on_fail,
         quiet = quiet == true,
+        read = M.READ_VERBS[words[1]] == true, -- (0.4.58e: transport.lua T.writing)
     }
     return M.enqueue(job)
 end
@@ -1635,9 +2094,44 @@ local function parse_mates(items)
             mates[#mates].kind, mates[#mates].presence = f[18], f[19]
             mates[#mates].stays = f[20] == '1' -- (0.4.36) it builds its rules again where it stands, it is never called again
         end
+
+        -- (alliances) field 21: the party of your alliance the member is in (1 to 3); an older server sends none: party 1
+        mates[#mates].party = math.max(1, math.min(3, tonumber(f[21] or '') or 1))
+        -- (0.4.43, server cap allyset1) fields 22-23: the built-in set it runs (s Stock, a Stock Alliance) and "p" when the plan in
+        -- use chose its set; an older server sends neither
+        mates[#mates].builtin = (f[22] == 'a' and 'alliance') or (f[22] == 's' and 'stock') or nil
+        mates[#mates].fromPlan = f[23] == 'p'
     end
 
     return mates
+end
+M._parse_mates = parse_mates -- (for the tests)
+
+-- (alliances) the members in the order of the list: as the server sent them, and by party once an alliance has members
+-- in party 2 or 3 (then every label starts with its party). Returns the list and whether it is by party.
+function M.members_by_party(mates)
+    local list, byParty = {}, false
+    for i, m in ipairs(mates or {}) do
+        list[i] = m
+        byParty = byParty or (m.party or 1) > 1
+    end
+
+    if byParty then
+        local at = {}
+        for i, m in ipairs(list) do
+            at[m] = i
+        end
+
+        table.sort(list, function(a, b)
+            if (a.party or 1) ~= (b.party or 1) then
+                return (a.party or 1) < (b.party or 1)
+            end
+
+            return at[a] < at[b]
+        end)
+    end
+
+    return list, byParty
 end
 M.LIVE_STATES = { off = true, unknown = true, addon = true, set = true, job = true, fallback = true, pending = true }
 M.LIVE_WHY = {
@@ -1658,8 +2152,158 @@ function M.cap(word)
     return S.server and S.server.caps ~= nil and S.server.caps[word] == true or false
 end
 
+-- (0.4.56, the owner after the review) an alliance is formed: a member of the list is in party 2 or 3 (mates field 21)
+function M.in_alliance()
+    for _, m in ipairs(S.mates or {}) do
+        if (m.party or 1) > 1 then
+            return true
+        end
+    end
+
+    return false
+end
+
+-- (0.4.56) "Show alliance fields": Reach, Game state, Tactics, In turn, Fires on its own, the Main / Off tank targets,
+-- conditions 5 to 8, the alliance conditions and the Stock Alliance sets. Off by default (remembered, S.showAlly); on by
+-- itself while an alliance is formed, without touching the player's own choice. A field a rule uses is shown anyway, and
+-- hiding changes no data.
+function M.ally_fields()
+    return M.cap('ally1') and (M.plan_path() or S.showAlly == true or M.in_alliance())
+end
+
+-- (0.4.58b, plans; server cap savenow1, sent only with "Alliances and plans" on and New squadmates) the window of the plans
+-- design: one Save that every member running the set takes at once, Use for <member>, the plan in the top bar, the rule in
+-- four groups, every condition listed, no Advanced / Show alliance ticks, no Party roles section (it is on Plan > Roles in
+-- the Squads menu). Without the word: the release's window, untouched.
+function M.plan_path()
+    return M.cap('savenow1')
+end
+
+-- (0.4.58b) a jump to a part of the Squads menu's Plan tab (its own client command; nothing goes to the server)
+function M.to_squads(part)
+    if api.queue_command then
+        api.queue_command('/menu plan ' .. part)
+    end
+end
+
+-- (0.4.58b) the plan facts for the window, from "!gsq pln <n> <num>": the plan in use, the plans whose members run set num,
+-- the plan's tactic names. S.planInfo = { key, num, name, general, uses = { plan names }, tactics = { names } | nil, error }
+function M.parse_plan_info(items, num)
+    local info = { num = num, uses = {}, tactics = nil }
+    for _, f in ipairs(items) do
+        if f[3] == 'pln' then
+            info.name, info.general = f[4] ~= '' and f[4] or nil, f[5] == '1'
+        elseif f[3] == 'plu' and (f[4] or '') ~= '' then
+            info.uses[#info.uses + 1] = f[4]
+        elseif f[3] == 'ptc' then
+            info.tactics = info.tactics or {}
+            for name in string.gmatch(f[4] or '', '[^%.]+') do
+                info.tactics[#info.tactics + 1] = name
+            end
+        end
+    end
+
+    info.tactics = info.tactics or {}
+    return info
+end
+
+-- asked when the member or the open set changes, after a Save or Use for (S.planInfo.key = nil), and again every
+-- M.PLAN_INFO_EVERY seconds while the window is drawn (the plan can be changed in the Squads menu meanwhile); quiet. A
+-- refusal (an older server) is not asked again until Refresh.
+-- (0.4.58j, the owner: "make sure commands are not being sent excessively") the answer depends on the set's number only (the
+-- plan in use, the plans using that set, the plan's tactics), not on the member: another member with the same set (or none)
+-- asks nothing new. Every 120 s instead of 30: a plan changed in the Squads menu shows in its panel lines (squadpanel:rs, a
+-- member's set changes: M.panel_seen asks again), and a plan or set word typed in chat is seen by M.command_seen.
+M.PLAN_INFO_EVERY = 120
+function M.plan_info_want(m, d)
+    if not M.plan_path() or m == nil then
+        return
+    end
+
+    -- (0.4.58e) not while the player's own questions are under way (a member's set still loading would be asked for as
+    -- "no set" first and then again for its number): asked once they are answered
+    if M.busy() then
+        return
+    end
+
+    local num = (d ~= nil and not d.stockView and (d.num or 0) > 0) and d.num or 0
+    local key = tostring(m.slot) .. ':' .. tostring(num)
+    local p = S.planInfo
+    local sameNum = p ~= nil and p.key ~= nil and (p.key == key or (M.plan_path() and string.match(p.key, ':(%-?%d+)$') == tostring(num)))
+    if sameNum and (p.loading or p.error or now() - (p.at or 0) < M.PLAN_INFO_EVERY) then
+        return
+    end
+
+    -- (what was known stays shown while it is asked again)
+    local keep = S.planInfo
+    local same = keep ~= nil and keep.num == num and keep.uses ~= nil and not keep.loading and not keep.error
+    S.planInfo = { key = key, num = same and num or nil, name = keep and keep.name, general = keep and keep.general,
+                   uses = same and keep.uses or {}, tactics = keep and keep.tactics, loading = true }
+    read_request({ 'pln', tostring(num) }, function(items)
+        local info = M.parse_plan_info(items, num)
+        if S.planInfo ~= nil and S.planInfo.key == key then
+            info.key, info.at = key, now()
+            S.planInfo = info
+        end
+    end, function(why)
+        if S.planInfo ~= nil and S.planInfo.key == key then
+            S.planInfo.loading, S.planInfo.error = nil, why or 'no answer'
+        end
+    end, 'pln', true)
+end
+
+-- the plans note under the set list: '"My WHM" is used by the plans General and Kirin: a change to its rules shows in both.'
+function M.plan_uses_text(d)
+    if d == nil or d.stockView or (d.num or 0) <= 0 or S.planInfo == nil or S.planInfo.num ~= d.num then
+        return nil
+    end
+
+    local name = '"' .. tostring(d.name) .. '"'
+    local uses = S.planInfo.uses or {}
+    if #uses == 0 then
+        return name .. ' is used by no plan yet: "Use for" puts it in the plan in use.'
+    elseif #uses == 1 then
+        return name .. ' is used by the plan ' .. uses[1] .. '.'
+    end
+
+    return string.format('%s is used by the plans %s and %s: a change to its rules shows in %s.', name,
+        table.concat(uses, ', ', 1, #uses - 1), uses[#uses], #uses == 2 and 'both' or 'all of them')
+end
+
+-- (0.4.58b) "Mira and Wabu use it now." from the server's now line (GSQ|n|now|<count>|<Names, comma, cut +k>)
+function M.now_text(count, names)
+    local list, more = {}, 0
+    for name in string.gmatch(names or '', '[^,]+') do
+        local plus = string.match(name, '^%+(%d+)$')
+        local base, tail = string.match(name, '^(.-)%+(%d+)$')
+        if plus then
+            more = more + tonumber(plus)
+        elseif base and base ~= '' then
+            list[#list + 1] = base
+            more = more + tonumber(tail)
+        elseif name ~= '-' then
+            list[#list + 1] = name
+        end
+    end
+
+    count = tonumber(count) or (#list + more)
+    if count <= 0 then
+        return 'No member runs it now.'
+    elseif #list == 0 then
+        return count == 1 and 'One member uses it now.' or string.format('%d members use it now.', count)
+    end
+
+    more = math.max(more, count - #list)
+    if more > 0 then
+        list[#list + 1] = string.format('%d more', more)
+    end
+
+    local who = #list == 1 and list[1] or (table.concat(list, ', ', 1, #list - 1) .. ' and ' .. list[#list])
+    return who .. ((#list == 1 and count == 1) and ' uses it now.' or ' use it now.')
+end
+
 -- reads the squad back (no follow-up loads): on_mates(mates)
-function M.read_mates(on_mates, on_fail)
+function M.read_mates(on_mates, on_fail, quiet)
     -- (0.4.19) "m1": you and the bots of your party are listed too, with a kind and a presence (server cap members1)
     return read_request(M.cap('members1') and { 'mates', 'm1' } or { 'mates' }, function(items)
         S.mates = parse_mates(items)
@@ -1677,7 +2321,11 @@ function M.read_mates(on_mates, on_fail)
         end
 
         on_mates(S.mates)
-    end, on_fail)
+        -- (0.4.58g) the server's word on what each member runs: the set shown as the member's own follows it
+        if M.plan_path() and S.mateSlot ~= nil then
+            M.reconcile_choice(S.mateSlot, true)
+        end
+    end, on_fail, nil, quiet)
 end
 
 function M.load_mates()
@@ -1762,18 +2410,31 @@ local function parse_sets(items)
     return sets
 end
 
-function M.load_sets(job, done)
-    S.progress = 'Loading Rule Sets...'
+function M.load_sets(job, done, quiet)
+    if not quiet then
+        S.progress = 'Loading Rule Sets...'
+    end
+
     read_request({ 'list', job }, function(items)
         S.sets = parse_sets(items)
-        S.progress = nil
+        S.listCache = S.listCache or {}
+        S.listCache[job] = S.sets -- (0.4.58e: shown at once when this job's member is picked again)
+        S.listAt = S.listAt or {}
+        S.listAt[job] = now() -- (0.4.58j)
+        if not quiet then
+            S.progress = nil
+        end
+
         if done then
             done(S.sets)
         end
     end, function(why)
-        S.progress = nil
+        if not quiet then
+            S.progress = nil
+        end
+
         say('Could not load the Rule Sets: ' .. why, false)
-    end)
+    end, nil, quiet)
 end
 
 -- The catalog check, the same as gambits_squad.lua G.check (Lua 5.1 and 5.4 give the same number)
@@ -1788,9 +2449,12 @@ end
 
 M.CAT_KINDS  = { 't', 'c', 'f', 'j', 's' }
 M.CATM_KINDS = { 't', 'c', 'f', 'j', 's', 'u' } -- (version 4, one mate's catalog: u = allowed by job and level, not confirmed)
+-- the kinds of a condition's value this editor reads: exactly those gambits_squad.lua baseLists can write (the test
+-- dev/gambits-v2-squad/test_gambits_alliance.lua reads them from the server's file and compares)
+M.CAT_COND_KINDS = 'nrejmypqoikwx'
 local CAT_ENTRY = {
     t = '^[A-Z][A-Z_]*$',
-    c = '^[A-Z][A-Z0-9_]*:[nrejmypqoikw][:%d]*$', -- (w: a plain name, catm "jmfsohgw", cap hatename1, 2026-12-13; k: a damage type, WEAK_TO / RESISTS_TO, cap sugg1, 2026-12-10; o: an ecosystem, catm "jmfso", 2026-11-29; i: an immunity, catm "jmfsoh", 2026-12-03;
+    c = '^[A-Z][A-Z0-9_]*:[' .. M.CAT_COND_KINDS .. '][:%d]*$', -- (x: one to three status effects, ENEMY_EFFECTS, and w also a watchlist's name, ENEMY_WATCH: catm "jmfsohga" / "jmfsohgwa", cap ally1, 2026-12-14: every kind gambits_squad.lua baseLists can send; w: a plain name, catm "jmfsohgw", cap hatename1, 2026-12-13; k: a damage type, WEAK_TO / RESISTS_TO, cap sugg1, 2026-12-10; o: an ecosystem, catm "jmfso", 2026-11-29; i: an immunity, catm "jmfsoh", 2026-12-03;
                                            --  j: a job ability argument, server version 5 when asked for with catm "j";
                                            --  m: a modifier and a number, MOD_LT, server version 6 with catm "jm";
                                            --  y / p / q: an enemy family, a party count, an enemy count, server version 11
@@ -1800,6 +2464,10 @@ local CAT_ENTRY = {
     s = '^[A-Z][A-Z0-9_]*:%d+s?$',
     u = '^[A-Z][A-Z0-9_]*:%d+s?$',
 }
+-- (0.4.41) a condition whose kind this editor does not know: a newer server's. It is whole (counted and in the check
+-- number like every entry), but not offered: the rest of the list loads, a rule that has it is kept as it is (M.protected),
+-- and the editor says once which ones were left out. Anything else that does not fit is still a cut or changed list.
+local CAT_NEWER_COND = '^[A-Z][A-Z0-9_]*:%l[:%d]*$'
 
 -- Builds the catalog from the answer lines "cat|seq|kind|entries" and the end line "end|lines|t.c.f.j.s|check".
 -- Every line must be there exactly once, in order, kinds in order, every entry well formed and not repeated, the counts
@@ -1848,7 +2516,7 @@ function M.parse_catalog(items, endFields)
 
         lastKind = order[kind]
         for _, entry in ipairs(split(f[6], ',')) do
-            if not string.match(entry, CAT_ENTRY[kind]) then
+            if not string.match(entry, CAT_ENTRY[kind]) and not (kind == 'c' and string.match(entry, CAT_NEWER_COND)) then
                 return nil, 'an entry of the list was cut or changed (' .. entry .. ')'
             end
 
@@ -1882,18 +2550,31 @@ function M.parse_catalog(items, endFields)
         table.insert(lists.t, at, 'PARTY_FALLEN')
     end
 
+    -- (0.4.41, alliances; server cap ally1) the main tank and the off tanks of the tanks role, after Tank
+    if M.cap('ally1') then
+        local at = #lists.t + 1
+        for i, t in ipairs(lists.t) do
+            at = t == 'TANK' and i + 1 or at
+        end
+
+        table.insert(lists.t, at, 'OFF_TANK')
+        table.insert(lists.t, at, 'MAIN_TANK')
+    end
+
     -- perMate: the server's own list for one mate (catm): its abilities and spells are already exactly the mate's
     local cat = { targets = lists.t, conds = {}, condNames = {}, families = lists.f, jas = {}, spells = {}, unconfirmed = {},
-                  perMate = kinds == M.CATM_KINDS }
+                  perMate = kinds == M.CATM_KINDS, newer = {} }
     for _, v in ipairs(lists.c) do
         local p = split(v, ':')
         local spec = { kind = p[2], lo = tonumber(p[3]), hi = tonumber(p[4]) }
-        if (spec.kind == 'r' and (spec.lo == nil or spec.hi == nil or #p ~= 4)) or (spec.kind ~= 'r' and #p ~= 2) then
+        if not string.match(v, CAT_ENTRY.c) then
+            cat.newer[#cat.newer + 1] = p[1] -- (a kind of a newer server: left out, see CAT_NEWER_COND)
+        elseif (spec.kind == 'r' and (spec.lo == nil or spec.hi == nil or #p ~= 4)) or (spec.kind ~= 'r' and #p ~= 2) then
             return nil, 'a condition of the list was not readable (' .. v .. ')'
+        else
+            cat.conds[p[1]] = spec
+            cat.condNames[#cat.condNames + 1] = p[1]
         end
-
-        cat.conds[p[1]] = spec
-        cat.condNames[#cat.condNames + 1] = p[1]
     end
 
     for _, pair in ipairs({ { lists.j, cat.jas }, { lists.s, cat.spells }, { lists.u, cat.unconfirmed } }) do
@@ -1904,6 +2585,24 @@ function M.parse_catalog(items, endFields)
     end
 
     return cat
+end
+
+-- (0.4.41) said once for each condition: the server offers it, this Gambits is too old to show it
+function M.catalog_newer_note(cat)
+    S.newerSaid = S.newerSaid or {}
+    local names = {}
+    for _, name in ipairs(cat and cat.newer or {}) do
+        if not S.newerSaid[name] then
+            S.newerSaid[name] = true
+            names[#names + 1] = name
+        end
+    end
+
+    if #names > 0 then
+        say(string.format('This server has %s this Gambits does not know yet (%s): %s left out, everything else works. Update Gambits to use %s.',
+            #names == 1 and 'a condition' or 'conditions', table.concat(names, ', '), #names == 1 and 'it is' or 'they are',
+            #names == 1 and 'it' or 'them'), 'warn')
+    end
 end
 
 -- what the loaded catalog was made for (a new key means it must be loaded again)
@@ -1925,9 +2624,17 @@ function M.load_catalog_for(m)
     -- (0.3.4) the choices of a mate that was looked at before are used again without asking (the key holds the mate,
     -- its jobs and their levels, so a job change or a level up asks again; Refresh forgets them all)
     S.catCache = S.catCache or {}
+    S.catAt = S.catAt or {}
+    local quiet = false
     if S.catCache[key] then
         S.cat, S.catJob, S.catError = S.catCache[key], key, nil
-        return
+        -- (0.4.58g, plans path) the choices held are used at once; older than M.CAT_FRESH they are asked again quietly
+        -- (a spell or ability learnt, a scroll used, a merit: none of them changes the key)
+        if not M.plan_path() or now() - (S.catAt[key] or 0) < M.CAT_FRESH then
+            return
+        end
+
+        quiet = true
     end
 
     -- (version 5) "j": this editor reads conditions with a job ability argument (JA_ON_COOLDOWN)
@@ -1955,6 +2662,21 @@ function M.load_catalog_for(m)
         words[3] = 'j'
     end
 
+    -- (0.4.41, alliances) "jmfsohga" / "jmfsohgwa": the watchlist, enemy effects, kill order and enmity conditions too (server
+    -- cap ally1): the letter "a" after whichever form is asked for above
+    if (words[3] == 'jmfsohg' or words[3] == 'jmfsohgw') and M.cap('ally1') then
+        words[3] = words[3] .. 'a'
+        -- (0.4.42, alliances) "...ab": and the conditions of the Stock sets' alliance rows (server cap ally2)
+        if M.cap('ally2') then
+            words[3] = words[3] .. 'b'
+            -- (0.4.45) "...abt": and "My hate below N% of the tank's" (server cap allyhate1)
+            if M.cap('allyhate1') then
+                words[3] = words[3] .. 't'
+            end
+        end
+    end
+
+    M.wide_load()
     read_request(words, function(items, endFields)
         local cat, why = M.parse_catalog(items, endFields)
         if cat == nil or not cat.perMate then
@@ -1964,14 +2686,25 @@ function M.load_catalog_for(m)
             return false, why
         end
 
-        S.cat, S.catJob, S.catError = cat, key, nil
-        S.catCache[key] = cat
+        S.catCache[key], S.catAt[key] = cat, now()
+        -- (0.4.58g) only for the member still shown (another may have been picked while it was on its way)
+        local cur = M.mate()
+        if cur == nil or M.catalog_key(cur) == key then
+            S.cat, S.catJob, S.catError = cat, key, nil
+            M.catalog_newer_note(cat)
+        end
+
         return true
     end, function(why)
+        if quiet then
+            return -- (the choices held stay)
+        end
+
         S.catError = why
         say('Could not load the choices for ' .. tostring(m.name) .. ': ' .. why, false)
-    end, 'cat')
+    end, 'cat', quiet)
 end
+M.CAT_FRESH = 600 -- (0.4.58g) seconds; (0.4.58j) 600: asked at most once in 10 minutes per member (a spell learnt is rare)
 
 function M.load_catalog(job, sub)
     read_request({ 'cat', job, sub }, function(items, endFields)
@@ -1983,6 +2716,7 @@ function M.load_catalog(job, sub)
         end
 
         S.cat, S.catJob, S.catError = cat, job .. (sub or ''), nil
+        M.catalog_newer_note(cat)
         return true
     end, function(why)
         S.catError = why
@@ -1990,13 +2724,24 @@ function M.load_catalog(job, sub)
     end, 'cat')
 end
 
--- one set as the server has it: on_set(hdr, rule texts) - rules reassembled from their segments; every rule 1..count
+-- one set as the server has it: on_set(hdr, rule texts, held) - rules reassembled from their segments; every rule 1..count
 -- exactly once, every segment in order ("?" stays "?")
+-- (0.4.55, alliances switched off on the server) "h" says this editor knows held rows: a row that needs alliances is sent
+-- as GSQ|n|held|<i>|<text> (kept by the server, out of play while alliances are off). The rule texts are the other rows
+-- in order; held = { { pos = i, text = text } ... } by position (empty without any). An older server ignores the "h".
 local function fetch_set(num, on_set, on_fail)
-    return read_request({ 'get', tostring(num) }, function(items, endFields)
-        local hdr, parts = nil, {}
+    return read_request({ 'get', tostring(num), 'h' }, function(items, endFields)
+        local hdr, parts, heldAt = nil, {}, {}
         for _, f in ipairs(items) do
-            if f[3] == 'hdr' then
+            if f[3] == 'held' then
+                local i = tonumber(f[4] or '')
+                if i == nil or #f < 5 or heldAt[i] ~= nil then
+                    return false, 'a held row was not readable'
+                end
+
+                -- (the text is the server's plain description: a "|" in it was split off, so it is joined back)
+                heldAt[i] = table.concat(f, '|', 5)
+            elseif f[3] == 'hdr' then
                 hdr = { num = tonumber(f[4]), job = f[5], flags = f[6], rev = f[7], id = f[8], name = f[9] or '' }
             elseif f[3] == 'rule' then
                 local i = tonumber(f[4] or '')
@@ -2016,15 +2761,23 @@ local function fetch_set(num, on_set, on_fail)
             end
         end
 
-        local count, rules = tonumber(endFields and endFields[4] or ''), {}
+        local count, rules, held = tonumber(endFields and endFields[4] or ''), {}, {}
+        for i in pairs(heldAt) do
+            if parts[i] ~= nil or count == nil or i < 1 or i > count then
+                return false, string.format('held row %d is out of place', i)
+            end
+        end
+
         for i = 1, count or 0 do
             local p = parts[i]
-            if p == nil then
+            if heldAt[i] ~= nil then
+                held[#held + 1] = { pos = i, text = heldAt[i] }
+            elseif p == nil then
                 return false, 'rule ' .. i .. ' is missing'
             end
 
             local pieces = {}
-            for seg = 1, p.segs do
+            for seg = 1, (heldAt[i] == nil) and p.segs or 0 do
                 if p.have[seg] == nil then
                     return false, 'a piece of rule ' .. i .. ' is missing'
                 end
@@ -2032,18 +2785,60 @@ local function fetch_set(num, on_set, on_fail)
                 pieces[seg] = p.have[seg]
             end
 
-            rules[i] = table.concat(pieces)
+            if heldAt[i] == nil then
+                rules[#rules + 1] = table.concat(pieces)
+            end
         end
 
         if hdr == nil or count == nil then
             return false, 'the Rule Set header is missing'
         end
 
-        on_set(hdr, rules)
+        on_set(hdr, rules, held)
         return true
     end, on_fail)
 end
 M.fetch_set = fetch_set
+
+-- (0.4.55) held rows: what they are, and the one line for a player who tries to change one
+M.HELD_WORDS = 'needs alliances, which are switched off on this server: kept, and back in play when they are on'
+M.HELD_REFUSE = 'That row needs alliances, which are switched off on this server. It cannot be edited, moved or deleted here; '
+    .. 'it is kept as it is.'
+
+-- (0.4.55) the set's rows in the order the server keeps them: { held = h } for a held row, { i = i, r = r } for rule i of
+-- the editor. On save the server puts each held row back at its old position (in position order), so this same
+-- interleaving also shows where the edited rows will stand.
+function M.rows_in_order(d)
+    local out, rules, held = {}, d.rules or {}, d.held or {}
+    local ri, hi = 1, 1
+    while ri <= #rules or hi <= #held do
+        local h = held[hi]
+        if h ~= nil and (h.pos <= #out + 1 or ri > #rules) then
+            out[#out + 1] = { held = h }
+            hi = hi + 1
+        else
+            out[#out + 1] = { i = ri, r = rules[ri] }
+            ri = ri + 1
+        end
+    end
+
+    return out
+end
+
+-- (0.4.55) the position of the editor's rule i in the whole set (held rows counted), for the server's per-position answers
+function M.set_position(d, i)
+    if d.held == nil or #d.held == 0 then
+        return i
+    end
+
+    for pos, row in ipairs(M.rows_in_order(d)) do
+        if row.i == i then
+            return pos
+        end
+    end
+
+    return i
+end
 
 -- (0.4.6, Discord Jaymz: "after a job change I lose sight of the old job's set") another job's Rule Sets, read-only. Only
 -- reads go to the server (!gsq list / get). S.browse = { job, sets, num, hdr, rules, loading, error } is all it changes:
@@ -2097,10 +2892,12 @@ function M.browse_open(num)
     end
 
     b.num, b.hdr, b.rules, b.loading, b.error = num, nil, nil, 'set', nil
-    fetch_set(num, function(hdr, texts)
+    fetch_set(num, function(hdr, texts, held)
         if S.browse ~= b or b.num ~= num then
             return
         end
+
+        b.held = held -- (0.4.55) shown in their places, read-only like the rest
 
         local rules = {}
         for i, text in ipairs(texts) do
@@ -2119,8 +2916,10 @@ end
 -- Loads a set into the editor (as it is, or as a new copy). A rule the server could not send exactly ("?") is kept as
 -- a visible, protected row: the set is then read-only, and a copy is refused (it would lose that rule).
 function M.open_set(num, copy)
-    local function install(hdr, texts)
+    local function install(hdr, texts, held)
         local d = { num = 0, rev = nil, job = nil, name = '', rules = {}, flags = '', dirty = copy and true or false }
+        -- (0.4.55) the rows the server holds while alliances are off: shown, never sent (the server keeps them)
+        d.held = (held ~= nil and #held > 0) and held or nil
         d.num, d.job, d.flags, d.rev, d.id, d.name = hdr.num, hdr.job, hdr.flags, hdr.rev, hdr.id, hdr.name
         local opaque = {}
         for i, text in ipairs(texts) do
@@ -2135,6 +2934,14 @@ function M.open_set(num, copy)
         end
 
         S.progress = nil
+        -- (0.4.55) a new set has no held rows on the server to put back: a copy would lose them
+        if copy and d.held then
+            say(string.format('Not copied: %s of this set %s alliances, which are switched off on this server, and a copy '
+                .. 'would lose %s. Open shows the set with %s kept.', M.count_words(#d.held, 'row'), #d.held == 1 and 'needs' or 'need',
+                #d.held == 1 and 'it' or 'them', #d.held == 1 and 'it' or 'them'), false)
+            return
+        end
+
         if copy and #opaque > 0 then
             say(string.format('Not copied: rule %s uses options this editor cannot show, and a copy would lose %s. '
                 .. 'Open shows the set read-only.', table.concat(opaque, ', '), #opaque == 1 and 'it' or 'them'), false)
@@ -2145,6 +2952,7 @@ function M.open_set(num, copy)
             d.readonly = not copy
         end
 
+        local sleepGone = M.sleep_report(d.rules) -- (0.4.58k: what this set's load took off)
         -- (0.3.4) the rules as the server has them, to tell a later rename from a change of the rules
         d.savedRules = (not copy) and M.encodings(d.rules) or nil
         if copy then
@@ -2152,11 +2960,22 @@ function M.open_set(num, copy)
             d.name = string.sub('Copy of ' .. d.name, 1, M.NAME_MAX)
         end
 
+        -- (0.4.58h, review) the set as read is newer than the list held: the list's entry takes its revision and id, so a
+        -- list read before the change does not make M.reconcile_choice open it again at every members answer
+        if M.plan_path() and not copy then
+            for _, set in ipairs(S.sets) do
+                if set.num == d.num then
+                    set.rev, set.id = d.rev, d.id
+                end
+            end
+        end
+
         local kept = S.draft ~= d and M.keep_unsaved() -- (beta polish: unsaved edits become the unsaved draft, never lost)
         S.draft, S.checks = d, {}
         say(copy and 'Copied into a new, unsaved Rule Set.' or ('Opened "' .. tostring(d.name) .. '" (Rule Set ' .. num .. ').'
             .. (kept and ' Your earlier unsaved changes are kept as the unsaved draft.' or '')
             .. (#opaque > 0 and (' Rule ' .. table.concat(opaque, ', ') .. ' uses options this editor cannot show: read-only.') or '')))
+        M.sleep_note(sleepGone) -- (0.4.58i, 0.4.58k)
     end
 
     -- (0.3.4) a set that was opened before is shown at once, without asking the server again, while the server's list
@@ -2172,14 +2991,14 @@ function M.open_set(num, copy)
 
     local hit = S.setCache[num]
     if hit and listed and listed.rev ~= nil and hit.hdr.rev == listed.rev and hit.hdr.id == listed.id then
-        install(hit.hdr, hit.texts)
+        install(hit.hdr, hit.texts, hit.held)
         return
     end
 
     S.progress = 'Loading Rule Set ' .. num .. '...'
-    fetch_set(num, function(hdr, texts)
-        S.setCache[num] = { hdr = hdr, texts = texts }
-        install(hdr, texts)
+    fetch_set(num, function(hdr, texts, held)
+        S.setCache[num] = { hdr = hdr, texts = texts, held = held }
+        install(hdr, texts, held)
     end, function(why)
         S.progress = nil
         say('Could not load the Rule Set: ' .. why, false)
@@ -2201,6 +3020,7 @@ end
 
 -- One click on a Rule Set: select AND open it. With unsaved edits of another set open, ask first (M.confirm_open).
 function M.select_set(num)
+    S.autoOpen, S.autoStock = nil, nil -- (0.4.58h: a set the player opens is never replaced by M.reconcile_choice)
     S.selectedSet = num
     local d = S.draft
     if d and d.num == num and not d.copy then
@@ -2241,7 +3061,9 @@ function M.switch_mate(slot)
     S.browse = nil -- (0.4.6) another mate: back to its own job's sets
     S.stockAuto = nil -- (0.4.23) the Stock set opens by itself once per mate picked
     local m = M.mate()
-    if m then
+    if m and M.plan_path() then
+        M.switch_mate_fast(m) -- (0.4.58e)
+    elseif m then
         -- what this mate runs was read a while ago (it may have been changed in the Squads menu since): asked again,
         -- before its sets, and the bar says "Checking" until the answer is there
         if M.live_recheck(5) then
@@ -2261,6 +3083,123 @@ function M.switch_mate(slot)
 
     if kept then
         say('Your unsaved changes were kept as the unsaved draft ("Restore unsaved draft" brings them back).', 'warn')
+    end
+end
+
+-- (0.4.58e, plans path; the owner: "gambit loading and changes tends to feel sluggish") another member: what the window
+-- holds already is shown at once, and only what is missing or may have changed is asked, the player's part first.
+--   at once: the job's set list as last read (S.listCache), the member's set as last read (S.setCache, while that list
+--            names the same revision), its choices (S.catCache)
+--   asked:   (0.4.58g) what the member runs FIRST, when the last read is older than 5 s (its choice can be changed in the
+--            Squads menu, Plan > Members, or by "!squad ruleset" in chat); then a set or the choices not held; then the set
+--            list again (quiet when one was shown).
+-- (0.4.58g, review) The set shown at once is the member's choice as last read, marked "checking what <name> runs" until the
+-- members answer is in. M.reconcile_choice then opens the set it really runs, unless the player has edits in the shown one
+-- (the edits stay, and one line says which set runs and which is open) or opened another set on purpose.
+function M.switch_mate_fast(m)
+    local cached = S.listCache and S.listCache[m.job] or nil
+    S.autoOpen = nil
+    if M.live_recheck(5) then
+        S.choiceCheck = m.slot
+        M.live_read(false, function() M.reconcile_choice(m.slot, true) end)
+    else
+        S.choiceCheck = nil
+    end
+
+    if cached then
+        S.sets = cached
+        M.open_own(m.slot)
+    end
+
+    M.load_catalog_for(m)
+    -- (0.4.58j) the set list of this job read less than M.LIST_FRESH s ago is not asked again (the window's own saves and
+    -- deletes keep it up to date); older, it is read again as before (a set changed elsewhere is found then)
+    S.listAt = S.listAt or {}
+    if cached ~= nil and now() - (S.listAt[m.job] or -1000) < M.LIST_FRESH then
+        M.reconcile_choice(m.slot)
+        return
+    end
+
+    M.load_sets(m.job, function() M.reconcile_choice(m.slot) end, cached ~= nil)
+end
+M.LIST_FRESH = 30
+
+-- (0.4.58g) the set a member runs, opened as "its set" (remembered as such: M.reconcile_choice may replace it, never a set
+-- the player opened himself)
+function M.open_own(slot)
+    local cur = M.mate()
+    if cur == nil or cur.slot ~= slot or S.mateSlot ~= slot or (cur.chosen or 0) <= 0 then
+        return false
+    end
+
+    S.selectedSet = cur.chosen
+    S.autoOpen = { slot = slot, num = cur.chosen }
+    M.open_set(cur.chosen, false)
+    S.sel = S.sel or 1
+    return true
+end
+
+-- (0.4.58g) after the members answer (confirmed = true) or the set list: the set shown for the member is the one it runs
+function M.reconcile_choice(slot, confirmed)
+    if confirmed and S.choiceCheck == slot then
+        S.choiceCheck = nil
+    end
+
+    local cur = M.mate()
+    if cur == nil or cur.slot ~= slot or S.mateSlot ~= slot or S.choiceCheck == slot then
+        return -- (another member now, or what it runs is still being read)
+    end
+
+    local want = cur.chosen or 0
+    local d = S.draft
+    if d == nil then
+        if want > 0 then
+            M.open_own(slot)
+        end
+
+        return
+    end
+
+    -- (0.4.58h, review) a Stock view counts as the member's own only when the window opened it by itself (S.autoStock), never
+    -- when the player clicked its row
+    local auto = (d.stockView and S.autoStock ~= nil and S.autoStock.slot == slot and S.autoStock.d == d)
+        or (not d.stockView and S.autoOpen ~= nil and S.autoOpen.slot == slot and d.num == S.autoOpen.num and not d.copy)
+    if not auto then
+        return -- (the player opened this set himself)
+    end
+
+    local shown = d.stockView and 0 or (d.num or 0)
+    local listed = nil
+    for _, set in ipairs(S.sets) do
+        if set.num == want then
+            listed = set
+        end
+    end
+
+    if want > 0 and shown == want then
+        if not d.dirty and listed ~= nil and listed.rev ~= nil and listed.rev ~= d.rev then
+            M.open_own(slot) -- (changed on the server since it was read: read again)
+        end
+
+        return
+    end
+
+    if (want <= 0 and d.stockView) or shown == want then
+        return
+    end
+
+    if d.dirty then
+        say(string.format('%s runs %s now. The set open here is "%s", with your unsaved changes: Save keeps them in it; '
+            .. 'pick %s in the list to edit what %s runs.', cur.name, want > 0 and ('"' .. M.set_label(want) .. '"') or 'its automatic gambit',
+            tostring(d.name), want > 0 and ('"' .. M.set_label(want) .. '"') or 'the Stock set', cur.name), 'warn')
+        S.autoOpen = nil
+        return
+    end
+
+    if want > 0 then
+        M.open_own(slot)
+    else
+        S.draft, S.selectedSet, S.autoOpen, S.stockAuto, S.autoStock = nil, nil, nil, nil, nil -- (it runs no set of its own: the Stock set opens)
     end
 end
 
@@ -2981,6 +3920,314 @@ function M.add_ws_rules(d)
 end
 for _, t in pairs(M.STOCK_TEMPLATES) do t.stock = true end
 
+-- ---------------------------------------------------------------- (0.4.43, alliances) the Stock Alliance sets
+-- (the owner, 2026-12-14: "a second built in gambit specifically for alliance gameplay ... without modifying default party
+-- gambits") one more built-in, uneditable set per job: the job's Stock rows plus the alliance rows (sleep on adds, Stun in
+-- turn, the main tank's Cure and Raise in turn across parties, the tank's hate rows). A member with no Rule Set of its own
+-- runs it in a formed alliance (server cap allyset1) and the Stock set in a party; the Stock sets above stay as shipped.
+-- The alliance rows are gated on the built-in tactic alliance (every member of a formed alliance), so in one party they are
+-- out of play. (0.4.58i, design F17) The sleep rows on adds are plain rules: they run by their own conditions (an add
+-- nobody fights, of a kind it is not immune to, in turn), in a party too; a player who wants a switch gates the rows of a set
+-- of his own on a tactic of his own.
+-- (0.4.46, the Gambits owner: "any upstream change to a Stock row will break it") a Stock Alliance set is not a copy of the
+-- Stock rows: it is the job's Stock set above, as it is now (weapon skill and pet rows included), with the difference in
+-- M.ALLIANCE_DELTA applied by M.stock_alliance, when this file is loaded and when the server's default sets are generated
+-- (make_squad_default_sets.lua). An upstream change to a Stock row reaches the Stock Alliance set by itself; a step whose
+-- Stock row is gone stops the generator and the tests with the job and the row named.
+--   a sleep on an add nobody fights, of the kind it is not immune to, in turn (the sleepers' order), also while standing back
+--   (0.4.58i, F17: no tactic gate; it was sleepadds)
+local function sleepAdd(name, immunity, kind, more)
+    local r = { on = true, target = 'ENEMY_ADD', ooc = true, turn = true, cond = 'NOT_FOUGHT',
+                cond2 = 'NOT_IMMUNE_TO', arg2 = immunity, kind = kind or 'family', name = name }
+    for k, v in pairs(more or {}) do
+        r[k] = v
+    end
+
+    return r
+end
+--   an area sleep only where another add stands within 10 yalms of it (the engine also keeps its area off the fight)
+local function sleepAdds(name, immunity)
+    return sleepAdd(name, immunity, 'family', { cond3 = 'ENEMY_COUNT', arg3 = 'AT_LEAST.2.0.10' })
+end
+--   a stun, in turn (the stunners' order), when the enemy readies a TP move or casts a spell that hits an area
+local function stunArea(kind, name, more)
+    local r = { on = true, target = 'TARGET', turn = true, tacticsIn = 'alliance', cond = 'READYING_MS_AOE', cond2 = 'CASTING_MA_AOE',
+                or2 = true, cond3 = 'NOT_IMMUNE_TO', arg3 = 'STUN', kind = kind, name = name }
+    for k, v in pairs(more or {}) do
+        r[k] = v
+    end
+
+    return r
+end
+--   the main tank (the tanks role) in any party, below hp %: after the member's own party, at a lower threshold than the one
+--   its own party's healers use (they keep it up; the others step in when it is really low). The engine casts no Cure on a
+--   member another member of the alliance is already curing, so the parties do not pile up on it.
+local function cureMainTank(hp)
+    return { on = true, target = 'MAIN_TANK', scope = 'A', tacticsIn = 'alliance', cond = 'HPP_LT', arg = hp, kind = 'family', name = 'CURE' }
+end
+--   Raise in a formed alliance: in turn (the raisers' order, healers first), in a fight too, for anyone of the alliance. The
+--   Stock Raise row (after the fight) stays below them with scope alliance and out of play in an alliance (see the steps).
+-- (2026-12-14, alliances fix 5) after the fight (a wipe) a raised healer raises a fallen healer first (each healer up raises
+-- too: the alliance comes back much faster), and out of combat it raises whenever it has the MP for the spell (the fight row's
+-- "MP at least 25 %" held back a healer with a large pool and 150-200 MP). In a fight as before.
+local function raiseRows()
+    return { on = true, target = 'PARTY_FALLEN', scope = 'A', turn = true, tacticsIn = 'alliance', cond = 'IN_ROLE_HEALER', cond2 = 'OUT_OF_COMBAT',
+             kind = 'family', name = 'RAISE' },
+        { on = true, target = 'PARTY_FALLEN', scope = 'A', turn = true, tacticsIn = 'alliance', cond = 'MPP_GTE', arg = '25', of1 = 'SELF',
+          kind = 'family', name = 'RAISE' },
+        { on = true, target = 'PARTY_FALLEN', scope = 'A', turn = true, tacticsIn = 'alliance', cond = 'OUT_OF_COMBAT', kind = 'family', name = 'RAISE' }
+end
+--   (2026-12-14, hate round) a tank's hate tool on every recast in an alliance, not only once it has lost the monster: there
+--   the nukers and the heavy melee waited for the tank's enmity (careful, removed 2026-12-14), and a Provoke that waited until the monster had gone
+--   left the tank no lead to build. Only a member in the party role Tank (a Paladin or a Ninja by its job, or one the player
+--   made a tank): a Warrior with /NIN beside a Paladin provoked on every recast before the tank had engaged (soak S); and the
+--   engine holds an off tank's hate rows while the main tank fights the same monster (HateLeftToTank).
+local function hateOnRecast(name)
+    return { on = true, target = 'TARGET', tacticsIn = 'alliance', cond = 'IN_ROLE_TANK', of1 = 'SELF', kind = 'ja', name = name }
+end
+local ALLY_NOTE = ' In an alliance (each such row has the Game state condition "In an alliance", so in one party it is not used; the sleep rows on adds are used in a party too): '
+-- (2026-12-14, alliances fix 5) a party buff out of combat: in an alliance not while the healer itself is weakened (raised after
+-- a wipe its MP is a fifth, and Protectra V and Shellra V took it between Raises: one Raise every 1-2 minutes). One party: as before.
+local NOT_WEAKENED = { tacticsIn = 'alliance', cond3 = 'NOT_STATUS', arg3 = 'WEAKNESS', of3 = 'SELF' }
+-- (0.4.53, the owner after a wipe on Byakko with nobody on Reraise: "put it into the alliance gambits for classes that have
+-- reraise") the best Reraise the member knows (Reraise III for a White Mage 75, Reraise for a /WHM from level 50: the sub job
+-- learns it at 25), on itself when it has none: also out of combat, so it is on before the pull; like the party buffs not while
+-- weakened, and with at least 25 % MP as the Raise row of a fight, so a mage nearly out of MP keeps it. Low in each set, below
+-- every Cure. A member whose jobs do not know it keeps the row, and the engine passes it over ("not ready"), as the "/WHM: Cure"
+-- row of a Black Mage without White Mage as its support job.
+local function reraiseSelf()
+    return { on = true, target = 'SELF', ooc = true, tacticsIn = 'alliance', cond = 'NOT_STATUS', arg = 'RERAISE', cond2 = 'MPP_GTE', arg2 = '25',
+             cond3 = 'NOT_STATUS', arg3 = 'WEAKNESS', kind = 'family', name = 'RERAISE' }
+end
+local RERAISE_NOTE = ' Reraise on itself when it has none, also out of combat, not while weakened, with MP 25 %+'
+
+-- The difference of each job's Stock Alliance set from its Stock set. A Stock row is named by what it is, its target and its
+-- action: '<target> <kind>:<name>' ('PARTY family:CURE', 'TARGET ja:PROVOKE'), or '<target> <kind>' for an action without a
+-- name ('TARGET nuke'); never by its place, so upstream adding or moving Stock rows changes nothing here. The steps, in order:
+--   { before = key, add = { rows } }   the rows right above the first Stock row with that key
+--   { after = key, add = { rows } }    the rows right below the last Stock row with that key
+--   { change = key, set = { fields }, twin = { fields } }   the one Stock row with that key gets the fields of set; twin
+--                                      (optional): a copy of that Stock row as shipped, with the fields of twin, right below it
+-- set and twin may only add fields the Stock row does not have. A step whose Stock row is gone (upstream removed it, or
+-- changed its target or action), a change whose key names two Stock rows, or a field the Stock row has now, stops
+-- make_squad_default_sets.lua and fails test_gambits_alliance.lua with the job, the step and the row named. about: the
+-- text for the set's description (after ALLY_NOTE). A job not listed runs its Stock rows in an alliance too.
+M.ALLIANCE_DELTA = {
+    WAR = { about = 'Provoke on every recast when it is in the party role Tank.',
+        { before = 'TARGET ja:PROVOKE', add = { hateOnRecast('PROVOKE') } },
+    },
+    MNK = { about = 'no Counterstance (the tank is to have the enemy).',
+        -- (2026-12-14, hate round) not in an alliance: there the tank is to have the monster, and a Monk that stanced up
+        -- when it took the monster countered its way into keeping it (soak S)
+        { change = 'SELF ja:COUNTERSTANCE', set = { tacticsNot = 'alliance' } },
+    },
+    WHM = { about = 'best Cure on the main tank below 50 % in any party (after its own party); Raise in turn, healers '
+            .. 'first, in a fight too, for anyone of the alliance, a fallen healer before the others, after the fight whenever it '
+            .. 'has the MP; Protectra and Shellra not while the WHM is weakened; Repose on an add nobody fights (48) while the adds are kept asleep; '
+            .. 'the -na spells and Erase also for the other parties;' .. RERAISE_NOTE .. ' (25).',
+        { after = 'PARTY family:CURE', add = { cureMainTank('50') } },
+        -- (0.4.38, the owner; 0.4.42 the alliance row; fix 5 a healer first, after the fight)
+        { before = 'PARTY_FALLEN family:RAISE', add = { raiseRows() } },
+        { change = 'PARTY_FALLEN family:RAISE', set = { scope = 'A', tacticsNot = 'alliance' } },
+        { after = 'PARTY_FALLEN family:RAISE', add = { sleepAdd('REPOSE', 'LIGHT_SLEEP', 'spell', { cond3 = 'MPP_GTE', arg3 = '30', of3 = 'SELF' }) } },
+        { change = 'PARTY family:PROTECTRA', set = { tacticsNot = 'alliance' }, twin = NOT_WEAKENED },
+        { change = 'PARTY family:SHELLRA', set = { tacticsNot = 'alliance' }, twin = NOT_WEAKENED },
+        { before = 'PARTY spell:POISONA', add = { reraiseSelf() } },
+        { change = 'PARTY spell:POISONA', set = { scope = 'A' } },
+        { change = 'PARTY spell:PARALYNA', set = { scope = 'A' } },
+        { change = 'PARTY spell:BLINDNA', set = { scope = 'A' } },
+        { change = 'PARTY spell:SILENA', set = { scope = 'A' } },
+        { change = 'PARTY spell:STONA', set = { scope = 'A' } },
+        { change = 'PARTY spell:CURSNA', set = { scope = 'A' } },
+        { change = 'PARTY spell:ERASE', set = { scope = 'A' } },
+    },
+    BLM = { about = 'Stun (45) in turn when the enemy readies an area move or casts an area spell; Sleepga (31) on an add nobody '
+            .. 'fights with another add near it, else Sleep (20), while the adds are kept asleep; /WHM:' .. RERAISE_NOTE .. ' (from level 50).',
+        { before = 'SELF ja:ELEMENTAL_SEAL', add = { stunArea('spell', 'STUN'), sleepAdds('SLEEPGA', 'DARK_SLEEP'), sleepAdd('SLEEP', 'DARK_SLEEP') } },
+        { before = 'SELF ja:ELEMENTAL_SEAL', add = { reraiseSelf() } },
+    },
+    RDM = { about = 'Cure on the main tank below 40 % in any party (after its own party); Raise in turn, healers first, in a fight too, for anyone of the '
+            .. 'alliance, a fallen healer before the others, after the fight whenever it has the MP; Sleep (25) on an add nobody fights while the adds are kept asleep; '
+            .. '/WHM:' .. RERAISE_NOTE .. ' (from level 50).',
+        { after = 'PARTY family:CURE', add = { cureMainTank('40') } },
+        { before = 'PARTY_FALLEN family:RAISE', add = { raiseRows() } },
+        { change = 'PARTY_FALLEN family:RAISE', set = { scope = 'A', tacticsNot = 'alliance' } },
+        { after = 'PARTY_FALLEN family:RAISE', add = { sleepAdd('SLEEP', 'DARK_SLEEP') } },
+        { before = 'TARGET burst', add = { reraiseSelf() } },
+    },
+    PLD = { about = 'Shield Bash on every recast (its own hate tool without a /WAR Provoke); /WAR: Provoke on every recast; Cure on the '
+            .. 'main tank below 40 % in any party (after its own party).',
+        { before = 'TARGET ja:PROVOKE', add = { hateOnRecast('PROVOKE') } },
+        { after = 'TARGET spell:FLASH', add = { hateOnRecast('SHIELD_BASH') } },
+        { after = 'PARTY family:CURE', add = { cureMainTank('40') } },
+    },
+    DRK = { about = 'Stun (37), else Weapon Bash (20), in turn when the enemy readies an area move or casts an area spell; Sleep (30) '
+            .. 'on an add nobody fights while the adds are kept asleep (the mages sleep first).',
+        { after = 'SELF ja:SOULEATER', add = { stunArea('spell', 'STUN'), stunArea('ja', 'WEAPON_BASH'), sleepAdd('SLEEP', 'DARK_SLEEP') } },
+    },
+    BRD = { about = 'Horde Lullaby (27) on an add nobody fights with another add near it, else Foe Lullaby (16), while the adds are '
+            .. 'kept asleep; /WHM: Cure on the main tank below 40 % in any party (after its own party);' .. RERAISE_NOTE .. ' (from level 50).',
+        { before = 'MELEE family:VALOR_MINUET', add = { sleepAdds('HORDE_LULLABY', 'LIGHT_SLEEP'), sleepAdd('FOE_LULLABY', 'LIGHT_SLEEP') } },
+        { after = 'PARTY family:CURE', add = { cureMainTank('40') } },
+        { before = 'SELF family:UTSUSEMI', add = { reraiseSelf() } },
+    },
+    SMN = { about = '/WHM:' .. RERAISE_NOTE .. ' (from level 50).',
+        { after = 'PARTY family:CURE', add = { reraiseSelf() } },
+    },
+    NIN = { about = '/WAR: Provoke on every recast (a Ninja is in the party role Tank).',
+        { before = 'TARGET ja:PROVOKE', add = { hateOnRecast('PROVOKE') } },
+    },
+    BLU = { about = 'Head Butt (12) in turn when the enemy readies an area move or casts an area spell.',
+        { after = 'SELF spell:METALLIC_BODY', add = { stunArea('spell', 'HEAD_BUTT', { level = '12' }) } },
+    },
+}
+
+-- what a Stock row is, for M.ALLIANCE_DELTA: '<target> <kind>:<name>', or '<target> <kind>' for an action without a name
+function M.stock_row_key(r)
+    if r.name == nil then
+        return string.format('%s %s', tostring(r.target), tostring(r.kind))
+    end
+
+    return string.format('%s %s:%s', tostring(r.target), tostring(r.kind), tostring(r.name))
+end
+
+-- a copy of a template table with the fields of more added; nil + the name of a field it already has
+local function copyWith(t, more)
+    local copy = {}
+    for k, v in pairs(t) do
+        copy[k] = v
+    end
+
+    for k, v in pairs(more or {}) do
+        if copy[k] ~= nil then
+            return nil, k
+        end
+
+        copy[k] = v
+    end
+
+    return copy
+end
+
+-- (0.4.46) the job's Stock Alliance set: its Stock set as it is now, with M.ALLIANCE_DELTA[job] applied. Nothing of the
+-- Stock set is changed (every row is a copy). Returns the template, or nil + why: one line per step that does not apply,
+-- with the job, the step and the Stock row.
+function M.stock_alliance(job)
+    local stock = M.STOCK_TEMPLATES[job or '']
+    local short = stock ~= nil and stock.name:match('^Stock (.+)$') or nil
+    if short == nil then
+        return nil, string.format('Stock Alliance %s: there is no Stock set "Stock <job>" for the job', tostring(job))
+    end
+
+    local delta = M.ALLIANCE_DELTA[job] or {}
+    local list = {}
+    for _, r in ipairs(stock.rules) do
+        list[#list + 1] = { row = copyWith(r), stock = r }
+    end
+
+    -- every step that does not apply is named, not only the first one (a rebase sees them all at once)
+    local problems = {}
+    for n, step in ipairs(delta) do
+        local key = step.before or step.after or step.change
+        local found = {}
+        for i, e in ipairs(list) do
+            if e.stock ~= nil and M.stock_row_key(e.stock) == key then
+                found[#found + 1] = i
+            end
+        end
+
+        local changed, clash, twin, twinClash
+        if step.change ~= nil and #found == 1 then
+            changed, clash = copyWith(list[found[1]].row, step.set)
+            twin, twinClash = copyWith(list[found[1]].stock, step.twin)
+        end
+
+        local why = nil
+        if key == nil then
+            why = 'the step names no Stock row (before, after or change)'
+        elseif #found == 0 then
+            why = string.format('the Stock %s set has no row "%s" any more (upstream removed it, or changed its target or action): '
+                .. 'see what became of that row and change or drop the step', job, key)
+        elseif step.change ~= nil and #found > 1 then
+            why = string.format('the Stock %s set has %d rows "%s" now, and the step changes one: see which one it is meant for',
+                job, #found, key)
+        elseif step.change ~= nil and (changed == nil or twin == nil) then
+            why = string.format('the Stock row "%s" has a field "%s" of its own now, which the step sets: see what upstream changed '
+                .. 'in that row and change the step', key, tostring(clash or twinClash))
+        end
+
+        if why ~= nil then
+            problems[#problems + 1] = string.format('Stock Alliance %s (M.ALLIANCE_DELTA.%s, step %d: %s "%s"): %s', job, job, n,
+                step.before and 'before' or step.after and 'after' or 'change', tostring(key), why)
+        elseif step.change ~= nil then
+            list[found[1]].row = changed
+            if step.twin ~= nil then
+                table.insert(list, found[1] + 1, { row = twin })
+            end
+        else
+            local at = step.before ~= nil and found[1] or found[#found] + 1
+            for i, r in ipairs(step.add or {}) do
+                table.insert(list, at + i - 1, { row = copyWith(r) })
+            end
+        end
+    end
+
+    if #problems > 0 then
+        return nil, table.concat(problems, '\n')
+    end
+
+    local t = copyWith(stock)
+    t.rules = {}
+    for _, e in ipairs(list) do
+        t.rules[#t.rules + 1] = e.row
+    end
+
+    if stock.smnSettings ~= nil then
+        t.smnSettings = copyWith(stock.smnSettings)
+    end
+
+    local about = stock.about
+    if delta.about ~= nil then
+        local noteAt = about:find(STOCK_NOTE, 1, true) or (#about + 1)
+        about = string.format('%s%s%s%s', about:sub(1, noteAt - 1), ALLY_NOTE, delta.about, about:sub(noteAt))
+    end
+
+    t.name, t.stock, t.alliance = string.format('Stock Alliance %s', short), true, true
+    t.about = string.format('The Stock set for an alliance: what a member with no Rule Set of its own runs in a formed alliance '
+        .. '(in a party it runs the Stock set). %s', about)
+    return t
+end
+
+-- every job's Stock Alliance set, built now from the Stock sets above. A step that no longer applies leaves that job without
+-- one here (the editor then offers none for it) and is listed in M.ALLIANCE_PROBLEMS, which the generator and the tests
+-- refuse.
+-- (0.4.54) built in a pcall: this runs at every load, also with alliances off, and a Lua error here (an upstream Stock row
+-- of a shape the delta code does not expect) would stop the whole add-on from loading. On an error no job has a Stock
+-- Alliance set (the editor then offers none) and the error is printed once and kept in M.ALLIANCE_PROBLEMS.
+M.ALLIANCE_TEMPLATES, M.ALLIANCE_PROBLEMS = {}, {}
+local builtOk, buildErr = pcall(function()
+    for job in pairs(M.STOCK_TEMPLATES) do
+        local t, why = M.stock_alliance(job)
+        M.ALLIANCE_TEMPLATES[job] = t
+        for line in (why or ''):gmatch('[^\n]+') do
+            M.ALLIANCE_PROBLEMS[#M.ALLIANCE_PROBLEMS + 1] = line
+        end
+    end
+
+    for job in pairs(M.ALLIANCE_DELTA) do
+        if M.STOCK_TEMPLATES[job] == nil then
+            M.ALLIANCE_PROBLEMS[#M.ALLIANCE_PROBLEMS + 1] = string.format('Stock Alliance %s: M.ALLIANCE_DELTA has steps for a job with no Stock set', job)
+        end
+    end
+end)
+if not builtOk then
+    M.ALLIANCE_TEMPLATES = {}
+    M.ALLIANCE_PROBLEMS[#M.ALLIANCE_PROBLEMS + 1] = string.format('Stock Alliance sets: not built (%s)', tostring(buildErr))
+    print(string.format('[Gambits] The Stock Alliance sets could not be built, so none is offered (the rest of Gambits works): %s', tostring(buildErr)))
+end
+
+table.sort(M.ALLIANCE_PROBLEMS)
+
 function M.templates_for(job)
     local out = {}
     for _, t in ipairs(M.TEMPLATES[job or ''] or {}) do
@@ -3009,8 +4256,9 @@ end
 -- (an older server without PARTY_LOWEST_HPP) becomes PARTY; a rule with another target or condition it does not offer
 -- is left out. Returns the draft, or nil + why.
 -- (0.4.23) asStock: the job's Stock set shown as it is (M.open_stock): the same copy, but not "unsaved" until a rule is changed
+-- (0.4.43) index may be the template itself (the Stock Alliance set, which is no starter)
 function M.new_from_template(job, index, cat, asStock)
-    local t = M.starters_for(job)[index or 1]
+    local t = type(index) == 'table' and index or M.starters_for(job)[index or 1]
     if t == nil then
         return nil, 'no template for ' .. tostring(job)
     end
@@ -3045,6 +4293,19 @@ function M.new_from_template(job, index, cat, asStock)
         -- (0.4.21) an action this server does not have (a pet command without pet1, a weapon skill without ws1)
         if M.CAP_KINDS[copy.kind] ~= nil and not M.cap(M.CAP_KINDS[copy.kind]) then
             return false
+        end
+
+        -- (0.4.42, alliances) the Stock alliance rows need a server that reads their fields (cap ally1) and turns on the built-in
+        -- tactics they are gated on (cap ally2). On an older server a row in play only in such a tactic is left out, and the
+        -- others lose their scope and their "not in" gate: there they run exactly as before alliances.
+        if (copy.scope ~= nil or copy.tacticsIn ~= nil or copy.tacticsNot ~= nil or copy.turn) and not (M.cap('ally1') and M.cap('ally2')) then
+            -- (0.4.58i, F17) the sleep rows on adds have no gate any more: still left out there (an older server has
+            -- neither their turns nor "Fought by: nobody")
+            if copy.tacticsIn ~= nil or (copy.turn and copy.target == 'ENEMY_ADD') then
+                return false
+            end
+
+            copy.scope, copy.tacticsNot, copy.turn = nil, nil, nil
         end
 
         -- (0.3.3) role filters need server version 9: on an older server the rule is kept without them (as before)
@@ -3088,7 +4349,7 @@ function M.new_from_template(job, index, cat, asStock)
 
     M.keep_unsaved() -- (beta polish: earlier unsaved edits become the unsaved draft, never lost)
     S.draft = { num = 0, rev = nil, job = job, name = t.name, flags = 'o', dirty = not asStock, rules = rules, template = t.name,
-                stockView = asStock and true or nil }
+                stockView = asStock and true or nil, allianceView = (asStock and t.alliance) and true or nil }
     S.checks = {}
     if asStock then
         if skipped > 0 then
@@ -3108,13 +4369,21 @@ end
 -- it is: the rules a member runs with no Rule Set of its own. Nothing is unsaved while it is only looked at; the first
 -- change makes it a new Rule Set of the player's own (M.stock_touched), saved and assigned with the usual buttons. The
 -- Stock set itself can never be changed. Unsaved edits of another set are kept as the unsaved draft first.
-function M.open_stock(job, cat)
+-- (0.4.43) alliance: the job's Stock Alliance set (server cap allyset1), the same way
+function M.open_stock(job, cat, alliance)
     local t = M.STOCK_TEMPLATES[job or '']
     if t == nil or not M.cap('stock1') or M.starters_for(job)[1] ~= t then
         return nil
     end
 
-    local d = M.new_from_template(job, 1, cat, true)
+    if alliance then
+        t = M.ALLIANCE_TEMPLATES[job or '']
+        if t == nil or not M.cap('allyset1') then
+            return nil
+        end
+    end
+
+    local d = M.new_from_template(job, alliance and t or 1, cat, true)
     if d ~= nil then
         S.selectedSet, S.confirmOpen = nil, nil
     end
@@ -3128,13 +4397,14 @@ function M.stock_touched(d)
         return false
     end
 
-    d.stockView = nil
+    local alliance = d.allianceView
+    d.stockView, d.allianceView = nil, nil
     if d.name == d.template then
-        d.name = string.sub('My ' .. tostring(d.job) .. ' rules', 1, M.NAME_MAX)
+        d.name = string.sub('My ' .. tostring(d.job) .. (alliance and ' alliance rules' or ' rules'), 1, M.NAME_MAX)
     end
 
-    say('This is now a new Rule Set of your own (not saved yet). The Stock set itself is unchanged: Save keeps yours, and '
-        .. '"Back to the Stock set" goes back.')
+    say('This is now a new Rule Set of your own (not saved yet). The ' .. (alliance and 'Stock Alliance' or 'Stock') .. ' set itself is '
+        .. 'unchanged: Save keeps yours, and "Back to the Stock set" goes back.')
     return true
 end
 
@@ -3179,6 +4449,13 @@ local function shareable_texts(d)
     local name = d.name or ''
     if name == '' or #name > M.NAME_MAX or not string.match(name, '^[%w %-]+$') then
         return nil, 'the name must be 1-' .. M.NAME_MAX .. ' letters, digits, spaces or -'
+    end
+
+    -- (0.4.56, review K1) the held rows stay on the server (the editor has only their description), so a code would lose
+    -- them: refused, as Duplicate refuses
+    if type(d.held) == 'table' and #d.held > 0 then
+        return nil, string.format('%s of this set %s alliances, which are switched off on this server, and a share code would '
+            .. 'lose %s', M.count_words(#d.held, 'row'), #d.held == 1 and 'needs' or 'need', #d.held == 1 and 'it' or 'them')
     end
 
     local texts = {}
@@ -3415,10 +4692,12 @@ function M.import_apply(result)
     end
 
     local kept = M.keep_unsaved() -- (unsaved edits become the unsaved draft, never lost)
+    local dropped = M.strip_reserved(result.draft.rules) -- (0.4.58i, 0.4.58k: this code's report)
     S.draft, S.checks, S.sel = result.draft, {}, 1
     say(string.format('Imported "%s" (%s, %d rules) as a new Rule Set - not saved. Look it over, then Save; it is not assigned '
         .. 'to anyone.%s', result.draft.name, result.draft.job, #result.draft.rules,
         kept and ' Your earlier unsaved changes are kept as the unsaved draft.' or ''))
+    M.sleep_note(dropped)
     return true
 end
 
@@ -3531,9 +4810,37 @@ local function saved(d, snap, num, rev, id)
     end
 
     local m = M.mate()
-    if m then
+    if m and M.plan_path() then
+        -- (0.4.58e) the server's ok said the number, revision and id: the list is brought up to date here instead of being
+        -- read again (one chat line less after every Save; Refresh, a change of member and Delete still read it)
+        M.list_saved(d, m)
+    elseif m then
         M.load_sets(m.job)
     end
+end
+
+-- (0.4.58e) the set just saved, written into the set list (and its kept copy) as the server's list would show it
+function M.list_saved(d, m)
+    if m == nil or d == nil or d.job ~= m.job or (d.num or 0) <= 0 then
+        return
+    end
+
+    local entry = { num = d.num, job = d.job, rules = #d.rules + (d.held and #d.held or 0), flags = 'o', rev = d.rev, id = d.id,
+                    name = d.name or '' }
+    local found = false
+    for i, set in ipairs(S.sets) do
+        if set.num == d.num then
+            S.sets[i], found = entry, true
+        end
+    end
+
+    if not found then
+        S.sets[#S.sets + 1] = entry
+        table.sort(S.sets, function(a, b) return (a.num or 0) < (b.num or 0) end)
+    end
+
+    S.listCache = S.listCache or {}
+    S.listCache[d.job] = S.sets
 end
 
 -- The outcome of a save is not known (no answer, a zone change, the server lost the unfinished save, or "stale"):
@@ -3604,7 +4911,7 @@ end
 -- that runs this set is called again) or { kind = 'assign', slot } (Save, Assign & Apply). nil: Save only. A Save
 -- that fails, or whose rows changed again meanwhile, is followed by nothing.
 function M.save(after)
-    if M.busy() or S.apply ~= nil then
+    if M.save_blocked() then
         return busy_say()
     end
 
@@ -3655,6 +4962,17 @@ function M.save(after)
                 return 'next'
             elseif f[3] == 'ok' then
                 job.result = { tonumber(f[4]), f[5], f[6] }
+                -- (0.4.58b, server cap savenow1) the server gives the new rules to every member that runs the set and then
+                -- says who (GSQ|n|now|<count>|<Names>): wait for that line; it is saved already, so never sent again
+                if M.plan_path() then
+                    job.idempotent = false
+                    S.progress = 'Saved. Giving the new rules to the members that run it...'
+                    return nil
+                end
+
+                return 'done'
+            elseif f[3] == 'now' and job.result then
+                job.now = M.now_text(f[4], f[5])
                 return 'done'
             elseif f[3] == 'err' then
                 job.code = f[4]
@@ -3665,7 +4983,9 @@ function M.save(after)
         on_done = function()
             S.progress = nil
             saved(d, snap, job.result[1], job.result[2], job.result[3])
-            if S.afterSaveRun then
+            if M.plan_path() then
+                M.plan_saved(d, job.now)
+            elseif S.afterSaveRun then
                 say(string.format('Saved as Rule Set %d (server confirmed). %s', job.result[1],
                     S.afterSaveRun.kind == 'assign' and 'Assigning...' or 'Applying...'))
             else
@@ -3674,6 +4994,14 @@ function M.save(after)
             end
         end,
         on_fail = function(failWhy, kind)
+            if job.result and job.code == nil then
+                -- (0.4.58b) saved (the ok came), but the line saying who uses it now did not
+                S.progress = nil
+                saved(d, snap, job.result[1], job.result[2], job.result[3])
+                M.plan_saved(d, nil)
+                return
+            end
+
             if kind == 'unknown' or job.lost or job.code == 'stale' then
                 M.verify_save(d, snap, failWhy, job.code == 'stale') -- it may have been written: look before saying anything
                 return
@@ -3688,6 +5016,74 @@ function M.save(after)
     return M.enqueue(job)
 end
 
+-- (0.4.58b, plans; server cap savenow1) after a Save: one line that says what happened, the members read again (what each
+-- runs now) and the plan facts asked again (the set may be a new number)
+function M.plan_saved(d, nowText)
+    say(string.format('Saved "%s". %s', tostring(d.name), nowText or 'Who uses it now was not reported: Refresh (under Options) shows it.'),
+        nowText ~= nil and true or 'warn')
+    -- (0.4.58e) the plan facts are asked again only for a set that got its number now (a new one); a set saved again keeps
+    -- its plans. What each member runs is read again as a quiet question: the now line said who took the rules already.
+    if S.planInfo ~= nil and S.planInfo.num ~= d.num then
+        S.planInfo.key = nil
+    end
+
+    M.read_mates(function() end, function() end, true)
+end
+
+-- (fix pass, C4) the plans the server took a deleted set out of: GSQ|n|ok|<num>|-|-|<plans, comma separated, or ->. {} for
+-- '-' (no plan used it), nil from an older server (no 7th field)
+function M.deleted_plans(f)
+    local v = f[7]
+    if v == nil or v == '' then
+        return nil
+    end
+
+    local out = {}
+    for name in string.gmatch(v == '-' and '' or tostring(v), '[^,]+') do
+        out[#out + 1] = name
+    end
+
+    return out
+end
+
+-- (fix pass, B2) a list of plan names in words: "General", "General and Kirin", "General, Kirin and Burn"
+function M.names_text(list)
+    if #list <= 1 then
+        return tostring(list[1] or '')
+    end
+
+    return table.concat(list, ', ', 1, #list - 1) .. ' and ' .. list[#list]
+end
+
+-- (fix pass, B2 / C4) what a delete did. On the plan path the plans the server took the set out of (its answer names them;
+-- an older server: what the window knew); on the old paths the release's sentence
+function M.deleted_text(num, plans)
+    if not M.plan_path() then
+        return 'Rule Set ' .. num .. ' deleted (server confirmed). A mate that used it goes back to its job rules.'
+    elseif plans == nil then
+        return string.format('Rule Set %d deleted (server confirmed). A member that ran it in a plan uses its automatic gambit now.', num)
+    elseif #plans == 0 then
+        return string.format('Rule Set %d deleted (server confirmed).', num)
+    end
+
+    return string.format('Rule Set %d deleted (server confirmed). Taken out of the plan%s %s: those members use their automatic gambit now.',
+        num, #plans == 1 and '' or 's', M.names_text(plans))
+end
+
+-- (fix pass, B2) the line beside "Really delete?" on the plan path: which plans use the set (known only for the set open
+-- in the editor: its pln answer)
+function M.delete_confirm_text(num)
+    local info = S.planInfo
+    if info == nil or info.num ~= num or info.uses == nil then
+        return 'A plan that uses it goes back to the automatic choice for that member.'
+    elseif #info.uses == 0 then
+        return 'No plan uses it.'
+    end
+
+    return string.format('Used by the plan%s %s: %s back to the automatic choice for those members.', #info.uses == 1 and '' or 's',
+        M.names_text(info.uses), #info.uses == 1 and 'it goes' or 'they go')
+end
+
 function M.delete_set(num, rev)
     if M.busy() then
         return busy_say()
@@ -3695,9 +5091,11 @@ function M.delete_set(num, rev)
 
     local token = next_id()
     local job
+    -- (fix pass) the plans known to use it before (the plan path's pln answer), for the message when the server names none
+    local knownUses = (M.plan_path() and S.planInfo ~= nil and S.planInfo.num == num and S.planInfo.uses ~= nil) and S.planInfo.uses or nil
     local function deleted()
         S.setCache[num] = nil
-        say('Rule Set ' .. num .. ' deleted (server confirmed). A mate that used it goes back to its job rules.')
+        say(M.deleted_text(num, job.plans or knownUses))
         if S.draft and S.draft.num == num then
             S.draft = nil
         end
@@ -3712,6 +5110,7 @@ function M.delete_set(num, rev)
         id = token, lines = { string.format('/say !gsq del %s %d %s', token, num, rev or '-') },
         on_line = function(f)
             if f[3] == 'ok' then
+                job.plans = M.deleted_plans(f)
                 return 'done'
             elseif f[3] == 'err' then
                 job.error = f[5] or f[4]
@@ -3787,9 +5186,14 @@ end
 
 -- (beta polish) the name of a Rule Set by its number, from the server's list for the mate's job (S.sets, read with
 -- "list"); "Rule Set #n" when it is not in that list (another job's set, not loaded yet)
+-- (0.4.43, server cap allyset1) the chosen number of the built-in Stock Alliance set ("!squad ruleset <slot> alliance")
+M.ALLY_NUM = -1
 function M.set_label(num)
-    if num == nil or num == 0 then
+    -- (0.4.54) without allyset1 (alliances switched off, or an older server) the server runs -1 as 0: the plain Stock set
+    if num == nil or num == 0 or (num == M.ALLY_NUM and not M.cap('allyset1')) then
         return M.defaults_word()
+    elseif num == M.ALLY_NUM then
+        return 'Stock Alliance set'
     end
 
     for _, set in ipairs(S.sets or {}) do
@@ -3804,7 +5208,8 @@ end
 -- Assign: "!squad ruleset <slot> <num|off>" (no GSQ answer; setting a value twice is harmless), confirmed only by
 -- reading the mate's chosen set back from the server. thenApply (beta polish, "Assign & Apply" / "Restore default job
 -- rules"): once confirmed, and only when the mate is summoned, the existing Apply (!squad reapply) runs by itself.
-function M.assign(slot, num, thenApply)
+-- (fix pass, B4) useFor: "Use for" on the plan path, where the server gives the member the set at once: the message says that
+function M.assign(slot, num, thenApply, useFor)
     if M.busy() then
         return busy_say()
     end
@@ -3825,6 +5230,9 @@ function M.assign(slot, num, thenApply)
                     say(string.format('%s now uses %s (server confirmed). Applying...', m.name, what))
                 elseif thenApply then
                     say(string.format('%s now uses %s (server confirmed). %s is not summoned: it applies when called.', m.name, what, m.name))
+                elseif useFor then
+                    say(string.format('%s now uses %s (server confirmed). %s', m.name, what,
+                        m.out and (m.name .. ' uses it now.') or (m.name .. ' uses it when it is next out.')))
                 else
                     say(string.format('%s now uses %s (server confirmed). %s', m.name, what,
                         M.stays(m) and 'It takes it at once.' or ('It applies when ' .. m.name .. ' is called again.')))
@@ -3848,7 +5256,7 @@ function M.assign(slot, num, thenApply)
         S.progress = 'Assigning ' .. what .. '...'
         M.enqueue({
             id = 'assign', noreply = true, idempotent = true,
-            lines = { string.format('/say !squad ruleset %d %s', slot, num and tostring(num) or 'off') },
+            lines = { string.format('/say !squad ruleset %d %s', slot, (num == M.ALLY_NUM and 'alliance') or (num and tostring(num)) or 'off') },
             on_done = readback,
             on_fail = function(why, kind)
                 if kind == 'unknown' then
@@ -4028,18 +5436,33 @@ function M.live_recheck(olderThan)
     return true
 end
 
-function M.live_read()
+function M.live_read(quiet, after)
     if S.liveReading then
+        if after then
+            S.liveAfter = after -- (0.4.58g: the read under way answers it too)
+        end
+
         return
     end
 
     S.liveReading = true
+    S.liveAfter = after
     M.read_mates(function()
         S.liveReading = false
+        local fn = S.liveAfter
+        S.liveAfter = nil
+        if fn then
+            fn()
+        end
     end, function()
+        S.liveAfter = nil
+        if S.choiceCheck ~= nil then
+            S.choiceCheck = nil -- (0.4.58g: no answer: the set shown stays; the bar says "Not confirmed")
+        end
+
         -- no answer: not asked again by itself (Refresh, or the next occasion, asks); the bar says "Not confirmed"
         S.liveReading, S.liveUnsure, S.liveFailed = false, nil, true
-    end)
+    end, quiet)
 end
 
 local function live_tick()
@@ -4091,6 +5514,36 @@ function M.panel_seen(text)
     end
 
     M.live_recheck()
+    if M.plan_path() and S.planInfo ~= nil then
+        -- (0.4.58j) a member's set changed in the Squads menu: the plan facts may have too. Asked again within 30 s, once for a
+        -- burst of changes (a plan loaded changes every member's line at once)
+        S.planInfo.at = math.min(S.planInfo.at or 0, now() - M.PLAN_INFO_EVERY + 30)
+    end
+end
+
+-- (0.4.58k) the plan words that change a plan or what its members run (alliance_plans.lua commands): load, new, save, delete,
+-- rename, import, preset, member, slot, tactic, default. Not: ui, check, show, list, inforce, code, export, macros, call,
+-- camprow, role (they ask, or change nothing the window shows)
+M.PLAN_CHANGE_VERBS = { load = true, new = true, save = true, delete = true, rename = true, import = true, preset = true, member = true,
+                        slot = true, tactic = true, default = true }
+
+-- (0.4.58j, plans path) the player's own words in chat that change what members run or the plan in use: what members run and
+-- the plan facts are asked again (one read each), instead of waiting for the 120 s timers
+function M.command_seen(line)
+    if not M.plan_path() or type(line) ~= 'string' or T.owns(line) then
+        return
+    end
+
+    -- (0.4.58k, review) only words that CHANGE what members run or the plan in use; never the asking forms (the Squads menu
+    -- types "!squad plan ui ..." every few seconds when it cannot use the packet: those caused a read each time)
+    local l = string.lower(line)
+    local verb = string.match(l, '!squad%s+plan%s+(%a+)') or string.match(l, '^/p%s+plan%s+(%a+)') or string.match(l, '^/party%s+plan%s+(%a+)')
+    if string.match(l, '!squad%s+ruleset%s') or string.match(l, '!bots%s+gambit%s') or (verb ~= nil and M.PLAN_CHANGE_VERBS[verb]) then
+        M.live_recheck()
+        if S.planInfo ~= nil then
+            S.planInfo.at = 0
+        end
+    end
 end
 
 -- the two Apply read-backs (sent off, then back); run from M.tick
@@ -4406,6 +5859,7 @@ function M.rule_status_key()
 
     local live = m.live
     local runs = live ~= nil and (d.stockView and (live.state == 'job' or live.state == 'fallback') and d.job == m.job
+        and (d.allianceView == true) == (m.builtin == 'alliance')
         or (not d.stockView and live.state == 'set' and (d.num or 0) > 0 and live.num == d.num))
     return runs and (tostring(m.slot) .. ':' .. (d.stockView and 0 or d.num)) or nil
 end
@@ -4472,11 +5926,19 @@ end
 function M.rule_status(i)
     local rst, d = S.rst, S.draft
     if rst == nil or rst.rows == nil or S.hideRuleStatus or d == nil or rst.key ~= M.rule_status_key() or now() - rst.at > M.RULE_STATUS_OLD
-        or rst.total ~= #d.rules or rst.set ~= (d.stockView and 0 or d.num) then
+        or rst.set ~= (d.stockView and 0 or d.num) then
         return nil
     end
 
-    return rst.rows[i]
+    -- (0.4.55) a server that counts the held rows answers by position in the whole set
+    local heldCount = d.held and #d.held or 0
+    if rst.total == #d.rules then
+        return rst.rows[i]
+    elseif heldCount > 0 and rst.total == #d.rules + heldCount then
+        return rst.rows[M.set_position(d, i)]
+    end
+
+    return nil
 end
 
 -- how many of the open set's rules have a status line now (they take a row each in the list)
@@ -4517,6 +5979,13 @@ M.RULE_STATES = {
     [10] = { 'could not be used', 'The mate tried, and the game refused it: out of range or sight, a status effect, or the target cannot take it.' },
     [11] = { 'waits its turn', 'The target and the conditions fit, but a rule higher up acted first.' },
     [12] = { 'walking to the target', 'The mate is walking up to the target to use this.' },
+    -- (0.4.41, alliances; server cap ally1, gambits_rule_note.h Gated, Held, OthersTurn, Asleep; 0.4.44: no 17, careful is gone, an
+    -- older server's 17 shows no status)
+    [13] = { 'off by tactic or state', 'The rule\'s tactics or game state keep it out of play now: a tactic it is in is off, '
+        .. 'one it is not in is on, or its Game state (In an alliance) does not hold.' },
+    [14] = { 'held', 'A hold call stops this kind of rule now: hold, hold melee, hold magic, hold 2hr or kite.' },
+    [15] = { 'another member\'s turn', 'Another member takes this one: the rule is "In turn", or the mate is an off tank and the main tank stands.' },
+    [16] = { 'target asleep', 'It would wake a sleeping monster that is not the kill target.' },
     [20] = { 'cannot be used now', 'Left out when the mate got its rules: its level, sub job or weapon does not allow it. Check says why.' },
     [21] = { 'waits', 'Used a short time ago: the rule waits the seconds its "Then wait" says.' },
 }
@@ -4576,7 +6045,79 @@ function M.rule_status_text(r, e, cat)
     return short, tone, long
 end
 
+-- ---------------------------------------------------------------- (0.4.58f) the addon channel (packet 0x1F0)
+-- The owner: "is there any reason any commands need to go through chat?" A server that handles packet 0x1F0 runs its text as a
+-- "!" chat line (packets/c2s/0x1f0_addon_channel.cpp: the same CCommandHandler::call), with no chat input, no echo and no
+-- interval. (0.4.58g) A server that has it says chan1 on its caps line; for one without that word it is learnt from what
+-- the server does:
+--   - the Squads menu's panel answer "squadpanel:chan|1" (squad.lua says it only when the map server has the packet), or
+--   - one "!gsq ping" sent as the packet (and never typed): its pong proves the server ran it; no answer in 3 s: typed.
+-- Used only on the plans path (savenow1); without it, or without the channel, every line is typed as before.
+function M.channel_seen(text)
+    local plain = T.plain and T.plain(text) or tostring(text or '')
+    if string.match(plain, '^squadpanel:chan|1$') and S.chan == nil then
+        S.chan = 'yes'
+    end
+end
+
+function M.channel_tick()
+    if not M.plan_path() or api.send_packet == nil then
+        T.set_channel(false)
+        return
+    end
+
+    -- (0.4.58g) the server says it: GSQ|n|caps|savenow1,chan1 (the map server takes the packet). No probe then; the probe is
+    -- for a server that says savenow1 without chan1 (one build in between)
+    if M.cap('chan1') and S.chan ~= 'yes' then
+        S.chan = 'yes'
+    end
+
+    if S.chan == nil then
+        S.chan = 'probe'
+        local job
+        job = {
+            id = next_id(), packetOnly = true, idempotent = false, read = true,
+            on_line = function(f)
+                if f[3] == 'pong' then
+                    return 'done'
+                end
+            end,
+            on_done = function()
+                S.chan = 'yes'
+            end,
+            on_fail = function()
+                if S.chan == 'probe' then
+                    S.chan = 'no'
+                end
+            end,
+        }
+        job.lines = { '/say !gsq ping ' .. job.id .. ' 0' }
+        M.enqueue(job)
+    end
+
+    T.set_channel(S.chan == 'yes')
+end
+
+-- (0.4.58g, plans path) what each member runs can be changed without this window (the Squads menu's Plan > Members,
+-- "!squad ruleset" typed in chat, a plan loaded): read again quietly every M.LIVE_EVERY seconds while the window is shown
+-- (0.4.58j) 120 s instead of 30: the changes come from the Squads menu (its panel lines squadpanel:rs, sent at every panel
+-- answer while the menu is shown, start a read: M.panel_seen) or from words typed in chat (M.command_seen); the timer is
+-- the safety net
+M.LIVE_EVERY = 120
+local function live_poll()
+    local last = math.max(S.liveAt or 0, S.livePollAt or 0)
+    if not M.plan_path() or S.liveReading or T.busy() or S.apply ~= nil or S.liveAt == nil or now() - last < M.LIVE_EVERY
+        or S.shownAt == nil or now() - S.shownAt > 1.0 then
+        return
+    end
+
+    S.livePollAt = now() -- (a read without an answer is not asked again before the next turn)
+    M.live_read(true)
+end
+
 function M.tick()
+    M.channel_tick()
+    live_poll()
     T.tick()
     apply_tick()
     live_tick()
@@ -4714,6 +6255,44 @@ function M.items_load()
 end
 
 -- (0.4.35, Squadmates V2, server cap shot1) aml lines "id:NAME,..." -> { { id, name, label } }, or nil + why
+-- (0.4.41, alliances; server cap ally1) the spell families, spells and job abilities whose data reaches past the caster's
+-- own party (request awd, in the catalog's line form): S.wide = { by = { f = set, s = set, j = set } }. Asked for once.
+function M.parse_awd(items)
+    local by = { f = {}, s = {}, j = {} }
+    for _, f in ipairs(items) do
+        if f[3] ~= 'cat' or by[f[5] or ''] == nil then
+            return nil, 'a line of the scope list was not readable'
+        end
+
+        for _, name in ipairs(split(f[6] or '', ',')) do
+            if name ~= '' then
+                by[f[5]][name] = true
+            end
+        end
+    end
+
+    return by
+end
+
+function M.wide_load()
+    if not M.cap('ally1') or S.wide ~= nil then
+        return
+    end
+
+    S.wide = { loading = true }
+    read_request({ 'awd' }, function(items)
+        local by, why = M.parse_awd(items)
+        if by == nil then
+            return false, why
+        end
+
+        S.wide = { by = by }
+        return true
+    end, function(why)
+        S.wide = { error = why }
+    end)
+end
+
 function M.parse_aml(items)
     local list, seen = {}, {}
     for _, f in ipairs(items) do
@@ -4976,6 +6555,7 @@ function M.load_draft()
     if chunk then
         local ok, d = pcall(chunk)
         if ok and type(d) == 'table' and type(d.rules) == 'table' then
+            d.sleepGone = M.strip_reserved(d.rules) -- (0.4.58i, 0.4.58k: said when it is restored)
             S.restorable = d
         end
     end
@@ -5008,9 +6588,14 @@ M.TARGET_LABELS = { SELF = 'Self', PARTY = 'Party member (first match)', PARTY_L
                     TARGET = 'Enemy (current target)', MASTER = 'Master (you)',
                     TRIGGER_SELF_ACTION_TARGET = 'Enemy, checked on this mate (old)', ENEMY_ADD = 'Add (another enemy, awake)',
                     PARTY_FALLEN = 'Fallen party member', -- (0.4.38, server cap fallen1)
+                    MAIN_TANK = 'Main tank', OFF_TANK = 'Off tank', -- (0.4.41, server cap ally1)
                     HEALER = 'Healer' } -- (0.4.13, 2026-12-03: the party role Healer; only offered with the server's healer1)
 -- what each target really means in the engine (gambits_container.cpp), shown as a tooltip
 M.TARGET_HELP = {
+    MAIN_TANK = 'The main tank: the first of the tanks role (!squad role tanks ...) that is alive; "/p tank swap" moves it. With no '
+        .. 'tanks role: the members with the party role Tank. Set Reach to Whole alliance so healers of every party look after it: Cure IV '
+        .. 'on Main tank, Reach: Whole alliance.',
+    OFF_TANK = 'The off tanks: the others of the tanks role, in their order. Nobody without a tanks role.',
     HEALER = 'A party member whose main job is WHM, or one given the role healer (Party roles below). '
         .. 'E.g. "Healer: MP below 30% -> Refresh".',
     PARTY_FALLEN = 'A party member who is knocked out (you, a squad mate, another player), for a Raise: "Fallen party member: Always -> '
@@ -5192,7 +6777,9 @@ M.SUBJECTS = {
     { key = 'AGGRO',   label = 'Aggro',       ops = { { 'this mate has it', 'HAS_TOP_ENMITY' },
                                                       { 'this mate does not have it', 'NOT_HAS_TOP_ENMITY' } } },
     -- (0.4.40, 2026-12-13, server capability hatename1) how close this mate is to taking the monster, in percent of the most hated
-    { key = 'HATE',    label = 'My hate',     ops = { { 'below', 'HATE_LT' }, { 'at least', 'HATE_GTE' } }, unit = '%', default = 80 },
+    -- (0.4.45, alliances; server cap allyhate1) "below N% of the tank's": offered when the server's catalog has it (late)
+    { key = 'HATE',    label = 'My hate',     ops = { { 'below', 'HATE_LT' }, { 'at least', 'HATE_GTE' },
+                                                      { 'below (of the tank\'s)', 'HATE_LT_TANK', late = true, ally = true } }, unit = '%', default = 80 },
     -- (hotfix 2026-11-21) the engine's party tank test (a party member whose main job is NIN, PLD or RUN; the rule's
     -- target does not matter). The Basic Warrior starter uses NOT_PT_HAS_TANK, which the builder could not offer.
     { key = 'PTTANK',  label = 'Party has a tank', ops = { { 'yes (a NIN, PLD or RUN)', 'PT_HAS_TANK' },
@@ -5200,7 +6787,10 @@ M.SUBJECTS = {
     { key = 'STATUS',  label = 'Status',      ops = { { 'has', 'STATUS' }, { 'is missing', 'NOT_STATUS' } } },
     { key = 'ENEMY',   label = 'Enemy action', ops = { { 'is casting a spell', 'CASTING_MA' }, { 'is readying a weapon skill', 'READYING_WS' },
                                                       { 'is readying a special move', 'READYING_MS' },
-                                                      { 'is readying a job ability', 'READYING_JA' } }, enemyOnly = true },
+                                                      { 'is readying a job ability', 'READYING_JA' },
+                                                      -- (0.4.42, alliances; server cap ally2) what a Stun in turn waits for
+                                                      { 'is readying an area special move', 'READYING_MS_AOE', late = true, ally = true },
+                                                      { 'is casting an area spell', 'CASTING_MA_AOE', late = true, ally = true } }, enemyOnly = true },
     -- (server version 5) the mate's own recast of a job ability is running (whatever the rule's target is)
     -- (0.4.58, 2026-12-16, Discord mark devlin: "a condition to delay the weapon skill until SATA is ready") and its recast is
     -- over: "Sneak Attack is ready -> SA + TA, then Viper Bite". Offered when the server's catalog has JA_READY
@@ -5277,6 +6867,14 @@ M.SUBJECTS = {
     -- (0.4.22, server capability wsonly1) this mate is farther from its enemy than its melee reach, or within it
     { key = 'REACH', label = 'Melee reach', ops = { { 'the enemy is out of my reach', 'NOT_IN_MELEE_REACH' },
                                                    { 'the enemy is within my reach', 'IN_MELEE_REACH' } } },
+    -- (0.4.41, alliances; server cap ally1) what hard content needs: the enemy starts something on a watchlist of the plan (a
+    -- TP move, a spell, an ability, by name), it has one of some effects, it is the kill target
+    -- (0.4.56: ally = only with Show alliance fields, M.ally_fields)
+    { key = 'WATCH', label = 'Watchlist', ops = { { 'the enemy starts something on', 'ENEMY_WATCH' } }, default = 'STUN', ally = true },
+    { key = 'EFFECTS', label = 'Enemy effects', ops = { { 'the enemy has one of', 'ENEMY_EFFECTS' } }, default = 'CHAINSPELL.MANAFONT', ally = true },
+    { key = 'KILLORDER', label = 'Kill order', ops = { { 'the enemy is the kill target', 'ENEMY_KILL_NEXT' } }, ally = true },
+    -- (0.4.42, alliances; server cap ally2) what a sleep on an add waits for: nobody fights that monster
+    { key = 'FOUGHT', label = 'Fought by', ops = { { 'nobody of your party or alliance (and not the kill target)', 'NOT_FOUGHT' } }, ally = true },
     { key = 'SKILLCHAIN', label = 'Skillchain', ops = { { 'a magic burst is possible', 'MB_AVAILABLE' },
                                                         { 'a skillchain is open', 'SC_AVAILABLE' },
                                                         { 'no skillchain is open', 'NOT_SC_AVAILABLE' } },
@@ -5308,6 +6906,15 @@ end
 
 -- (0.3.1) what each subject checks (the engine's conditions in gambits_container.cpp), as a tooltip per dropdown entry
 M.SUBJECT_HELP = {
+    -- (0.4.41, alliances)
+    WATCH      = 'The enemy starts something that is on a watchlist of your plan: a TP move it readies, a spell it starts or an '
+        .. 'ability it uses, matched by name. Type the watchlist\'s name (stun). The lists themselves belong to the plan '
+        .. '(!squad watchlist stun add Absolute Terror), so one Rule Set serves every fight.',
+    EFFECTS    = 'The enemy has one of up to three status effects, e.g. Chainspell or Manafont: stun the instant casts that follow.',
+    KILLORDER  = 'The enemy is the first of the kill order (/p kill <t>). False while there is no kill order.',
+    FOUGHT     = 'Nobody of your party or alliance fights this monster now (nobody is engaged on it, no damage spell or weapon '
+        .. 'skill is on its way to it) and it is not the kill target. The Stock sleep rows use it on "Enemy add": an add that '
+        .. 'somebody attacks is never put to sleep.',
     PET        = 'This mate\'s own pet (jug pet, wyvern, avatar, automaton): whether one is out, and whether it is fighting the '
         .. 'enemy the mate fights ("out but not on its enemy" needs both a pet and an enemy). For the pet\'s HP or effects, '
         .. 'choose "Its pet" as who the condition is about.',
@@ -5329,7 +6936,10 @@ M.SUBJECT_HELP = {
         .. 'choice only decides which monster: the rule\'s enemy, an Add, or its own. For who else is being hit use Its enemy\'s target.',
     HATE       = 'This mate\'s hate on the enemy it fights, in percent of the one the enemy hates most (100% = this mate). '
         .. '"My hate below 80% -> Thunder III" stops nuking before the enemy turns, until the tank has pulled ahead. It is read '
-        .. 'before the action: one big nuke at 79% can still go past the tank.',
+        .. 'before the action: one big nuke at 79% can still go past the tank. "Below (of the tank\'s)" measures against the tank '
+        .. 'instead: the main tank (the alliance\'s tanks list, else the party role Tank; a dead or weakened one is passed over), '
+        .. 'so two nukers cannot climb past it together. True for the tank itself; with no tank standing it is plain "below"; '
+        .. 'while the tank has no hate on that enemy yet it is false, and the rule waits.',
     ENAME      = 'The enemy has this name, as you see it in the game. Type a part of it and pick it in the list. For a rule that is '
         .. 'only for one notorious monster, or for everything but that one ("is not"). Works with any target: Self, Party, Enemy ...',
     EMOVE      = 'The enemy is readying this special move or weapon skill, or is in the middle of it: "Enemy move Hundred Fists -> '
@@ -5338,7 +6948,8 @@ M.SUBJECT_HELP = {
     PTTANK     = 'Whether the party has a tank (a member whose main job is NIN, PLD or RUN). The rule\'s target does not matter.',
     STATUS     = 'Whether the target has a status effect (a buff or a debuff), e.g. Protect missing -> Protect.',
     ENEMY      = 'What the enemy is doing now (target Enemy only): casting a spell, or readying a weapon skill, special move '
-        .. 'or job ability.',
+        .. 'or job ability. (Alliances) "an area special move" is one that hits an area or a cone, "an area spell" one that '
+        .. 'hits an area: what the Stock Stun waits for.',
     COOLDOWN   = 'True while the squad mate cannot use the job ability yet because of its recast, whatever the rule\'s target is.',
     SHADOWS    = 'How many Utsusemi shadows or Blink images the target has left.',
     FAMILY     = 'The kind of monster the squad mate is fighting (Goblin, Orc, Bat ...). It looks at the enemy whatever the rule\'s '
@@ -5428,6 +7039,9 @@ M.COND_LABELS = {
     CASTING_ELEMENT_MA = { 'Casting elemental magic' },
     CAST_ELE_MA_SELF   = { 'Casting elemental magic on itself' },
     CASTING_ELE_MA_AOE = { 'Casting area elemental magic' },
+    CASTING_MA_AOE     = { 'Casting an area spell' },             -- (0.4.42, alliances)
+    READYING_MS_AOE    = { 'Readying an area special move' },
+    NOT_FOUGHT         = { 'Nobody of the alliance fights it' },
     NEED_ELE_BAREFFECT = { 'Needs an element bar-spell' },
     NO_SAMBA           = { 'No samba active' },
     NO_STORM           = { 'No storm active' },
@@ -5493,12 +7107,16 @@ M.COND_LABELS = {
     NOT_PET_FIGHTS_ENEMY = { 'Its pet is out but not on its enemy' },
     SC_PARTNER_READY   = { 'A partner is ready to close a skillchain' },
     NOT_IN_MELEE_REACH = { 'The enemy is out of my melee reach' },  -- (0.4.22)
+    ENEMY_WATCH        = { 'Enemy starts something on the watchlist', 'watchlist' }, -- (0.4.41, alliances)
+    ENEMY_EFFECTS      = { 'Enemy has one of', 'effects' },
+    ENEMY_KILL_NEXT    = { 'Enemy is the kill target' },
     IN_MELEE_REACH     = { 'The enemy is within my melee reach' },
     MAGIC_TAKES        = { 'Takes magic damage' },
     WEAK_TO            = { 'Weak to', 'dmgtype' },             -- (0.4.30)
     RESISTS_TO         = { 'Resists', 'dmgtype' },
     HATE_LT            = { 'My hate below', '%' },             -- (0.4.40)
     HATE_GTE           = { 'My hate at least', '%' },
+    HATE_LT_TANK       = { 'My hate below', '% of the tank\'s' }, -- (0.4.45)
     ENEMY_NAMED        = { 'Enemy is', 'name' },
     NOT_ENEMY_NAMED    = { 'Enemy is not', 'name' },
     ENEMY_MOVE         = { 'Enemy move:', 'name' },
@@ -5586,6 +7204,17 @@ function M.cond_text(id, arg, cat)
         return label .. ' ' .. (arg and arg ~= '' and M.pretty(arg) or '?') -- (0.4.40) "Enemy is Goblin Thug"
     elseif unit == 'twohour' then
         return label .. ' ' .. M.two_hour_label(arg) -- (0.4.30) "Under Chainspell"
+    elseif unit == 'watchlist' then
+        -- (0.4.41, alliances) "Enemy starts something on the watchlist stun" (a list is named in lower case: !squad watchlist stun ...)
+        return label .. ' ' .. (arg and arg ~= '' and string.lower(tostring(arg)) or '?')
+    elseif unit == 'effects' then
+        -- (0.4.41, alliances) "Enemy has one of Chainspell, Manafont"
+        local names = {}
+        for name in string.gmatch(tostring(arg or ''), '[^%.]+') do
+            names[#names + 1] = M.pretty(name)
+        end
+
+        return label .. ' ' .. (#names > 0 and table.concat(names, ', ') or '?')
     elseif unit == nil then
         return label
     elseif unit == 'effect' and M.tier_song(arg) then
@@ -5665,12 +7294,15 @@ end
 -- (M.rule_summary) stays in the tooltip and under the selected rule.
 M.TARGET_SHORT = { SELF = 'Self', PARTY = 'Party', PARTY_LOWEST_HPP = 'Lowest HP', TANK = 'Tank', CASTER = 'Mage', MELEE = 'Melee',
                    RANGED = 'Ranged', TOP_ENMITY = 'Aggro ally', TARGET = 'Enemy', MASTER = 'You',
-                   TRIGGER_SELF_ACTION_TARGET = 'Self->Enemy', ENEMY_ADD = 'Add', PARTY_FALLEN = 'Fallen' }
+                   TRIGGER_SELF_ACTION_TARGET = 'Self->Enemy', ENEMY_ADD = 'Add', PARTY_FALLEN = 'Fallen',
+                   MAIN_TANK = 'Main tank', OFF_TANK = 'Off tank' }
 M.COND_SHORT = {
     ERASABLE = 'Erasable debuff', -- (F20)
     HAS_PET = 'Pet out', NOT_HAS_PET = 'No pet', PET_FIGHTS_ENEMY = 'Pet on enemy', NOT_PET_FIGHTS_ENEMY = 'Pet not on enemy',
     SC_PARTNER_READY = 'Partner can close', -- (0.4.21)
     NOT_IN_MELEE_REACH = 'Out of my reach', IN_MELEE_REACH = 'Within my reach', -- (0.4.22)
+    ENEMY_KILL_NEXT = 'Kill target', -- (0.4.41, alliances)
+    NOT_FOUGHT = 'Not fought', READYING_MS_AOE = 'Readying area move', CASTING_MA_AOE = 'Casting area spell', -- (0.4.42, alliances)
     ALWAYS = 'Always', HAS_TOP_ENMITY = 'Top enmity', NOT_HAS_TOP_ENMITY = 'Not top enmity', PT_HAS_TANK = 'Tank in party',
     NOT_PT_HAS_TANK = 'No tank', SC_AVAILABLE = 'Skillchain open', NOT_SC_AVAILABLE = 'No skillchain', MB_AVAILABLE = 'Burst window',
     CASTING_MA = 'Casting', CASTING_DEBUFF = 'Casting a debuff', READYING_WS = 'Readying WS', READYING_MS = 'Readying move',
@@ -5681,6 +7313,7 @@ M.COND_SHORT_VALUE = { -- id -> prefix, suffix
     HAS_MP_MPP_LT = { 'Mage MP < ', '%' }, HAS_MP_MPP_GTE = { 'Mage MP >= ', '%' }, TP_LT = { 'TP < ', '' }, TP_GTE = { 'TP >= ', '' },
     HP_MISSING = { 'Missing ', ' HP' }, LVL_LT = { 'Lv < ', '' }, LVL_GTE = { 'Lv >= ', '' }, RANDOM = { '', '% chance' },
     TIMER = { 'Every ', ' s' }, HATE_LT = { 'My hate < ', '%' }, HATE_GTE = { 'My hate >= ', '%' }, -- (0.4.40)
+    HATE_LT_TANK = { 'My hate < ', '% of tank' }, -- (0.4.45)
 }
 
 -- (0.3.3) a role target with filters, as players read it: "Melee, not Tank", "Tank or Mage"; nil without filters
@@ -5724,6 +7357,10 @@ function M.cond_short(id, arg, cat)
         return (name and short[name] or '?') .. ' < ' .. tostring(n or '?')
     elseif id == 'ENEMY_FAMILY' or id == 'PARTY_COUNT' or id == 'ENEMY_COUNT' or id == 'ENEMY_ECOSYSTEM' or id == 'NOT_ENEMY_ECOSYSTEM' then
         return M.count_short(id, arg) -- (F1/F2; 2026-11-29 ecosystem)
+    elseif id == 'ENEMY_WATCH' then -- (0.4.41, alliances)
+        return 'Starts ' .. (arg and string.lower(tostring(arg)) or '?') .. ' list'
+    elseif id == 'ENEMY_EFFECTS' then
+        return 'Has ' .. (arg and string.gsub(M.pretty(string.gsub(tostring(arg), '%.', ' / ')), '_', ' ') or '?')
     end
 
     return M.cond_text(id, arg, cat)
@@ -5759,9 +7396,42 @@ function M.rule_short(r, cat)
             or (p[3] == 'PET' and 'Pet ' or '')))
         return prefix .. M.cond_short(p[1], p[2], cat)
     end, ' + ', ' or ')
+    -- (0.4.52) the game-state conditions (stored as built-in tactics) are conditions of the rule, so they stand among them
+    local stateIns, stateNots = M.state_words(r)
+    local states = {}
+    if #stateIns > 0 and not M.has_own_in_tactic(r) then
+        states[#states + 1] = table.concat(stateIns, ' or ')
+    end
+
+    for _, word in ipairs(stateNots) do
+        states[#states + 1] = word
+    end
+
+    if #states > 0 then
+        local plain = when == '' or r.cond == 'ALWAYS' and r.cond2 == nil
+        when = (plain and '' or (when .. ' + ')) .. table.concat(states, ' + ')
+    end
+
     local text = string.format('%s: %s -> %s%s', M.roles_text(r) or M.TARGET_SHORT[r.target or ''] or M.target_label(r.target), when ~= '' and when or '?',
         M.action_text(r), (r.wake and ' (wakes)' or '') .. (r.ooc and ' (also out of combat)' or '') .. (r.early and ' (refreshes early)' or '')
         .. ((r.gs or r.gss) and (' [' .. (r.gss and (r.gss .. ' > ') or '') .. (r.gs or 'outfit') .. ']') or '')) -- (0.4.42: its gear set; 0.4.46: start > landing)
+    -- (0.4.46, alliances) the scope, the tactics gate first (which rules belong to which tactic), in turn
+    if r.scope then
+        text = text .. ' (reach: ' .. string.lower(M.SCOPE_LABELS[r.scope] or r.scope) .. ')'
+    end
+
+    if r.turn then
+        text = text .. ' (in turn)'
+    end
+
+    if r.free2hr then
+        text = text .. ' (fires on its own)'
+    end
+
+    if M.tactics_text(r) then
+        text = '[' .. M.tactics_text(r) .. '] ' .. text
+    end
+
     if r.retry and tonumber(r.retry) and tonumber(r.retry) > 0 then
         text = text .. string.format(' (wait %s s)', r.retry)
     end
@@ -6245,11 +7915,36 @@ function M.tooltip_wrap_width()
     return s(380)
 end
 
+-- (0.4.58b, plans; server cap savenow1) help texts written for the release window name its controls; in the plans window
+-- those are elsewhere or called otherwise: the words are swapped when the tooltip is shown (the texts themselves stay)
+M.PLAN_WORDS = {
+    { 'Party roles (below)', 'Party roles (Squads menu, Plan > Roles)' },
+    { '"Use always"', '"Use for"' },
+    { 'Saving, assigning and applying stay your choice. Once assigned', 'Saving and "Use for" stay your choice. Once used' },
+}
+function M.plan_words(text)
+    if not M.plan_path() or type(text) ~= 'string' then
+        return text
+    end
+
+    for _, pair in ipairs(M.PLAN_WORDS) do
+        local at = string.find(text, pair[1], 1, true)
+        while at do
+            text = string.sub(text, 1, at - 1) .. pair[2] .. string.sub(text, at + #pair[1])
+            at = string.find(text, pair[1], at + #pair[2], true)
+        end
+    end
+
+    return text
+end
+
 local function tooltip(text)
     local g = imgui()
     if not (g.IsItemHovered and g.IsItemHovered()) then
         return
     end
+
+    text = M.plan_words(text)
 
     if g.BeginTooltip and g.EndTooltip and g.TextUnformatted then
         if g.BeginTooltip() ~= false then -- (true when shown; nil from a binding that returns nothing)
@@ -6787,7 +8482,8 @@ end
 -- THIS mate have the monster's attention", the row's choice only picks the monster, so not about a party member or Its
 -- enemy's target, where it reads as something else. nil when it fits, else why (a saved rule keeps it and shows why).
 M.MEMBER_TARGETS = { SELF = true, PARTY = true, PARTY_LOWEST_HPP = true, TANK = true, CASTER = true, MELEE = true, RANGED = true,
-                     TOP_ENMITY = true, MASTER = true, TRIGGER_SELF_ACTION_TARGET = true, PARTY_FALLEN = true }
+                     TOP_ENMITY = true, MASTER = true, TRIGGER_SELF_ACTION_TARGET = true, PARTY_FALLEN = true,
+                     MAIN_TANK = true, OFF_TANK = true }
 M.SELF_TARGETS = { SELF = true, TRIGGER_SELF_ACTION_TARGET = true } -- (the rule's "Target" is the mate itself)
 function M.subject_misfit(subj, target, of)
     if subj == nil then
@@ -6842,13 +8538,26 @@ function M.is_group_header(v)
 end
 
 -- the offered types as combo entries: "HDR:<group>" before each group that has one (types of no group go to Other)
-function M.grouped_keys(subjects)
+-- (0.4.58b) groups: another list of groups (M.PLAN_SUBJECT_GROUPS); types of no group go to its group named Other
+function M.grouped_keys(subjects, groups)
+    groups = groups or M.SUBJECT_GROUPS
     local offered, placed, out = {}, {}, {}
     for _, subj in ipairs(subjects) do
         offered[subj.key] = true
     end
 
-    for gi, group in ipairs(M.SUBJECT_GROUPS) do
+    local restAt, named = #groups, {}
+    for gi, group in ipairs(groups) do
+        if group[1] == 'Other' then
+            restAt = gi
+        end
+
+        for _, key in ipairs(group[2]) do
+            named[key] = true
+        end
+    end
+
+    for gi, group in ipairs(groups) do
         local here = {}
         for _, key in ipairs(group[2]) do
             if offered[key] then
@@ -6857,9 +8566,9 @@ function M.grouped_keys(subjects)
             end
         end
 
-        if gi == #M.SUBJECT_GROUPS then
+        if gi == restAt then
             for _, subj in ipairs(subjects) do
-                if not placed[subj.key] then
+                if not placed[subj.key] and not named[subj.key] then
                     here[#here + 1] = subj.key
                     placed[subj.key] = true
                 end
@@ -6877,7 +8586,8 @@ function M.grouped_keys(subjects)
     return out
 end
 
-function M.subjects_for(slot, target, cat, advanced, of)
+-- (0.4.58b) keepMisfits: also a subject that can never be true for this job or target (the plan window lists it greyed)
+function M.subjects_for(slot, target, cat, advanced, of, keepMisfits)
     local out = {}
     for _, subj in ipairs(M.SUBJECTS) do
         local reported, subjectless = true, false
@@ -6893,12 +8603,63 @@ function M.subjects_for(slot, target, cat, advanced, of)
         -- the condition about the enemy (subject_picker)
         local enemyOk = not subj.enemyOnly or of == 'ENEMY' or (of == nil and (target == 'TARGET' or M.f22_ready()))
         if reported and not (subj.key == 'ALWAYS' and slot >= 2) and enemyOk and not (of ~= nil and subjectless)
-            and (advanced or not subj.advanced) and M.subject_job_ok(subj) and M.subject_misfit(subj, target, of) == nil then
+            and (advanced or not subj.advanced) and (not subj.ally or M.ally_fields())
+            and (keepMisfits or (M.subject_job_ok(subj) and M.subject_misfit(subj, target, of) == nil)) then
             out[#out + 1] = subj
         end
     end
 
     return out
+end
+
+-- (0.4.58b, plans; server cap savenow1) the condition list of the plans window: every condition, always (no Advanced tick),
+-- in these groups; one that can never be true for the member's job or the rule's target is listed greyed, with why.
+M.PLAN_SUBJECT_GROUPS = {
+    { 'Basics', { 'ALWAYS', 'HP', 'MP', 'TP', 'MISSING', 'STATUS' } },
+    { 'Fight', { 'ENEMY', 'EMOVE', 'AGGRO', 'HATE', 'PTTANK', 'OOC', 'ERASE', 'DISPEL', 'SKILLCHAIN', 'SCPARTNER', 'REACH' } },
+    { 'Job', { 'COOLDOWN', 'SHADOWS', 'ROLL', 'PET', 'TWOHOUR', 'ROLE' } },
+    { 'Counts and enemy', { 'PCOUNT', 'ECOUNT', 'FAMILY', 'ECOSYS', 'ENAME', 'IMMUNE', 'DMGIMMUNE', 'WEAKNESS' } },
+    { 'Other', { 'LEVEL', 'TIMER', 'RANDOM' } },
+    { 'With others', { 'WATCH', 'EFFECTS', 'KILLORDER', 'FOUGHT' } },
+}
+
+-- why a subject can never be true here (nil: it can): not the member's job, or not about this target
+function M.subject_greyed(subj, target, of)
+    if not M.subject_job_ok(subj) then
+        local jobs = {}
+        for job in pairs(subj.jobs or {}) do
+            jobs[#jobs + 1] = job
+        end
+
+        table.sort(jobs)
+        local m = M.mate()
+        local is = m and string.format(': %s is %s', m.name, M.jobs_text(m)) or ''
+        return string.format('only for %s (main or support job)%s. Always false here.', table.concat(jobs, ', '), is)
+    end
+
+    local misfit = M.subject_misfit(subj, target, of)
+    return misfit and (misfit .. '.') or nil
+end
+
+-- -> subjects (as M.subjects_for), greyed = { [key] = why }
+function M.plan_subjects(slot, target, cat, of)
+    local subjects = M.subjects_for(slot, target, cat, true, of, true)
+    local greyed = {}
+    for _, subj in ipairs(subjects) do
+        greyed[subj.key] = M.subject_greyed(subj, target, of)
+    end
+
+    return subjects, greyed
+end
+
+-- (0.4.58b) jobs as main / sub with levels: "WHM75 / BLM37" (the plans design: everywhere a job is shown)
+function M.jobs_text(m)
+    if m == nil then
+        return ''
+    end
+
+    return string.format('%s%s%s', tostring(m.job), m.level and tostring(m.level) or '',
+        m.sub and (' / ' .. m.sub .. (m.subLevel and tostring(m.subLevel) or '')) or '')
 end
 
 -- (0.3.1) the value of Has effect / Missing effect: ONE dropdown - the effects the mate's jobs give, the common ones,
@@ -7160,6 +8921,13 @@ local function condition_editor(r, slot, cat, labelW)
     end -- (an older server: a subject loaded with the rule is kept as it is; check_draft says it needs the update)
 
     local subjects = M.subjects_for(slot, r.target, cat, S.moreConds == true, r[ok])
+    -- (0.4.58b, plans; server cap savenow1) every condition, in the plans window's groups; greyed[key] = why it is never true here
+    local greyed, groups = {}, nil
+    if M.plan_path() then
+        subjects, greyed = M.plan_subjects(slot, r.target, cat, r[ok])
+        groups = M.PLAN_SUBJECT_GROUPS
+    end
+
     local keys, byKey = {}, {}
     -- (0.4.9) the first row can go too when another follows (the others move up)
     if slot >= 2 or (cond ~= nil and r[M.COND_SLOTS[2][1]] ~= nil) then
@@ -7167,7 +8935,7 @@ local function condition_editor(r, slot, cat, labelW)
     end
 
     -- (0.4.9, second review) in groups, each under a header that cannot be picked
-    for _, entry in ipairs(M.grouped_keys(subjects)) do
+    for _, entry in ipairs(M.grouped_keys(subjects, groups)) do
         keys[#keys + 1] = entry
     end
 
@@ -7181,26 +8949,42 @@ local function condition_editor(r, slot, cat, labelW)
     end
 
     width(s(170)) -- (0.3.5: was 130; "Target's status effect" and the like are read whole)
-    local picked = combo('##gsq-subj' .. slot, current, keys, function(v)
-        if v == 'NONE' then
-            return slot == 1 and '(remove)' or '(nothing else)'
-        elseif M.is_group_header(v) then
-            return '-- ' .. string.sub(v, 5) .. ' --'
-        elseif v == 'OTHER' then
-            return M.cond_label(cond)
-        end
+    -- (fix pass, B5) a rule that already uses a condition that is never true here: the closed list says so (warning colour,
+    -- the reason in its tooltip), not only the open one
+    local curWhy = greyed[current or '']
+    local picked
+    local function subjectCombo()
+        picked = combo('##gsq-subj' .. slot, current, keys, function(v)
+            if v == 'NONE' then
+                return slot == 1 and '(remove)' or '(nothing else)'
+            elseif M.is_group_header(v) then
+                return '-- ' .. string.sub(v, 5) .. ' --'
+            elseif v == 'OTHER' then
+                return M.cond_label(cond)
+            end
 
-        return byKey[v] and byKey[v].label or v
-    end, function(v)
-        if v == 'NONE' then
-            return slot == 1 and 'Remove this condition: the ones below move up.' or (slot == 2 and 'No second condition: the first one alone decides.' or 'No more conditions here (the ones after move up).')
-        end
+            return byKey[v] and byKey[v].label or v
+        end, function(v)
+            if v == 'NONE' then
+                return slot == 1 and 'Remove this condition: the ones below move up.' or (slot == 2 and 'No second condition: the first one alone decides.' or 'No more conditions here (the ones after move up).')
+            end
 
-        return M.SUBJECT_HELP[v or '']
-    end, function(v) return M.is_group_header(v) and M.theme.secondary or nil end)
-    tooltip(M.SUBJECT_HELP[current or ''] or 'What the rule checks.')
-    if M.is_group_header(picked) then
-        picked = current -- (a header is not a choice)
+            if greyed[v or ''] then
+                return 'Never true here: ' .. greyed[v] .. '\n\n' .. (M.SUBJECT_HELP[v] or '')
+            end
+
+            return M.SUBJECT_HELP[v or '']
+        end, function(v) return (M.is_group_header(v) and M.theme.secondary) or (greyed[v or ''] and v ~= current and M.theme.muted) or nil end)
+    end
+    if curWhy then
+        with_colors({ { 'ImGuiCol_Text', M.theme.warn or M.theme.gold } }, subjectCombo)
+        tooltip('Never true here: ' .. curWhy .. ' It is kept as saved; choose another condition, or another target / who.')
+    else
+        subjectCombo()
+        tooltip(M.SUBJECT_HELP[current or ''] or 'What the rule checks.')
+    end
+    if M.is_group_header(picked) or (greyed[picked or ''] and picked ~= current) then
+        picked = current -- (a header is not a choice; 0.4.58b: nor a condition that is never true here)
     end
 
     if picked ~= current then
@@ -7236,7 +9020,9 @@ local function condition_editor(r, slot, cat, labelW)
         local idx = {}
         for i = 1, #info.subj.ops do
             -- (0.4.6) a late comparison (late = true) only when the server's catalog describes it, or it is the rule's own
-            if not info.subj.ops[i].late or (cat and cat.conds and cat.conds[info.subj.ops[i][2]] ~= nil) or i == info.op then
+            -- (0.4.56) an alliance comparison only with Show alliance fields, or the rule's own
+            if (not info.subj.ops[i].late or (cat and cat.conds and cat.conds[info.subj.ops[i][2]] ~= nil)) and (not info.subj.ops[i].ally or M.ally_fields())
+                or i == info.op then
                 idx[#idx + 1] = i
             end
         end
@@ -7260,6 +9046,18 @@ local function condition_editor(r, slot, cat, labelW)
             same()
             colored(M.theme.bad, string.format('(%d-%d)', spec.lo, spec.hi))
         end
+    elseif spec and (spec.kind == 'x' or (spec.kind == 'w' and cond == 'ENEMY_WATCH')) then
+        -- (0.4.41, alliances) w with ENEMY_WATCH: a watchlist's name (any other w is a monster's or a move's name, below);
+        -- x: one to three status effects joined by "." (CHAINSPELL.MANAFONT). Typed plainly: kept in capitals, spaces as "_".
+        same_if_fits(s(240), labelW)
+        width(s(240))
+        local typed = string.upper(text_field('##gsq-name' .. slot, r[ak] or '', 64))
+        typed = string.gsub(string.gsub(typed, spec.kind == 'x' and '[^A-Z0-9%.]+' or '[^A-Z0-9]+', '_'), '^_+', '')
+        r[ak] = typed ~= '' and typed or nil
+        tooltip(spec.kind == 'w' and 'The name of a watchlist of your plan (!squad watchlist stun add Absolute Terror): the rule fires '
+            .. 'when the enemy readies a TP move, starts a spell or uses an ability that is on it. One Rule Set serves every fight: '
+            .. 'each plan brings its own list.'
+            or 'One to three status effects with a dot between them, e.g. CHAINSPELL.MANAFONT: the enemy has one of them.')
     elseif spec and spec.kind == 'e' then
         M.effect_selector(r, slot, cat, labelW)
     elseif spec and spec.kind == 'j' then
@@ -7658,9 +9456,22 @@ function M.ensure_plan(m)
         return
     end
 
+    -- (0.4.58j, plans path) the planning list of a job / sub job read before is used again (it was asked again at every change
+    -- of member: one long answer each time); Refresh forgets them
+    S.planCache = S.planCache or {}
+    if M.plan_path() and S.planCache[key] then
+        S.plan = S.planCache[key]
+        return
+    end
+
     S.plan = { key = key, loading = true }
     read_request({ 'cat', m.job, m.sub }, function(items, endFields)
         local cat, why = M.parse_catalog(items, endFields)
+        if cat then
+            S.planCache = S.planCache or {}
+            S.planCache[key] = { key = key, cat = cat }
+        end
+
         if S.plan and S.plan.key == key then
             S.plan = cat and { key = key, cat = cat } or { key = key, error = why }
         end
@@ -8750,50 +10561,41 @@ function M.state_colors()
              mainonly = M.theme.muted, other = M.theme.muted, missing = M.theme.muted }
 end
 -- The selected rule: Target -> Conditions -> Action (edits go straight into the draft; nothing is sent)
-local function rule_editor(d, r, cat, readonly)
+-- (0.4.58b, plans) the fields of the selected rule, one function each, so the window can draw them in its two layouts:
+-- the release order (rule_editor below, unchanged) and, with the server's savenow1, the four groups (plan_rule_fields).
+-- Each is the code that stood in rule_editor, moved as it was.
+-- Target
+local function rf_target(r, cat, labelW, label)
     local g = imgui()
-    local labelW = s(100)
-    local function label(text)
-        -- the label, vertically centred on its control, then the control at a fixed x position (one aligned column)
-        label_text(text)
-        g.SameLine(labelW)
-    end
-
-    local why = M.protected(r, cat)
-    if why then
-        wrapped(M.theme.bad, 'This rule cannot be changed here: ' .. why .. '. It is kept exactly as it is.')
-        wrapped(M.theme.secondary, 'You can still switch it on or off and move it.')
-        return
-    end
-
-    local disabled = readonly and g.BeginDisabled ~= nil
-    if disabled then
-        g.BeginDisabled(true)
-    end
-
-    local before = M.encode_rule(r)
-    scoped(nil, function() if disabled then g.EndDisabled() end end, function()
-
     label('Target')
     width(s(210))
     local targets = {}
     for _, t in ipairs(cat.targets) do
         -- (0.4.9) the old "Check Self -> Act on Enemy" only for a rule that has it: target Enemy with This mate conditions
-        -- does the same (on a server with conditions about This mate)
-        if t ~= 'TRIGGER_SELF_ACTION_TARGET' or r.target == t or not M.f22_ready() then
+        -- does the same (on a server with conditions about This mate). (0.4.56) Main / Off tank with Show alliance fields
+        if (t ~= 'TRIGGER_SELF_ACTION_TARGET' or r.target == t or not M.f22_ready()) and (not M.ALLY_TARGETS[t] or r.target == t or M.ally_fields()) then
             targets[#targets + 1] = t
         end
     end
 
     local oldTarget = r.target
-    r.target = combo('##gsq-target', r.target, targets, M.target_label, function(v) return M.TARGET_HELP[v or ''] end)
-    tooltip(M.TARGET_HELP[r.target or ''] or 'Who the rule is about.')
+    -- (0.4.52) a party target means the member's own party unless Reach (right below) says otherwise
+    local reachNote = M.ally_fields() and '\n\nIn an alliance this means the member\'s own party, unless Reach (below) says the whole '
+        .. 'alliance or another party.' or ''
+    r.target = combo('##gsq-target', r.target, targets, M.target_label, function(v)
+        return M.TARGET_HELP[v or ''] and (M.TARGET_HELP[v] .. (M.SCOPE_TARGETS[v] and reachNote or '')) or nil
+    end)
+    tooltip((M.TARGET_HELP[r.target or ''] or 'Who the rule is about.') .. (M.SCOPE_TARGETS[r.target or ''] and reachNote or ''))
     if r.target ~= oldTarget then
         M.fit_roles(r)
         M.fit_fallen(r)
         M.fit_enemy_conds(r)
     end
+end
 
+-- Roles (a role target)
+local function rf_roles(r, cat, labelW, label)
+    local g = imgui()
     -- (0.3.3) a role target: for each other role ONE choice - ignored, Include (also counts) or Exclude (never counts);
     -- the target's own role always counts. A role saved as both (hand-made data) shows as Exclude, the way the engine
     -- reads it, and is saved as Exclude (M.normalize_roles).
@@ -8845,6 +10647,51 @@ local function rule_editor(d, r, cat, readonly)
     elseif r.rolesIn or r.rolesOut then
         wrapped(M.theme.bad, M.role_problem(r) or 'This rule has role filters this server cannot use.')
     end
+end
+
+-- Reach
+local function rf_reach(r, cat, labelW, label)
+    local g = imgui()
+    -- (0.4.41, alliances; server cap ally1) Reach (stored as the rule's scope): whom a party target may mean. Greyed out for an
+    -- action whose data stays in the caster's own party (Curaga, Regen, Refresh, Erase, songs, rolls): the engine would ignore it.
+    -- (0.4.52, the owner did not find it as "Scope") named Reach, and the greyed field says why and what to do instead
+    if (M.ally_fields() and M.SCOPE_TARGETS[r.target or '']) or r.scope then
+        local allowed = M.scope_allowed(r)
+        label('Reach')
+        width(s(140))
+        local off = allowed == false and r.scope == nil and g.BeginDisabled ~= nil
+        if off then
+            g.BeginDisabled(true)
+        end
+
+        local cur = r.scope or 'OWN'
+        local pick = combo('##gsq-scope', cur, M.SCOPE_ORDER, function(v) return M.SCOPE_LABELS[v] or tostring(v) end, function(v)
+            return v == 'OWN' and 'The member\'s own party, as every rule before alliances.'
+                or v == 'A' and 'Any member of the alliance (its own party first).'
+                or 'The members of that party of the alliance (party 1 is yours).'
+        end)
+        if off then
+            g.EndDisabled()
+        end
+
+        if pick ~= cur then
+            r.scope = pick ~= 'OWN' and pick or nil
+        end
+
+        tooltip('Who the party target may be: the member\'s own party, the whole alliance, or one party of it. The game decides what '
+            .. 'can reach that far: the Cure family, Haste, Protect, Shell, the -na spells and Raise can; Curaga, Regen, Refresh, '
+            .. 'Erase, songs and rolls stay in the caster\'s own party.')
+        if not M.SCOPE_TARGETS[r.target or ''] then
+            wrapped(M.theme.bad, 'Reach only works with a party target. It is ignored here.')
+        elseif allowed == false then
+            wrapped(r.scope and M.theme.gold or M.theme.secondary, M.reach_note(r) .. (r.scope and ' The reach set here is ignored.' or ''))
+        end
+    end
+end
+
+-- Condition and the And / Or rows
+local function rf_conditions(r, cat, labelW, label)
+    local g = imgui()
     -- (0.4.11, the owner) each row after the first is joined to the one above by And or Or: Or joins it to that row's
     -- group (one of them is enough), And starts a new one. A row without a condition, or an older server: the word And.
     local function join(slot)
@@ -8875,12 +10722,56 @@ local function rule_editor(d, r, cat, readonly)
     -- (F22, server version 12) a third and a fourth condition, each shown once the one before it is set (or when loaded)
     for slot = 3, M.MAX_CONDS do
         local prev = M.COND_SLOTS[slot - 1][1]
-        if r[M.COND_SLOTS[slot][1]] ~= nil or (r[prev] ~= nil and M.f22_ready()) then
+        -- (0.4.41) the fifth to the eighth only on a server that reads them (cap ally1); a loaded one is always shown
+        if r[M.COND_SLOTS[slot][1]] ~= nil or (r[prev] ~= nil and M.f22_ready() and (slot <= M.LONG_CONDS or M.ally_fields())) then
             join(slot)
             condition_editor(r, slot, cat, labelW)
         end
     end
+end
 
+-- Game state
+local function rf_state(r, cat, labelW, label)
+    local g = imgui()
+    -- (0.4.52, the owner: "being in alliance seems like a defined game state") Game state: In an alliance. Stored as the
+    -- built-in tactic (M.STATE_GATES), not in a condition place; shown here, among the conditions, as what it is
+    -- (0.4.58i, F17: Sleep adds is gone)
+    if (M.cap('ally2') and M.ally_fields()) or M.tactic_state(r, 'alliance') then
+        label('Game state')
+        for i, name in ipairs(M.STATE_GATES) do
+            if i > 1 then
+                same(s(6))
+            end
+
+            width(s(150))
+            local cur = M.tactic_state(r, name) or 'any'
+            local words = M.STATE_WORDS[name]
+            local pick = combo('##gsq-state-' .. name, cur, { 'any', 'in', 'not' }, function(v)
+                return v == 'any' and 'Alliance: any' or words[v]
+            end, function(v)
+                return v == 'any' and 'The rule does not look at it.' or M.STATE_HELP[name]
+            end)
+            if pick ~= cur then
+                M.set_tactic_state(r, name, pick ~= 'any' and pick or nil)
+            end
+
+            tooltip(M.STATE_HELP[name] .. '\n\nA condition on the game\'s state: the server sets it, you do not call it. It does not use '
+                .. 'one of the rule\'s eight condition places.')
+        end
+
+        if M.has_own_in_tactic(r) and #M.state_words(r) > 0 then
+            if g.SetCursorPosX then
+                g.SetCursorPosX(labelW)
+            end
+
+            wrapped(M.theme.gold, 'This rule is also in a tactic of yours: it is in play while that tactic is on OR the game state above holds.')
+        end
+    end
+end
+
+-- Wake to act, Also out of combat, Refresh early (tick boxes on one line)
+local function rf_ticks(r, cat, labelW, label)
+    local g = imgui()
     if g.SetCursorPosX then
         g.SetCursorPosX(labelW)
     end
@@ -8902,8 +10793,8 @@ local function rule_editor(d, r, cat, readonly)
     -- fights. Not with the condition "Out of combat" (that rule runs between fights only).
     if M.cap('ooc1') or r.ooc then
         local hasOoc = false
-        for _, key in ipairs({ 'cond', 'cond2', 'cond3', 'cond4' }) do
-            hasOoc = hasOoc or r[key] == 'OUT_OF_COMBAT'
+        for _, keys in ipairs(M.COND_SLOTS) do
+            hasOoc = hasOoc or r[keys[1]] == 'OUT_OF_COMBAT'
         end
         if hasOoc then
             r.ooc = nil
@@ -8936,8 +10827,105 @@ local function rule_editor(d, r, cat, readonly)
             same(s(12))
         end
     end
+end
 
+-- In turn, Fires on its own (tick boxes on one line)
+local function rf_turns(r, cat, labelW, label)
+    local g = imgui()
+    -- (0.4.46, alliances; server cap ally1) In turn: one member takes each event (a stun for what the enemy starts, a Raise
+    -- for each fallen member, a two-hour, a Provoke), by the turn order of its role; the next one goes when it cannot.
+    if M.ally_fields() or r.turn then
+        local turn = { r.turn == true }
+        if g.Checkbox('In turn##gsq-turn', turn) then
+            r.turn = turn[1] or nil
+        end
 
+        tooltip('Several members have this rule, and one of them should act at a time: stuns, Raise, tank two-hours, Provoke. The '
+            .. 'role\'s list decides who goes first (!squad role stunners ..., raisers, tanks, 2hr); if that member cannot act '
+            .. '(recast, silenced, fallen), the next one does.')
+        same(s(12))
+    end
+
+    -- Fires on its own: a two-hour rule that "/p hold 2hr" does not stop (Benediction on a wipe)
+    if (M.ally_fields() and r.kind == 'ja') or r.free2hr then
+        local free = { r.free2hr == true }
+        if g.Checkbox('Fires on its own##gsq-free2hr', free) then
+            r.free2hr = free[1] or nil
+        end
+
+        tooltip('For a two-hour ability: this rule still fires while you hold everyone\'s two-hours back (/p hold 2hr). '
+            .. 'Any other rule ignores the tick.')
+        same(s(12))
+    end
+end
+
+-- Tactics (chips and a field for a new name)
+local function rf_tactics(r, cat, labelW, label)
+    local g = imgui()
+    -- Tactics: the gate that says whether the rule is in play at all. A chip per tactic this Rule Set names; a click turns
+    -- it from off to "in", to "not", and off again. In: in play only while one of its tactics is on (/p tactic air). Not: out
+    -- of play while one of them is on.
+    if M.ally_fields() or r.tacticsIn or r.tacticsNot then
+        if g.NewLine then
+            g.NewLine()
+        end
+
+        label('Tactics')
+        tooltip('A tactic is a label you invent for a phase of a fight (air, cleave, burn) and switch on with a call: /p tactic air, '
+            .. '/p tactic air off. A rule "in" a tactic is in play only while it is on; "not" keeps it out while it is on. Whether '
+            .. 'the member is in an alliance, or keeps adds asleep, is the game\'s state: see Game state above.')
+        local names = M.tactic_names(S.draft and S.draft.rules or { r })
+        for _, name in ipairs(M.tactic_names({ r })) do
+            local known = false
+            for _, have in ipairs(names) do
+                known = known or have == name
+            end
+
+            if not known then
+                names[#names + 1] = name
+            end
+        end
+
+        for i, name in ipairs(names) do
+            local state = M.tactic_state(r, name)
+            local text = state == 'in' and ('in: ' .. name) or state == 'not' and ('not: ' .. name) or name
+            if g.Button(text .. '##gsq-tac' .. i, { 0, 0 }) then
+                M.set_tactic_state(r, name, state == nil and 'in' or (state == 'in' and 'not' or nil))
+            end
+
+            tooltip(state == 'in' and ('In play only while "' .. name .. '" (or another of its "in" tactics) is on. Click: not.')
+                or state == 'not' and ('Out of play while "' .. name .. '" is on. Click: off.')
+                or ('This rule does not look at "' .. name .. '". Click: in.'))
+            same(s(6))
+        end
+
+        width(s(110))
+        S.newTactic = string.gsub(string.lower(text_field('##gsq-tac-new', S.newTactic or '', 17)), '[^a-z0-9]', '')
+        same(s(4))
+        if g.Button('Add##gsq-tac-add', { 0, 0 }) and M.is_tactic_name(S.newTactic) then
+            if M.is_reserved_tactic(S.newTactic) then
+                say(string.format('"%s" cannot be a tactic\'s name: %s.', S.newTactic, M.RESERVED_TACTICS[S.newTactic]), false)
+                S.newTactic = ''
+            elseif M.is_state_gate(S.newTactic) then
+                say(string.format('"%s" is the game\'s state, not a tactic you call: use Game state above (%s / %s).', S.newTactic,
+                    M.STATE_WORDS[S.newTactic]['in'], M.STATE_WORDS[S.newTactic]['not']), false)
+                S.newTactic = ''
+            elseif M.tactic_state(r, S.newTactic) == nil and not M.tactic_fits(S.draft and S.draft.rules or { r }, S.newTactic) then
+                say(string.format('A Rule Set can name at most %d tactics.', M.MAX_TACTICS), false)
+            else
+                M.set_tactic_state(r, S.newTactic, 'in')
+                S.newTactic = ''
+            end
+        end
+
+        tooltip('A new tactic name for this rule: a lower-case word (air, cleave, burn). You call it in a fight with /p tactic <name>, '
+            .. 'and /p tactic <name> off. A rule without tactics is always in play.')
+    end
+end
+
+-- Advanced conditions, Show alliance fields
+local function rf_more(r, cat, labelW, label)
+    local g = imgui()
     -- (job expansion) the advanced conditions (skillchain, level, timer, random) only when asked for
     local more = { S.moreConds == true }
     if g.Checkbox('Advanced conditions##gsq-more', more) then
@@ -8949,10 +10937,40 @@ local function rule_editor(d, r, cat, readonly)
 
     tooltip('Also offer the advanced conditions: skillchain and magic burst windows (target Enemy), missing HP, enemy family and '
         .. 'ecosystem, the counts of party members and enemies, level, timer and random. A rule that already has one shows it.')
-    -- (0.4.42, gear swaps for squads; server cap gearset1) the gear set a New mate wears for this rule's action, and
-    -- (0.4.46) the one for the start of its cast: a row of their own under the tick boxes (0.4.47)
-    M.draw_rule_gear(r, S.draft, labelW)
+    -- (0.4.56, the owner after the review) Show alliance fields: off by default; ticked and fixed while an alliance is formed,
+    -- and the player's own choice is back when it ends
+    if M.cap('ally1') then
+        same(s(12))
+        local formed = M.in_alliance()
+        local show = { formed or S.showAlly == true }
+        if formed and g.BeginDisabled ~= nil then
+            g.BeginDisabled(true)
+        end
 
+        if g.Checkbox('Show alliance fields##gsq-ally', show) and not formed then
+            S.showAlly = show[1]
+            if api.set_pref then
+                api.set_pref('show_ally', S.showAlly == true)
+            end
+        end
+
+        if formed and g.BeginDisabled ~= nil then
+            g.EndDisabled()
+        end
+
+        tooltip('Also show what alliances use: Reach, Game state, Tactics, In turn, Fires on its own, the Main tank / Off tank '
+            .. 'targets, conditions 5 to 8, the alliance conditions and the Stock Alliance sets. A rule that already has one shows it.'
+            .. (formed and '\nOn while you are in an alliance.' or ''))
+        if formed then
+            same(s(6))
+            colored(M.theme.secondary, '(on while you are in an alliance)')
+        end
+    end
+end
+
+-- Action
+local function rf_action(r, cat, labelW, label)
+    local g = imgui()
     label('Action')
     width(s(160))
     local kinds = {}
@@ -9011,7 +11029,11 @@ local function rule_editor(d, r, cat, readonly)
 
         wrapped(M.theme.gold, spellNote)
     end
+end
 
+-- Then wait (and From level)
+local function rf_wait(r, cat, labelW, label)
+    local g = imgui()
     label('Then wait')
     local hasRetry = { r.retry ~= nil and r.retry ~= '' }
     if g.Checkbox('##gsq-retry-on', hasRetry) then
@@ -9033,6 +11055,221 @@ local function rule_editor(d, r, cat, readonly)
     if r.level ~= nil then
         label('From level')
         note(tostring(r.level) .. ' (kept from the saved rule)')
+    end
+end
+
+-- (0.4.58b, plans; server cap savenow1) a group heading of the selected rule: Who, When, Do, With others
+-- (0.4.58d, the owner: "separator lines aren't there between the sections") each group starts with a line across the
+-- form and its title under it, as the mockup's .grp (border-top: 1px solid var(--line); margin-top 6px; padding-top 4px;
+-- the title in var(--gold), bold). Mapping: --line = theme.border (ImGuiCol_Separator), --gold = theme.gold (heading),
+-- margin-top = Spacing before the line, padding-top = ImGui's item spacing after it.
+local function plan_group(name, about)
+    local g = imgui()
+    if g.Spacing then
+        g.Spacing()
+    end
+
+    with_colors({ { 'ImGuiCol_Separator', M.theme.border } }, function() g.Separator() end)
+    heading(name)
+    if about then
+        same(s(8))
+        note(about)
+    end
+end
+
+-- (0.4.58b, plans) Tactics as chips: the tactics of the plan in use (the server's pln answer), then the names this Rule Set
+-- uses that the plan does not have, marked "not in this plan". A click turns a chip from off to "only while", to "not
+-- while", and off again (stored as before: tacticsIn / tacticsNot). A tactic is made only in the Squads menu, Plan >
+-- Tactics: "New tactic..." opens it there (one place for tactics).
+function M.plan_tactic_chips(r, rules)
+    local inPlan, out = {}, {}
+    for _, name in ipairs(S.planInfo and S.planInfo.tactics or {}) do
+        if M.is_tactic_name(name) and not M.is_state_gate(name) and not M.is_reserved_tactic(name) and not inPlan[name] then
+            inPlan[name] = true
+            out[#out + 1] = { name = name, inPlan = true }
+        end
+    end
+
+    local used = M.tactic_names(rules or { r })
+    for _, name in ipairs(M.tactic_names({ r })) do
+        local known = false
+        for _, have in ipairs(used) do
+            known = known or have == name
+        end
+
+        if not known then
+            used[#used + 1] = name
+        end
+    end
+
+    for _, name in ipairs(used) do
+        if not inPlan[name] then
+            out[#out + 1] = { name = name, inPlan = false }
+        end
+    end
+
+    return out
+end
+
+-- the words of a chip (0.4.58d, the owner's wording): "Only while on: air", "Only while off: burn", "cleave" (not
+-- considered); and " (not in this plan)" for a name the plan lacks
+function M.plan_chip_text(chip, state)
+    return (state == 'in' and 'Only while on: ' or state == 'not' and 'Only while off: ' or '') .. chip.name
+        .. (chip.inPlan and '' or ' (not in this plan)')
+end
+
+-- (0.4.58d) a chip's tooltip: the three states in words, which one it is in, and what a click makes of it
+function M.plan_chip_tip(name, state)
+    local now = state == 'in' and ('Now: Only while on: ' .. name .. '. Click: Only while off.')
+        or state == 'not' and ('Now: Only while off: ' .. name .. '. Click: not considered.')
+        or ('Now: not considered. Click: Only while on.')
+    return string.format('Tactic "%s". A click moves the rule to the next of three states:\n'
+        .. '- %s (plain chip): not considered; the rule plays whether the tactic is on or off.\n'
+        .. '- Only while on: %s (green): in play only while the tactic is on.\n'
+        .. '- Only while off: %s (the selected colour): in play only while the tactic is off.\n%s', name, name, name, name, now)
+end
+
+-- (0.4.58d) a chip's colours by state, as the mockup's tactic buttons: in = button.lit (--on, white text), not =
+-- button.selb (--sel, white text), neutral = the plain button (--btn). --on = theme.on, --sel = theme.tabSel.
+function M.plan_chip_colors(state)
+    local white = { 1.0, 1.0, 1.0, 1.0 }
+    if state == 'in' then
+        return { { 'ImGuiCol_Button', M.theme.on }, { 'ImGuiCol_ButtonHovered', M.theme.onHi or times(M.theme.on, 1.2) },
+                 { 'ImGuiCol_ButtonActive', M.theme.onHi or times(M.theme.on, 1.2) }, { 'ImGuiCol_Text', white } }
+    elseif state == 'not' then
+        return { { 'ImGuiCol_Button', M.theme.tabSel }, { 'ImGuiCol_ButtonHovered', times(M.theme.tabSel, 1.25) },
+                 { 'ImGuiCol_ButtonActive', times(M.theme.tabSel, 1.25) }, { 'ImGuiCol_Text', white } }
+    end
+
+    return {}
+end
+
+local function plan_tactics(r, labelW, label)
+    local g = imgui()
+    label('Tactics')
+    tooltip('A tactic is a phase of a fight you turn on with a call (/p tactic air) or a pinned chip on the orders bar. A rule '
+        .. '"Only while on" a tactic is in play only while it is on; "Only while off" keeps it out while it is on. A rule with no '
+        .. 'tactic is always in play. Click a chip to move it through its three states. The tactics are the plan\'s: make and '
+        .. 'name them in the Squads menu, Plan > Tactics.')
+    local planName = S.planInfo and S.planInfo.name or nil
+    local rules = S.draft and S.draft.rules or { r }
+    for i, chip in ipairs(M.plan_tactic_chips(r, rules)) do
+        local state = M.tactic_state(r, chip.name)
+        local list = M.plan_chip_colors(state)
+        if not chip.inPlan and state == nil then
+            list[#list + 1] = { 'ImGuiCol_Text', M.theme.warn or M.theme.gold }
+        end
+
+        local clicked = false
+        with_colors(list, function()
+            clicked = g.Button(M.plan_chip_text(chip, state) .. '##gsq-ptac' .. i, { 0, 0 })
+        end)
+        if clicked then
+            if state == nil and not M.tactic_fits(rules, chip.name) then
+                say(string.format('A Rule Set can name at most %d tactics.', M.MAX_TACTICS), false)
+            else
+                M.set_tactic_state(r, chip.name, state == nil and 'in' or (state == 'in' and 'not' or nil))
+            end
+        end
+
+        local where = chip.inPlan and '' or string.format('\n\nNot in this plan: %s has no tactic "%s", so it is never on while '
+            .. 'this plan is in use. Another plan may have it (a Rule Set serves every plan).', planName and ('the plan ' .. planName)
+            or 'the plan in use', chip.name)
+        tooltip(M.plan_chip_tip(chip.name, state) .. where)
+        same(s(6))
+    end
+
+    if S.planInfo == nil or S.planInfo.tactics == nil then
+        note(S.planInfo and S.planInfo.error and '(the plan\'s tactics are not known)' or '(reading the plan\'s tactics...)')
+        same(s(6))
+    end
+
+    if g.Button('New tactic...##gsq-ptac-new', { 0, 0 }) then
+        M.to_squads('tactics')
+    end
+
+    tooltip('Make a tactic in the Squads menu, Plan > Tactics: it opens there. Its name then appears here as a chip.')
+end
+
+-- (0.4.58b, plans; server cap savenow1) the selected rule in four labelled groups. The fields are the release's (the rf_
+-- functions above); what changes is their order, and that nothing is behind a tick: Reach, the tank targets, conditions 5 to
+-- 8, the alliance conditions, Game state and Turns are always there (M.ally_fields), and every condition is listed
+-- (condition_editor greys the ones that can never be true here).
+local function plan_rule_fields(r, cat, labelW, label)
+    local g = imgui()
+    plan_group('Who')
+    rf_target(r, cat, labelW, label)
+    rf_roles(r, cat, labelW, label)
+    rf_reach(r, cat, labelW, label)
+    plan_group('When')
+    rf_conditions(r, cat, labelW, label)
+    rf_state(r, cat, labelW, label)
+    plan_group('Do')
+    rf_action(r, cat, labelW, label)
+    rf_wait(r, cat, labelW, label)
+    label('Options')
+    rf_ticks(r, cat, labelW, label)
+    if g.NewLine then
+        g.NewLine()
+    end
+
+    M.draw_rule_gear(r, S.draft, labelW)
+    plan_group('With others', 'tactics and turns')
+    plan_tactics(r, labelW, label)
+    if g.NewLine then
+        g.NewLine()
+    end
+
+    if M.ally_fields() or r.turn or r.free2hr then
+        label('Turns')
+        rf_turns(r, cat, labelW, label)
+        if g.NewLine then
+            g.NewLine()
+        end
+    end
+end
+
+local function rule_editor(d, r, cat, readonly)
+    local g = imgui()
+    local labelW = s(100)
+    local function label(text)
+        -- the label, vertically centred on its control, then the control at a fixed x position (one aligned column)
+        label_text(text)
+        g.SameLine(labelW)
+    end
+
+    local why = M.protected(r, cat)
+    if why then
+        wrapped(M.theme.bad, 'This rule cannot be changed here: ' .. why .. '. It is kept exactly as it is.')
+        wrapped(M.theme.secondary, 'You can still switch it on or off and move it.')
+        return
+    end
+
+    local disabled = readonly and g.BeginDisabled ~= nil
+    if disabled then
+        g.BeginDisabled(true)
+    end
+
+    local before = M.encode_rule(r)
+    scoped(nil, function() if disabled then g.EndDisabled() end end, function()
+
+    if M.plan_path() then
+        plan_rule_fields(r, cat, labelW, label) -- (0.4.58b: Who, When, Do, With others)
+    else
+        rf_target(r, cat, labelW, label)
+        rf_roles(r, cat, labelW, label)
+        rf_reach(r, cat, labelW, label)
+        rf_conditions(r, cat, labelW, label)
+        rf_state(r, cat, labelW, label)
+        rf_ticks(r, cat, labelW, label)
+        rf_turns(r, cat, labelW, label)
+        rf_tactics(r, cat, labelW, label)
+        rf_more(r, cat, labelW, label)
+        -- (0.4.42, gear swaps for squads; server cap gearset1) the gear set a New mate wears for this rule's action, and
+        -- (0.4.46) the one for the start of its cast: a row of their own under the tick boxes (0.4.47)
+        M.draw_rule_gear(r, S.draft, labelW)
+        rf_action(r, cat, labelW, label)
+        rf_wait(r, cat, labelW, label)
     end
     end)
 
@@ -9058,7 +11295,25 @@ local function rule_list(d, cat, readonly, height)
             note('No rules yet. Press Add rule.')
         end
 
-        for i, r in ipairs(d.rules) do
+        -- (0.4.55) held rows stand at their places among the rules, greyed and without a number: they are no rule of
+        -- this editor (it cannot select, change, move or delete them), the server keeps them
+        for _, row in ipairs(M.rows_in_order(d)) do
+            if row.held then
+                g.PushID(string.format('gsq-held-%d', row.held.pos))
+                scoped(nil, function() g.PopID() end, function()
+                    colored(M.theme.muted, '[held]')
+                    tooltip(string.format('This row %s.', M.HELD_WORDS))
+                    same()
+                    with_colors({ { 'ImGuiCol_Text', M.theme.muted } }, function()
+                        if g.Selectable(string.format('%s##held', row.held.text), false) then
+                            say(M.HELD_REFUSE, false)
+                        end
+                    end)
+                    tooltip(string.format('%s: %s.', row.held.text, M.HELD_WORDS))
+                    wrapped(M.theme.muted, string.format('      %s', M.HELD_WORDS))
+                end)
+            else
+            local i, r = row.i, row.r
             g.PushID('gsq-rule-' .. i)
             scoped(nil, function() g.PopID() end, function()
             if r.opaque then
@@ -9104,6 +11359,7 @@ local function rule_list(d, cat, readonly, height)
                 tooltip(long)
             end
             end)
+            end
         end
     end)
 end
@@ -9193,12 +11449,22 @@ end
 -- rules at once), up for a shorter one; double-click: back to the automatic height. The height is kept in the add-on's
 -- settings (list_rows) when the drag ends. Only ImGui's own calls, as the Rule Set column's divider (U.splitter); without
 -- them it is a plain bar and nothing changes.
-local function list_grip(height)
+-- (0.4.58d, the owner: "sometimes it drags the whole window and sometimes it drags the rule list") plan: the plans path.
+-- The cause: the release's bar is 6 px high, and ImGui moves the whole window when a drag starts on an empty part of it
+-- (a child's background counts: the window is movable from anywhere). A press a pixel or two off that thin bar, or in the
+-- item spacing around it, started a window move instead. On the plans path the bar is a real control of 14 px with a
+-- visible grip (two short lines in its middle, theme.secondary), the mouse is captured by it while it is
+-- held (a Button: IsItemActive), and while it is hovered or held the window is not movable at all (M.hold_window, read
+-- by Gambits.lua for the window's ImGuiWindowFlags_NoMove on the next frame).
+local function list_grip(height, plan)
     local g = imgui()
     local st = U.states(M.theme)
-    local barH = s(6)
+    local barH = plan and s(14) or s(6)
     local ok = false
-    with_colors({ { 'ImGuiCol_Button', M.theme.border }, { 'ImGuiCol_ButtonHovered', st.hover }, { 'ImGuiCol_ButtonActive', st.rowFill } }, function()
+    local colors = plan and { { 'ImGuiCol_Button', M.theme.border }, { 'ImGuiCol_ButtonHovered', times(M.theme.border, 1.6) },
+                              { 'ImGuiCol_ButtonActive', M.theme.gold } }
+        or { { 'ImGuiCol_Button', M.theme.border }, { 'ImGuiCol_ButtonHovered', st.hover }, { 'ImGuiCol_ButtonActive', st.rowFill } }
+    with_colors(colors, function()
         ok = pcall(g.Button, '##gsq-list-grip', { available(), barH })
     end)
     if not ok then
@@ -9215,6 +11481,11 @@ local function list_grip(height)
     if g.IsItemActive then
         local okA, a = pcall(g.IsItemActive)
         active = okA and a == true
+    end
+
+    if plan then
+        S.gripHot = S.gripHot or hot or active
+        M.grip_marks()
     end
 
     if (hot or active) and g.SetMouseCursor and rawget(_G, 'ImGuiMouseCursor_ResizeNS') ~= nil then
@@ -9252,6 +11523,48 @@ local function list_grip(height)
     end
 end
 M._list_grip = list_grip
+
+-- (0.4.58d) the grip's look: two short lines across the middle of the bar just drawn (the item's rectangle), so it reads
+-- as something to take hold of. Only calls this file already uses (GetItemRectMin / Max, the window's draw list through
+-- U.frame); without them the bar is plain.
+function M.grip_marks()
+    local g = imgui()
+    if not (g.GetItemRectMin and g.GetItemRectMax) then
+        return false
+    end
+
+    local function point(fn)
+        local ok, a, b = pcall(fn)
+        if not ok or a == nil then
+            return nil
+        end
+
+        if type(a) == 'table' then
+            return tonumber(a[1] or a.x), tonumber(a[2] or a.y)
+        end
+
+        return tonumber(a), tonumber(b)
+    end
+
+    local x1, y1 = point(g.GetItemRectMin)
+    local x2, y2 = point(g.GetItemRectMax)
+    if not (x1 and y1 and x2 and y2) then
+        return false
+    end
+
+    local w = s(28)
+    local cx, cy = math.floor((x1 + x2 - w) / 2), math.floor((y1 + y2) / 2)
+    local c = M.theme.secondary
+    local one = U.frame(g, cx, cy - s(2), w, 1, c, nil, 0)
+    local two = U.frame(g, cx, cy + s(1), w, 1, c, nil, 0)
+    return one and two
+end
+
+-- (0.4.58d) true while the rule list's resize bar was hovered or held in the last frame drawn: Gambits.lua then opens the
+-- window with ImGuiWindowFlags_NoMove, so a drag that starts on or at the bar can only resize the list
+function M.hold_window()
+    return S.gripHot == true -- (set while the last frame was drawn; M.draw clears it at the start of the next)
+end
 
 -- (0.3.3) Export: the open Rule Set's share code, read-only, with one Copy button. Import: paste a code, Preview, Import
 -- as New Rule Set. No files: a code is pasted and copied like any text.
@@ -9402,9 +11715,12 @@ end
 function M.running_line(m, d)
     local live = M.cap('live') and m.live or nil
     local function name(num)
-        return num > 0 and M.set_label(num) or M.defaults_word()
+        return num ~= 0 and M.set_label(num) or M.defaults_word()
     end
 
+    -- (0.4.43) the built-in set it runs (the Stock Alliance set in a formed alliance), and whether the plan in use chose it
+    local builtin = m.builtin == 'alliance' and M.cap('allyset1') and 'Stock Alliance set' or M.defaults_word()
+    local planNote = m.fromPlan and '  (chosen by the plan in use)' or ''
     if live == nil then
         return 'not reported by this server' .. (m.chosen > 0 and ('  (chosen: ' .. name(m.chosen) .. ')') or ''), 'note'
     elseif S.liveUnsure then
@@ -9416,11 +11732,11 @@ function M.running_line(m, d)
     elseif live.state == 'set' then
         local other = d ~= nil and d.num ~= live.num
         return name(live.num) .. (live.dropped > 0 and string.format('  (%d rule%s skipped)', live.dropped, live.dropped == 1 and '' or 's') or '')
-            .. (other and '   - not the set open here' or ''), 'ok'
+            .. planNote .. (other and '   - not the set open here' or ''), 'ok'
     elseif live.state == 'job' then
-        return M.defaults_word(), 'text'
+        return builtin .. planNote, 'text'
     elseif live.state == 'fallback' then
-        return M.defaults_word() .. '  (the chosen Rule Set is not used)', 'bad'
+        return builtin .. '  (the chosen Rule Set is not used)', 'bad'
     elseif live.state == 'pending' then
         return name(live.num) .. '   - Apply needed for: ' .. name(m.chosen), 'gold'
     elseif live.state == 'addon' then
@@ -9490,111 +11806,9 @@ local function browse_panel(mate, panelH)
 end
 M.browse_panel = browse_panel
 
-local function sets_panel(mate, panelH)
-    local g = imgui()
-    browse_picker(mate)
-    if S.browse ~= nil then
-        browse_panel(mate, panelH)
-        return
-    end
-
-    -- (0.4.23) a member with no Rule Set chosen: its job's Stock set is opened in the editor by itself (once per mate
-    -- picked), so there are rules to look at and change at once
-    local stockT = M.cap('stock1') and M.STOCK_TEMPLATES[mate.job] or nil
-    if stockT ~= nil and M.starters_for(mate.job)[1] ~= stockT then
-        stockT = nil
-    end
-
-    local autoKey = tostring(mate.slot) .. ':' .. tostring(mate.job)
-    if stockT ~= nil and S.draft == nil and S.cat ~= nil and S.catJob == M.catalog_key(mate) and (mate.chosen or 0) == 0
-        and S.stockAuto ~= autoKey and not M.busy() then
-        S.stockAuto = autoKey
-        if M.open_stock(mate.job, S.cat) then
-            S.sel = 1
-        end
-    end
-
-    heading(mate.job .. ' Rule Sets')
-    -- (0.3.1) as high as its rows (at least 3), at most half the panel; "in use" (green) and "editing" (highlight) differ
-    -- (0.3.5) with room, the list shows more sets: up to what the panel has left above the buttons below it
-    local listH = M.list_height(#S.sets + (stockT ~= nil and 1 or 0), row_h(), math.max(s(80), (panelH or s(400)) * 0.5, (panelH or s(400)) - s(250)), 3)
-    child('##gsq-sets', { 0, listH }, function()
-        if stockT ~= nil then
-            -- (0.4.23) the Stock set is always the first row: what the member runs with no Rule Set of its own
-            local live = M.cap('live') and mate.live or nil
-            local runsStock = live ~= nil and not S.liveUnsure and not S.liveFailed and mate.out and (live.state == 'job' or live.state == 'fallback')
-            local open = S.draft ~= nil and S.draft.stockView == true
-            local list = row_colors(open)
-            if runsStock then
-                list[#list + 1] = { 'ImGuiCol_Text', M.UI.states(M.theme).active }
-            end
-
-            with_colors(list, function()
-                if g.Selectable(stockT.name .. (runsStock and '   (active)' or '') .. '##gsq-set-stock', open) and not open then
-                    local kept = M.keep_unsaved()
-                    if M.open_stock(mate.job, S.cat) then
-                        S.sel = 1
-                        if kept then
-                            say('Your unsaved changes were kept as the unsaved draft ("Restore unsaved draft" brings them back).', 'warn')
-                        end
-                    end
-                end
-            end)
-            row_outline(open)
-            tooltip(stockT.name .. ': the rules ' .. mate.name .. ' runs with no Rule Set of its own.\n' .. stockT.about
-                .. '\n\nIt cannot be changed itself: change a rule and it becomes a new Rule Set of your own, which you then save.'
-                .. ((mate.chosen or 0) == 0 and ('\nNo Rule Set is chosen for ' .. mate.name .. ', so this is used when it is called.') or ''))
-            if #S.sets == 0 then
-                wrapped(M.theme.secondary, 'No Rule Sets of your own yet. Change a rule of the Stock set, or press New for an empty one.')
-            end
-        elseif #S.sets == 0 then
-            wrapped(M.theme.secondary, 'No ' .. mate.job .. ' Rule Sets yet. Press New or choose a Starter.')
-        end
-
-        for _, set in ipairs(S.sets) do
-            local mine = string.find(set.flags, 'o', 1, true) ~= nil
-            local ro = string.find(set.flags, 'r', 1, true) ~= nil
-            local editing = S.draft ~= nil and S.draft.num == set.num
-            -- (0.3.5) three things a row can say at once: SELECTED (the frame), what the MATE does with it (the text
-            -- colour and a word), and that it is open in the editor. "active" is the server's word (M.set_mark).
-            local mark, tone, markTip = M.set_mark(set.num, mate)
-            -- (0.3.6) the row is the set's name. Only "active" is said on it (green: the server reports that the mate runs
-            -- it); what is chosen for the next call, Apply needed and unsaved changes are in the status area below the
-            -- rules and in this row's tooltip, not squeezed in after the name
-            local active = mark == 'active'
-            local label = string.format('%d  %s%s', set.num, set.name, active and '   (active)' or '')
-            local selected = S.selectedSet == set.num
-            local list = row_colors(selected)
-            if active and tone then
-                list[#list + 1] = { 'ImGuiCol_Text', tone }
-            end
-
-            with_colors(list, function()
-                if g.Selectable(label .. '##gsq-set-' .. set.num, selected) then
-                    M.select_set(set.num) -- (one click selects and opens it)
-                end
-            end)
-            row_outline(selected)
-
-            tooltip(string.format('Rule Set %d: %s\n%d rules, %s%s%s%s', set.num, set.name, set.rules,
-                mine and 'yours' or 'written by hand (copy it to change it)', ro and ', read-only' or '',
-                markTip and ('\n' .. markTip) or '', editing and ('\nOpen in the editor' .. (S.draft.dirty and ', with unsaved changes.' or '.')) or ''))
-        end
-    end)
-
-    local sel
-    for _, set in ipairs(S.sets) do
-        if set.num == S.selectedSet then
-            sel = set
-        end
-    end
-
-    if button('New##gsq-new') then
-        M.new_set(mate.job)
-        S.sel = 1
-    end
-
-    tooltip('A new ' .. mate.job .. ' Rule Set (saved only when you press Save).')
+-- the Starter button or list, and a Summoner starter's settings offered for the mate (moved here from sets_panel in
+-- 0.4.58b, as it was: both windows draw it)
+local function starter_controls(mate, stockT)
     local starterNote = '\n\nOptional: it only fills a new, unsaved Rule Set to look at and change. Saving, assigning and '
         .. 'applying stay your choice. Once assigned, a Rule Set replaces ' .. mate.name .. '\'s usual job rules; the built-in '
         .. 'rules are never changed and "Restore default job rules" goes back to them.'
@@ -9665,6 +11879,315 @@ local function sets_panel(mate, panelH)
             S.smnPreset = nil
         end
     end
+end
+
+-- (0.4.58b, plans; server cap savenow1) what "Use for <member>" would choose: the set open in the editor. -> the number to
+-- send (0 = the Stock set, M.ALLY_NUM = the Stock Alliance set, else the player's set), or nil and why it cannot now
+function M.use_for_target(d, m)
+    if d == nil or m == nil then
+        return nil, 'Open a Rule Set first.'
+    elseif d.job ~= m.job then
+        return nil, string.format('This is a %s Rule Set; %s is %s.', tostring(d.job), m.name, M.jobs_text(m))
+    end
+
+    local num
+    if d.stockView and not d.dirty then
+        num = d.allianceView and M.ALLY_NUM or 0
+    elseif (d.num or 0) <= 0 then
+        return nil, 'Save it first: a Rule Set is used once it is saved.'
+    elseif d.dirty then
+        return nil, 'It has changes that are not saved: Save first (a member runs the saved rules).'
+    else
+        num = d.num
+    end
+
+    if (m.chosen or 0) == num then
+        return nil, string.format('%s runs it already.', m.name)
+    end
+
+    return num, nil
+end
+
+-- (0.4.58b) Use for <member>: "!squad ruleset <slot> <num|alliance|off>", the word the release's Assign sends; on this
+-- server it also writes the plan in use (for that member and its main job), and the member takes it at once (no Apply)
+function M.use_for(m, num)
+    if S.planInfo ~= nil then
+        S.planInfo.key = nil -- (the plans that use the set are asked again)
+    end
+
+    return M.assign(m.slot, (num ~= nil and num ~= 0) and num or nil, false, true)
+end
+
+local function plan_set_buttons(mate, sel, stockT)
+    local g = imgui()
+    local d = S.draft
+    local want, whyNot = M.use_for_target(d, mate)
+    local planName = S.planInfo and S.planInfo.name or nil
+    local off = (want == nil or M.busy()) and g.BeginDisabled ~= nil
+    local clicked = false
+    if off then
+        g.BeginDisabled(true)
+    end
+
+    scoped(nil, function() if off then g.EndDisabled() end end, function()
+        local function draw()
+            clicked = button('Use for ' .. mate.name .. '##gsq-usefor')
+        end
+
+        if want ~= nil then
+            with_colors({ { 'ImGuiCol_Button', M.theme.goGold }, { 'ImGuiCol_ButtonHovered', times(M.theme.goGold, 1.15) },
+                          { 'ImGuiCol_Text', M.theme.goText } }, draw)
+        else
+            draw()
+        end
+    end)
+    tooltip(string.format('%s runs the set open on the right, from now on, kept in the plan %s for %s. It takes the rules '
+        .. 'where it stands.', mate.name, planName or 'in use', M.jobs_text(mate)) .. (whyNot and ('\n\n' .. whyNot) or ''))
+    if clicked and want ~= nil then
+        M.use_for(mate, want)
+    end
+
+    same_if_fits(s(50))
+    if button('New##gsq-new') then
+        M.new_set(mate.job)
+        S.sel = 1
+    end
+
+    tooltip('A new ' .. mate.job .. ' Rule Set (kept only when you press Save).')
+    starter_controls(mate, stockT)
+    if sel and S.ioOpen == nil then
+        same_if_fits(s(90))
+        if button('Duplicate##gsq-copy') then
+            M.open_set(sel.num, true)
+            S.sel = 1
+        end
+
+        tooltip('A new set of your own with the same rules (kept only when you press Save). To share this set, use Export.')
+    end
+
+    if button('Export##gsq-io-export') then
+        S.ioOpen = S.ioOpen ~= 'export' and 'export' or nil
+    end
+
+    tooltip('A share code for the Rule Set open in the editor, to copy into Discord or a message.')
+    same_if_fits(s(70))
+    if button('Import##gsq-io-import-open') then
+        S.ioOpen = S.ioOpen ~= 'import' and 'import' or nil
+    end
+
+    tooltip('Paste a share code someone gave you: it becomes a new Rule Set (not saved, not used by anyone).')
+    if sel and string.find(sel.flags, 'o', 1, true) and not string.find(sel.flags, 'r', 1, true) then
+        same_if_fits(s(110))
+        if S.confirmDelete == sel.num then
+            with_colors({ { 'ImGuiCol_Button', M.theme.bad }, { 'ImGuiCol_ButtonHovered', times(M.theme.bad, 1.15) } }, function()
+                if button('Really delete?##gsq-del2') then
+                    S.confirmDelete = nil
+                    M.delete_set(sel.num, sel.rev)
+                end
+            end)
+            wrapped(M.theme.warn or M.theme.gold, M.delete_confirm_text(sel.num))
+        elseif button('Delete##gsq-del') then
+            S.confirmDelete = sel.num
+        end
+    end
+
+    if S.ioOpen then
+        io_panel(mate)
+    end
+
+    if S.confirmOpen then
+        wrapped(M.theme.gold, string.format('"%s" has unsaved changes. Open %s anyway? Your changes are kept as the unsaved draft.',
+            S.draft and S.draft.name or '?', M.set_label(S.confirmOpen)))
+        if button('Open it##gsq-confirm-open') then M.confirm_open(true) end
+        same_if_fits(s(110))
+        if button('Keep editing##gsq-confirm-keep') then M.confirm_open(false) end
+    end
+
+    -- the plans that use the set being edited: a change to its rules shows in each of them
+    local uses = M.plan_uses_text(d)
+    if uses then
+        wrapped(M.theme.secondary, uses)
+    end
+
+    g.Separator()
+    heading('Check and reset')
+    if sel then
+        local checkLabel = mate.out and 'Check' or ('Check (' .. mate.name .. ' not out)')
+        if button(checkLabel .. '##gsq-check') then M.check_set(mate.slot, sel.num) end
+        tooltip('Which rules ' .. mate.name .. ' would leave out now, and why. The server checks with ' .. mate.name
+            .. '\'s current level and sub job, so ' .. mate.name .. ' must be out. Check never calls anyone.')
+        same_if_fits(s(150))
+    end
+
+    if (mate.chosen or 0) ~= 0 then
+        if button('Back to the Stock set##gsq-off') then
+            M.use_for(mate, 0)
+        end
+
+        tooltip(mate.name .. ' runs the Stock set of its job again (kept in the plan, at once). Your saved Rule Sets are kept.')
+    end
+
+    local r = S.restorable
+    if r and r.job == mate.job and not (S.draft and S.draft.dirty) then
+        if button('Restore unsaved draft##gsq-restore') then
+            S.draft, S.restorable, S.sel = r, nil, 1
+            M.sleep_note(r.sleepGone) -- (0.4.58i, 0.4.58k)
+            r.sleepGone = nil
+        end
+
+        tooltip('Your unsaved changes to "' .. tostring(r.name) .. '".')
+    end
+end
+
+local function sets_panel(mate, panelH)
+    local g = imgui()
+    browse_picker(mate)
+    if S.browse ~= nil then
+        browse_panel(mate, panelH)
+        return
+    end
+
+    -- (0.4.23) a member with no Rule Set chosen: its job's Stock set is opened in the editor by itself (once per mate
+    -- picked), so there are rules to look at and change at once
+    local stockT = M.cap('stock1') and M.STOCK_TEMPLATES[mate.job] or nil
+    if stockT ~= nil and M.starters_for(mate.job)[1] ~= stockT then
+        stockT = nil
+    end
+
+    -- (0.4.43, server cap allyset1) the job's Stock Alliance set, the second built-in row: what it runs in a formed alliance
+    local allyT = stockT ~= nil and M.cap('allyset1') and M.ALLIANCE_TEMPLATES[mate.job] or nil
+    local onAlly = allyT ~= nil and (mate.chosen == M.ALLY_NUM or mate.builtin == 'alliance')
+    -- (0.4.56) listed with Show alliance fields, or while this member has it chosen or runs it
+    if allyT ~= nil and not onAlly and not M.ally_fields() then
+        allyT = nil
+    end
+    local autoKey = tostring(mate.slot) .. ':' .. tostring(mate.job)
+    if stockT ~= nil and S.draft == nil and S.cat ~= nil and S.catJob == M.catalog_key(mate) and (mate.chosen or 0) <= 0
+        and S.stockAuto ~= autoKey and not M.busy() then
+        S.stockAuto = autoKey
+        if M.open_stock(mate.job, S.cat, onAlly) then
+            S.sel = 1
+            S.autoStock = { slot = mate.slot, d = S.draft } -- (0.4.58h: opened by the window as the member's own)
+        end
+    end
+
+    heading(mate.job .. ' Rule Sets')
+    -- (0.3.1) as high as its rows (at least 3), at most half the panel; "in use" (green) and "editing" (highlight) differ
+    -- (0.3.5) with room, the list shows more sets: up to what the panel has left above the buttons below it
+    local listH = M.list_height(#S.sets + (stockT ~= nil and 1 or 0) + (allyT ~= nil and 1 or 0), row_h(), math.max(s(80), (panelH or s(400)) * 0.5, (panelH or s(400)) - s(250)), 3)
+    child('##gsq-sets', { 0, listH }, function()
+        if stockT ~= nil then
+            -- (0.4.23) the Stock set is always the first row: what the member runs with no Rule Set of its own
+            local live = M.cap('live') and mate.live or nil
+            local runsBuiltin = live ~= nil and not S.liveUnsure and not S.liveFailed and mate.out and (live.state == 'job' or live.state == 'fallback')
+            local runsStock = runsBuiltin and mate.builtin ~= 'alliance'
+            local open = S.draft ~= nil and S.draft.stockView == true and not S.draft.allianceView
+            local list = row_colors(open)
+            if runsStock then
+                list[#list + 1] = { 'ImGuiCol_Text', M.UI.states(M.theme).active }
+            end
+
+            with_colors(list, function()
+                if g.Selectable(stockT.name .. (runsStock and '   (active)' or '') .. '##gsq-set-stock', open) and not open then
+                    S.autoOpen, S.autoStock = nil, nil -- (0.4.58h: the player's own open: never replaced)
+                    local kept = M.keep_unsaved()
+                    if M.open_stock(mate.job, S.cat) then
+                        S.sel = 1
+                        if kept then
+                            say('Your unsaved changes were kept as the unsaved draft ("Restore unsaved draft" brings them back).', 'warn')
+                        end
+                    end
+                end
+            end)
+            row_outline(open)
+            tooltip(stockT.name .. ': the rules ' .. mate.name .. ' runs with no Rule Set of its own.\n' .. stockT.about
+                .. '\n\nIt cannot be changed itself: change a rule and it becomes a new Rule Set of your own, which you then save.'
+                .. ((mate.chosen or 0) == 0 and ('\nNo Rule Set is chosen for ' .. mate.name .. ', so this is used when it is called.') or ''))
+            if allyT ~= nil then
+                local runsAlly = runsBuiltin and mate.builtin == 'alliance'
+                local openAlly = S.draft ~= nil and S.draft.allianceView == true
+                local allyList = row_colors(openAlly)
+                if runsAlly then
+                    allyList[#allyList + 1] = { 'ImGuiCol_Text', M.UI.states(M.theme).active }
+                end
+
+                local mark = (runsAlly and '   (active)') or (mate.chosen == M.ALLY_NUM and '   (chosen)') or ''
+                with_colors(allyList, function()
+                    if g.Selectable(allyT.name .. mark .. '##gsq-set-ally', openAlly) and not openAlly then
+                        S.autoOpen, S.autoStock = nil, nil -- (0.4.58h: the player's own open: never replaced)
+                        local kept = M.keep_unsaved()
+                        if M.open_stock(mate.job, S.cat, true) then
+                            S.sel = 1
+                            if kept then
+                                say('Your unsaved changes were kept as the unsaved draft ("Restore unsaved draft" brings them back).', 'warn')
+                            end
+                        end
+                    end
+                end)
+                row_outline(openAlly)
+                tooltip(allyT.name .. ': the rules ' .. mate.name .. ' runs in a formed alliance with no Rule Set of its own.\n' .. allyT.about
+                    .. '\n\nIt cannot be changed itself: change a rule and it becomes a new Rule Set of your own, or copy its alliance rows '
+                    .. 'into a set of yours. "Use always" chooses it for ' .. mate.name .. ' in a party too.'
+                    .. (mate.chosen == M.ALLY_NUM and ('\nChosen for ' .. mate.name .. ', also outside an alliance.') or ''))
+            end
+
+            if #S.sets == 0 then
+                wrapped(M.theme.secondary, 'No Rule Sets of your own yet. Change a rule of the Stock set, or press New for an empty one.')
+            end
+        elseif #S.sets == 0 then
+            wrapped(M.theme.secondary, 'No ' .. mate.job .. ' Rule Sets yet. Press New or choose a Starter.')
+        end
+
+        for _, set in ipairs(S.sets) do
+            local mine = string.find(set.flags, 'o', 1, true) ~= nil
+            local ro = string.find(set.flags, 'r', 1, true) ~= nil
+            local editing = S.draft ~= nil and S.draft.num == set.num
+            -- (0.3.5) three things a row can say at once: SELECTED (the frame), what the MATE does with it (the text
+            -- colour and a word), and that it is open in the editor. "active" is the server's word (M.set_mark).
+            local mark, tone, markTip = M.set_mark(set.num, mate)
+            -- (0.3.6) the row is the set's name. Only "active" is said on it (green: the server reports that the mate runs
+            -- it); what is chosen for the next call, Apply needed and unsaved changes are in the status area below the
+            -- rules and in this row's tooltip, not squeezed in after the name
+            local active = mark == 'active'
+            local label = string.format('%d  %s%s', set.num, set.name, active and '   (active)' or '')
+            local selected = S.selectedSet == set.num
+            local list = row_colors(selected)
+            if active and tone then
+                list[#list + 1] = { 'ImGuiCol_Text', tone }
+            end
+
+            with_colors(list, function()
+                if g.Selectable(label .. '##gsq-set-' .. set.num, selected) then
+                    M.select_set(set.num) -- (one click selects and opens it)
+                end
+            end)
+            row_outline(selected)
+
+            tooltip(string.format('Rule Set %d: %s\n%d rules, %s%s%s%s', set.num, set.name, set.rules,
+                mine and 'yours' or 'written by hand (copy it to change it)', ro and ', read-only' or '',
+                markTip and ('\n' .. markTip) or '', editing and ('\nOpen in the editor' .. (S.draft.dirty and ', with unsaved changes.' or '.')) or ''))
+        end
+    end)
+
+    local sel
+    for _, set in ipairs(S.sets) do
+        if set.num == S.selectedSet then
+            sel = set
+        end
+    end
+
+    if M.plan_path() then
+        plan_set_buttons(mate, sel, stockT) -- (0.4.58b: Use for <member>, the plans note, Check and reset)
+        return
+    end
+
+    if button('New##gsq-new') then
+        M.new_set(mate.job)
+        S.sel = 1
+    end
+
+    tooltip('A new ' .. mate.job .. ' Rule Set (saved only when you press Save).')
+    starter_controls(mate, stockT)
 
     same_if_fits(s(70))
     if button('Export##gsq-io-export') then
@@ -9733,12 +12256,15 @@ local function sets_panel(mate, panelH)
 
     if button((M.cap('stock1') and 'Back to the Stock set' or 'Restore default job rules') .. '##gsq-off') then M.assign(mate.slot, nil, true) end
     tooltip(mate.name .. ' stops using its Rule Set and goes back to the usual ' .. mate.job .. ' job rules (applied at once '
-        .. 'when summoned). Your saved Rule Sets are kept. ' .. (M.cap('stock1') and 'With no Rule Set of its own it runs the Stock set of its job (the Starter).' or 'The Squad Role and Mode (Squad menu) filter those job rules again.'))
+        .. 'when summoned). Your saved Rule Sets are kept. ' .. (M.cap('stock1') and 'With no Rule Set of its own it runs the Stock set of its job (the Starter).' or 'The Squad Role and Mode (Squad menu) filter those job rules again.')
+        .. (M.cap('allyset1') and ' In a formed alliance it runs the Stock Alliance set by itself.' or ''))
     -- (the separate "Apply now" button is gone; 0.3.4: Assign, Apply and their Save forms are in the bar below the rules)
     local r = S.restorable
     if r and r.job == mate.job and not (S.draft and S.draft.dirty) then
         if button('Restore unsaved draft##gsq-restore') then
             S.draft, S.restorable, S.sel = r, nil, 1
+            M.sleep_note(r.sleepGone) -- (0.4.58i, 0.4.58k)
+            r.sleepGone = nil
         end
 
         tooltip('Your unsaved changes to "' .. tostring(r.name) .. '".')
@@ -9751,7 +12277,8 @@ end
 local function browse_view()
     local g = imgui()
     local b = S.browse
-    local bd = { num = b.hdr and b.hdr.num or 0, job = b.job, name = b.hdr and b.hdr.name or '?', rules = b.rules, readonly = true }
+    local bd = { num = b.hdr and b.hdr.num or 0, job = b.job, name = b.hdr and b.hdr.name or '?', rules = b.rules, readonly = true,
+                 held = (b.held ~= nil and #b.held > 0) and b.held or nil }
     local cat = b.cat or S.cat
     heading(string.format('Viewing "%s" (%s, #%d) - read-only', bd.name, bd.job, bd.num))
     local m = M.mate()
@@ -9771,7 +12298,7 @@ local function browse_view()
         S.sel = mateSel
     end, function()
         local bodyH = S.layout.bodyH or s(420)
-        local listH = M.rule_list_height(#bd.rules, row_h(), bodyH, S.layout.restH or s(240), S.listRows)
+        local listH = M.rule_list_height(#bd.rules + 2 * (bd.held and #bd.held or 0), row_h(), bodyH, S.layout.restH or s(240), S.listRows)
         rule_list(bd, cat, true, listH)
         list_grip(listH)
         local r = S.sel and bd.rules[S.sel]
@@ -9790,6 +12317,288 @@ local function browse_view()
     return nil
 end
 M.browse_view = browse_view
+
+-- (0.4.40) Rule status: the tick box (moved here from editor_panel in 0.4.58b, as it was: both windows draw it)
+local function rule_status_box()
+    if M.cap('rulestat1') then
+        same_if_fits(s(110))
+        local shown = { not S.hideRuleStatus }
+        if imgui().Checkbox('Rule status##gsq-rulestat', shown) then
+            S.hideRuleStatus = not shown[1] or nil
+            if api.set_pref then
+                api.set_pref('hide_rule_status', S.hideRuleStatus == true)
+            end
+        end
+
+        tooltip('Under each rule: when the mate used it last, or why it is not used now. Read from the server every '
+            .. M.RULE_STATUS_EVERY .. ' s while this window is open. Shown for the rules the mate runs: not with unsaved changes, and not while the mate is not called.')
+    end
+end
+
+-- (0.4.58b) the editor's heading lines in the release window: what is edited, the rule count, Rule status, the name
+-- (moved here from editor_panel as they were)
+local function editor_title(d, readonly)
+    if d.stockView and d.allianceView then
+        heading(tostring(d.name) .. ' (' .. tostring(d.job) .. ')')
+        wrapped(M.theme.secondary, 'The Stock Alliance set: the rules a ' .. tostring(d.job) .. ' runs in a formed alliance with no Rule Set '
+            .. 'of its own (the Stock rows and the alliance rows: sleep on adds, Stun in turn, Cure and Raise across parties). Change, '
+            .. 'add or remove a rule and it becomes a new Rule Set of your own to save; this set itself stays as it is. To use alliance '
+            .. 'rows in a set of your own, copy them from here.')
+    elseif d.stockView then
+        heading(tostring(d.name) .. ' (' .. tostring(d.job) .. ')')
+        wrapped(M.theme.secondary, 'The Stock set: the rules a ' .. tostring(d.job) .. ' runs with no Rule Set of its own. Change, add or '
+            .. 'remove a rule and it becomes a new Rule Set of your own to save; the Stock set itself stays as it is.')
+    end
+
+    -- (beta polish) always say what is being edited, by name, and for which job
+    local title = (d.name and d.name ~= '' and ('"' .. d.name .. '"') or 'New Rule Set') .. ' (' .. tostring(d.job) .. (d.num > 0 and (', #' .. d.num) or ', new') .. ')'
+    -- (0.3.5) what is edited, here; whether it is saved, used or running is said once, in the status area above the
+    -- Save buttons (it stood here too, as "- not saved" and "in use by", from the selection alone)
+    if not d.stockView then
+        heading(readonly and ('Viewing ' .. title .. ' - read-only: Copy it to change it') or ('Editing ' .. title))
+    end
+
+    local m = M.mate()
+    if m and d.job ~= m.job then
+        wrapped(M.theme.gold, string.format('This is a %s Rule Set; %s is %s now.', tostring(d.job), m.name, m.job))
+    end
+    same_if_fits(s(100))
+    -- (0.4.55) held rows count toward the server's limit
+    local heldCount = d.held and #d.held or 0
+    colored(#d.rules + heldCount >= M.MAX_RULES and M.theme.gold or M.theme.secondary, string.format('%d of %d rules%s', #d.rules + heldCount,
+        M.MAX_RULES, heldCount > 0 and string.format(' (%d held)', heldCount) or ''))
+    rule_status_box()
+
+    if not readonly then
+        same_if_fits(s(180))
+        width(math.max(s(180), math.min(s(320), available() - s(4))))
+        local name = text_field('##gsq-setname', d.name, M.NAME_MAX + 1)
+        if name ~= d.name then
+            d.name, d.dirty = name, true
+        end
+
+        tooltip('The name of this Rule Set (letters, digits, spaces, -).')
+    end
+end
+
+-- (0.4.58b, plans; server cap savenow1) the state word of the set open in the editor, beside the one Save:
+-- -> text, tone ('warn' | 'ok' | 'note'), whether Save can be pressed
+function M.plan_set_state(d, m)
+    if d == nil then
+        return '', 'note', false
+    end
+
+    local editable = not d.readonly and not d.uneditable
+    if d.dirty and editable then
+        return (d.num or 0) > 0 and 'changed since saved' or 'not saved yet', 'warn', true
+    elseif d.stockView then
+        return 'built in: change a rule and it becomes a set of your own', 'note', false
+    elseif not editable then
+        return 'read-only', 'note', false
+    elseif (d.num or 0) <= 0 then
+        return 'not saved yet', 'warn', false
+    end
+
+    local live = m and M.cap('live') and m.live or nil
+    if m and m.out and live and live.state == 'set' and live.num == d.num and not S.liveUnsure then
+        return 'saved, active on ' .. m.name, 'ok', false
+    end
+
+    return 'saved', 'note', false
+end
+
+-- (0.4.58b) what is said about the open set above its rules: a built-in set, a set of another job (in the scrolling side)
+local function plan_editor_notes(d)
+    local m = M.mate()
+    if d.stockView then
+        heading(tostring(d.name) .. ' (' .. tostring(d.job) .. ')')
+        wrapped(M.theme.secondary, (d.allianceView and 'The Stock Alliance set: what a ' .. tostring(d.job) .. ' runs in a formed alliance '
+            .. 'with no Rule Set of its own.' or 'The Stock set: what a ' .. tostring(d.job) .. ' runs with no Rule Set of its own.')
+            .. ' Change, add or remove a rule and it becomes a Rule Set of your own to save; the built-in set stays as it is.')
+    end
+
+    if m and d.job ~= m.job then
+        wrapped(M.theme.gold, string.format('This is a %s Rule Set; %s is %s now.', tostring(d.job), m.name, M.jobs_text(m)))
+    end
+end
+
+-- (0.4.58e) the words of a save under way (the editor's progress line while it saves), or nil
+function M.saving_text()
+    local p = S.progress
+    if type(p) ~= 'string' then
+        return nil
+    end
+
+    if string.find(p, '^Saving%.%.%.') or string.find(p, '^Saved%. Giving') or string.find(p, '^Not sure the save') then
+        return p
+    end
+
+    return nil
+end
+
+-- whether the band with the one Save is drawn: a set is open with the server's choices (what editor_panel needs to draw
+-- it), and it is not another job's set shown read-only
+function M.plan_band_shown()
+    local browsing = S.browse ~= nil and S.browse.rules ~= nil
+    return M.plan_path() and not browsing and S.draft ~= nil and S.cat ~= nil
+end
+
+-- (0.4.58b) the bar over the rules: the set's name, number, rule count, its state, Rule status and the ONE Save. With
+-- savenow1 the server gives the new rules to every member that runs the set at once (a cast in progress finishes), and
+-- answers who that is (the now line, shown in the message line): there is nothing to assign or apply after it.
+-- (0.4.58d, the owner: "If you edit and you are scrolled down, you don't even see the save button") the bar is a band of
+-- its own ABOVE the scrolling side (right_panel draws it before the child ##gsq-right-body), so it is in view on every
+-- frame however far the rules are scrolled. Save comes first on the left, then the state word in the warning colour while
+-- there are unsaved changes ("* Unsaved changes: ..."), then the name, the count and Rule status. A line (--line) under it.
+local function plan_save_band(d, readonly)
+    local g = imgui()
+    local m = M.mate()
+    local state, tone, canSave = M.plan_set_state(d, m)
+    -- (0.4.58e) only a write under way holds Save back; a read (a list, a member's set) is answered first and the Save goes
+    -- right after it. While the save goes out the band says so ("Saving... 2/3"), then the result
+    local busy = M.save_blocked()
+    local saving = M.saving_text()
+    if saving then
+        state, tone = saving, 'warn'
+    elseif m ~= nil and S.choiceCheck == m.slot and not (d.dirty and canSave) then
+        -- (0.4.58g) shown from what was read before: what the member runs is being read again
+        state, tone = string.format('checking what %s runs now...', m.name), 'note'
+    end
+
+    local clicked = false
+    local off = (busy or not canSave) and g.BeginDisabled ~= nil
+    if off then
+        g.BeginDisabled(true)
+    end
+
+    scoped(nil, function() if off then g.EndDisabled() end end, function()
+        local function draw()
+            clicked = button((busy and 'Wait...' or 'Save') .. '##gsq-plan-save', s(80))
+        end
+
+        if canSave and not busy then
+            with_colors({ { 'ImGuiCol_Button', M.theme.goGold }, { 'ImGuiCol_ButtonHovered', times(M.theme.goGold, 1.15) },
+                          { 'ImGuiCol_Text', M.theme.goText } }, draw)
+        else
+            draw()
+        end
+    end)
+    tooltip(busy and 'The editor is talking to the server; this is possible again in a moment.'
+        or 'Saves this Rule Set. Every member that runs it uses the new rules at once, where it stands: a cast in progress '
+        .. 'finishes first, and the rules\' own waits start again. The line at the bottom says who uses it now.')
+    if clicked and canSave and not busy then
+        M.save()
+    end
+
+    same(s(8))
+    if g.AlignTextToFramePadding then
+        g.AlignTextToFramePadding() -- (the state word centred on the button's line)
+    end
+
+    if saving then
+        colored(M.theme.warn or M.theme.gold, state)
+        tooltip('The Rule Set is going to the server, one chat line per part, each part answered before the next. A part '
+            .. 'without an answer is sent again; if the server lost the save, the line at the bottom says so and your rows are kept.')
+    elseif tone == 'warn' and canSave then
+        colored(M.theme.warn or M.theme.gold, '* Unsaved changes: ' .. state)
+        tooltip('This Rule Set has changes that are not saved yet. Save (on the left) stores them; members use them at once.')
+    else
+        colored(tone == 'warn' and (M.theme.warn or M.theme.gold) or (tone == 'ok' and M.theme.ok or M.theme.secondary), state)
+    end
+
+    same_if_fits(s(260))
+    label_text('Rule Set')
+    same()
+    if readonly or d.stockView then
+        colored(M.theme.text, d.name and d.name ~= '' and d.name or 'New Rule Set')
+    else
+        width(math.max(s(170), math.min(s(260), available() - s(4))))
+        local name = text_field('##gsq-setname', d.name, M.NAME_MAX + 1)
+        if name ~= d.name then
+            d.name, d.dirty = name, true
+        end
+
+        tooltip('The name of this Rule Set (letters, digits, spaces, -).')
+    end
+
+    same_if_fits(s(120))
+    local heldCount = d.held and #d.held or 0
+    colored(#d.rules + heldCount >= M.MAX_RULES and M.theme.gold or M.theme.secondary, string.format('%s%d of %d rules%s',
+        (d.num or 0) > 0 and ('#' .. d.num .. ' - ') or '', #d.rules + heldCount, M.MAX_RULES,
+        heldCount > 0 and string.format(' (%d held)', heldCount) or ''))
+    rule_status_box()
+    with_colors({ { 'ImGuiCol_Separator', M.theme.border } }, function() g.Separator() end)
+end
+M._plan_save_band = plan_save_band
+
+-- (0.4.58d) move up / down: on the plans path ImGui's arrow buttons (ArrowButton, ImGuiDir_Up / _Down, as the mockup's
+-- triangles); the release's words otherwise, and where this ImGui has no ArrowButton
+local function move_button(label, arrowId, dirName, plan)
+    local g = imgui()
+    local dir = rawget(_G, dirName)
+    if plan and g.ArrowButton and dir ~= nil then
+        return g.ArrowButton(arrowId, dir) == true
+    end
+
+    return button(label)
+end
+
+-- The buttons that act on the rule list: Add rule, move up / down, Remove, More (duplicate, to the top / bottom), Examples.
+-- (0.3.5) next to the list, in the smaller size: what is used all the time. A rule is switched on and off with the tick
+-- box of its row (the On / off button did the same and is gone). Top and Bottom are in More.
+-- plan: the plans path (0.4.58d: the row sits right under the list it acts on, the resize bar below it; arrows)
+local function list_buttons(d, plan)
+    compact(function()
+        if button('Add rule##gsq-add') then S.sel = M.add_rule(d, S.sel) end
+        tooltip('A new rule after the selected one.')
+        same_if_fits(s(40))
+        if move_button('Up##gsq-up', '##gsq-up', 'ImGuiDir_Up', plan) then S.sel = M.move_rule(d, S.sel, -1) end
+        tooltip(plan and 'Move the selected rule up: it is tried earlier.' or 'The selected rule one place up: it is tried earlier.')
+        same_if_fits(s(50))
+        if move_button('Down##gsq-down', '##gsq-down', 'ImGuiDir_Down', plan) then S.sel = M.move_rule(d, S.sel, 1) end
+        tooltip(plan and 'Move the selected rule down: it is tried later.' or 'The selected rule one place down: it is tried later.')
+        same_if_fits(s(70))
+        if button('Remove##gsq-remove') then
+            S.sel, S.checks = M.remove_rule(d, S.sel), {}
+        end
+        tooltip('Takes the selected rule out of this Rule Set (saved only when you press Save).')
+        -- (0.3.4) a rule's place is its priority: the two ends in one step instead of up to 31
+        same_if_fits(s(80))
+        width(s(80))
+        -- (0.4.32) Duplicate: a copy of the selected rule right after it
+        local more = combo('##gsq-rulemore', 0, { 3, 1, 2 }, function(v)
+            return v == 1 and 'Move to top' or v == 2 and 'Move to bottom' or v == 3 and 'Duplicate' or 'More'
+        end, function(v)
+            return v == 1 and 'The selected rule becomes the first: it is tried first.' or v == 2 and 'The selected rule becomes the last: it is tried last.'
+                or v == 3 and 'A copy of the selected rule right after it, selected: change its action or a condition (one damage-over-time rule copied for Rasp, Choke, ...). Saved only when you press Save.' or nil
+        end)
+        tooltip('More for the selected rule: duplicate it, or move it to the top or to the bottom.')
+        if more == 1 or more == 2 then
+            S.sel, S.checks = M.move_rule_end(d, S.sel, more == 1), {}
+        elseif more == 3 then
+            S.sel, S.checks = M.duplicate_rule(d, S.sel), {}
+        end
+
+        -- (2026-11-27) ready-made rules, after the selected one
+        local examples = M.examples_for(S.cat)
+        if #examples > 0 then
+            same_if_fits(s(100))
+            width(s(100))
+            local keys, byKey = { '' }, {}
+            for _, ex in ipairs(examples) do
+                keys[#keys + 1] = ex.key
+                byKey[ex.key] = ex
+            end
+
+            local pick = combo('##gsq-examples', '', keys, function(v) return byKey[v] and byKey[v].label or 'Examples' end,
+                function(v) return byKey[v] and byKey[v].tip or nil end)
+            tooltip('Ready-made rules: picked ones are added after the selected rule and can be edited.')
+            if pick ~= '' and byKey[pick] then
+                S.sel, S.checks = M.add_example(d, S.sel, pick), {}
+            end
+        end
+    end)
+end
 
 local function editor_panel()
     local g = imgui()
@@ -9820,49 +12629,10 @@ local function editor_panel()
     end
 
     M.stock_touched(d) -- (0.4.23) the Stock view was changed: a Rule Set of the player's own from here on
-    if d.stockView then
-        heading(tostring(d.name) .. ' (' .. tostring(d.job) .. ')')
-        wrapped(M.theme.secondary, 'The Stock set: the rules a ' .. tostring(d.job) .. ' runs with no Rule Set of its own. Change, add or '
-            .. 'remove a rule and it becomes a new Rule Set of your own to save; the Stock set itself stays as it is.')
-    end
-
-    -- (beta polish) always say what is being edited, by name, and for which job
-    local title = (d.name and d.name ~= '' and ('"' .. d.name .. '"') or 'New Rule Set') .. ' (' .. tostring(d.job) .. (d.num > 0 and (', #' .. d.num) or ', new') .. ')'
-    -- (0.3.5) what is edited, here; whether it is saved, used or running is said once, in the status area above the
-    -- Save buttons (it stood here too, as "- not saved" and "in use by", from the selection alone)
-    if not d.stockView then
-        heading(readonly and ('Viewing ' .. title .. ' - read-only: Copy it to change it') or ('Editing ' .. title))
-    end
-
-    local m = M.mate()
-    if m and d.job ~= m.job then
-        wrapped(M.theme.gold, string.format('This is a %s Rule Set; %s is %s now.', tostring(d.job), m.name, m.job))
-    end
-    same_if_fits(s(100))
-    colored(#d.rules >= M.MAX_RULES and M.theme.gold or M.theme.secondary, string.format('%d of %d rules', #d.rules, M.MAX_RULES))
-    if M.cap('rulestat1') then
-        same_if_fits(s(110))
-        local shown = { not S.hideRuleStatus }
-        if imgui().Checkbox('Rule status##gsq-rulestat', shown) then
-            S.hideRuleStatus = not shown[1] or nil
-            if api.set_pref then
-                api.set_pref('hide_rule_status', S.hideRuleStatus == true)
-            end
-        end
-
-        tooltip('Under each rule: when the mate used it last, or why it is not used now. Read from the server every '
-            .. M.RULE_STATUS_EVERY .. ' s while this window is open. Shown for the rules the mate runs: not with unsaved changes, and not while the mate is not called.')
-    end
-
-    if not readonly then
-        same_if_fits(s(180))
-        width(math.max(s(180), math.min(s(320), available() - s(4))))
-        local name = text_field('##gsq-setname', d.name, M.NAME_MAX + 1)
-        if name ~= d.name then
-            d.name, d.dirty = name, true
-        end
-
-        tooltip('The name of this Rule Set (letters, digits, spaces, -).')
+    if M.plan_path() then
+        plan_editor_notes(d) -- (0.4.58d: the set's band with the one Save is over the scrolling side: right_panel)
+    else
+        editor_title(d, readonly)
     end
 
     -- (0.4.42, gear swaps for squads) the gear sets for Fighting, Idle and Resting, and a word about set names that are
@@ -9908,6 +12678,11 @@ local function editor_panel()
         end
     end
 
+    -- (0.4.55) why some rows are grey: said once above the list
+    if d.held then
+        wrapped(M.theme.muted, string.format('Each row marked [held] %s. Save keeps them where they are.', M.HELD_WORDS))
+    end
+
     if d.uneditable then
         wrapped(M.theme.bad, 'Rules marked [kept] use options this editor cannot show. They are kept exactly as they are, '
             .. 'so this set is read-only here.')
@@ -9918,69 +12693,34 @@ local function editor_panel()
     -- rule is selected
     local bodyH = S.layout.bodyH or s(420)
     local rest = S.layout.restH or s(240)
-    local rulesH = M.rule_list_height(#d.rules + M.rule_status_lines(), row_h(), bodyH, rest, S.listRows)
+    local rulesH = M.rule_list_height(#d.rules + M.rule_status_lines() + 2 * (d.held and #d.held or 0), row_h(), bodyH, rest, S.listRows)
     rule_list(d, S.cat, readonly, rulesH)
-    list_grip(rulesH)
-    local afterList = cursor_y()
-    if not readonly then
-        -- (0.3.5) next to the list, in the smaller size: what is used all the time. A rule is switched on and off with
-        -- the tick box of its row (the On / off button did the same and is gone). Top and Bottom are in More.
-        compact(function()
-            if button('Add rule##gsq-add') then S.sel = M.add_rule(d, S.sel) end
-            tooltip('A new rule after the selected one.')
-            same_if_fits(s(40))
-            if button('Up##gsq-up') then S.sel = M.move_rule(d, S.sel, -1) end
-            tooltip('The selected rule one place up: it is tried earlier.')
-            same_if_fits(s(50))
-            if button('Down##gsq-down') then S.sel = M.move_rule(d, S.sel, 1) end
-            tooltip('The selected rule one place down: it is tried later.')
-            same_if_fits(s(70))
-            if button('Remove##gsq-remove') then
-                S.sel, S.checks = M.remove_rule(d, S.sel), {}
-            end
-            tooltip('Takes the selected rule out of this Rule Set (saved only when you press Save).')
-            -- (0.3.4) a rule's place is its priority: the two ends in one step instead of up to 31
-            same_if_fits(s(80))
-            width(s(80))
-            -- (0.4.32) Duplicate: a copy of the selected rule right after it
-            local more = combo('##gsq-rulemore', 0, { 3, 1, 2 }, function(v)
-                return v == 1 and 'Move to top' or v == 2 and 'Move to bottom' or v == 3 and 'Duplicate' or 'More'
-            end, function(v)
-                return v == 1 and 'The selected rule becomes the first: it is tried first.' or v == 2 and 'The selected rule becomes the last: it is tried last.'
-                    or v == 3 and 'A copy of the selected rule right after it, selected: change its action or a condition (one damage-over-time rule copied for Rasp, Choke, ...). Saved only when you press Save.' or nil
-            end)
-            tooltip('More for the selected rule: duplicate it, or move it to the top or to the bottom.')
-            if more == 1 or more == 2 then
-                S.sel, S.checks = M.move_rule_end(d, S.sel, more == 1), {}
-            elseif more == 3 then
-                S.sel, S.checks = M.duplicate_rule(d, S.sel), {}
-            end
+    local afterList
+    if M.plan_path() then
+        -- (0.4.58d, the owner: the bar "serves to separate the 'add rule' 'up' 'down' etc buttons and makes it less obvious
+        -- those modify the rules above") the buttons right under the list they act on, the resize bar under them
+        afterList = cursor_y()
+        if not readonly then
+            list_buttons(d, true)
+        end
 
-            -- (2026-11-27) ready-made rules, after the selected one
-            local examples = M.examples_for(S.cat)
-            if #examples > 0 then
-                same_if_fits(s(100))
-                width(s(100))
-                local keys, byKey = { '' }, {}
-                for _, ex in ipairs(examples) do
-                    keys[#keys + 1] = ex.key
-                    byKey[ex.key] = ex
-                end
-
-                local pick = combo('##gsq-examples', '', keys, function(v) return byKey[v] and byKey[v].label or 'Examples' end,
-                    function(v) return byKey[v] and byKey[v].tip or nil end)
-                tooltip('Ready-made rules: picked ones are added after the selected rule and can be edited.')
-                if pick ~= '' and byKey[pick] then
-                    S.sel, S.checks = M.add_example(d, S.sel, pick), {}
-                end
-            end
-        end)
+        list_grip(rulesH, true)
+    else
+        list_grip(rulesH)
+        afterList = cursor_y()
+        if not readonly then
+            list_buttons(d, false)
+        end
     end
 
     g.Separator()
     local r = S.sel and d.rules[S.sel]
     if r then
-        heading(string.format('Selected rule %d: Target -> Conditions -> Action', S.sel))
+        if M.plan_path() then
+            heading(string.format('Rule %d', S.sel)) -- (0.4.58b: its groups say what each part is)
+        else
+            heading(string.format('Selected rule %d: Target -> Conditions -> Action', S.sel))
+        end
         rule_editor(d, r, S.cat, readonly)
         wrapped(M.theme.secondary, M.rule_summary(r, S.cat))
     end
@@ -10007,7 +12747,18 @@ function M.bar_state(d, m)
     end
 
     -- (0.4.23) the Stock set as it is: nothing to save or assign (it is what a member without a Rule Set runs)
-    if d.stockView and not d.dirty then
+    if d.stockView and not d.dirty and d.allianceView then
+        -- (0.4.43) the Stock Alliance set: run by itself in a formed alliance; chosen by hand it is used in a party too
+        if m.chosen == M.ALLY_NUM then
+            out.state, out.tone = 'Chosen for ' .. m.name .. ', also outside an alliance', 'note'
+        else
+            out.state, out.tone = (m.chosen or 0) == 0 and ('Used by ' .. m.name .. ' in a formed alliance (no Rule Set of its own)') or 'Not changed', 'note'
+            act('assign', m.out and 'Use always & Apply' or 'Use always', string.format('Chooses this set for %s, also in a party. '
+                .. '"Back to the Stock set" undoes it.', m.name), false)
+        end
+
+        return out
+    elseif d.stockView and not d.dirty then
         out.state, out.tone = (m.chosen or 0) == 0 and ('Used by ' .. m.name .. ' (no Rule Set of its own)') or 'Not changed', 'note'
         return out
     end
@@ -10132,7 +12883,7 @@ function M.bar_do(id, d, m)
     elseif id == 'save_assign' then
         return M.save({ kind = 'assign', slot = m.slot })
     elseif id == 'assign' then
-        return M.assign_apply(m.slot, d.num)
+        return M.assign_apply(m.slot, d.allianceView and M.ALLY_NUM or d.num)
     elseif id == 'apply' then
         return M.apply({ slot = m.slot })
     end
@@ -10148,7 +12899,7 @@ M.BAR_IDS = { save = 'gsq-save', save_apply = 'gsq-save-apply', save_assign = 'g
 -- M.status_lines returns the two lines as { label, text, tone, extra, extraTone } for the window and for the tests.
 function M.status_lines(d, m, st)
     st = st or M.bar_state(d, m)
-    local what = (d.name and d.name ~= '' and ('"' .. d.name .. '"') or 'New Rule Set') .. (d.num > 0 and ('  (#' .. d.num .. ')') or (d.stockView and '  (Stock)' or '  (new)'))
+    local what = (d.name and d.name ~= '' and ('"' .. d.name .. '"') or 'New Rule Set') .. (d.num > 0 and ('  (#' .. d.num .. ')') or (d.allianceView and '  (Stock Alliance)' or d.stockView and '  (Stock)' or '  (new)'))
     local runs, tone = M.running_line(m, d)
     local lines = {
         { 'Editing', what, 'text', st.state, st.tone },
@@ -12516,7 +15267,14 @@ M.roles_section = roles_section
 local function right_panel(mate)
     local d = S.draft
     local browsing = S.browse ~= nil and S.browse.rules ~= nil -- (0.4.12: another job's set is shown read-only)
-    local footerH = browsing and 0 or M.footer_height(d) -- (0.3.4: the bar's row, and its note line when it has one)
+    -- (0.4.58b) with savenow1 there is no bar under the rules: the one Save is over them (0.4.58d: plan_save_band, drawn
+    -- before the scrolling child, so it never scrolls away)
+    local footerH = (browsing or M.plan_path()) and 0 or M.footer_height(d) -- (0.3.4: the bar's row, and its note line when it has one)
+    if M.plan_band_shown() then
+        M.stock_touched(d) -- (as editor_panel does first: the band names what will be saved)
+        plan_save_band(d, d.readonly == true) -- (0.4.58d: above the scrolling child, always in view)
+    end
+
     local bodyH = math.max(s(140), available_h() - footerH)
     S.layout.bodyH = bodyH
     plain_child('##gsq-right-body', { 0, bodyH }, function()
@@ -12575,44 +15333,20 @@ function M.panel_height(windowRoom, statusH)
     return math.floor(math.max(s(240), h))
 end
 
-function M.draw()
+-- the member list at the top left (moved here from M.draw in 0.4.58b, as it was: both windows draw it)
+local function member_combo()
     local g = imgui()
-    if g == nil then
-        return
-    end
-
-    if S.server == nil and not S.refreshing then
-        S.refreshing = true
-        M.refresh()
-    end
-
-    -- shown again after it was closed (or hidden behind another tab): what the mates run may have changed meanwhile
-    local shownNow = now()
-    if S.shownAt ~= nil and shownNow - S.shownAt > 1.5 then
-        M.live_recheck()
-    end
-
-    S.shownAt = shownNow
-
-    if S.server == false then
-        heading('Squad Rule Sets')
-        wrapped(nil, 'The Squad editor needs the server update with !gsq (gambits_squad.lua version ' .. M.MIN_SERVER .. ')'
-            .. (S.serverWhy and (': ' .. S.serverWhy) or '') .. '.')
-        if button('Try again##gsq-retry') then
-            S.server = nil
-            S.refreshing = false
-        end
-
-        return
-    end
-
     -- the header: squad mate, Refresh, Ping, theme and size (controls move to a new line when the window is narrow)
     -- (0.3.5) the first row, right below the title bar, as in the Profile window: the mate as a list to pick another
     -- one from (its name; the open list says slot, jobs and whether it is summoned), then its jobs and levels
     width(s(150))
     local labels, names, jobsOf, slots = {}, {}, {}, {}
-    for _, m in ipairs(S.mates) do
+    local listed, byParty = M.members_by_party(S.mates) -- (alliances: party 1, then 2, then 3)
+    for _, m in ipairs(listed) do
         jobsOf[m.slot] = string.format('%s %d%s', m.job, m.level, m.sub and (' / ' .. m.sub .. (m.subLevel and (' ' .. m.subLevel) or '')) or '')
+        if M.plan_path() then
+            jobsOf[m.slot] = M.jobs_text(m) -- (0.4.58b: "WHM75 / BLM37", as everywhere in the plans menus)
+        end
         -- (unified gambits) you (slot 99) and bots (slot = the character id) are listed by name only, after the mates
         local slotText = M.kind_of(m) == 'mate' and string.format('%d  ', m.slot) or ''
         -- (2026-12-07) a bot that is away (another zone) is "not here": bots are never summoned
@@ -12623,43 +15357,43 @@ function M.draw()
             absent = (m.presence == 'off' and '  (engine off)') or '  (not here)'
         end
 
-        labels[m.slot] = string.format('%s%s  %s%s', slotText, m.name, jobsOf[m.slot], m.out and '' or absent)
+        labels[m.slot] = string.format('%s%s%s  %s%s', byParty and string.format('PT%d  ', m.party or 1) or '', slotText, m.name,
+            jobsOf[m.slot], m.out and '' or absent)
         names[m.slot] = m.name
         slots[#slots + 1] = m.slot
     end
 
     local picked = combo('##gsq-mate', S.mateSlot, slots, function(v) return labels[v] or tostring(v) end, nil, nil,
         function(v) return names[v] or (v and tostring(v)) or '(none)' end)
-    tooltip('The squad mate whose Rule Sets these are. Pick another one here.')
+    tooltip(byParty and 'The member whose Rule Sets these are: your squad mates and the bots of your alliance, by party. Pick another one here.'
+        or 'The squad mate whose Rule Sets these are. Pick another one here.')
     if picked ~= S.mateSlot then
         M.switch_mate(picked) -- (beta polish: the new mate's own Rule Set, never the previous mate's; unsaved edits kept)
     end
 
-    do
-        local cur = M.mate()
-        if cur then
-            same(s(10))
-            label_text(jobsOf[cur.slot] or '')
-            if not cur.out then
-                same(s(8))
-                note('not summoned')
-            end
-        end
-    end
+    return jobsOf
+end
 
+-- Refresh: everything read from the server is asked again (moved here from M.draw in 0.4.58b) -> true when pressed
+local function refresh_button()
+    local pressed = false
     same_if_fits(s(70))
     if button('Refresh##gsq-refresh') then
+        pressed = true
         S.ws = nil -- (the Weapon Skills section loads again too)
         S.wp = nil -- (0.4.28: and the preferred weapon skills)
         S.roles = nil -- (0.3.2: and the party roles, when their section is open)
         S.setCache, S.catCache = {}, {} -- (0.3.4: and everything kept from earlier answers)
+        S.planCache, S.listAt = {}, {} -- (0.4.58j: the planning lists and when each set list was read)
         M.load_mates()
     end
     tooltip('Ask the server again for your squad and its Rule Sets.')
-    -- (0.3.4) the rarely used controls (Ping, Theme, Size) are behind Options, as in the Squads menu
-    same_if_fits(s(70))
-    if button((S.showOptions and 'Options <' or 'Options >') .. '##gsq-options') then S.showOptions = not S.showOptions end
-    tooltip('Theme, size and the connection test.')
+    return pressed
+end
+
+-- Ping, Theme, This window only, Size: shown after Options (moved here from M.draw in 0.4.58b, as they were)
+local function options_controls()
+    local g = imgui()
     if S.showOptions then
     same_if_fits(s(50))
     if button('Ping##gsq-ping') then M.ping(10) end
@@ -12703,12 +15437,155 @@ function M.draw()
         if button('+##gsq-scale-up') and scale < 200 then api.set_scale(scale + 10) end
         tooltip('Larger text and controls (70-200 %).')
     end
+end
+
+-- (0.4.58b, plans) what the member runs, for the top bar: -> the gambit's name, tone ('ok' | 'bad' | 'note')
+-- Out and reported by the server: what it really runs. Not out, or an older server: what it is set to run.
+function M.plan_runs(m)
+    local live = M.cap('live') and m.live or nil
+    local builtin = m.builtin == 'alliance' and M.cap('allyset1') and 'Stock Alliance set' or M.defaults_word()
+    if m.out and live ~= nil and not S.liveUnsure and not S.liveFailed then
+        if live.state == 'set' or live.state == 'pending' then
+            return M.set_label(live.num), 'ok'
+        elseif live.state == 'job' then
+            return builtin, 'ok'
+        elseif live.state == 'fallback' then
+            return builtin .. ' (its Rule Set cannot be used)', 'bad'
+        elseif live.state == 'addon' then
+            return 'the rules of an add-on', 'note'
+        end
+    end
+
+    return M.set_label(m.chosen or 0), 'note'
+end
+
+-- (0.4.58b, plans; server cap savenow1) the top bar: Member, its main / sub, "runs <gambit> in the plan <plan>", the jumps to
+-- the Squads menu's Plan > Roles and Plan > Tactics, Options (and Refresh behind it)
+local function plan_header()
+    local g = imgui()
+    member_combo()
+    local cur = M.mate()
+    M.plan_info_want(cur, S.draft)
+    if cur then
+        same(s(10))
+        label_text(M.jobs_text(cur))
+        if not cur.out then
+            same(s(8))
+            note(M.kind_of(cur) == 'me' and '(your gambits are off)' or '(not out)')
+        end
+
+        local runs, tone = M.plan_runs(cur)
+        same_if_fits(s(260))
+        note('runs')
+        same(s(4))
+        colored(tone == 'ok' and M.theme.ok or (tone == 'bad' and M.theme.bad or M.theme.text), runs)
+        tooltip(M.default_rules_help())
+        same(s(4))
+        note('in the plan')
+        same(s(4))
+        colored(M.theme.gold, S.planInfo and S.planInfo.name or (S.planInfo and S.planInfo.error and '?' or '...'))
+        tooltip(S.planInfo and S.planInfo.error and ('The plan in use is not known: ' .. tostring(S.planInfo.error) .. '. Refresh (under Options) asks again.')
+            or 'The plan in use: how your party fights. Change it in the Squads menu, Plan tab.')
+    end
+
+    same_if_fits(s(320))
+    note('Set in Squads > Plan:')
+    same(s(4))
+    if button('Party roles##gsq-to-roles') then
+        M.to_squads('roles')
+    end
+
+    tooltip('Who counts as Tank, Melee, Mage, Ranged or Healer for the role targets: set in the Squads menu, Plan > Roles. Opens it there.')
+    same(s(4))
+    if button('Tactics##gsq-to-tactics') then
+        M.to_squads('tactics')
+    end
+
+    tooltip('The plan\'s tactics, which a rule can be limited to: made in the Squads menu, Plan > Tactics. Opens it there.')
+    same_if_fits(s(70))
+    -- (0.4.58d, F1: no button with a text arrow) a toggle: lit (--on, as the mockup's button.lit) while its row is shown
+    local optClicked = false
+    with_colors(S.showOptions and { { 'ImGuiCol_Button', M.theme.on }, { 'ImGuiCol_ButtonHovered', M.theme.onHi or M.theme.on },
+                                    { 'ImGuiCol_Text', { 1.0, 1.0, 1.0, 1.0 } } } or {}, function()
+        optClicked = button('Options##gsq-options')
+    end)
+    if optClicked then S.showOptions = not S.showOptions end
+    tooltip(S.showOptions and 'Hide the options row (Refresh, theme, size and the connection test).'
+        or 'Show the options row after these buttons: Refresh, theme, size and the connection test.')
+    if S.showOptions then
+        if refresh_button() then
+            S.planInfo = nil -- (0.4.58b: the plan facts too)
+        end
+    end
+
+    options_controls()
+end
+
+function M.draw()
+    local g = imgui()
+    if g == nil then
+        return
+    end
+
+    -- (0.4.58d) Gambits.lua has read the last frame's resize bar state (M.hold_window) before this frame: start afresh
+    S.gripHot = false
+
+    if S.server == nil and not S.refreshing then
+        S.refreshing = true
+        M.refresh()
+    end
+
+    -- shown again after it was closed (or hidden behind another tab): what the mates run may have changed meanwhile
+    local shownNow = now()
+    if S.shownAt ~= nil and shownNow - S.shownAt > 1.5 then
+        M.live_recheck()
+    end
+
+    S.shownAt = shownNow
+
+    if S.server == false then
+        heading('Squad Rule Sets')
+        wrapped(nil, 'The Squad editor needs the server update with !gsq (gambits_squad.lua version ' .. M.MIN_SERVER .. ')'
+            .. (S.serverWhy and (': ' .. S.serverWhy) or '') .. '.')
+        if button('Try again##gsq-retry') then
+            S.server = nil
+            S.refreshing = false
+        end
+
+        return
+    end
+
+    if M.plan_path() then
+        plan_header() -- (0.4.58b: the member, its jobs, what it runs in which plan, the jumps to the Squads menu)
+    else
+        local jobsOf = member_combo()
+
+        do
+            local cur = M.mate()
+            if cur then
+                same(s(10))
+                label_text(jobsOf[cur.slot] or '')
+                if not cur.out then
+                    same(s(8))
+                    note('not summoned')
+                end
+            end
+        end
+
+        refresh_button()
+        -- (0.3.4) the rarely used controls (Ping, Theme, Size) are behind Options, as in the Squads menu
+        same_if_fits(s(70))
+        if button((S.showOptions and 'Options <' or 'Options >') .. '##gsq-options') then S.showOptions = not S.showOptions end
+        tooltip('Theme, size and the connection test.')
+        options_controls()
+    end
 
     -- the two panels take the room that is left; (0.3.1) a status area (about three lines, wrapped, never cut) only while
     -- there is something to say
     -- (0.4.26, the owner: "a more general setting, it should be at the top") Party roles: for the whole party, so above the
     -- two panels (it was the last section under one mate's rules). Closed it is its header and one summary line.
-    if M.mate() ~= nil then
+    -- (0.4.58b) not with savenow1: party roles are set in the Squads menu, Plan > Roles
+    if M.mate() ~= nil and not M.plan_path() then
         roles_section()
     end
 

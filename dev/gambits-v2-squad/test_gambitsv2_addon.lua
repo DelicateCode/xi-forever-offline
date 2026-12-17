@@ -286,6 +286,8 @@ local function fakeImgui()
     g.IsItemHovered = function() return false end
     g.GetContentRegionAvail = function() return { 1000, 500 } end
     g.Button = function(label) if g.clicks[label] then g.clicks[label] = nil; return true end return false end
+    -- (Gambits 0.4.58d) ImGui's arrow button (Ashita: imgui.ArrowButton(str_id, ImGuiDir_Up)), clicked by its id
+    g.ArrowButton = function(id) if g.clicks[id] then g.clicks[id] = nil; return true end return false end
     g.Selectable = function(label) if g.clicks[label] then g.clicks[label] = nil; return true end return false end
     g.Checkbox = function(label, t) if g.clicks[label] then g.clicks[label] = nil; t[1] = not t[1]; return true end return false end
     g.InputText, g.InputInt = function() return false end, function() return false end
@@ -324,6 +326,8 @@ for _, name in ipairs({ 'ImGuiCol_WindowBg', 'ImGuiCol_ChildBg', 'ImGuiCol_Popup
     rawset(_G, name, 1)
 end
 
+rawset(_G, 'ImGuiDir_Up', 2)
+rawset(_G, 'ImGuiDir_Down', 3)
 local gui = fakeImgui()
 local settingsSaved = 0
 package.preload['imgui'] = function() return gui end

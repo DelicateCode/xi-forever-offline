@@ -22,16 +22,53 @@ local function slurp(p) local f = io.open(p, 'rb') if not f then return nil end 
 local function put(p, text) local f = assert(io.open(p, 'w')) f:write(text) f:close() end
 local realPrint = print
 
+-- ---------------------------------------------------------------- (1.88) the strict watcher of every ImGui call
+STRICT = rawget(_G, 'STRICT') or dofile(HERE .. '/../../addons-src/servermenu/imstrict.lua')
+STRICT_WORLDS = rawget(_G, 'STRICT_WORLDS') or {}
+-- faults of upstream's code that its tests reach: shown as KNOWN, not counted (they are not ours to change; listed in
+-- the report of the 1.88 work). { kind, where (a Lua pattern of the file:line), why }
+STRICT_KNOWN = rawget(_G, 'STRICT_KNOWN') or {}
+local function strictKnown(v)
+    for _, k in ipairs(STRICT_KNOWN) do
+        if v.kind == k[1] and tostring(v.where):find(k[2]) and (k[4] == nil or tostring(v.text):find(k[4], 1, true)) then return k[3] end
+    end
+end
+-- the faults of one world not reported yet: a FAIL line each; returns how many count
+function STRICT_REPORT(W)
+    local n = 0
+    for _, v in ipairs(W.strict:list()) do
+        if not v.reported then
+            v.reported = true
+            local why = strictKnown(v)
+            -- (the stand-in's own error, W.throwAt: a test of a control that fails on purpose)
+            if v.kind == 'error' and tostring(v.text):find('a control failed', 1, true) then why = why or 'on purpose: W.throwAt' end
+            if why == 'on purpose: W.throwAt' then io.write('  (on purpose, not counted) strict ', STRICT.describe(v), '\n')
+            elseif why then io.write('KNOWN (upstream, ', why, '): strict ', STRICT.describe(v), '\n')
+            elseif W.lax then io.write('  (watched, not counted) strict ', STRICT.describe(v), '\n')
+            else n = n + 1; STRICT_FAILED = (STRICT_FAILED or 0) + 1; io.write('FAIL: strict ', STRICT.describe(v), '\n') end
+        end
+    end
+    return n
+end
+-- every world's faults (also of a world not closed): the number of failures they add to a test's total
+function STRICT_DONE()
+    for _, W in ipairs(STRICT_WORLDS) do STRICT_REPORT(W) end
+    return STRICT_FAILED or 0
+end
+
 -- ---------------------------------------------------------------- a world: one loaded servermenu and its stand-ins
 local COL = { 'WindowBg', 'ChildBg', 'PopupBg', 'Border', 'Button', 'ButtonHovered', 'ButtonActive', 'FrameBg', 'FrameBgHovered', 'CheckMark',
-              'Header', 'HeaderHovered', 'Separator', 'Text', 'PlotHistogram', 'TitleBg', 'TitleBgActive' }
+              'Header', 'HeaderHovered', 'Separator', 'Text', 'PlotHistogram', 'TitleBg', 'TitleBgActive',
+              -- (servermenu 1.83a) the real tabs of the plans menu (squadstyle.lua)
+              'Tab', 'TabHovered', 'TabSelected', 'TabSelectedOverline', 'TabDimmed', 'TabDimmedSelected', 'TabDimmedSelectedOverline' }
 local VAR = { 'WindowRounding', 'ChildRounding', 'FrameRounding', 'PopupRounding', 'WindowPadding', 'ItemSpacing', 'ItemInnerSpacing',
-              'FramePadding', 'FrameBorderSize', 'Alpha', 'ButtonTextAlign', 'WindowBorderSize', 'WindowMinSize' }
+              'FramePadding', 'FrameBorderSize', 'Alpha', 'ButtonTextAlign', 'WindowBorderSize', 'WindowMinSize',
+              'TabRounding', 'TabBarBorderSize', 'TabBarOverlineSize', 'PopupBorderSize' }   -- (1.83a: the last four)
 local function world(opts)
     opts = opts or {}
     local W = { handlers = {}, clock = 100, sent = {}, clicks = {}, hover = false, who = opts.who or { 'Testcharone', 1 }, scale = 1,
                 width = 620, over = {}, texts = {}, tips = {}, buttons = {}, setTooltip = {}, textWrapped = 0, colors = 0, vars = 0,
-                pushed = {}, first = {}, cells = {}, combos = {}, wins = {}, winPos = {}, login = 2, zoning = 0, flags = {}, winColors = {}, sizes = {}, at = {}, look = {}, cstack = {}, rects = {}, begins = 0, ends = 0, inputs = {}, ints = {}, typeInt = {}, skipped = {}, content = {}, view = nil, items = {}, openCombo = nil, pick = nil, throwAt = nil, fullBinding = true, fontPushes = {}, fontPops = 0, fontScales = {} }
+                pushed = {}, first = {}, cells = {}, combos = {}, wins = {}, tables = {}, headers = {}, selFlags = {}, offered = {}, winPos = {}, login = 2, zoning = 0, flags = {}, winColors = {}, sizes = {}, at = {}, look = {}, cstack = {}, rects = {}, begins = 0, ends = 0, inputs = {}, ints = {}, typeInt = {}, skipped = {}, content = {}, view = nil, items = {}, openCombo = nil, pick = nil, throwAt = nil, fullBinding = true, fontPushes = {}, fontPops = 0, fontScales = {} }
     if opts.dir then W.dir = opts.dir else W.dir = os.tmpname(); os.remove(W.dir) end   -- (opts.dir: an Ashita folder that is there already)
     mkdir(W.dir)
     if opts.cfg then mkdir(W.dir .. '/config/addons/servermenu'); put(W.dir .. '/config/addons/servermenu/settings.cfg', opts.cfg) end
@@ -124,8 +161,64 @@ local function world(opts)
     function im.Dummy(size) place(type(size) == 'table' and size[1] or 0, 'dummy') end
     function im.Image(_, size) place(size[1], 'image') end
     function im.ProgressBar(_, size) place(size[1], 'bar') end
-    function im.BeginCombo(id, preview) place(L.itemW or 100, id); W.combos[id] = preview; return W.openCombo == id end
-    function im.Selectable(label) W.offered[#W.offered + 1] = tostring(label); return W.pick ~= nil and label:sub(1, #W.pick) == W.pick end
+    -- (servermenu 1.83a) W.openCombos[id] = true: a combo held open (a dropdown whose list is a pop-out, and a list inside it)
+    -- a click on the field (W.clicks, as a button) opens it until CloseCurrentPopup inside it (W.comboStack: the ones begun)
+    W.openCombos, W.comboStack = {}, {}
+    function im.SetNextItemWidth(w) L.nextW = w end   -- (servermenu 1.83a: a dropdown's field)
+    function im.BeginCombo(id, preview) place(L.nextW or L.itemW or 100, id); L.nextW = nil; W.combos[id] = preview; L.last = id
+        W.comboOrder = W.comboOrder or {}; W.comboOrder[#W.comboOrder + 1] = id
+        for key in pairs(W.clicks) do
+            if id == key or id:sub(-#key) == key then W.clicks[key] = nil; W.openCombos[id] = true end
+        end
+        local open = W.openCombo == id or W.openCombos[id] == true
+        if open then W.comboStack[#W.comboStack + 1] = id end
+        return open end
+    function im.EndCombo() table.remove(W.comboStack) end
+    function im.CloseCurrentPopup() local top = W.comboStack[#W.comboStack]; if top then W.openCombos[top] = nil end end
+    -- (servermenu 1.83a) a tab bar: each tab is listed in W.buttons (its label) and W.tabItems; the selected one is the last
+    -- clicked (W.clicks, as a button) or handed over with ImGuiTabItemFlags_SetSelected, else the first; BeginTabItem says true
+    -- for the selected tab only, as ImGui does
+    W.tabBar = {}
+    function im.BeginTabBar(id) W.curBar = id; W.tabBar[id] = W.tabBar[id] or {}; W.tabBars = (W.tabBars or 0) + 1; return true end
+    function im.BeginTabItem(label, _, flags)
+        local bar = W.tabBar[W.curBar]
+        place(textW(label) + 16 * W.scale, label); L.same = true; L.x = L.endX + 2
+        W.buttons[#W.buttons + 1] = label; L.last = label
+        W.tabItems = W.tabItems or {}; W.tabItems[#W.tabItems + 1] = { label = label, flags = flags or 0 }
+        if (flags or 0) % 4 >= 2 then bar.sel = label end
+        for key in pairs(W.clicks) do
+            if label == key or label:sub(-#key) == key then W.clicks[key] = nil; bar.sel = label end
+        end
+        if bar.sel == nil then bar.sel = label end
+        return bar.sel == label end
+    function im.EndTabItem() end
+    function im.ArrowButton(id) return im.Button(id, { 0, 0 }) end   -- (servermenu 1.83a: a row's up / down)
+    function im.EndTabBar() L.same = false; W.curBar = nil end
+    function im.Selectable(label, selected, flags) W.offered[#W.offered + 1] = tostring(label)
+        W.selFlags[tostring(label)] = flags or 0; L.last = label   -- (servermenu 1.82b: the flags of a row's selectable)
+        -- (servermenu 1.83a) a selectable that is a control of its own (a tactic in the list, a party header) is clicked as a button
+        for key in pairs(W.clicks) do
+            if key:find('##', 1, true) and label:sub(-#key) == key then W.clicks[key] = nil; return true end
+        end
+        return W.pick ~= nil and label:sub(1, #W.pick) == W.pick end
+    -- (servermenu 1.82b) tables: W.tables[id] = { cols = { { label, w, flags } }, rows, flags, freeze = { cols, rows }, size };
+    -- a cell's controls start at its column's x (the widths as set up), so W.at shows a row's layout; nothing in a table
+    -- counts as beyond the window's edge (a table scrolls sideways). W.headers: the heading row's labels, in order
+    local function colX(t, i) local x = 0; for j = 1, i - 1 do x = x + ((t.cols[j] and t.cols[j].w) or 60) + 8 end return x end
+    function im.BeginTable(id, n, flags, size)
+        local t = { id = id, n = n, flags = flags or 0, cols = {}, rows = 0, col = 0, size = size, was = L.w }
+        W.tables[id] = t; L.table = t; L.w = 0; return true end
+    function im.TableSetupColumn(label, flags, w) local t = L.table; if t then t.cols[#t.cols + 1] = { label = label, w = w or 60, flags = flags } end end
+    function im.TableSetupScrollFreeze(c, r) if L.table then L.table.freeze = { c, r } end end
+    function im.TableHeadersRow() local t = L.table; if t then for _, c in ipairs(t.cols) do W.headers[#W.headers + 1] = c.label end end end
+    function im.TableNextRow() local t = L.table; if t then t.rows = t.rows + 1; t.col = 0; L.same = false; L.x = 0 end end
+    function im.TableNextColumn() local t = L.table; if not t then return false end
+        t.col = t.col + 1; if t.col > t.n then t.col = 1; t.rows = t.rows + 1 end
+        L.x = colX(t, t.col); L.same = true; return true end
+    function im.TableSetColumnIndex(i) local t = L.table; if not t then return false end t.col = i + 1; L.x = colX(t, t.col); L.same = true; return true end
+    function im.EndTable() local t = L.table; if t then L.w = t.was end L.table = nil; L.same = false end
+    function im.BeginDisabled() W.disabled = (W.disabled or 0) + 1 end
+    function im.EndDisabled() W.disabled = (W.disabled or 0) - 1 end
     function im.InputText(id, buf) place(L.itemW or 100, id); L.last = id
         if W.inputs[id] then buf[1] = W.inputs[id]; if W.inputsChange then W.inputs[id] = nil; return true end end return false end
     -- (1.82) a number box: W.ints[id] = the value it shows; W.typeInt[id] = a value typed into it this frame (returns true
@@ -167,8 +260,18 @@ local function world(opts)
         end
     end
     W.setBinding(true)
+    -- (servermenu 1.88) every call goes through imstrict.lua, which fails what the real ImGui of Ashita rejects or draws
+    -- wrongly (two controls with one id, a Begin without its End, a nil text ...): W.strict, reported by W.close() and
+    -- STRICT_DONE(). opts.lax: a world that only watches (a test of a fault on purpose)
+    W.strict = STRICT.new({ match = 'addons%-src/' })
+    W.lax = opts.lax
+    STRICT_WORLDS[#STRICT_WORLDS + 1] = W
     for name in pairs(opts.without or {}) do rawset(im, name, false) end   -- (1.82) an ImGui without these calls
-    package.loaded['imgui'], package.loaded['common'], package.loaded['xifo_ui'] = im, true, nil
+    package.loaded['imgui'], package.loaded['common'], package.loaded['xifo_ui'] = STRICT.proxy(W.strict, im), true, nil
+    -- (servermenu 1.82b) the menu's own parts are loaded again for every world (servermenu keeps squadplan in package.loaded)
+    for name in pairs(package.loaded) do
+        if name == 'squadally' or name == 'squadplan' or tostring(name):find('^squadplan_') then package.loaded[name] = nil end
+    end
     function string.args(s) local t = {} for w in s:gmatch('%S+') do t[#t + 1] = w end return t end
     addon = {}
     local chat = {}
@@ -192,7 +295,14 @@ local function world(opts)
     for n, v in pairs({ ImGuiCond_FirstUseEver = 4, ImGuiCond_Always = 1, ImGuiCond_Appearing = 8, ImGuiWindowFlags_NoTitleBar = 1, ImGuiWindowFlags_NoCollapse = 32,
                         ImGuiWindowFlags_NoMove = 4, ImGuiWindowFlags_NoResize = 2, ImGuiWindowFlags_NoScrollbar = 8, ImGuiWindowFlags_AlwaysAutoResize = 64,
                         ImGuiWindowFlags_NoSavedSettings = 256, ImGuiWindowFlags_NoFocusOnAppearing = 4096, ImGuiWindowFlags_NoScrollWithMouse = 16,
-                        ImGuiChildFlags_Borders = 1 }) do rawset(_G, n, v) end
+                        ImGuiChildFlags_Borders = 1,
+                        -- (servermenu 1.82b) tables and a selectable spanning a table's row
+                        ImGuiTableFlags_RowBg = 64, ImGuiTableFlags_BordersInnerH = 128, ImGuiTableFlags_SizingFixedFit = 8192,
+                        ImGuiTableFlags_ScrollX = 16777216, ImGuiTableFlags_ScrollY = 33554432, ImGuiTableColumnFlags_WidthFixed = 16,
+                        ImGuiSelectableFlags_SpanAllColumns = 2, ImGuiSelectableFlags_AllowOverlap = 16,
+                        -- (servermenu 1.83a) tab bars, the dropdown's list, arrows
+                        ImGuiTabBarFlags_NoTooltip = 32, ImGuiTabBarFlags_DrawSelectedOverline = 64, ImGuiTabItemFlags_SetSelected = 2,
+                        ImGuiComboFlags_HeightLargest = 16, ImGuiDir_Up = 2, ImGuiDir_Down = 3 }) do rawset(_G, n, v) end
     W.prints = {}
     print = function(...) W.prints[#W.prints + 1] = table.concat({ ... }, ' ') end
     assert(loadfile(opts.file or MENU))()
@@ -202,8 +312,17 @@ local function world(opts)
         W.clock = W.clock + (dt or 0.05)
         W.over, W.texts, W.tips, W.buttons, W.items, W.first, W.cells, W.combos, W.sizes, W.at, W.look, W.rects, W.wins = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
         W.offered = {}   -- (1.38) the labels a list offered this frame (only drawn while it is open)
+        W.tables, W.headers, W.selFlags = {}, {}, {}   -- (servermenu 1.82b) the tables drawn this frame
+        W.tabItems, W.comboOrder, W.tabBars = {}, {}, 0   -- (servermenu 1.83a) the tabs and combos drawn this frame
         print = function(...) W.prints[#W.prints + 1] = table.concat({ ... }, ' ') end
+        local printed = #W.prints
+        W.strict:frameBegin(W.state)
         W.handlers.d3d_present()
+        W.strict:frameEnd()
+        -- (1.88) the menu caught a Lua error while drawing (it closes itself and says so): a fault as well
+        for i = printed + 1, #W.prints do
+            if W.prints[i]:find('hit a problem', 1, true) then W.strict:note('error', 'menu', nil, W.prints[i], '(servermenu render)') end
+        end
         print = realPrint
     end
     function W.line(text) W.handlers.text_in({ message = text, blocked = false }) end
@@ -219,7 +338,7 @@ local function world(opts)
     function W.said(needle, from) local n = 0 for i = (from or 1), #W.sent do if has(W.sent[i], needle) then n = n + 1 end end return n end
     function W.click(key, wait) W.clicks[key] = true; W.frame(); for _ = 1, (wait or 3) do W.frame(2.5) end end
     function W.cfg() return slurp(W.dir .. '/config/addons/servermenu/settings.cfg') or '' end
-    function W.close() if win then os.execute('rmdir /s /q "' .. W.dir:gsub('/', '\\') .. '" 2>nul') else os.execute('rm -rf "' .. W.dir .. '"') end end
+    function W.close() STRICT_REPORT(W); if win then os.execute('rmdir /s /q "' .. W.dir:gsub('/', '\\') .. '" 2>nul') else os.execute('rm -rf "' .. W.dir .. '"') end end
     return W
 end
 
@@ -242,7 +361,6 @@ local function feed(W, o)
     for _, k in ipairs({ 'Goblin_Thug', 'Wild_Rabbit', 'Tunnel_Worm', 'Forest_Hare', 'Carrion_Crow' }) do W.line('squadpanel:campmob|' .. k .. '|10|12|4|1') end
     W.line('squadpanel:engage|0'); W.line('squadpanel:auto|0'); W.line('squadpanel:adv|0|1|-'); W.line('squadpanel:plvl|-6|2|0')
     for i = 1, 6 do W.line(string.format('squadpanel:delay|%d|0', i)) end
-    W.line('squadpanel:beh|war|on|Warrior')
     for _, l in ipairs(o.extra or {}) do W.line(l) end   -- (1.35) more lines in the same answer (pos|...)
     if o.cap ~= false then W.line('squadpanel:cap|' .. (type(o.cap) == 'string' and o.cap or 'reapply1')) end
     W.line('squadpanel:end')
@@ -401,7 +519,7 @@ do
             if n > worst then worst, where = n, string.format('%d px at %d %%: %s', width, scale * 100, tostring(first)) end
         end
     end
-    check(worst == 0, 'six mates in every state, Camp row, Advanced, Forward to Gambits: no control beyond the edge' .. (where and (' (' .. where .. ')') or ''))
+    check(worst == 0, 'six mates in every state, Camp row, Advanced: no control beyond the edge' .. (where and (' (' .. where .. ')') or ''))
     if OTHER then
         local n, first = overflow(OTHER, 620, 1)
         io.write(string.format('  for comparison, %s at 620 px, 100 %%: %d control(s) beyond the edge, the first: %s\n', OTHER:match('[^/\\]+[/\\][^/\\]+$') or OTHER, n, tostring(first)))
@@ -2932,5 +3050,6 @@ do
     W.close()
 end
 
+failed = failed + STRICT_DONE()
 io.write(string.format('\npassed %d, failed %d\n', passed, failed))
 os.exit(failed == 0 and 0 or 1)

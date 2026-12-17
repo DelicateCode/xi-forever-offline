@@ -52,6 +52,10 @@ try:
 except Exception:  # the Squad tab still works, without that button
     recmeritsgui = None
 try:
+    import launcher_plans_gui as plansgui                  # (2026-12-13, alliances) the Squad tab's "Alliance plans" window
+except Exception:  # the Squad tab still works, without that button
+    plansgui = None
+try:
     import launcher_cipher as cipher            # (2026-12-03) the Look page's Cipher look: a mate drawn as a story character
 except Exception:  # the Squad tab still works, without the Cipher row
     cipher = None
@@ -755,6 +759,15 @@ class SquadTab(tk.Frame):
             bar3 = tk.Frame(left, bg=BG)
             bar3.pack(pady=(6, 0))
             tk.Button(bar3, text="Recruits' merits...", command=self.recruit_merits, bg=PANEL, fg=FG, relief="flat", padx=8).pack(side="left", padx=3)
+        # (2026-12-13, alliances) this character's saved alliance plans: edit, import and export (launcher_plans_gui.py;
+        # the game reads the plan file again for every !squad plan command)
+        # (2026-12-14) only with alliances switched on (RULES > Squad > Alliances (test)); after a change, at the next start
+        # (the crystal SQUADS page reads alliance_plans_on for its own button)
+        self.alliance_plans_on = plansgui is not None and int(core.load_rates(HERE).get("main.SQUAD_ALLIANCES", 0) or 0) == 1
+        if self.alliance_plans_on:
+            bar4 = tk.Frame(left, bg=BG)
+            bar4.pack(pady=(6, 0))
+            tk.Button(bar4, text="Alliance plans...", command=self.alliance_plans, bg=PANEL, fg=FG, relief="flat", padx=8).pack(side="left", padx=3)
 
         pages = ttk.Notebook(body)
         pages.pack(side="left", fill="both", expand=True, padx=(10, 0))
@@ -1399,6 +1412,25 @@ class SquadTab(tk.Frame):
                                      self.cfg.get("server_dir", ""), charid, self.char_var.get(), self.own_merits_used)
         except Exception as problem:
             self.say("The recruits' merits could not be opened: %s" % problem)
+
+    def alliance_plans(self):
+        charid = self.charid()
+        if charid is None or plansgui is None:
+            self.say("Pick a character first.")
+            return
+        # (the plans are a file in the server folder: without one there is nothing to show, and nothing is written elsewhere)
+        server_dir = self.cfg.get("server_dir", "")
+        if not server_dir or not os.path.isdir(server_dir):
+            self.say("The alliance plans are kept in the server folder, and the launcher has none set%s." % (" (%s is not there)" % server_dir if server_dir else ""))
+            return
+        try:
+            plansgui.open_dialog(self, dict(BG=BG, PANEL=PANEL, PANEL2=PANEL2, FG=FG, DIM=DIM, GOLD=GOLD, ACCENT=ACCENT, UI_FONT=UI_FONT),
+                                 server_dir, charid, self.char_var.get(),
+                                 # (2026-12-16, plans) the plan in use is read only there while the game runs
+                                 # (fix pass) asked once in a few seconds, and only this install's xi_map counts where the system says
+                                 running=plansgui.lp.GameCheck(server_dir, fallback=lambda: core.is_running("xi_map")))
+        except Exception as problem:
+            self.say("The alliance plans could not be opened: %s" % problem)
 
     def own_merits_used(self):
         """(2026-12-14) does a mate's own merit count? Not while yours replace them (Rules > Squad > Squad perks)."""

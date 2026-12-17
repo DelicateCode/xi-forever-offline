@@ -1019,6 +1019,9 @@ RATE_FIELDS = [
     # (2026-12-11, Tetsu) server: squad.lua xi.squad.quiet (squad lines) and xi.squad.quietBots (BotChat, BotEmote)
     ("main.QUIET_CHATTER",              "main.lua", "QUIET_CHATTER",               "No squad or bot chatter (1 = on)", 0, 0, 1, "int"),
     ("main.SQUAD_MATES_RAISABLE",       "main.lua", "SQUAD_MATES_RAISABLE",        "Fallen squad mates can be Raised (1 = on)", 1, 0, 1, "int"),
+    # (2026-12-14) the master switch of alliances, a test feature (server: squad.lua xi.squad.alliancesOn); off = the squad as
+    # before them. An older server without the key ignores it
+    ("main.SQUAD_ALLIANCES",            "main.lua", "SQUAD_ALLIANCES",             "Alliances (test): up to three parties (1 = on)", 0, 0, 1, "int"),
     ("main.MOUNTS",                     "main.lua", "MOUNTS",                      "Mounts: earned in classic content, ridden with /mount (1 = on)", 1, 0, 1, "int"),
     ("main.CHOCOBO_RAISING_PACE",       "main.lua", "CHOCOBO_RAISING_PACE",        "Chocobo raising pace (0 = the era: a real day, 1 = a Vana'diel week, 2 = a Vana'diel day)", 0, 0, 2, "int"),
     ("main.ZONE_AUTO_DISMOUNT",         "main.lua", "ZONE_AUTO_DISMOUNT",          "Get off a rented chocobo at town zone lines (1 = on)", 0, 0, 1, "int"),
@@ -1084,6 +1087,8 @@ RATE_DEFAULTS.update({"buff_range": "retail"})   # map.lua TRUST_AOE_RANGE (newe
 # "normal" = all off): old_squad_perks reads it from an older rates.json or saved build. The names are the server's
 # (modules/custom/v2/member.lua M.PERKS), which reads modules/custom/lua/perks_config.lua. Its other two have settings of
 # their own: sharedGear (Squad gear) and unseen (squad_aggro).
+# (alliances) the server's alliance entry waivers (member.lua M.WAIVERS) follow these switches: all off = "Normal rules",
+# anything else = the "Squadmate comforts" values (a GM sets one apart with !recruit perk).
 SQUAD_PERKS = ("supplies", "spells", "maxSkills", "keepLevel", "callBack", "fastRest", "noShare", "ownerMerits",
                "ownerProgress", "jobAnywhere", "levelLimit", "noAfflictor")
 SQUAD_PERK_KEYS = {"squad_perk_" + name: name for name in SQUAD_PERKS}

@@ -1,0 +1,547 @@
+-- The real menu against the REAL server (servermenu 1.82g, the kit integration pass, 2026-12-16): the plans menu's files
+-- (servermenu.lua, squadplan.lua and squadplan_*.lua) fed the lines the server's own Lua says (plan_real_server.lua: the real
+-- alliance_plans.lua, alliance_members.lua, alliance_form.lua, alliance_calls.lua, alliance.lua, alliance_marks.lua and
+-- bots_friends.lua in a stand-in world), in one party, an alliance lined up and formed. Checked control by control: the
+-- screen shows what the server said (member rows, settings, gambits, Defaults rows and their kinds, tactics and pins, chips,
+-- the plan list, Check, friends rows), and every command the menu sends is taken by the real server (answered with alok or a
+-- changed line, not a refusal the menu did not expect, an unknown word or a usage text) and changes what it should.
+-- SIMULATION with the stand-ins of test_squad_menu_ui.lua; not a gameplay test. Words that live in squad.lua (the release's
+-- camp, pull, call words) and !botjob / !recruit are not loaded in plan_real_server.lua: they are listed, not judged.
+--   luajit test_squad_plan_real.lua <server root>        (from this folder)
+local HERE = (arg and arg[0] and arg[0]:match('^(.*)[/\\][^/\\]*$')) or '.'
+local ROOT = arg and arg[1]
+assert(ROOT, 'usage: test_squad_plan_real.lua <server root>')
+rawset(_G, 'SQUAD_MENU_UI_LIB', true)
+local args = arg; arg = { [0] = HERE .. '/test_squad_menu_ui.lua' }
+local LIB = assert(loadfile(HERE .. '/test_squad_menu_ui.lua'))()
+arg = args
+local RS = dofile(HERE .. '/plan_real_server.lua')
+local passed, failed = 0, 0
+local function check(c, label) if c then passed = passed + 1 else failed = failed + 1 io.write('FAIL: ', label, '\n') end end
+local function section(n) io.write('\n== ', n, '\n') end
+local function has(text, needle) return tostring(text):find(needle, 1, true) ~= nil end
+local function split(text) local f = {} for x in (text .. '|'):gmatch('([^|]*)|') do f[#f + 1] = x end return f end
+
+-- a world with pop-ups that open, tick boxes, text boxes; attached to the real server in a scenario
+local function open(scenario)
+    local W = LIB.world()
+    local im = package.loaded['imgui']
+    W.popups = {}; W.openCombos = {}
+    im.OpenPopup = function(id) W.popups[id] = true end
+    im.BeginPopup = function(id) W.curPopup = id; return W.popups[id] == true end
+    im.EndPopup = function() end
+    -- (servermenu 1.83a: inside a dropdown, the dropdown closes)
+    im.CloseCurrentPopup = function() local top = W.comboStack[#W.comboStack]; if top then W.openCombos[top] = nil elseif W.curPopup then W.popups[W.curPopup] = nil end end
+    W.ticks = {}
+    im.Checkbox = function(label, t)
+        W.ticks[label] = t[1]
+        if W.clicks[label] then W.clicks[label] = nil; t[1] = not t[1]; return true end
+        for key in pairs(W.clicks) do
+            if key:sub(1, 2) == '##' and label:sub(-#key) == key then W.clicks[key] = nil; t[1] = not t[1]; return true end
+        end
+        return false
+    end
+    W.command('/menu squad'); W.frame()
+    local srv = RS.attach(W, ROOT, scenario)
+    W.frame()
+    return W, srv, package.loaded['squadplan']
+end
+
+-- (1.83a) a tactic is an entry of a list (a selectable), not a button
+local function listed(W, label) for _, l in ipairs(W.offered) do if l == label then return true end end return false end
+local function frames(W, srv, n) srv.frames(n or 4) end
+local function click(W, srv, id) W.clicks[id] = true; W.frame(); srv.frames(3) end
+local function pick(W, srv, id, label) W.openCombo, W.pick = id, label; W.frame(); W.openCombo, W.pick = nil, nil; srv.frames(3) end
+
+-- the server's last line of a kind (and key) in everything it said so far
+local function lastLines(srv, name)
+    local out = {}
+    for _, s in ipairs(srv.said) do
+        for _, l in ipairs(s.lines) do
+            local key, rest = l:match('^squadpanel:(%l+)|(.*)$')
+            if key == name then out[#out + 1] = split(rest) end
+        end
+    end
+    return out
+end
+
+-- the almb rows the server sent last, by name
+local function rowsOf(srv)
+    local by, order = {}, {}
+    for _, f in ipairs(lastLines(srv, 'almb')) do
+        if by[f[3]] == nil then order[#order + 1] = f[3] end
+        by[f[3]] = f
+    end
+    return by, order
+end
+
+-- (1.83b, F4) Range and Attack name the job's own value for auto ("Melee (job default)"), Range in yalms
+local RANGE = { ['1'] = 'Melee', ['4'] = '6 yalms', ['5'] = '10 yalms', ['2'] = '15 yalms', ['6'] = '18 yalms', ['3'] = '20 yalms' }
+local ATTACK = { ['1'] = 'On', ['2'] = 'Off' }
+local JOB_RANGE = { WHM = '15 yalms', BLM = '15 yalms', RDM = '9 yalms', BRD = '14 yalms', RNG = '12 yalms', SMN = '15 yalms', COR = '10 yalms' }
+local JOB_ATTACK = { BLM = 'Off', RNG = 'Off' }
+local function rangeLabel(v, job) if v == '0' then return (JOB_RANGE[job] or 'Melee') .. ' (job default)' end return RANGE[v] end
+local function attackLabel(v, job) if v == '0' then return (JOB_ATTACK[job] or 'On') .. ' (job default)' end return ATTACK[v] end
+local POS = { ['0'] = 'Normal', ['1'] = 'Behind enemy', ['2'] = 'For my Trick Attack', ['3'] = 'With you', ['4'] = 'Behind tank', ['5'] = 'Front', ['6'] = 'Side' }
+
+-- every command the menu sent to a word of the plans path: taken (alok / a changed line), or listed why not
+local PLANS_WORDS = { '^!squad plan', '^!squad alliance', '^!squad role', '^!squad mark', '^!bots friends', '^!bots invite', '^!bots befriend' }
+local function judge(srv, expectRefused)
+    local bad, notRun = {}, {}
+    for _, s in ipairs(srv.said) do
+        local mine = false
+        for _, p in ipairs(PLANS_WORDS) do if s.cmd:find(p) then mine = true end end
+        if mine then
+            local text = table.concat(s.lines, '\n')
+            local no = text:match('squadpanel:alno|([^\n]*)')
+            local expected = false
+            for _, e in ipairs(expectRefused or {}) do if s.cmd:find(e) then expected = true end end
+            if text:find('@error', 1, true) then bad[#bad + 1] = s.cmd .. '  -> Lua error: ' .. text
+            elseif no and not expected then bad[#bad + 1] = s.cmd .. '  -> alno|' .. no
+            elseif #s.lines == 0 and not s.cmd:find('code begin', 1, true) and not s.cmd:find('code part', 1, true) then
+                bad[#bad + 1] = s.cmd .. '  -> nothing said'
+            elseif not text:find('squadpanel:', 1, true) and (text:find('usage', 1, true) or (s.lines[1] or ''):find('^!squad')) then
+                bad[#bad + 1] = s.cmd .. '  -> usage: ' .. (s.lines[1] or '')
+            end
+        elseif s.how and (s.how:find('^release') or s.how:find('^not run')) then
+            notRun[s.cmd] = s.how
+        end
+    end
+    return bad, notRun
+end
+
+-- ======================================================================== the screens show what the server said
+for _, sc in ipairs(RS.SCENARIOS) do
+    section('the screens, ' .. sc .. ': what the real server said')
+    local W, srv, plan = open(sc)
+    check(#plan.loadErrors == 0, sc .. ': the files load: ' .. table.concat(plan.loadErrors, '; '))
+    W.command('/menu plan members'); frames(W, srv, 8)
+    check(plan.lineError == nil, sc .. ': every line read: ' .. tostring(plan.lineError and (plan.lineError.line .. ' ' .. plan.lineError.err)))
+    -- the plan bar: al
+    local al = lastLines(srv, 'al')
+    al = al[#al]
+    check(al and W.combos['##k2plan'] == al[2], sc .. ': the plan bar names the plan in use: ' .. tostring(al and al[2]))
+    check(al and (W.button(string.format('Check %s##k2check', al[13])) or (al[13] == '0' and W.button('Check##k2check'))),
+          sc .. ': Check with the count of al field 13: ' .. tostring(al and al[13]))
+    -- the members
+    local rows, order = rowsOf(srv)
+    check(#order >= 5 and #plan.data.members.list == #order, sc .. ': one row per almb line (' .. #order .. ')')
+    local wrong = {}
+    for _, name in ipairs(order) do
+        local f = rows[name]
+        if f[4] == 'y' then
+            if W.combos['##k3job' .. name] then wrong[#wrong + 1] = name .. ': controls on your own row' end
+        elseif f[4] == 'b' and f[21] ~= nil and f[21] ~= 'out' then
+            -- (fix round 2) a bot player not out: the server sets its row only while it is out; shown, not changeable
+            if W.combos['##k3job' .. name] or W.combos['##k3range' .. name] or W.combos['##k3gs' .. name] then
+                wrong[#wrong + 1] = name .. ': controls on a bot player not out'
+            end
+        else
+            local job = W.combos['##k3job' .. name]   -- (1.83a: the job is a dropdown field)
+            local want = plan.jobText(f[7], tonumber(f[8]), f[9], tonumber(f[10]))
+            if not (job and has(job, want)) then wrong[#wrong + 1] = string.format('%s job %s, wanted %s', name, tostring(job), want) end
+            if W.combos['##k3range' .. name] ~= rangeLabel(f[12], f[7]) then wrong[#wrong + 1] = name .. ' range ' .. tostring(W.combos['##k3range' .. name]) end
+            if W.combos['##k3attack' .. name] ~= attackLabel(f[13], f[7]) then wrong[#wrong + 1] = name .. ' attack ' .. tostring(W.combos['##k3attack' .. name]) end
+            if W.combos['##k3pos' .. name] ~= POS[f[14]] then wrong[#wrong + 1] = name .. ' pos ' .. tostring(W.combos['##k3pos' .. name]) end
+            if W.combos['##k3rest' .. name] ~= nil then wrong[#wrong + 1] = name .. ': a Rest in fights column (1.83b: a Defaults row)' end
+            local g = W.combos['##k3gs' .. name]
+            local wantG = (f[11] == 's' and (f[4] == 'b' and 'Its own job rules' or ('Stock ' .. f[7]))) or (f[11] == 'a' and ('Stock ' .. f[7] .. ' alliance')) or nil
+            if f[11]:match('^%d+$') then
+                for _, s in ipairs(lastLines(srv, 'algs')) do if s[2] == f[11] then wantG = s[3] end end
+            end
+            if g ~= wantG then wrong[#wrong + 1] = string.format('%s gambit %s, wanted %s', name, tostring(g), tostring(wantG)) end
+            -- (1.82h) where it is (almb's last field): a few words beside the name, Call for one at home or that could not come
+            local where = plan.members.whereText(f[21])
+            if where and not W.text(where) then wrong[#wrong + 1] = string.format('%s: no "%s" beside the name', name, where) end
+            if plan.members.callable({ where = f[21], party = tonumber(f[1]) }) and not W.button('##k3call' .. name) then wrong[#wrong + 1] = name .. ': no Call' end
+        end
+    end
+    check(#wrong == 0, sc .. ': every member row shows its almb fields: ' .. table.concat(wrong, '; '))
+    -- the Defaults: every aldf row drawn, its What known in the catalogue (aldw), who as sent
+    W.command('/menu plan defaults'); frames(W, srv, 3)
+    -- (1.83b, F5) own rows: who / what / value; base rows (field 2 = 1): their value only (none to choose: fixed text)
+    local unknown, count, bases, seenBase = {}, 0, 0, {}
+    for _, f in ipairs(lastLines(srv, 'aldf')) do
+        count = count + 1
+        if f[2] == '1' then
+            if not seenBase[f[3]] then seenBase[f[3]] = true; bases = bases + 1 end
+            local val = W.combos['##k4def' .. f[1] .. 'val']
+            if W.combos['##k4def' .. f[1] .. 'what'] ~= nil or val == nil or val == '?' then unknown[#unknown + 1] = 'base ' .. f[1] .. ' ' .. f[3] .. ' -> ' .. tostring(val) end
+        else
+            local what = W.combos['##k4def' .. f[1] .. 'what']
+            if what == nil or what == f[3] or what == '?' then unknown[#unknown + 1] = f[1] .. ' ' .. f[3] .. ' -> ' .. tostring(what) end
+        end
+    end
+    check(count >= 6 and bases >= 6 and #unknown == 0, sc .. ': every Defaults row drawn with its order from the catalogue, six base rows (F17): ' .. table.concat(unknown, '; '))
+    check(W.text('Read from the top: for each member the first row that fits it decides.') ~= nil, sc .. ': the rule line')
+    check(#plan.data.orders.list == #lastLines(srv, 'aldw'), sc .. ': the whole catalogue read (' .. #plan.data.orders.list .. ')')
+    -- Tactics: each alt as a button; a happens-once two-hour row known as Two-hour now
+    W.command('/menu plan tactics'); frames(W, srv, 3)
+    local missing = {}
+    for _, f in ipairs(lastLines(srv, 'alt')) do if not listed(W, f[1] .. '##k4tac' .. f[1]) then missing[#missing + 1] = f[1] end end
+    check(#missing == 0, sc .. ': every tactic listed: ' .. table.concat(missing, ','))
+    W.clicks['##k4tacopener'] = true; W.frame(); frames(W, srv, 1)
+    check(W.combos['##k4tacopener1what'] == 'Two-hour now', sc .. ': the opener tactic\'s row (2hr, id -) reads Two-hour now: ' .. tostring(W.combos['##k4tacopener1what']))
+    check(W.button('Turn on##k4tacturnopener') and not W.button('Sure? 2hr##k4tacturnopener'), sc .. ': a tactic that orders a two-hour asks twice (first click)')
+    -- Marks, Roles, Camp: drawn with no Lua error
+    for _, part in ipairs({ 'marks', 'roles', 'camp' }) do W.command('/menu plan ' .. part); frames(W, srv, 2) end
+    check(plan.lineError == nil, sc .. ': no line error after the parts')
+    W.command('/menu plan roles'); frames(W, srv, 3)
+    local t = W.tables['##k3roles']
+    check(t and t.rows == #order, sc .. ': the party roles table has your row and every member: ' .. tostring(t and t.rows))
+    -- the plan list and Check
+    W.command('/menu plan members'); frames(W, srv, 1)
+    W.clicks['##k2plan'] = true; W.frame(); frames(W, srv, 3)
+    local listed = 0
+    for _, f in ipairs(lastLines(srv, 'alp')) do if W.button('##k2load' .. f[1]) or f[8] == '1' then listed = listed + 1 end end
+    check(listed == #lastLines(srv, 'alp') and listed > 0, sc .. ': the plan list has every alp plan (' .. listed .. ')')
+    W.popups = {}; W.openCombos = {}
+    W.clicks['##k2check'] = true; W.frame(); frames(W, srv, 3)
+    local ck = lastLines(srv, 'alck')
+    local jumps = 0
+    for i, f in ipairs(ck) do if f[2] and f[2] ~= '-' and W.button('##k2checkjump' .. i) then jumps = jumps + 1 end end
+    check(#ck == 0 or jumps > 0, sc .. ': Check lines with a jump to their part (' .. jumps .. ' of ' .. #ck .. ')')
+    W.popups = {}; W.openCombos = {}
+    -- the orders bar: tactic chips and hand orders from alin
+    plan.setBarOpen(true); frames(W, srv, 2)
+    local hand = nil
+    for _, f in ipairs(lastLines(srv, 'alin')) do if f[4] ~= 'tactic' then hand = f end end
+    if hand then
+        local shown = false
+        for _, b in ipairs(W.buttons) do if has(b, hand[2] .. ' x##k2chip') then shown = true end end
+        check(shown, sc .. ': the hand order\'s chip: ' .. hand[2])
+        W.hover = true; W.frame(); W.hover = false
+        local doubled = false
+        for _, tip in ipairs(W.tips) do if has(tip, '/p ' .. hand[3] .. ' ' .. hand[3] .. ' ') then doubled = true end end
+        check(not doubled, sc .. ': its tooltip names the who once')
+    end
+    plan.setBarOpen(false)
+    -- the Friends tab: 20 a page, counts from frend
+    W.command('/menu friends'); frames(W, srv, 3)
+    local fr = 0
+    for _, l in ipairs(W.offered) do if has(l, '##frFriend') then fr = fr + 1 end end
+    check(fr == math.min(20, #lastLines(srv, 'fr')), sc .. ': the friends of page 1 listed (' .. fr .. ')')
+    local frend = lastLines(srv, 'frend')
+    frend = frend[#frend]
+    check(frend and W.button(string.format('Friends %s###frlist1', frend[1])), sc .. ': Friends with the count of frend')
+    local bad = judge(srv)
+    check(#bad == 0, sc .. ': the reads are all taken: ' .. table.concat(bad, ' | '))
+    W.close()
+end
+
+-- ======================================================================== every edit the menu sends, taken by the server
+section('formed: the edits of Plan > Members, Roles, Defaults, Tactics, Marks, the plan bar, the orders bar')
+do
+    local W, srv, plan = open('formed')
+    W.command('/menu plan members'); frames(W, srv, 8)
+    -- Members: a field each, then several merged into one command
+    pick(W, srv, '##k3rangeMira', '20 yalms')
+    pick(W, srv, '##k3attackMira', 'Off##')
+    pick(W, srv, '##k3posMira', 'For my Trick Attack')
+    pick(W, srv, '##k3gsOriel', 'Tank set')
+    pick(W, srv, '##k3gsMira', 'Stock WHM alliance')
+    local rows = rowsOf(srv)
+    check(rows.Mira[12] == '3' and rows.Mira[13] == '2' and rows.Mira[14] == '2' and rows.Mira[11] == 'a'
+          and rows.Oriel[11] == '4', 'the server stored each field: ' .. table.concat(rows.Mira, '|'))
+    check(W.combos['##k3rangeMira'] == '20 yalms' and W.combos['##k3posMira'] == 'For my Trick Attack' and W.combos['##k3gsOriel'] == 'Tank set',
+          'the row shows the server\'s answer')
+    plan.say('/say !squad plan ui')   -- (the edits below wait behind it: merged)
+    W.openCombo, W.pick = '##k3rangeWabu', 'Melee##'; W.frame()
+    W.openCombo, W.pick = '##k3attackWabu', 'On##'; W.frame()
+    W.openCombo, W.pick = '##k3posWabu', 'Behind tank'; W.frame()
+    W.openCombo, W.pick = nil, nil
+    frames(W, srv, 4)
+    local merged = nil
+    for _, s in ipairs(srv.said) do if s.cmd:find('^!squad plan member Wabu ') then merged = s.cmd end end
+    rows = rowsOf(srv)
+    check(merged and select(2, merged:gsub('=', '')) == 3 and rows.Wabu[12] == '1' and rows.Wabu[13] == '1' and rows.Wabu[14] == '4',
+          'three changes in one command of field=value tokens, all three stored: ' .. tostring(merged))
+    -- the job pop-up: a squadmate through the plan's setter
+    W.clicks['##k3jobKoten'] = true; W.frame(); frames(W, srv, 1)
+    pick(W, srv, '##k3jobmainKoten', 'WAR')
+    rows = rowsOf(srv)
+    check(rows.Koten[7] == 'WAR', 'a squadmate\'s job through the setter: stored WAR')
+    W.popups = {}; W.openCombos = {}
+    -- a bot player: its own jobs from almj, no Sub job picker without sub jobs
+    W.clicks['##k3jobHana'] = true; W.frame(); frames(W, srv, 1)
+    W.openCombo = '##k3jobmainHana'; W.frame(); W.openCombo = nil
+    local offered = {}
+    for _, l in ipairs(W.offered) do local j = l:match('^(%u%u%u)') if j then offered[j] = true end end
+    check(offered.RDM and offered.WHM and offered.THF and not offered.PLD, 'the bot\'s pop-up offers only its own jobs (almj)')
+    check(W.combos['##k3jobsubHana'] == nil and W.text('No sub job'), 'no Sub job picker: it has not unlocked sub jobs')
+    W.popups = {}; W.openCombos = {}
+    -- the member menu: Wait and After a Raise
+    W.pick = 'Mira##k3selMira'; W.frame(); W.pick = nil; frames(W, srv, 1)
+    pick(W, srv, '##k3waitMira', '4 s')
+    pick(W, srv, '##k3getupMira', 'wait for my order')
+    rows = rowsOf(srv)
+    check(rows.Mira[16] == '4' and rows.Mira[17] == 'call', 'Wait and After a Raise stored: ' .. tostring(rows.Mira[16]) .. ' ' .. tostring(rows.Mira[17]))
+    W.popups = {}; W.openCombos = {}
+    -- Roles: a party role, your own, a turn order
+    W.command('/menu plan roles'); frames(W, srv, 4)
+    W.clicks['##k3prHOriel'] = true; W.frame(); frames(W, srv, 3)
+    W.clicks['##k3prHTestcharone'] = true; W.frame(); frames(W, srv, 3)
+    rows = rowsOf(srv)
+    check(rows.Oriel[18]:sub(1, 2) == 'TH' or rows.Oriel[18]:find('H', 1, true), 'Oriel healer as well: ' .. tostring(rows.Oriel[18]))
+    check(rows.Testcharone[18]:find('H', 1, true) ~= nil, 'your own party roles (role me): ' .. tostring(rows.Testcharone[18]))
+    W.clicks['##k3turntanks'] = true; W.frame(); frames(W, srv, 1)
+    pick(W, srv, '##k3turnaddtanks', 'Koten')
+    local tanks = nil
+    for _, f in ipairs(lastLines(srv, 'alr')) do if f[1] == 'tanks' then tanks = f[2] end end
+    check(tanks and has(tanks:lower(), 'koten'), 'a turn order: the server lists Koten among the tanks: ' .. tostring(tanks))
+    check(plan.K.ally.turnNames(plan, 'tanks')[2] ~= nil, 'the menu shows the server\'s turn order')
+    W.popups = {}; W.openCombos = {}
+    -- Defaults: change a row's value, add a row, up / down / remove, reset
+    W.command('/menu plan defaults'); frames(W, srv, 3)
+    -- (1.83b) the place row is a base row: its number follows the player's own rows
+    local followN = nil
+    for _, f in ipairs(lastLines(srv, 'aldf')) do if f[2] == '1' and f[5] == 'place' then followN = f[1] end end
+    pick(W, srv, '##k4def' .. tostring(followN) .. 'val', 'Follow me: close')
+    local f1 = nil
+    for _, f in ipairs(lastLines(srv, 'aldf')) do if f[2] == '1' and f[5] == 'place' then f1 = f end end
+    check(f1 and f1[3] == 'follow close', 'Follow me close stored (base row ' .. tostring(followN) .. '): ' .. tostring(f1 and f1[3]))
+    click(W, srv, '##k4defadd')
+    click(W, srv, '##k4defreset')
+    -- Tactics: pin, about, a row, turn on and off
+    W.command('/menu plan tactics'); frames(W, srv, 3)
+    W.clicks['##k4tacfallback'] = true; W.frame(); frames(W, srv, 1)
+    W.clicks['On the orders bar##k4tacpin'] = true; W.frame(); frames(W, srv, 3)
+    local pinned = nil
+    for _, f in ipairs(lastLines(srv, 'alt')) do if f[1] == 'fallback' then pinned = f[4] end end
+    check(pinned == '1', 'pin stored (alt field 4): ' .. tostring(pinned))
+    W.inputs['##k4tacabout'] = 'Back off now'; W.frame(0.2); W.inputs['##k4tacabout'] = nil
+    W.command('/menu plan marks'); frames(W, srv, 3)
+    local about = nil
+    for _, f in ipairs(lastLines(srv, 'alt')) do if f[1] == 'fallback' then about = f[3] end end
+    check(about == 'Back off now', 'the about text typed and left is stored: ' .. tostring(about))
+    -- Marks: a named mark (1.83b: Hold here is on the orders bar only)
+    W.inputs['##k4markname'] = 'gate'; W.frame(); W.inputs['##k4markname'] = nil
+    click(W, srv, '##k4markhere')
+    local marks = lastLines(srv, 'alk')
+    check(marks[#marks] and has(table.concat(marks[#marks], ','), 'gate'), 'a named mark: the server lists it: ' .. tostring(marks[#marks] and table.concat(marks[#marks], ',')))
+    -- Camp: the row tick
+    W.command('/menu plan camp'); frames(W, srv, 3)
+    W.clicks['Show the camp row on the orders bar##k4camprow'] = true; W.frame(); frames(W, srv, 3)
+    local al = lastLines(srv, 'al')
+    check(al[#al][14] == '0' or al[#al][14] == '1', 'the camp row tick stored in al field 14: ' .. tostring(al[#al][14]))
+    check(plan.campRowShown() == (al[#al][14] == '1'), 'the menu reads the tick back')
+    -- the orders bar: an order, a chip removed, reset all
+    plan.setBarOpen(true); frames(W, srv, 2)
+    click(W, srv, '##k2row1')
+    plan.order('hold magic', 'mira'); frames(W, srv, 2); plan.ask('/say !squad plan ui'); frames(W, srv, 3)
+    local chip = nil
+    for _, b in ipairs(W.buttons) do local id = b:match('^mira hold magic x(##k2chip%d+)$') if id then chip = id end end
+    check(chip ~= nil, 'the hand order\'s chip on the bar')
+    if chip then click(W, srv, chip); frames(W, srv, 2) end
+    local still = false
+    for _, f in ipairs(lastLines(srv, 'alin')) do if f[2] == 'mira hold magic' then still = true end end
+    for _, s in ipairs(srv.said) do if s.cmd:find('inforce off', 1, true) then still = false; for _, l in ipairs(s.lines) do if has(l, 'mira hold magic') then still = true end end end end
+    check(not still, 'the chip removed by who and kind: the server no longer lists it')
+    plan.setBarOpen(false)
+    -- the plan bar: New, Save as, Rename, Share, the list's Load
+    W.command('/menu plan members'); frames(W, srv, 2)
+    click(W, srv, '##k2new'); W.inputs['##k2namenew'] = 'dynamis'; click(W, srv, '##k2gonew'); W.inputs['##k2namenew'] = nil
+    click(W, srv, '##k2saveas'); W.inputs['##k2namesaveas'] = 'dyn2'; click(W, srv, '##k2gosaveas'); W.inputs['##k2namesaveas'] = nil
+    click(W, srv, '##k2renamebar'); W.inputs['##k2namerename'] = 'dyn3'; click(W, srv, '##k2gorename'); W.inputs['##k2namerename'] = nil
+    frames(W, srv, 3)
+    check(plan.data.plan and plan.data.plan.name == 'dyn3', 'New, Save as, Rename: the plan in use is dyn3: ' .. tostring(plan.data.plan and plan.data.plan.name))
+    W.popups = {}; W.openCombos = {}
+    click(W, srv, '##k2sharebar'); frames(W, srv, 2)
+    check(plan.data.code and plan.data.code.text and plan.data.code.text ~= '', 'Share: the server\'s code is shown')
+    W.popups = {}; W.openCombos = {}
+    click(W, srv, '##k2plan'); click(W, srv, '##k2loadgeneral'); click(W, srv, '##k2loadkeep'); frames(W, srv, 3)
+    check(plan.data.plan and plan.data.plan.name == 'general', 'Load "keep who is out": General in use: ' .. tostring(plan.data.plan and plan.data.plan.name))
+    W.popups = {}; W.openCombos = {}
+    -- the line-up: move, take out, Break up
+    W.clicks['##k3outMaximilianusxxx'] = true; W.frame(); W.clicks['##k3outMaximilianusxxx'] = true; W.frame(); frames(W, srv, 3)
+    rows = rowsOf(srv)
+    check(rows.Maximilianusxxx == nil or plan.data.members.byName.Maximilianusxxx == nil, 'take out: gone from the plan')
+    W.pick = 'Paku##k3selPaku'; W.frame(); W.pick = nil; frames(W, srv, 1)
+    click(W, srv, '##k3move3Paku')
+    rows = rowsOf(srv)
+    check(rows.Paku and rows.Paku[1] == '3', 'Move to Party 3: the server has Paku in party 3: ' .. tostring(rows.Paku and rows.Paku[1]))
+    W.popups = {}; W.openCombos = {}
+    local bad, notRun = judge(srv)
+    check(#bad == 0, 'every plans command the menu sent was taken: ' .. table.concat(bad, ' | '))
+    local nr = {}
+    for cmd, how in pairs(notRun) do nr[#nr + 1] = cmd .. ' (' .. how .. ')' end
+    table.sort(nr)
+    io.write('not judged here (release words or files not loaded): ', table.concat(nr, '; '), '\n')
+    W.close()
+end
+
+section('one party: + Add a member calls it, take out sends it home, + Add a second party, Send all home')
+do
+    local W, srv, plan = open('party')
+    W.command('/menu plan members'); frames(W, srv, 8)
+    click(W, srv, '##k3add1'); frames(W, srv, 1)
+    click(W, srv, '##k3addm1Nuri'); frames(W, srv, 3)
+    local rows = rowsOf(srv)
+    check(rows.Nuri ~= nil and rows.Nuri[1] == '1', 'Nuri added to party 1: ' .. tostring(rows.Nuri and table.concat(rows.Nuri, '|')))
+    W.popups = {}; W.openCombos = {}
+    W.clicks['##k3outNuri'] = true; W.frame(); W.clicks['##k3outNuri'] = true; W.frame(); frames(W, srv, 3)
+    click(W, srv, '##k3parties3'); frames(W, srv, 3)
+    check(plan.data.plan and plan.data.plan.state == 'l', 'a second party: lined up: ' .. tostring(plan.data.plan and plan.data.plan.state))
+    W.clicks['##k3parties1'] = true; W.frame(); W.clicks['##k3parties1'] = true; W.frame(); frames(W, srv, 3)
+    check(plan.data.plan and plan.data.plan.state == 'o', 'back to one party: ' .. tostring(plan.data.plan and plan.data.plan.state))
+    local bad = judge(srv)
+    check(#bad == 0, 'every plans command the menu sent was taken: ' .. table.concat(bad, ' | '))
+    W.close()
+end
+
+section('fix round 2: a member taken out after an edit of its row leaves Members at once (the server pushes the members)')
+do
+    local W, srv, plan = open('party')
+    W.command('/menu plan members'); frames(W, srv, 8)
+    click(W, srv, '##k3add1'); frames(W, srv, 1)
+    click(W, srv, '##k3addm1Nuri'); frames(W, srv, 3)
+    check(plan.data.members.byName.Nuri ~= nil, 'Nuri added')
+    frames(W, srv, 14)
+    pick(W, srv, '##k3rangeNuri', 'far'); frames(W, srv, 2)
+    W.popups = {}; W.openCombos = {}
+    W.clicks['##k3outNuri'] = true; W.frame(); W.clicks['##k3outNuri'] = true; W.frame(); frames(W, srv, 1)
+    check(plan.data.members.byName.Nuri == nil and not W.button('##k3callNuri'), 'Nuri gone from the menu right after the take out')
+    W.close()
+end
+
+section('feedback round 1: the owner\'s Defaults example end to end (rest between fights: everyone off, mages on, sleepers off)')
+do
+    local W, srv, plan = open('party')
+    W.command('/menu plan defaults'); frames(W, srv, 6)
+    local function rows()
+        local own, base, last = {}, {}, {}
+        for _, f in ipairs(lastLines(srv, 'aldf')) do last[tonumber(f[1])] = f end
+        for n = 1, 30 do local f = last[n]; if f then if f[2] == '1' then base[#base + 1] = f else own[#own + 1] = f end end end
+        return own, base
+    end
+    local function nOf(kind) local _, base = rows() for _, f in ipairs(base) do if f[5] == kind then return f[1] end end end
+    -- everyone rest between fights off: the base row
+    pick(W, srv, '##k4def' .. nOf('rest') .. 'val', 'off##')
+    -- add mages on (a new row lands at the top)
+    click(W, srv, '##k4defadd'); frames(W, srv, 2)
+    pick(W, srv, '##k4def1who', 'Mages')
+    pick(W, srv, '##k4def1what', 'Rest between fights')
+    pick(W, srv, '##k4def1val', 'on##')
+    -- add sleepers off
+    click(W, srv, '##k4defadd'); frames(W, srv, 2)
+    pick(W, srv, '##k4def1who', 'Sleepers')
+    pick(W, srv, '##k4def1what', 'Rest between fights')
+    pick(W, srv, '##k4def1val', 'off##')
+    frames(W, srv, 3)
+    local own, base = rows()
+    check(#own == 3 and own[1][3] == 'sleepers rest off' and own[2][3] == 'mages rest on' and own[3][3] == 'pt1 hold 2hr', 'the list: sleepers as row 1, mages as row 2 (the scenario\'s own row after them): '
+          .. tostring(own[1] and own[1][3]) .. ' / ' .. tostring(own[2] and own[2][3]))
+    check(#base == 6 and tonumber(base[1][1]) == 4, 'the six base rows below, from row 4 (F17)')
+    local restRow = nil
+    for _, f in ipairs(base) do if f[5] == 'rest' then restRow = f[3] end end
+    check(restRow == 'rest off', 'everyone: rest off (base row): ' .. tostring(restRow))
+    check(W.combos['##k4def1who'] == 'Sleepers' and W.combos['##k4def2who'] == 'Mages', 'the screen shows them in that order')
+    -- move mages up
+    local n = #srv.said
+    W.clicks['##k4def2up'] = true; W.frame()
+    W.frame()
+    check(W.combos['##k4def1who'] == 'Mages' and W.combos['##k4def2who'] == 'Sleepers', 'move mages up: shown in the frame of the click')
+    frames(W, srv, 3)
+    own = rows()
+    check(own[1][3] == 'mages rest on' and own[2][3] == 'sleepers rest off', 'the server has mages first now')
+    local sent = {}
+    for _, x in ipairs(srv.said) do if x.cmd:find('^!squad plan default ') then sent[#sent + 1] = x.cmd:sub(#'!squad plan default ' + 1) end end
+    io.write('  sent: ', table.concat(sent, ' ; '), '\n')
+    check(sent[#sent] == 'up 2', 'what is sent: up 2')
+    local bad = judge(srv)
+    check(#bad == 0, 'every command was taken: ' .. table.concat(bad, ' | '))
+    W.close()
+end
+
+section('feedback round 1: a tactic swaps tank to a named member; the tactic button sends !p and the server answers at once')
+do
+    local W, srv, plan = open('formed')
+    W.command('/menu plan tactics'); frames(W, srv, 3)
+    W.clicks['##k4tacfallback'] = true; W.frame(); frames(W, srv, 1)
+    click(W, srv, '##k4tacfallbackadd'); frames(W, srv, 2)
+    pick(W, srv, '##k4tacfallback1what', 'Swap tank')
+    W.openCombo = '##k4tacfallback1who'; W.frame(); W.openCombo = nil
+    check(listed(W, 'Next tank (turn order)##k4tacfallback1whoall') and not listed(W, 'Everyone##k4tacfallback1whoall'), 'Swap tank: Next tank (turn order), no Everyone')
+    pick(W, srv, '##k4tacfallback1who', 'Koten')
+    local row = nil
+    for _, f in ipairs(lastLines(srv, 'alto')) do if f[1] == 'fallback' and f[3] == '1' then row = f end end
+    check(row and row[4]:find('tank', 1, true) and row[5] == 'koten' and row[9] == '0', 'the server keeps a named tank swap, once: ' .. tostring(row and table.concat(row, '|')))
+    local bad = judge(srv)
+    check(#bad == 0, 'every command was taken: ' .. table.concat(bad, ' | '))
+    -- turn the tactic on: the direct command, the server's alts at once
+    local before = #srv.said
+    local t = plan.data.tactics.byName.fallback
+    local wasOn = plan.tacticOn(t)
+    W.clicks['##k4tacturnfallback'] = true; W.frame()
+    check(plan.tacticOn(t) ~= wasOn, 'the switch flips in the click\'s frame')
+    frames(W, srv, 2)
+    local cmd, alts = nil, false
+    for i = before + 1, #srv.said do
+        if srv.said[i].cmd:find('^!p tactic fallback') then cmd = srv.said[i].cmd; for _, l in ipairs(srv.said[i].lines) do if l:find('alts|fallback|', 1, true) then alts = true end end end
+    end
+    check(cmd ~= nil and alts, 'sent as !p tactic fallback, answered with alts at once: ' .. tostring(cmd))
+    check(plan.tacticOn(t) ~= wasOn and plan.refusal('tacticstate', 'fallback') == nil, 'the server\'s state matches the switch')
+    W.close()
+end
+
+section('feedback round 1: the party header\'s Remove from plan (lined up) is taken by the server')
+do
+    local W, srv, plan = open('lined')
+    W.command('/menu plan members'); frames(W, srv, 8)
+    W.clicks['##k3ptyclear3'] = true; W.frame(); W.clicks['##k3ptyclear3'] = true; W.frame(); frames(W, srv, 4)
+    local home, clear = false, false
+    for _, x in ipairs(srv.said) do
+        if x.cmd == '!squad alliance home pt3' then home = true end
+        if x.cmd == '!squad alliance clear pt3' then clear = true end
+    end
+    local bad = judge(srv)
+    check(not home and clear and #bad == 0, 'nobody of pt3 out: only clear pt3, taken: ' .. table.concat(bad, ' | '))
+    W.close()
+end
+
+section('1.83d: your own buttons are checked by the real server before they are saved')
+do
+    local W, srv, plan = open('formed')
+    W.command('/menu plan orders'); frames(W, srv, 6)
+    local O = plan.orders
+    pick(W, srv, '##k6order', 'Hold##')
+    pick(W, srv, '##k6who', 'PT2')
+    pick(W, srv, '##k6value', 'magic')
+    click(W, srv, '##k6add'); frames(W, srv, 3)
+    local c = O.store().custom[1]
+    local ok = nil
+    for _, x in ipairs(srv.said) do if x.cmd:find('^!squad plan check call ') then ok = table.concat(x.lines, ' ') end end
+    check(c and c.standing == true and c.kind == 'hold', 'PT2 Hold magic: the server says standing, kind hold: ' .. tostring(ok))
+    pick(W, srv, '##k6order', 'Swap tank')
+    pick(W, srv, '##k6who', 'Koten')
+    click(W, srv, '##k6add'); frames(W, srv, 3)
+    local c2 = O.store().custom[2]
+    check(c2 and c2.standing == false and not O.customOrder(c2).toggle, 'Koten tank swap: happens once, a press')
+    W.click('##k6adv', 0); W.frame()
+    W.inputs['##k6line'] = 'pt2 readycheck'; W.frame()
+    click(W, srv, '##k6add'); frames(W, srv, 3); W.inputs['##k6line'] = nil; W.frame()
+    check(#O.store().custom == 2 and plan.orders.form.refused ~= nil, 'the ready check: refused by the server, not saved: '
+          .. tostring(plan.orders.form.refused and plan.orders.form.refused.why))
+    W.close()
+end
+
+section('the Friends tab against the real friends panel')
+do
+    local W, srv, plan = open('formed')
+    W.command('/menu friends'); frames(W, srv, 4)
+    W.pick = 'Friend05'; W.frame(); W.pick = nil; W.frame()
+    click(W, srv, '##frinvite')
+    click(W, srv, '##frmore'); frames(W, srv, 3)
+    local fr = 0
+    for _, l in ipairs(W.offered) do if has(l, '##frFriend') then fr = fr + 1 end end
+    check(fr == #plan.data.friends.list and plan.data.friends.page == 2, 'page 2 read: ' .. fr .. ' friends')
+    check(plan.data.friends.set ~= nil, 'frset read with page 1')
+    -- (formed, every party full: the server refuses an Invite and says to add it to party 2 or 3: a refusal the menu shows)
+    check(plan.refusal('fr', 'Friend05') ~= nil or W.text('Invite refused'), 'the refused Invite shows its reason')
+    local bad = judge(srv, { '!bots invite Friend0[45]' })
+    check(#bad == 0, 'every Friends command was taken: ' .. table.concat(bad, ' | '))
+    W.close()
+end
+
+io.write(string.format('\npassed %d, failed %d\n', passed, failed))
+if failed > 0 then os.exit(1) end

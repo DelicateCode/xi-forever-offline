@@ -17,6 +17,12 @@ Rules:
   - Only the refused-line pair of OUR exact line (and, optionally, the echo of our exact accepted line) is hidden. Every
     other line, including any other "...A command error occurred.", stays visible.
 Request ids and save tokens are the job's own; this file never changes a line.
+
+(Gambits 0.4.58f) The addon channel: a server that handles packet 0x1F0 (packets/c2s/0x1f0_addon_channel.h) runs its text
+exactly as a "!" chat line (the same CCommandHandler::call). With T.set_channel(true) a "/say !..." line leaves as that
+packet (api.send_packet(text without "/say ")): it is no chat line, so it needs no interval, is never refused by the client
+and has no echo. Everything else stays: one line at a time, each waiting for its answer, the same resends with the same
+token, the same timeouts. A line whose packet could not be handed to the client is typed instead (with the interval).
 ]]
 
 local T = {}
@@ -49,10 +55,29 @@ local function now()
 end
 
 function T.reset()
+    S.channel = false
     S.queue, S.current, S.owned, S.said = {}, nil, {}, {}
     S.lastChat, S.reject, S.paused, S.resumeAt = -1000, nil, false, -1000
     S.gap = C.interval or T.DEFAULTS.interval
-    S.stats = { sent = 0, accepted = 0, rejected = 0, resent = 0, timeouts = 0, foreign = 0 }
+    S.stats = { sent = 0, accepted = 0, rejected = 0, resent = 0, timeouts = 0, foreign = 0, packets = 0, typedBack = 0 }
+end
+
+-- (0.4.58f) the server runs "!" lines sent as the addon channel packet: send them so (true), or type them (false)
+function T.set_channel(on)
+    S.channel = on == true and api.send_packet ~= nil
+    return S.channel
+end
+
+function T.channel()
+    return S.channel == true
+end
+
+-- a line that may leave as the packet: the channel is on, it is a "/say !" line, and this line of this job was not
+-- turned back to typing (its packet failed)
+local function packet_line(cur)
+    local line = cur.lines[cur.index]
+    return (S.channel or cur.packetOnly) and api.send_packet ~= nil and string.match(line, '^/[sS][aA][yY] !') ~= nil
+        and not (cur.typedBack and cur.typedBack[cur.index])
 end
 
 -- a = { now, queue_command(line), input_open(), log(text, err), config = { interval = ..., ... } }
@@ -139,8 +164,34 @@ function T.enqueue(job)
     end
 
     job.index, job.tries, job.rejects, job.state = 1, 0, 0, 'ready'
+    -- (Gambits 0.4.58e) job.front: what the player asked for goes ahead of the editor's own quiet questions that wait in the
+    -- queue (never ahead of the line in flight, nor of another job of the player's: their order is kept)
+    if job.front and not job.quiet then
+        for i, queued in ipairs(S.queue) do
+            if queued.quiet then
+                table.insert(S.queue, i, job)
+                return true
+            end
+        end
+    end
+
     S.queue[#S.queue + 1] = job
     return true
+end
+
+-- (Gambits 0.4.58e) true while a job that is neither quiet nor a read (a save, an assign, an apply) is in flight or waits
+function T.writing()
+    if S.current ~= nil and not S.current.quiet and not S.current.read then
+        return true
+    end
+
+    for _, job in ipairs(S.queue) do
+        if not job.quiet and not job.read then
+            return true
+        end
+    end
+
+    return false
 end
 
 function T.busy()
@@ -189,6 +240,36 @@ local function next_line(cur)
     else
         cur.state = 'ready'
     end
+end
+
+-- (0.4.58f) a line as the addon channel packet; false when the client did not take it (the line is then typed, or a
+-- job that may only go as a packet fails)
+local function send_packet(cur)
+    local line = cur.lines[cur.index]
+    local t = now()
+    local ok = api.send_packet(string.sub(line, 6)) == true
+    if not ok then
+        if cur.packetOnly then
+            S.current = nil
+            if cur.on_fail then
+                cur.on_fail('the client did not take the packet', 'rejected', cur)
+            end
+        else
+            cur.typedBack = cur.typedBack or {}
+            cur.typedBack[cur.index] = true
+            S.stats.typedBack = S.stats.typedBack + 1
+        end
+
+        return false
+    end
+
+    cur.viaPacket = true
+    cur.state, cur.sentAt, cur.lastAnswerAt = cur.noreply and 'accepted' or 'sent', t, nil -- (no echo: handed over = sent)
+    cur.firstSentAt = cur.firstSentAt or t
+    cur.lineFirstAt = cur.lineFirstAt or {}
+    cur.lineFirstAt[cur.index] = cur.lineFirstAt[cur.index] or t
+    S.stats.sent, S.stats.packets = S.stats.sent + 1, S.stats.packets + 1
+    return true
 end
 
 local function send(cur)
@@ -271,9 +352,17 @@ function T.tick()
     end
 
     cur = S.current
-    if cur and cur.state == 'ready' and not S.paused and t >= S.resumeAt and t - S.lastChat >= S.gap
-        and not (api.input_open and api.input_open()) then
-        send(cur)
+    if cur and cur.state == 'ready' and not S.paused and t >= S.resumeAt then
+        -- (0.4.58f) as the packet: at once, the answer to the line before is in (one line at a time)
+        if packet_line(cur) and send_packet(cur) then
+            return
+        end
+
+        cur = S.current
+        if cur and cur.state == 'ready' and not cur.packetOnly and t - S.lastChat >= S.gap
+            and not (api.input_open and api.input_open()) then
+            send(cur)
+        end
     end
 end
 

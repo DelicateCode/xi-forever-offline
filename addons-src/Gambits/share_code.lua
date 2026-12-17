@@ -24,7 +24,7 @@ VOCABULARY (format 1) must never be reordered or shortened: new words go to a ne
 
 local C = {}
 C.PREFIX = 'GS'
-C.VERSION = 11      -- the newest format this file writes and reads (it reads 1-10 too); 11 (2026-12-15, written "B": a rule's gear set for the start of a cast, r.gss; only a set that has one is written so); 10 (2026-12-14, written "A" in the code: the format is one character): gear sets by name, on rules and for Fighting / Idle / Resting, never their pieces; 9 (2026-12-14): conditions about Its pet, the role Healer as a filter; 8 (2026-12-13): the conditions My hate, Enemy name and Enemy move; 7 (2026-12-12): Sneak + Trick Attack with a weapon skill; 6 (2026-12-12): the newer action kinds; 4 (2026-12-05): Also out of combat; 5 (2026-12-08): Refresh early
+C.VERSION = 13      -- the newest format this file writes and reads (it reads 1-12 too); the format is ONE character after GS: 1-9 a digit, 10 "A", 11 "B", 12 "C", 13 "D" (C.wire); 13 (2026-12-14, alliances, Gambits 0.4.50): as 12, written only for a set with My hate below N% of the tank's, so an older Gambits says "update"; 12 (2026-12-14, alliances): the wide fields, after the start set (upstream's v0.4.29 took 11 for the start set: the alliance branch's 11 and 12 before it are 12 and 13 now; 10 and 11 of the alliance branch before v0.4.27, then written GS01 / GS02, became 11 and 12 there, as upstream's gear sets took 10); 11 (2026-12-15, written "B": a rule's gear set for the start of a cast, r.gss; only a set that has one is written so); 10 (2026-12-14, written "A" in the code: the format is one character): gear sets by name, on rules and for Fighting / Idle / Resting, never their pieces; 9 (2026-12-14): conditions about Its pet, the role Healer as a filter; 8 (2026-12-13): the conditions My hate, Enemy name and Enemy move; 7 (2026-12-12): Sneak + Trick Attack with a weapon skill; 6 (2026-12-12): the newer action kinds; 4 (2026-12-05): Also out of combat; 5 (2026-12-08): Refresh early
 C.MAX_CODE = 6000   -- characters of one code (32 of the longest rules are far below this)
 C.MAX_RULES = 32
 
@@ -53,6 +53,8 @@ C.KINDS[#C.KINDS + 1] = 'sata'
 -- (format 8, 2026-12-13) written as format 7, but only for a set with one of these conditions: an older Gambits does not know them
 -- and must say "update"
 C.CONDITIONS_8 = { HATE_LT = true, HATE_GTE = true, ENEMY_NAMED = true, NOT_ENEMY_NAMED = true, ENEMY_MOVE = true }
+-- (format 13, 2026-12-14, alliances) the conditions an editor of format 12 does not know
+C.CONDITIONS_13 = { HATE_LT_TANK = true }
 C.ROLES = { 'TANK', 'MELEE', 'CASTER', 'RANGED', 'HEALER' }
 -- (format 9, 2026-12-14) a condition's subject takes 3 bits instead of 2 and each role list 5 bits instead of 4; only a set with a
 -- condition about Its pet or the role Healer as a filter is written so. The format is ONE digit: the next one can be called GS0,
@@ -279,6 +281,56 @@ local MORE_FIELDS = { 'cond3', 'arg3', 'cond4', 'arg4' } -- (format 2)
 local SUBJECT_KEYS = { 'of1', 'of2', 'of3', 'of4' }
 local SUBJECT_IX = indexOf(C.SUBJECTS)
 
+-- (format 12, 2026-12-14, alliances; Gambits 0.4.46) each rule also carries one bit "wide", after its gear sets (formats 10, 11):
+-- when set, conditions 5 to 8 with their values, subjects (3 bits each, as in format 9) and "or" bits, the scope (3 bits: 0
+-- own party, 1 the alliance, 2-4 party 1-3), in turn, fires on its own, and the tactics it is in / not in (a count of 6 bits
+-- and the names, each list). A set also becomes format 12 for the targets Main tank / Off tank and the conditions an older
+-- Gambits does not know, so it says "update" instead of showing something it cannot edit. A set that uses none of these
+-- keeps its older code, byte for byte. (Before v0.4.27 these were format 10 and 11 of the alliance branch, written GS01 and
+-- GS02; upstream's gear sets took format 10, written "A", so the format is one letter past 9. Upstream's start set took
+-- format 11 ("B") in v0.4.29, so the alliance formats are 12 = "C" and 13 = "D" since then.)
+local WIDE_FIELDS = { 'cond5', 'arg5', 'cond6', 'arg6', 'cond7', 'arg7', 'cond8', 'arg8' }
+local WIDE_SUBJECTS = { 'of5', 'of6', 'of7', 'of8' }
+local WIDE_ORS = { 'or5', 'or6', 'or7', 'or8' }
+local SCOPE_IX = { A = 1, ['1'] = 2, ['2'] = 3, ['3'] = 4 }
+local SCOPE_OF = { 'A', '1', '2', '3' }
+local V12_WORDS = { MAIN_TANK = true, OFF_TANK = true, ENEMY_WATCH = true, ENEMY_EFFECTS = true, ENEMY_KILL_NEXT = true,
+                    -- (2026-12-14, Gambits 0.4.42) the Stock sets' alliance conditions: a Gambits before format 12 says "update"
+                    NOT_FOUGHT = true, READYING_MS_AOE = true, CASTING_MA_AOE = true }
+local function tacticList(text)
+    local out = {}
+    for name in string.gmatch(text or '', '[^%.]+') do
+        out[#out + 1] = name
+    end
+
+    return out
+end
+
+local function needsWide(r)
+    for _, key in ipairs(WIDE_FIELDS) do
+        if r[key] ~= nil then
+            return true
+        end
+    end
+
+    return r.scope ~= nil or r.tacticsIn ~= nil or r.tacticsNot ~= nil or r.turn == true or r.free2hr == true
+end
+C.needsWide = needsWide
+
+local function needsV12(r)
+    if needsWide(r) or V12_WORDS[r.target or ''] then
+        return true
+    end
+
+    for _, key in ipairs({ 'cond', 'cond2', 'cond3', 'cond4' }) do
+        if V12_WORDS[r[key] or ''] then
+            return true
+        end
+    end
+
+    return false
+end
+
 -- (format 3) does this row use anything format 2 cannot carry?
 local function needsV3(r)
     for _, key in ipairs(C.OR_KEYS) do
@@ -388,12 +440,24 @@ function C.encode(d)
 
         -- (format 9) ... or a condition about Its pet, or the role Healer as a filter
         if ((r.rolesIn or '') .. '.' .. (r.rolesOut or '')):find('HEALER', 1, true) then
-            version = 9
+            version = math.max(version, 9)
         end
 
         for _, key in ipairs(SUBJECT_KEYS) do
             if r[key] == 'PET' then
-                version = 9
+                version = math.max(version, 9)
+            end
+        end
+
+        -- (format 12, alliances) the wide fields, the tank targets, the alliance conditions
+        if needsV12(r) then
+            version = math.max(version, 12)
+        end
+
+        -- (format 13) the same layout as 12, for a set with My hate below N% of the tank's
+        for _, key in ipairs({ 'cond', 'cond2', 'cond3', 'cond4', 'cond5', 'cond6', 'cond7', 'cond8' }) do
+            if C.CONDITIONS_13[r[key] or ''] then
+                version = 13
             end
         end
     end
@@ -410,7 +474,7 @@ function C.encode(d)
             end
 
             gear[mode] = name
-            version = 10
+            version = math.max(version, 10) -- (an alliance set stays 12 or 13: the same layout and more)
         end
     end
 
@@ -420,7 +484,7 @@ function C.encode(d)
                 return nil, 'rule ' .. i .. ': its gear set has a name a code cannot carry'
             end
 
-            version = 10
+            version = math.max(version, 10)
         end
     end
 
@@ -431,7 +495,7 @@ function C.encode(d)
                 return nil, 'rule ' .. i .. ': its gear set for the start has a name a code cannot carry'
             end
 
-            version = 11
+            version = math.max(version, 11) -- (an alliance set stays 12 or 13: the same layout and more)
         end
     end
 
@@ -446,7 +510,8 @@ function C.encode(d)
             end
         end
 
-        for _, key in ipairs({ 'target', 'cond', 'arg', 'cond2', 'arg2', 'cond3', 'arg3', 'cond4', 'arg4', 'name', 'retry', 'level', 'id' }) do
+        for _, key in ipairs({ 'target', 'cond', 'arg', 'cond2', 'arg2', 'cond3', 'arg3', 'cond4', 'arg4', 'name', 'retry', 'level', 'id',
+                               'cond5', 'arg5', 'cond6', 'arg6', 'cond7', 'arg7', 'cond8', 'arg8' }) do
             local v = r[key]
             if v ~= nil and type(v) ~= 'string' then
                 return nil, 'rule ' .. i .. ': ' .. key .. ' is not text'
@@ -455,6 +520,27 @@ function C.encode(d)
             poolAdd(v)
         end
 
+        -- (format 12) the scope, the subjects of conditions 5-8 and the tactic names
+        if r.scope ~= nil and SCOPE_IX[r.scope] == nil then
+            return nil, 'rule ' .. i .. ': unknown scope ' .. tostring(r.scope)
+        end
+
+        for _, key in ipairs(WIDE_SUBJECTS) do
+            if r[key] ~= nil and SUBJECT_IX[r[key]] == nil then
+                return nil, 'rule ' .. i .. ': unknown condition subject ' .. tostring(r[key])
+            end
+        end
+
+        for _, key in ipairs({ 'tacticsIn', 'tacticsNot' }) do
+            local names = tacticList(r[key])
+            if #names > 32 then
+                return nil, 'rule ' .. i .. ' names too many tactics'
+            end
+
+            for _, name in ipairs(names) do
+                poolAdd(name)
+            end
+        end
         poolAdd(r.gs)
         poolAdd(r.gss)
     end
@@ -566,6 +652,39 @@ function C.encode(d)
         if version >= 11 then
             token(r.gss)
         end
+
+        -- (format 12, alliances) after the gear sets: one bit, then the wide fields
+        do
+            local wide = version >= 12 and needsWide(r)
+            if version >= 12 then
+                w.bits(1, wide and 1 or 0)
+            end
+
+            if wide then
+                for _, key in ipairs(WIDE_FIELDS) do
+                    token(r[key])
+                end
+
+                for _, key in ipairs(WIDE_SUBJECTS) do
+                    w.bits(3, r[key] and SUBJECT_IX[r[key]] or 0)
+                end
+
+                for _, key in ipairs(WIDE_ORS) do
+                    w.bits(1, r[key] == true and 1 or 0)
+                end
+
+                w.bits(3, r.scope and SCOPE_IX[r.scope] or 0)
+                w.bits(1, r.turn == true and 1 or 0)
+                w.bits(1, r.free2hr == true and 1 or 0)
+                for _, key in ipairs({ 'tacticsIn', 'tacticsNot' }) do
+                    local names = tacticList(r[key])
+                    w.bits(6, #names)
+                    for _, name in ipairs(names) do
+                        token(name)
+                    end
+                end
+            end
+        end
     end
 
     local bytes = w.finish()
@@ -574,7 +693,7 @@ function C.encode(d)
         bytes[#bytes + 1] = math.floor(h / 256 ^ i) % 256
     end
 
-    local code = C.PREFIX .. (version >= 11 and 'B' or version == 10 and 'A' or version) .. C.base58(bytes) -- (the format is ONE character: 10 is "A", 11 is "B")
+    local code = C.PREFIX .. C.wire(version) .. C.base58(bytes) -- (the format is ONE character: 10 is "A")
     if #code > C.MAX_CODE then
         return nil, 'the Rule Set is too large for one code'
     end
@@ -582,9 +701,18 @@ function C.encode(d)
     return code
 end
 
+-- how a format is written after GS: ONE character, its digit, and from format 10 on a letter (10 = "A", 11 = "B", 12 = "C", 13 = "D")
+function C.wire(format)
+    if format < 10 then
+        return tostring(format)
+    end
+
+    return string.char(string.byte('A') + format - 10)
+end
+
 -- true when the (cleaned) text looks like a share code (GS<digits>...), so the editor knows which reader to use
 function C.looks_like(text)
-    return type(text) == 'string' and string.match(text, '^' .. C.PREFIX .. '[%dAB]') ~= nil and not string.find(text, '|', 1, true)
+    return type(text) == 'string' and string.match(text, '^' .. C.PREFIX .. '[%dA-Z]') ~= nil and not string.find(text, '|', 1, true)
 end
 
 -- the code (spaces, line breaks and ` around or inside are ignored) -> { job, name, rules = editor rows }, or nil + why
@@ -598,15 +726,24 @@ function C.decode(text)
         return nil, 'the code is longer than any Rule Set code (' .. #clean .. ' characters)'
     end
 
-    local version, body = string.match(clean, '^' .. C.PREFIX .. '([%dAB])(.*)$')
+    local version, body = string.match(clean, '^' .. C.PREFIX .. '([%dA-Z])(.*)$')
     if version == nil then
-        return nil, 'this is not a Gambits share code (it starts with ' .. C.PREFIX .. ' and a digit, A or B)'
+        return nil, string.format('this is not a Gambits share code (it starts with %s and a digit or a letter A-%s)', C.PREFIX,
+            C.wire(C.VERSION))
     end
 
-    local format = version == 'A' and 10 or version == 'B' and 11 or tonumber(version)
+    local format = tonumber(version)
+    if format == nil then -- (format 10 and later: one letter, 10 = "A")
+        format = 10 + string.byte(version) - string.byte('A')
+    end
+
+    if format == 0 then -- (GS0 and one more character: the alliance test build before v0.4.27 wrote its formats so)
+        return nil, 'this code was made by an alliance test build of Gambits before v0.4.27: make the code again with this one'
+    end
+
     if format < 1 or format > C.VERSION then
-        return nil, string.format('this code was made by a newer Gambits (format %s); this one reads formats 1-%d: update Gambits',
-            version, C.VERSION)
+        return nil, string.format('this code was made by a newer Gambits (format %d); this one reads formats 1-%d: update Gambits',
+            format, C.VERSION)
     end
 
     if #body < 6 then
@@ -762,6 +899,45 @@ function C.decode(text)
 
             if format >= 11 then
                 row.gss = gearToken('rule ' .. i .. ', the start')
+            end
+
+            if format >= 12 and r.bits(1) == 1 then -- (format 12, alliances) the wide fields, after the gear sets
+                for _, key in ipairs(WIDE_FIELDS) do
+                    row[key] = token()
+                end
+
+                for _, key in ipairs(WIDE_SUBJECTS) do
+                    local ix = r.bits(3)
+                    if ix > #C.SUBJECTS then
+                        error('unknown condition subject in rule ' .. i, 0)
+                    end
+
+                    row[key] = ix > 0 and C.SUBJECTS[ix] or nil
+                end
+
+                for _, key in ipairs(WIDE_ORS) do
+                    row[key] = r.bits(1) == 1 or nil
+                end
+
+                local scope = r.bits(3)
+                if scope > #SCOPE_OF then
+                    error('unknown scope in rule ' .. i, 0)
+                end
+
+                row.scope = scope > 0 and SCOPE_OF[scope] or nil
+                row.turn = r.bits(1) == 1 or nil
+                row.free2hr = r.bits(1) == 1 or nil
+                for _, key in ipairs({ 'tacticsIn', 'tacticsNot' }) do
+                    local names = {}
+                    for n = 1, r.bits(6) do
+                        names[n] = token()
+                        if type(names[n]) ~= 'string' or not string.match(names[n], '^[a-z][a-z0-9]*$') then
+                            error('a tactic name in rule ' .. i .. ' is not a lower-case word', 0)
+                        end
+                    end
+
+                    row[key] = #names > 0 and table.concat(names, '.') or nil
+                end
             end
 
             rules[i] = row
