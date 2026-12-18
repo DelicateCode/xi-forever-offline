@@ -38,7 +38,7 @@ class Tackle:
 
     def _save(self):
         with open(self.path + ".part", "w", encoding="utf-8") as handle:
-            json.dump(self.boxes, handle)
+            handle.write(json.dumps(self.boxes))
         os.replace(self.path + ".part", self.path)
 
     @staticmethod

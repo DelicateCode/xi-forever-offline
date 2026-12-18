@@ -487,7 +487,7 @@ class Armory:
 
     def _write(self, path, data):
         with open(path + ".part", "w", encoding="utf-8") as handle:
-            json.dump(data, handle)
+            handle.write(json.dumps(data))
         os.replace(path + ".part", path)
 
     # (2026-11-25, the user: gear slots show the item's picture, as the squad profile does) the same public 32x32 item

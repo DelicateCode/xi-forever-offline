@@ -58,7 +58,7 @@ class Tetra:
     # ------------------------------------------------------------------ helpers
     def _save(self):
         with open(self.path + ".part", "w", encoding="utf-8") as f:
-            json.dump({"records": self.records}, f)
+            f.write(json.dumps({"records": self.records}))
         os.replace(self.path + ".part", self.path)
 
     def _record(self, name):

@@ -78,7 +78,7 @@ class RecruitMerits:
     def save(self):
         path = os.path.join(self.folder, "state.json")
         with open(path + ".part", "w", encoding="utf-8") as f:
-            json.dump(self.state, f, separators=(",", ":"))
+            f.write(json.dumps(self.state, separators=(",", ":")))
         os.replace(path + ".part", path)
 
     def _of(self, owner):
