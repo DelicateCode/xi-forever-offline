@@ -1125,7 +1125,8 @@ FREE_MANIFEST = "FREE-GAMES-MANIFEST.txt"
 
 # Games earlier builds shipped. They are removed when the current set is installed, so every player's folder ends up
 # with exactly the games in <kit>\crystalboy-games (the owner's rule, 2026-11-19: the Jueno games are the standard).
-RETIRED_FREE_GAMES = ("Aevilia.gbc", "Airaki.gb", "Labirinth.gbc", "GBHack.gbc")
+RETIRED_FREE_GAMES = ("Aevilia.gbc", "Airaki.gb", "Labirinth.gbc", "GBHack.gbc",
+                      "Forever Folk.gbc")     # (2026-12-17) replaced by Seasons of Vanadiel.gbc
 
 
 def install_free_games(kit, crystalboy_cfg):

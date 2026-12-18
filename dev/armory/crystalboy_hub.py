@@ -28,7 +28,7 @@ import time
 GAMES = {
     8110: {"title": "FOREVER XI DUEL", "file": "duel.gbc", "name": "Forever XI Duel", "ram": 8192, "hours": 2},
     8111: {"title": "FLAPPY MOOGLE", "file": "flappy.gbc", "name": "Flappy Moogle", "ram": 8192, "hours": 2},
-    8112: {"title": "FOREVERFOLKN GB", "file": "folk.gbc", "name": "Forever Folk", "ram": 32768, "hours": 10},
+    8112: {"title": "VANA SEASONS", "file": "seasons.gbc", "name": "Seasons of Vana'diel", "ram": 8192, "hours": 10},   # (2026-12-17) replaces Forever Folk
     8113: {"title": "SHANTOTTO POP", "file": "hexpop.gbc", "name": "Hex Pop", "ram": 8192, "hours": 3},   # (2026-12-15) Part V
 }
 TITLES = {g["title"]: g for g in GAMES.values()}
