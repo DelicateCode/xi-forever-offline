@@ -2990,6 +2990,7 @@ class UpdatesTab(tk.Frame):
                    "Press 'Check for updates' to see whether Phoenix has released anything new. The GM buttons above print their results here too.")
         if self.player:
             self.after(1500, lambda: self.player_check(True))       # quietly, on start: only speaks up when there is an update
+            self.after(self.RECHECK_MS, self.player_recheck)        # and again while the launcher stays open
         self.after(200, self.pump)
 
     # ----- Linux / Steam Deck: the menu entry and Steam -----
@@ -3333,6 +3334,31 @@ class UpdatesTab(tk.Frame):
         except (OSError, ValueError) as e:
             self.write(f"Could not save the setting: {e}")
 
+    # (2026-12-17, Kupo Nut: "auto-update the game when starting the launcher"; Lexo: "auto check and patch ... if there is
+    # a server running being able to gracefully shut down, patch"; the user: "make sure there a prompt that says start
+    # update yes or no") the launcher looks again every few hours while it stays open, so a world left running hears of
+    # an update too. It always asks first, in the crystal box. With the servers running, Yes stops them the way the Stop
+    # button does, then installs the update. A version answered No is not asked about again until the next start.
+    RECHECK_MS = 6 * 60 * 60 * 1000
+
+    def player_recheck(self):
+        try:
+            if not self.busy:
+                self.player_check(True)
+            self.after(self.RECHECK_MS, self.player_recheck)
+        except tk.TclError:
+            pass                                       # (the window is gone)
+
+    def update_after_stop(self, tries=0):
+        """Waits for the servers to finish stopping (the Stop button's own way), then installs the update."""
+        if self.app.running:
+            if tries >= 120:                           # (four minutes)
+                self.write("The servers are still stopping. Press Update now once they have stopped.")
+                return
+            self.after(2000, lambda: self.update_after_stop(tries + 1))
+            return
+        self.player_update()
+
     def player_check(self, silent):
         """Looks for a newer version. silent: on start, only speaks up when there is one."""
         def work():
@@ -3365,27 +3391,51 @@ class UpdatesTab(tk.Frame):
             size = lu.size_text(lu.download_size(info))
         except Exception:
             size = ""
-        text = (f"XI: Forever Offline {newest} is out." + (f" Download: {size}." if size else "") + f"\n\n{notes[:900]}\n\nUpdate now? "
+        text = (f"XI: Forever Offline {newest} is out." + (f" Download: {size}." if size else "") + f"\n\n{notes[:900]}\n\nStart the update? "
                 "Your settings, characters and squad mates are kept, and your database is saved first.")
+        if getattr(self, "update_declined", None) == newest:     # (answered No already: not asked again until the next start)
+            return
+        running = bool(self.app.running)
+        if running:        # (2026-12-17, Lexo) a world that is up: Yes stops it first
+            closing = ("\n\nThe servers are running. Yes closes the game and stops the servers first, then installs the "
+                       "update. Anyone playing in your world is disconnected. Press PLAY again when it is done.")
+            text += closing
+        else:
+            closing = ""
+
+        def go():
+            if running and self.app.running:
+                self.write("Stopping the servers for the update...")
+                self.app.stop()
+                self.update_after_stop()
+            else:
+                self.player_update()
         game_mode = linux is not None and linux.in_game_mode()
         if dialogs is not None:   # (2026-12-15) the version as the heading, the size on its own, all of the notes (they scroll)
             try:
-                yes = dialogs.ask("Update available", f"{notes}\n\nYour settings, characters and squad mates are kept, and "
-                                  "your database is saved first.", [("Not now", False), ("Update now", True)],
+                yes = dialogs.ask("Start the update?", f"{notes}\n\nYour settings, characters and squad mates are kept, and "
+                                  "your database is saved first." + closing + "\n\nStart the update?",
+                                  [("No", False), ("Yes", True)],
                                   kind="question", cancel=False, parent=self, heading=f"XI: Forever Offline {newest} is out",
                                   note=f"Download: {size}" if size else None, inside=game_mode)
             except Exception:
                 yes = None                         # (the box could not be drawn: asked the usual way below)
             if yes is not None:
                 if yes:
-                    self.player_update()
+                    go()
+                else:
+                    self.update_declined = newest
                 return
         if game_mode:      # (2026-12-04, mark devlin) Game Mode: asked in the launcher's window
-            if linux.ask_in_window(self.winfo_toplevel(), "Update available", text[:700]):
-                self.player_update()
+            if linux.ask_in_window(self.winfo_toplevel(), "Start the update?", text[:700]):
+                go()
+            else:
+                self.update_declined = newest
             return
-        if messagebox.askyesno("Update available", text, parent=self):
-            self.player_update()
+        if messagebox.askyesno("Start the update?", text, parent=self):
+            go()
+        else:
+            self.update_declined = newest
 
     def player_repair(self):
         """(2026-11-23, Reika, Ryan: an update stopped halfway, then the server stopped at PLAY, or "you have ?" and
