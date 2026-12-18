@@ -5582,6 +5582,12 @@ class App(tk.Tk):
             try:
                 import launcher_game as lg
                 boot = os.path.join(self.ashita, "config", "boot", cfg.get("ashita_boot", core.DEFAULT_BOOT))
+                if lg.stale_sandbox_switch(HERE, cfg):    # (2026-12-17, controllers) set by the old 75-second rule:
+                    cfg.pop("windows_sandbox", None)      # taken back once (launcher_game.SANDBOX_RULE)
+                    save_config_value("windows_sandbox", None)
+                if cfg.get("windows_sandbox_rule") != lg.SANDBOX_RULE:
+                    cfg["windows_sandbox_rule"] = lg.SANDBOX_RULE
+                    save_config_value("windows_sandbox_rule", lg.SANDBOX_RULE)
                 if os.path.exists(boot) and lg.windows_sandbox_wanted(HERE, cfg) and not core.polplugin_on(boot, "sandbox"):
                     lg.set_windows_sandbox(boot, cfg)
                     self.say("Turned on Ashita's Sandbox, so the game finds its own files and settings.")
@@ -5928,7 +5934,10 @@ class App(tk.Tk):
                 self.say("Linux: this game version needs Ashita's Sandbox to pass its own version check. It is "
                          "switched on now: press PLAY again.")
             # (2026-12-10, Volkaru: Windows 11, the game closed six seconds in until he turned the Sandbox on by hand)
-            elif linux is None and core.game_gave_up(text) and not self.cfg.get("windows_sandbox"):
+            # (2026-12-17, controllers) only a game gone within its first seconds: a game the player closed after a minute
+            # switched the Sandbox on too, and controllers stopped working under it (launcher_game.sandbox_gave_up)
+            elif (linux is None and not self.cfg.get("windows_sandbox")
+                  and __import__("launcher_game").sandbox_gave_up(seconds, core.game_gave_up(text))):
                 self.cfg["windows_sandbox"] = True
                 save_config_value("windows_sandbox", True)
                 self.say("The game stopped right after it loaded. That's usually Windows not finding the game's own "

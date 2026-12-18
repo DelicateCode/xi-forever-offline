@@ -959,6 +959,29 @@ def windows_sandbox_wanted(kit, cfg):
     return bool(cfg.get("windows_sandbox")) or kit_game(kit, cfg)
 
 
+# (2026-12-17, the controller reports: thecursedcometh, Chuba Kabrah, cwick734, Mike, Alatar) Until v0.4.30 the launcher
+# switched the Sandbox on for good after ANY game that closed within 75 seconds of a clean start, one the player closed
+# himself included. With the Sandbox the game reads Ashita's copy of the registry, not Windows': the controller stopped
+# answering in the main window (a second window, started without the Sandbox, was fine) until the pad was plugged in
+# again. Now only a game that is gone within SANDBOX_GAVE_UP_SECONDS counts (Volkaru's closed after six), and a switch
+# set by the old rule is taken back once (config.json "windows_sandbox_rule").
+SANDBOX_GAVE_UP_SECONDS = 20
+SANDBOX_RULE = 2
+
+
+def sandbox_gave_up(seconds, gave_up):
+    """True when a quick close counts as "this game needs the Sandbox": the loader finished cleanly (gave_up, from
+    launcher_core.game_gave_up) and the game was gone within its first seconds."""
+    return bool(gave_up) and seconds <= SANDBOX_GAVE_UP_SECONDS
+
+
+def stale_sandbox_switch(kit, cfg):
+    """True when "windows_sandbox" was set by the old rule and is to be taken back. Never for the game the launcher
+    downloaded itself: that one needs the Sandbox (kit_game)."""
+    return (bool(cfg.get("windows_sandbox")) and cfg.get("windows_sandbox_rule") != SANDBOX_RULE
+            and not kit_game(kit, cfg))
+
+
 def set_windows_sandbox(boot_ini, cfg):
     """Turns Ashita's Sandbox plugin on in the boot file, with a [sandbox.paths] section for this game. A paths
     section the player wrote himself is kept (ours is only added when the file has none)."""
