@@ -261,6 +261,8 @@ end
 function SI.answer(scenario, request, st)
     st = st or build(scenario)
     request = tostring(request):gsub('^/say ', '')
+    -- (2026-12-18) the plan asked in parts ("ui same <n>"): this stand-in answers as a server without it, with the whole answer
+    request = request:gsub('^(!squad plan ui) same %d+$', '%1')
     local page = request:match('^!bots friends panel%s*(%d*)$')
     local checked = request:match('^!squad plan check call (.+)$')
     local lines

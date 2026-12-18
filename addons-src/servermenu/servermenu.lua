@@ -9314,6 +9314,9 @@ function X.panelLine(payload)
     local fresh = payload:match('^dend|%d+|(%d+)$');
     if fresh then S.panelSame = (fresh == '0') and ((S.panelSame or 0) + 1) or 0;
     elseif payload:find('^full|') then S.panelSame = 0; end
+    -- (2026-12-18) the plan's answer in parts: a part the same as last time comes as one line (squadplan.lua P.expand)
+    local planLines = X.plan ~= nil and X.plan.expand ~= nil and X.plan.expand(payload) or nil;
+    if planLines then for _, line in ipairs(planLines) do onLine(line); end return; end
     local lines = X.feed and X.feed:take(payload) or nil;
     if lines == nil then onLine(payload); return; end
     for _, line in ipairs(lines) do onLine(line); end

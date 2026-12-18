@@ -284,7 +284,13 @@ local function world(opts)
     function string.args(s) local t = {} for w in s:gmatch('%S+') do t[#t + 1] = w end return t end
     addon = {}
     local chat = {}
-    function chat:QueueCommand(_, command) W.sent[#W.sent + 1] = command end
+    -- (2026-12-18) the plan asked in parts ("ui same <n>", squadplan.lua P.expand) is recorded as the plain ask; W.sentRaw has it
+    -- as it left
+    W.sentRaw = {}
+    function chat:QueueCommand(_, command)
+        W.sentRaw[#W.sentRaw + 1] = command
+        W.sent[#W.sent + 1] = (command:gsub('^(/say !squad plan ui) same %d+$', '%1'))
+    end
     function chat:IsInputOpen() return false end
     local party = {}
     function party:GetMemberName() return W.who and W.who[1] or '' end

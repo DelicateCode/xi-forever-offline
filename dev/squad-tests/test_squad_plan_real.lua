@@ -385,6 +385,34 @@ do
     W.close()
 end
 
+section('2026-12-18: the plan asked in parts (ui same <n>): the same parts again are one line, the menu shows the same')
+do
+    local W, srv, plan = open('formed')
+    local function ask()
+        local from = #srv.said + 1
+        plan.ask('/say !squad plan ui'); frames(W, srv, 3)
+        for i = from, #srv.said do
+            if srv.said[i].cmd:find('^!squad plan ui same %d+$') then return srv.said[i].cmd, srv.said[i].lines end
+        end
+    end
+    local cmd1, first = ask()
+    local members1 = 0
+    for _ in pairs(plan.data.members and plan.data.members.byName or {}) do members1 = members1 + 1 end
+    local shown1 = plan.data.plan and plan.data.plan.name
+    check(cmd1 == '!squad plan ui same 0' and first ~= nil and #first > 10, 'the first ask holds nothing (same 0) and gets every part: ' .. tostring(cmd1) .. ', ' .. tostring(first and #first))
+    local cmd2, second = ask()
+    check(cmd2 ~= nil and cmd2 ~= '!squad plan ui same 0', 'the next ask names the answer the menu holds: ' .. tostring(cmd2))
+    check(second ~= nil and #second < #first / 2, string.format('an answer with little changed is short: %d lines, %d before', second and #second or -1, #first))
+    local repeated = 0
+    for _, l in ipairs(second or {}) do repeated = repeated + (l:find('^squadpanel:alsame|') and 1 or 0) end
+    check(repeated >= 1, 'the parts that are the same come as alsame')
+    local members2 = 0
+    for _ in pairs(plan.data.members and plan.data.members.byName or {}) do members2 = members2 + 1 end
+    check(plan.data.plan ~= nil and plan.data.plan.name == shown1 and members2 == members1, 'the menu shows the same plan after the short answer')
+    check(plan.uiHeld.n > 0 and plan.uiDue == nil, 'the answer is held, nothing asked again')
+    W.close()
+end
+
 section('one party: + Add a member calls it, take out sends it home, + Add a second party, Send all home')
 do
     local W, srv, plan = open('party')

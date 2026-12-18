@@ -757,7 +757,7 @@ function RS.attach(W, root, scenario, opts)
     function srv.step()
         while srv.seen < #W.sent do
             srv.seen = srv.seen + 1
-            local cmd = tostring(W.sent[srv.seen]):gsub('^/say ', '')
+            local cmd = tostring((W.sentRaw or W.sent)[srv.seen]):gsub('^/say ', '')   -- (2026-12-18: as it left, "ui same <n>" too)
             srv.got[#srv.got + 1] = cmd
             local done, lines = false, nil
             for _, h in ipairs(srv.handlers) do

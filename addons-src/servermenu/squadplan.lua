@@ -952,9 +952,60 @@ function P.ask(line)
     if line == '/say !squad plan ui plans' then incoming.plans, incoming.presets = {}, {}; end
     K.enqueue(line, 0);
     if line == '/say !squad plan ui' then
-        P.onLeave(nil, line, function() P.uiAsks[#P.uiAsks + 1] = K.now(); end);
+        -- (2026-12-18) asked as "ui same <n>": the parts that are the same as in the answer the menu holds come as one line
+        -- (P.expand); a server without it reads "same" as no word and gives the whole answer
+        P.onLeave(nil, line, function()
+            P.uiAsks[#P.uiAsks + 1] = K.now();
+            return string.format('/say !squad plan ui same %d', P.uiHeld.n);
+        end);
     end
     return true;
+end
+
+-- (2026-12-18) the plan's answer in parts (the server's alliance_plans.lua plans.UI.same). An 18-member alliance's answer was
+-- about 80 chat lines, and the game sends them one packet at a time: fights and moves waited seconds behind each answer.
+--   alseq|<n>               an answer in parts begins
+--   alpart|<part>           the part's lines follow (read as always, and kept)
+--   alsame|<part>,...       these parts as in the answer held: read again from it, in this order
+--   alsend|<n>|<lines>      complete; it is held only when every line is there
+-- P.expand(payload) -> nil: an ordinary line, read it as always; {...}: read these lines instead (none for a marker)
+P.uiHeld = { n = 0, parts = {} };
+local coming = nil;
+function P.expand(payload)
+    local n = payload:match('^alseq|(%d+)$');
+    if n then coming = { n = tonumber(n), parts = {}, count = 0 }; return {}; end
+    if coming == nil then return nil; end
+    local part = payload:match('^alpart|(.+)$');
+    if part then coming.part = part; coming.parts[part] = {}; return {}; end
+    local same = payload:match('^alsame|(.+)$');
+    if same then
+        local out = {};
+        for name in same:gmatch('[^,]+') do
+            local lines = P.uiHeld.parts[name];
+            if lines == nil then coming.broken = true; else
+                coming.parts[name] = lines;
+                for _, l in ipairs(lines) do out[#out + 1] = l; end
+            end
+        end
+        coming.part = nil;
+        coming.count = coming.count + #out;
+        return out;
+    end
+    local id, total = payload:match('^alsend|(%d+)|(%d+)$');
+    if id then
+        local whole = not coming.broken and tonumber(id) == coming.n and tonumber(total) == coming.count;
+        P.uiHeld = whole and { n = coming.n, parts = coming.parts } or { n = 0, parts = {} };
+        coming = nil;
+        -- (a part was missing or a line lost: asked again at once, for everything)
+        if not whole then P.uiDue = true; end
+        return {};
+    end
+    if coming.part then
+        local lines = coming.parts[coming.part];
+        lines[#lines + 1] = payload;
+        coming.count = coming.count + 1;
+    end
+    return nil;
 end
 
 local asked = {};
