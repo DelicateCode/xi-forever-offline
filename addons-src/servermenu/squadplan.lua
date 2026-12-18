@@ -1494,12 +1494,14 @@ function P.jobButton(who, ids, opts)
 end
 
 -- ---------------------------------------------------------------- the menu's pieces (servermenu calls these, plans1 only)
--- the tab row's Orders bar button: (1.83c, F14) opens Plan > Orders bar (show or hide the bar is there), lit while the bar is shown
-P.BAR_TIP = 'Opens Plan > Orders bar: what is on the bar and in which order, show or hide it, its options.';
+-- the tab row's Orders bar button: (2026-12-18, the owner) shows or hides the bar, lit while it is shown (1.83c, F14 opened Plan >
+-- Orders bar instead; that tab is still where what is on the bar is chosen)
+P.BAR_TIP = 'Shows or hides the orders bar. What is on it and in which order: Plan > Orders bar.';
 function P.openBarTab() P.open('Plan', 'Orders bar'); end
+function P.toggleBar() P.setBarOpen(not P.barOpen()); end
 function P.barButton()
     local open = P.barOpen();
-    if K.button('Orders bar', 'ordersbar', P.BAR_BUTTON_W, K.U.SIZE.tab, open and 'on' or nil) then P.openBarTab(); end
+    if K.button('Orders bar', 'ordersbar', P.BAR_BUTTON_W, K.U.SIZE.tab, open and 'on' or nil) then P.toggleBar(); end
     K.tooltip(P.BAR_TIP);
 end
 

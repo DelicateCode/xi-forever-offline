@@ -5438,8 +5438,8 @@ function X.tabRow(plan)
         local token = U.push(imgui, nil, { { 'ImGuiStyleVar_FramePadding', { px(8), X.sv(4) } } });
         local okB, errB = pcall(function()
             local open = plan.barOpen();
-            -- (1.83c, F14) opens Plan > Orders bar, where the bar is shown or hidden
-            if button('Orders bar', 'ordersbar', plan.BAR_BUTTON_W, 0, open and 'on' or nil) then plan.openBarTab(); end
+            -- (2026-12-18, the owner) shows or hides the orders bar (1.83c, F14 opened Plan > Orders bar)
+            if button('Orders bar', 'ordersbar', plan.BAR_BUTTON_W, 0, open and 'on' or nil) then plan.toggleBar(); end
             tooltip(plan.BAR_TIP);
             imgui.SameLine(0, X.sv(6));
             X.optionsButton(0);

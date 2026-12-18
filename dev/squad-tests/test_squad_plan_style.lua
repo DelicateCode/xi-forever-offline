@@ -148,8 +148,9 @@ do
     check(W.sizes['Orders bar##ordersbar'] and W.sizes['Orders bar##ordersbar'][2] == 0 and W.sizes['Options##options'][2] == 0,
           'the two buttons take the frame\'s height (the tabs\' padding), not a taller fixed one')
     local n = #W.sent
+    local wasOpen = plan.barOpen()
     W.click('##ordersbar', 0); W.frame()
-    check(plan.tab() == 'Plan' and plan.part() == 'Orders bar', '(1.83c, F14) the Orders bar button opens Plan > Orders bar')
+    check(plan.barOpen() ~= wasOpen, '(2026-12-18) the Orders bar button shows or hides the bar')
     W.click('##options', 0); W.frame()
     check(plan.K.S.showOptions == true, 'Options still opens its row')
     W.close()
