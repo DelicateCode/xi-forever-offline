@@ -13,9 +13,16 @@ How it stays safe (the same rules as server_update.py):
   * The versions from before are written to team-update-state.json, which "undo" uses.
   * Nothing is sent to GitHub by "update". Test in game first, then "push" (or publish): GitHub then marks the pull
     requests as merged by itself.
+
+What a pull request asks for (2026-12-17): its description may have a section "## Merge requirements". Its lines are shown
+by "check" and "update", so whoever merges (or the Claude that reads this output) sees them without opening GitHub. A line
+"Needs: #12, Hurami89/xi-forever-offline#34" in it is checked: an update whose needed ones are neither merged nor part of
+this run is left out, with the reason, and the others go in. Two that must arrive together name each other. A description
+without the section changes nothing.
 """
 import json
 import os
+import re
 import shutil
 import sys
 import urllib.request
@@ -57,16 +64,106 @@ def waiting(repo, fetch=fetch_json):
     if drafts:
         say(f"{repo.get('label', repo['repo'])}: skipping {len(drafts)} draft pull request(s) still in progress: "
             + ", ".join(f"#{p['number']}" for p in drafts))
-    return [{"number": p["number"], "title": p["title"], "who": (p.get("user") or {}).get("login", "?"), "url": p["html_url"]}
+    return [{"number": p["number"], "title": p["title"], "who": (p.get("user") or {}).get("login", "?"), "url": p["html_url"],
+             "asks": merge_section(p.get("body"))}
             for p in pulls if not p.get("draft")]
+
+
+SECTION_LINES, LINE_LENGTH = 12, 300       # what is shown of one section
+
+
+def merge_section(body):
+    """The lines of a description's "## Merge requirements" section: plain text, no comments, nothing unprintable."""
+    text = re.sub(r"<!--.*?-->", "", body or "", flags=re.S)
+    found = re.search(r"^##\s*Merge requirements\s*$(.*?)(?=^#{1,2}\s|\Z)", text, re.S | re.M | re.I)
+    lines = [re.sub(r"[^\x20-\x7e]", "", line).strip() for line in (found.group(1) if found else "").splitlines()]
+    return [line[:LINE_LENGTH] for line in lines if line]
+
+
+def needed(repo, pull):
+    """{(GitHub repo, number)} named on the section's "Needs:" lines; "#12" is one of the same repo."""
+    out = set()
+    for line in pull.get("asks") or []:
+        found = re.match(r"[-*\s]*Needs\s*:?[*\s:]*(.*)", line, re.I)
+        for where, number in re.findall(r"([\w.-]+/[\w.-]+)?#(\d+)", found.group(1) if found else ""):
+            out.add((where or repo["repo"], int(number)))
+    return out - {(repo["repo"], pull["number"])}
+
+
+def already_merged(where, number, fetch):
+    """True when that pull request is merged, else why it can't be counted on."""
+    try:
+        pull = fetch(f"{API}{where}/pulls/{number}")
+    except Exception as e:
+        return f"could not be looked up ({str(e)[:80]})"
+    if pull.get("merged_at"):
+        return True
+    return "is still a draft" if pull.get("draft") else f"is {pull.get('state', 'unknown')}, not merged"
+
+
+def sort_out(plan, fetch=fetch_json):
+    """Leaves out what cannot go in yet. plan: [(repo, pulls)] -> (plan, [(repo, pull, reason)]). In each folder an update
+    comes after the ones it needs there; everything else keeps its order (oldest first)."""
+    here = {repo["repo"].lower() for repo in repos({"server_dir": ""})}
+    held, looked_up, changed = [], {}, True
+    while changed:                            # (leaving one out can leave out the one that needs it)
+        changed = False
+        coming = {(repo["repo"].lower(), pull["number"]) for repo, pulls in plan for pull in pulls}
+        for repo, pulls in plan:
+            for pull in list(pulls):
+                for where, number in sorted(needed(repo, pull)):
+                    key = (where.lower(), number)
+                    if key in coming:
+                        pull.setdefault("needs", {})[f"{where}#{number}"] = "also in this run"
+                        continue
+                    if key not in looked_up:
+                        looked_up[key] = already_merged(where, number, fetch) if key[0] in here else "is not in one of our repos"
+                    if looked_up[key] is not True:
+                        held.append((repo, pull, f"it needs {where}#{number}, which {looked_up[key]}"))
+                        pulls.remove(pull)
+                        changed = True
+                        break
+                    pull.setdefault("needs", {})[f"{where}#{number}"] = "already merged"
+                if changed:
+                    break
+            if changed:
+                break
+    for repo, pulls in plan:
+        rest, order = list(pulls), []
+        while rest:
+            numbers = {(repo["repo"].lower(), p["number"]) for p in rest}
+            free = [p for p in rest if not {(w.lower(), n) for w, n in needed(repo, p)} & numbers]
+            order.append((free or rest)[0])    # (two that need each other: the older one first)
+            rest.remove(order[-1])
+        pulls[:] = order
+    return [(repo, pulls) for repo, pulls in plan if pulls], held
+
+
+def show_asks(pull):
+    for name, state in (pull.get("needs") or {}).items():
+        say(f"   needs {name}: {state}")
+    if pull.get("asks"):
+        say(f"   Merge requirements (written by {pull['who']}):")
+        for line in pull["asks"][:SECTION_LINES]:
+            say("   | " + line)
+        if len(pull["asks"]) > SECTION_LINES:
+            say(f"   | ... {len(pull['asks']) - SECTION_LINES} more line(s): {pull['url']}")
+
+
+def show_held(held):
+    for repo, pull, reason in held:
+        say(f"{repo['label']}: #{pull['number']} {pull['title']} is LEFT OUT for now: {reason}.")
 
 
 def check(cfg, fetch=fetch_json):
     total = 0
-    for repo in repos(cfg):
-        for pull in waiting(repo, fetch):
+    plan, held = sort_out([(repo, waiting(repo, fetch)) for repo in repos(cfg)], fetch)
+    for repo, pulls in plan:
+        for pull in pulls:
             total += 1
             say(f"{repo['label']}: #{pull['number']} {pull['title']}  (from {pull['who']})  {pull['url']}")
+            show_asks(pull)
+    show_held(held)
     say("No updates are waiting." if total == 0 else f"{total} update(s) waiting. 'Add to my build' brings them onto this PC.")
     return total
 
@@ -107,6 +204,8 @@ def update(cfg, hooks=None, fetch=fetch_json, force_running=False):
         pulls = waiting(repo, fetch)
         if pulls:
             plan.append((repo, pulls))
+    plan, held = sort_out(plan, fetch)
+    show_held(held)
     if not plan:
         say("No updates are waiting. Nothing to do.")
         return 2
@@ -162,6 +261,7 @@ def update(cfg, hooks=None, fetch=fetch_json, force_running=False):
         files = []
         for pull in pulls:
             say(f"{repo['label']}: getting #{pull['number']} {pull['title']} (from {pull['who']})...")
+            show_asks(pull)
             rc, _, err = g.run("fetch", "--quiet", repo["remote"], f"pull/{pull['number']}/head")
             if rc != 0:
                 return cancel(f"{repo['label']}: could not download #{pull['number']} ({err[:200]}).")
@@ -201,6 +301,7 @@ def update(cfg, hooks=None, fetch=fetch_json, force_running=False):
     state["stage"] = "done"
     save_state(state)
     say()
+    show_held(held)
     say("DONE. The updates are on this PC. Try them in game. They go to players with your next Publish;")
     say("press 'Send to GitHub' first (Publish asks for that), which also marks them as merged there.")
     return 0

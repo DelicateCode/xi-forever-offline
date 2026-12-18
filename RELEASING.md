@@ -13,6 +13,22 @@ not ready yet, and after you confirm it:
 3. tags both repos `<v>` and pushes the tags and the server's `release` branch,
 4. creates both GitHub releases as drafts, uploads the files, then publishes them (using the GitHub sign-in Git keeps on this PC).
 
+## Your team's pull requests: what one needs
+**Add to my build** takes every open pull request that is not a draft. A pull request can say what it needs in a section of
+its description; the section is shown in the output, and its `Needs:` line is checked:
+
+```
+## Merge requirements
+- Needs: Hurami89/xi-forever-offline-server#140
+- Server rebuild: yes (C++)
+- Merge it before the next release: without it ...
+```
+
+- `Needs:` names pull requests (`#12` in the same repo, or `owner/repo#12`). When one is neither merged nor part of the
+  same run (still a draft, closed), this one is left out, with the reason; the others go in.
+- Two that must arrive together (a server half and a launcher half) name each other.
+- Every other line is for the person, or the Claude, who merges. Without the section nothing changes.
+
 ## By hand
 ```powershell
 cd C:\FFXISOLO
