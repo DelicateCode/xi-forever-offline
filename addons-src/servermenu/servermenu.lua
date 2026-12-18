@@ -5724,8 +5724,11 @@ X.LAUNCHER_H = 20;   -- (1.31; a button of the menu is 19 high at the usual size
 -- cannot be made (no ffi or d3d8, a missing file) or a drawing call is missing, the whole bar is as it was, names only;
 -- so it is with the launcher's own right-click choice "Names only" (launcher_icons = false). Dragging, the right-click
 -- menu, the tooltips and the lit half are the button's own, unchanged: the picture and the name are only drawn over it.
-X.BAR_ICON = 32;             -- the picture's box at the usual size
-X.LAUNCHER_H_STACKED = 52;   -- 3 above, the picture, the name, 4 below
+-- (2026-12-18, the owner, with the bar circled in a screenshot: "can u make this slightly smaller") about a sixth
+-- smaller all round: the picture 26 (was 32; 26 is the size the pictures were made at, so they are sharper too), the
+-- bar 45 high (was 52), and the halves 58 / 62 / 54 wide (were 68 / 72 / 64)
+X.BAR_ICON = 26;             -- the picture's box at the usual size
+X.LAUNCHER_H_STACKED = 45;   -- 3 above, the picture, the name, 3 below
 X.barIcons, X.barIconTries = {}, {};
 function X.barIcon(name)
     if name == nil or ffi == nil or d3d8 == nil then return nil; end
@@ -5871,7 +5874,7 @@ local function buttonWindow()
 
         half('Squads', 'sm_open', 54, S.open[1] == true, false, 'Squads  (/menu)   drag to move, right-click for options', function ()
             setOpen(not S.open[1]);
-        end, 'squads', 68);
+        end, 'squads', 58);
         -- (1.34) Options > "Show Gambits shortcut" off: the Squads half alone, at the same saved place (the window sizes
         -- itself to what it holds, so the control is simply shorter). /gambits and the cards' Gambits buttons stay.
         if X.gambitsShortcut() then
@@ -5891,7 +5894,7 @@ local function buttonWindow()
                     or 'Gambits is not loaded for this character (/addon load gambits).', function ()
                 if not loaded then say('Gambits is not loaded: /addon load gambits'); return; end
                 if X.gambitsShown() then X.closeGambits(); else X.openGambits(); end
-            end, 'gambits', 72);
+            end, 'gambits', 62);
         end
         -- (1.82b) the Trove half: while XITrove is loaded for this character, unless Options > Show Trove shortcut is off
         if X.troveShortcut() and X.troveLoaded() then
@@ -5903,7 +5906,7 @@ local function buttonWindow()
             local shownNow = X.troveShown();
             half('Trove', 'sm_trove', 50, shownNow, false,
                 shownNow and 'Trove: close the XITrove window   (drag to move)' or 'Trove: your account-wide storage (XITrove)   (drag to move)',
-                function () X.toggleTrove(); end, 'trove', 64);
+                function () X.toggleTrove(); end, 'trove', 54);
         end
         S.buttonHot = hot;
         -- when ImGui moved the window by its edge, remember where it went
