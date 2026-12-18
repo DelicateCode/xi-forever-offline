@@ -1,14 +1,9 @@
-"""PLAY's character cards (2026-11-25, the user: "like the stylized cards for each mode pick in hardcore, ... your
-character card for each character, selecting it would log you right in bypassing character select").
-
-(2026-11-25: the one PLAY screen, see CardScreen.) PLAY opens a dark screen with a card per character on your account (launcher_charcards.py draws them); the card under
-the mouse lights up and sends up sparks in its nation's colours, like the Hardcore mode cards. Clicking one starts the
-world and the game and logs that character straight in (Ashita's autologin addon, for that launch only). The last card,
-CHARACTER SCREEN, is the game's own list (to make a character). "Show this at PLAY" turns the screen off (cfg
-"char_cards"); "Choose a character" on SYSTEM > Logs (launcher_pages.LogsPage; beside PLAY until 2026-12-04) still opens it.
+"""PLAY's character and creation cards. The artwork lives in launcher_charcards.
+A single clock animates the current page. Picking, launching and managing characters
+use the same slots and mode rules as the game.
 """
 import os as _os
-import random
+import math
 import threading
 import time as _time
 import tkinter as tk
@@ -18,7 +13,8 @@ from tkinter import simpledialog  # (2026-12-01) a card's Rename
 import launcher_charcards as cc
 import launcher_widgets as w
 
-DARK = "#07060a"
+DARK = "#090f20"
+MUTED = "#b4c5df"
 
 
 def wanted(app):
@@ -271,20 +267,20 @@ def _second_after_main(app, slot, name, waited=0):
     app.after(3000, lambda: _second_after_main(app, slot, name, waited + 3))
 
 
-# the steps of CREATE A CHARACTER: (title, lines, kind, mark) for each choice
-KIND_CHOICES = [("normal", "Normal", ["Your own rules,", "any job, any time"], "regular", "plus"),
-                ("hardcore", "Hardcore", ["Iron, Steel or Silver:", "locked rates, earn", "everything yourself"], "steel", None),
-                ("random", "Randomized", ["Fate rolls looks", "and jobs; you pick", "only the name"], "random", None),
-                ("era", "Era", ["Cap 75, 1x, no Trusts", "or trades. Parties: Era", "players and bots only"], "era", None)]
-MODE_CHOICES = [(1, "Iron", ["No auction house", "or trades.", "Deaths are normal"], "iron", None),
-                (2, "Steel", ["Knocked out: the job", "goes back to", "level 1"], "steel", None),
-                (3, "Silver", ["PERMADEATH", "Knocked out:", "gone for good"], "silver", None)]
-PERMA_CHOICES = [(True, "Permadeath", ["Knocked out once:", "gone for good,", "like Silver"], "silver", "skull"),
-                 (False, "No permadeath", ["Normal deaths:", "get up and", "keep rolling"], "random", "plus")]
-SQUAD_CHOICES = [(True, "Random squad", ["Your mates roll", "their own looks", "and jobs too"], "random", "dice"),
-                 (False, "Own squad", ["Your mates stay", "themselves"], "regular", "one")]
-WINDOW_CHOICES = [("main", "Main window", ["The character", "you play"], "regular", "one"),
-                  ("second", "2nd window", ["Opens beside your", "main (dualbox)"], "dualbox", "window")]
+# Steps of Create a Character (value, title, lines, kind, emblem).
+KIND_CHOICES = [("normal", "Normal", ["Play by your own rules.", "Choose any job, any time."], "regular", None),
+                ("hardcore", "Hardcore", ["Iron, Steel or Silver", "Rates are fixed.", "Earn your own gear."], "steel", "hardcore"),
+                ("random", "Randomized", ["You choose the name.", "Fate chooses your looks,", "nation and jobs."], "random", None),
+                ("era", "Era", ["Level 75 cap at 1x rates", "No Trusts or trading.", "Era players and bots only."], "era", None)]
+MODE_CHOICES = [(1, "Iron", ["No auction house", "or trading.", "Normal death penalties."], "iron", None),
+                (2, "Steel", ["A knockout resets", "your current job", "to level 1."], "steel", None),
+                (3, "Silver", ["PERMADEATH", "One knockout ends", "your journey for good."], "silver", None)]
+PERMA_CHOICES = [(True, "Permadeath", ["One knockout ends", "your journey for good,", "just like Silver."], "silver", "skull"),
+                 (False, "No permadeath", ["Normal death penalties.", "Get up and keep rolling."], "random", None)]
+SQUAD_CHOICES = [(True, "Random squad", ["Your squad mates roll", "their looks and jobs too."], "random", "dice"),
+                 (False, "Own squad", ["Keep your squad mates", "as they are."], "regular", "one")]
+WINDOW_CHOICES = [("main", "Main window", ["Play this character", "in your main window."], "regular", "one"),
+                  ("second", "2nd window", ["Play alongside your", "main character."], "dualbox", "window")]
 
 
 class CardScreen(tk.Toplevel):
@@ -292,9 +288,9 @@ class CardScreen(tk.Toplevel):
     hardcore character then shows you the cards then asks if you want perma death ... dualbox character ... all animated
     and stylized") PLAY's one character screen: every character as a card (regular, Iron, Steel, Silver, Randomized,
     second window), and CREATE A CHARACTER, which walks through the choices on cards of their own:
-        Normal / Hardcore / Randomized
+        Normal / Hardcore / Randomized / Era
         Hardcore: Iron / Steel / Silver (Silver is permadeath)
-        Randomized: permadeath? then randomize the squad too?
+        Randomized: choose whether to play with permadeath
         Main window / 2nd window (when the second window is set up)
         the name (not for a Normal character: the game's own creation screen makes it)
     Picking a Hardcore or Randomized card plays with that mode's rules (as PLAY HARDCORE did). A 2nd-window card picked
@@ -305,25 +301,42 @@ class CardScreen(tk.Toplevel):
         self.app = app
         self.title("Choose your character")
         self.configure(bg=DARK)
-        self.minsize(1040, 600)                # the steps of CREATE A CHARACTER keep the window's size
-        self.cards, self.images = [], []
+        self.minsize(min(1060, self.winfo_screenwidth() - 56), min(600, self.winfo_screenheight() - 100))
+        self.cards, self.lights = [], {}
+        self.deals = []
+        self.frame_job = None
         self.second_pick = None             # a 2nd-window character waiting for the main one
         self.choice = {}
         self.protocol("WM_DELETE_WINDOW", self.close)
         body = tk.Frame(self, bg=DARK)
         body.pack(fill="both", expand=True, padx=24, pady=18)
-        self.heading = tk.Label(body, text="CHOOSE YOUR CHARACTER", bg=DARK, fg=w.GOLD, font=(w.UI_FONT, 24, "bold"))
-        self.heading.pack(pady=(4, 2))
-        self.sub = tk.Label(body, text="", bg=DARK, fg="#9a8f80", font=(w.UI_FONT, 10))
+        title = tk.Frame(body, bg=DARK)
+        title.pack(pady=(4, 2))
+        for side, x, dx in (("left", 90, -1), ("right", 10, 1)):
+            wing = tk.Canvas(title, width=100, height=20, bg=DARK, highlightthickness=0)
+            wing.pack(side=side, padx=10)
+            wing.create_line(x, 10, x+dx*84, 10, fill="#8f754e")
+            wing.create_line(x+dx*13, 13, x+dx*52, 13, fill="#645332")
+            for shift, r in ((0, 6), (13, 3), (84, 2)):
+                cx = x+shift*dx
+                wing.create_polygon(cx-r, 10, cx, 10-r, cx+r, 10, cx, 10+r, fill="#916434", outline="#ffdf92")
+        self.heading = tk.Label(title, text="CHOOSE YOUR CHARACTER", bg=DARK, fg="#ffe4a4", font=w.head_font(self, 22))
+        self.heading.pack()
+        self.sub = tk.Label(body, text="", bg=DARK, fg=MUTED, font=(w.UI_FONT, 10), wraplength=min(965, self.winfo_screenwidth()-112))
         self.sub.pack(pady=(0, 14))
         bottom = tk.Frame(body, bg=DARK)
-        bottom.pack(side="bottom", fill="x", pady=(14, 0))
+        bottom.pack(side="bottom", fill="x", pady=(8, 0))
+        rule = tk.Canvas(bottom, height=16, highlightthickness=0, bg=DARK)
+        rule.pack(fill="x", pady=(0, 6))
+        rule.bind("<Configure>", draw_footer_rule)
         # (2026-12-04, Furion: many characters or a short screen and the cards ran off the bottom with no way to reach
         # them) the cards scroll; the window is as wide as a row of cards and no taller than the screen allows
         self.scroll = w.ScrollPage(body, pad=(0, 0))
         for part in (self.scroll, self.scroll.canvas, self.scroll.body):
             part.configure(bg=DARK)
         self.scroll.pack(fill="both", expand=True)
+        for part in (self.scroll.canvas, self.scroll.body):
+            part.bind("<Configure>", self.centre_cards, add="+")
         self.grid_box = tk.Frame(self.scroll.body, bg=DARK)
         self.grid_box.pack()
         self.extra = tk.Frame(self.scroll.body, bg=DARK)
@@ -331,14 +344,18 @@ class CardScreen(tk.Toplevel):
         for box in (self.grid_box, self.extra):
             box.bind("<Configure>", lambda _e: self.fit(), add="+")
         self.show_var = tk.BooleanVar(value=True)      # (2026-11-29) no "Show this at PLAY" box: the cards are always PLAY
-        w.button(bottom, "Cancel", self.close, small=True).pack(side="right")
-        # (2026-12-01, the user) the bin: drag a character's card onto it to delete that character (and its squad)
-        self.trash = TrashCan(bottom)
-        self.trash.pack(side="left")
-        tk.Label(bottom, text="Drag a card onto another to move it, or onto the bin to delete it.  Right-click a card to "
-                              "rename it.", bg=DARK,
-                 fg="#6f665c", font=(w.UI_FONT, 9)).pack(side="left", padx=(10, 0))
-        self.back_btn = w.button(bottom, "Back", self.back, small=True)
+        self.cancel_btn = FooterButton(bottom, "Cancel", self.close)
+        self.cancel_btn.pack(side="right", padx=(0, 8))
+        self.back_btn = FooterButton(bottom, "Back", self.back)
+        self.tips = tk.Frame(bottom, bg=DARK)
+        self.trash = TrashCan(self.tips)
+        self.trash.pack(side="left", padx=(6, 0))
+        for title, tip in (("Reorder", "Drag to move"), ("Rename", "Right-click a card")):
+            divider = tk.Canvas(self.tips, width=12, height=42, highlightthickness=0, bg=DARK)
+            divider.pack(side="left", expand=True)
+            divider.create_line(6, 2, 6, 40, fill="#675137")
+            divider.create_polygon(6, 16, 10, 21, 6, 26, 2, 21, fill="#9a713f", outline="#e6c385")
+            FooterHint(self.tips, title, tip).pack(side="left")
         self.steps = []
         self.chars = cc.load_cache(cc.HERE, app.cfg.get("game_user", ""))
         self.show_list()
@@ -366,6 +383,12 @@ class CardScreen(tk.Toplevel):
         if not self.steps:
             self.show_list()
 
+    def centre_cards(self, _event=None):
+        """Centre a single row vertically. Long lists scroll from the top as usual."""
+        canvas = self.scroll.canvas
+        top = max(0, (canvas.winfo_height() - self.scroll.body.winfo_reqheight()) // 2)
+        canvas.coords(self.scroll.window, 0, top)
+
     def fit(self):
         """The card area asks for the room its cards need: all of the width, and the height up to what the screen has."""
         try:
@@ -377,29 +400,36 @@ class CardScreen(tk.Toplevel):
             pass
 
     def clear(self):
+        self.cancel_deals()
         self.gen = getattr(self, "gen", 0) + 1           # cards still being dealt for the last step are dropped
         for box in (self.grid_box, self.extra):
             for child in box.winfo_children():
                 child.destroy()
         self.cards = []
+        self.scroll.canvas.yview_moveto(0)
+        self.trash.hot(False)
+        self.tips.pack_forget()
+
+    def cancel_deals(self):
+        for job in self.deals:
+            self.after_cancel(job)
+        self.deals.clear()
 
     def lay_out(self, items, box=None, per_row=None):
-        """Cards dealt in one by one (a short stagger), each with sparks while the mouse is on it."""
+        """Reserve the whole grid before the staggered entrance so the row never jumps."""
         box = box or self.grid_box
         n = len(items)
         per_row = per_row or (5 if n > 8 else 4 if n > 4 else max(1, n))
+        per_row = min(per_row, max(1, (self.winfo_screenwidth() - 96) // (cc.CARD[0] + 16)))
         gen = self.gen
         for i, (c, render, on_pick) in enumerate(items):
-            self.after(70 * i, lambda i=i, c=c, render=render, on_pick=on_pick:
-                       self.deal(gen, box, c, render, on_pick, i // per_row, i % per_row))
+            canvas = tk.Canvas(box, width=cc.CARD[0], height=cc.CARD[1]+12, bg=DARK, highlightthickness=0)
+            canvas.grid(row=i // per_row, column=i % per_row, padx=8, pady=2)
+            self.deals.append(self.after(65 * i, self.deal, gen, canvas, c, render, on_pick))
 
-    def deal(self, gen, box, c, render, on_pick, row, col):
-        try:
-            if gen != self.gen or not box.winfo_exists():
-                return
-            self.cards.append(Card(box, self, c, row, col, render, on_pick))
-        except tk.TclError:
-            pass
+    def deal(self, gen, canvas, c, render, on_pick):
+        if gen == self.gen and canvas.winfo_exists():
+            self.cards.append(Card(canvas, self, c, render, on_pick))
 
     def show_list(self):
         self.steps, self.choice = [], {}
@@ -408,11 +438,13 @@ class CardScreen(tk.Toplevel):
         self.heading.configure(text="CHOOSE YOUR CHARACTER")
         waiting = self.second_pick
         self.sub.configure(text=(f"{waiting['name']} opens in the second window with the main character you pick."
-                                 if waiting else "Pick a card and you're in: no character list."))
+                                 if waiting else "Choose an adventurer to enter Vana'diel."))
         self.chars = cc.in_order(self.chars, cc.load_order(cc.HERE, self.app.cfg.get("game_user", "")))
         items = [(c, None, self.picked) for c in self.chars] + [(None, None, lambda _c: self.create())]
         self.lay_out(items)
         seconds = cc.load_second(cc.HERE, self.app.cfg) if _second_ready(self.app) else []
+        if self.chars or seconds:
+            self.tips.pack(side="left", fill="x", expand=True, padx=(0, 12 if self.trash.compact else 36))
         if seconds:
             tk.Label(self.extra, text="SECOND WINDOW", bg=DARK, fg="#9ad8c8", font=(w.UI_FONT, 11, "bold")).grid(
                 row=0, column=0, columnspan=6, pady=(0, 4))
@@ -420,7 +452,7 @@ class CardScreen(tk.Toplevel):
             row.grid(row=1, column=0, columnspan=6)
             self.lay_out([(c, None, self.picked_second) for c in seconds], box=row, per_row=6)
         if not self.chars:
-            self.sub.configure(text="No characters yet: CREATE A CHARACTER.")
+            self.sub.configure(text="Your first adventure begins here.")
 
     # (2026-12-04, the user) dragging a card onto another moves it there; onto CREATE A CHARACTER, to the end
     def card_at(self, x, y, dragged):
@@ -430,7 +462,7 @@ class CardScreen(tk.Toplevel):
                 if card is dragged or card.canvas.master is not self.grid_box:
                     continue
                 left, top = card.canvas.winfo_rootx(), card.canvas.winfo_rooty()
-                if left <= x <= left + card.w and top <= y <= top + card.h:
+                if left <= x <= left + card.w and top <= y <= top + card.h + 12:
                     return card
             except tk.TclError:
                 pass
@@ -501,7 +533,7 @@ class CardScreen(tk.Toplevel):
         same = self.second_pick is not None and self.second_pick.get("charid") == c.get("charid")
         self.second_pick = None if same else c
         self.sub.configure(text=(f"{c['name']} opens in the second window with the main character you pick." if not same
-                                 else "Pick a card and you're in: no character list."))
+                                 else "Choose an adventurer to enter Vana'diel."))
 
     # ------------------------------------------------------------ CREATE A CHARACTER
     def step(self, heading, sub, choices, on_pick):
@@ -511,7 +543,7 @@ class CardScreen(tk.Toplevel):
         self.back_btn.pack(side="right", padx=8)
         items = []
         for value, title, lines, kind, mark in choices:
-            render = (lambda lit, t=title, l=lines, k=kind, m=mark: cc.render_choice_card(t, l, k, lit, None, m))
+            render = (lambda lit, t=title, l=lines, k=kind, m=mark: cc.render_choice_card(t, l, k, lit, None, m, layers=True))
             items.append(({"kind": kind, "value": value}, render, lambda c, v=value: on_pick(v)))
         self.lay_out(items)
 
@@ -546,14 +578,14 @@ class CardScreen(tk.Toplevel):
             else:
                 self.choice["mode"] = 0
                 self.go_window()
-        self.step("CREATE A CHARACTER", "What kind of character?", KIND_CHOICES, chose)
+        self.step("CREATE A CHARACTER", "Choose your path through Vana'diel.", KIND_CHOICES, chose)
 
     def step_mode(self):
         def chose(v):
             self.choice["mode"] = v
             self.choice["perma"] = v == 3
             self.go_window()
-        self.step("HARDCORE", "Choose your path. Once chosen, a mode can only be stepped down, never up.", MODE_CHOICES, chose)
+        self.step("HARDCORE", "You can step down to an easier mode later. You can never step up.", MODE_CHOICES, chose)
 
     def step_perma(self):
         def chose(v):
@@ -561,7 +593,7 @@ class CardScreen(tk.Toplevel):
             # (2026-12-02, the user) a Randomized character always has a random squad: no squad question any more
             self.choice["rsquad"] = True
             self.go_window()
-        self.step("PERMADEATH?", "A Randomized character can fall for good, like Silver: one knock out and it's gone.",
+        self.step("PERMADEATH?", "With permadeath, a single knockout ends this character's journey.",
                   PERMA_CHOICES, chose)
 
     def step_squad(self):
@@ -609,7 +641,7 @@ class CardScreen(tk.Toplevel):
         tk.Label(form, text=("The new character's name. Fate makes the rest now: race, face, size and nation, and its job "
                              "when it first logs in." if mode == 4 else
                              "The character's name: a new one you'll make on the game's character screen, or one that "
-                             "hasn't gained a level yet."), bg=DARK, fg="#9a8f80", font=(w.UI_FONT, 10),
+                             "hasn't gained a level yet."), bg=DARK, fg=MUTED, font=(w.UI_FONT, 10),
                  wraplength=620).pack(anchor="w")
         self.name_var = tk.StringVar()
         entry = tk.Entry(form, textvariable=self.name_var, font=(w.UI_FONT, 14), width=20, bg=w.PANEL, fg=w.FG,
@@ -619,7 +651,7 @@ class CardScreen(tk.Toplevel):
         entry.bind("<Return>", lambda e: self.begin())
         if mode in (2, 3) or self.choice.get("perma"):
             tk.Label(form, text="Typing the name is your confirmation: this is not a mode to pick by accident.", bg=DARK,
-                     fg="#9a8f80", font=(w.UI_FONT, 9, "italic")).pack(anchor="w")
+                     fg=MUTED, font=(w.UI_FONT, 9, "italic")).pack(anchor="w")
         where = "the second window" if self.choice.get("window") == "second" else "your main window"
         w.button(form, f"BEGIN ({where})", self.begin, primary=True).pack(anchor="w", pady=(12, 0))
 
@@ -873,9 +905,15 @@ class CardScreen(tk.Toplevel):
         try:
             if not self.winfo_exists():
                 return
-            for card in self.cards:
-                card.step()
-            self.after(40, self.tick)
+            visible = self.winfo_ismapped()
+            now = _time.perf_counter()
+            if visible:
+                for card in self.cards:
+                    card.step(now)
+                self.cancel_btn.step()
+                self.back_btn.step()
+            moving = visible and any(c.active or c.level or now - c.born < 0.4 for c in self.cards)
+            self.frame_job = self.after(16 if moving else 33 if visible else 80, self.tick)
         except tk.TclError:
             pass
 
@@ -888,50 +926,65 @@ class CardScreen(tk.Toplevel):
 
     def close(self):
         self.app.card_window = None
+        self.cards.clear()
+        self.lights.clear()
         try:
+            self.cancel_deals()
+            if self.frame_job:
+                self.after_cancel(self.frame_job)
+                self.frame_job = None
             self.destroy()
         except tk.TclError:
             pass
 
 
 class Card:
-    """One card: its picture on a canvas, rising into place when dealt, sparks while the mouse is on it."""
+    """One canvas, with a fixed illustration, floating emblem and a few reusable lights."""
 
-    def __init__(self, parent, screen, c, row, col, render=None, on_pick=None):
+    def __init__(self, canvas, screen, c, render=None, on_pick=None):
         from PIL import ImageTk
-        self.screen, self.c = screen, c
-        if render is not None:
-            normal, lit = render(False), render(True)
+
+        self.screen, self.c, self.canvas = screen, c, canvas
+        if render is not None or c is None:
+            render = render or (lambda lit: cc.render_screen_card(lit, layers=True))
+            normal, self.seal = render(False)
+            lit, _ = render(True)
+            kind = c["kind"] if c else "regular"
         else:
-            normal = cc.render_screen_card(False) if c is None else cc.render_card(c, False)
-            lit = cc.render_screen_card(True) if c is None else cc.render_card(c, True)
+            normal, lit = cc.render_card(c), cc.render_card(c, True)
+            self.seal = None
+            kind = cc.kind_of(c)
         self.normal, self.lit_img = ImageTk.PhotoImage(normal), ImageTk.PhotoImage(lit)
-        screen.images.extend([self.normal, self.lit_img])
         self.w, self.h = cc.CARD
-        if render is not None:
-            self.colours = cc.spark_colours({"dualbox": c["kind"] == "dualbox", "hc": {"iron": 1, "steel": 2, "silver": 3,
-                                                                                       "random": 4, "era": 6}.get(c["kind"], 0)})
-        else:
-            self.colours = cc.spark_colours(c)                # the sparks match the card's border
-        self.canvas = tk.Canvas(parent, width=self.w, height=self.h, bg=DARK, highlightthickness=0, cursor="hand2")
-        self.canvas.grid(row=row, column=col, padx=8, pady=8)
-        self.rise = 24                                         # dealt: slides up into place
-        self.picture = self.canvas.create_image(0, self.rise, anchor="nw", image=self.normal)
-        self.lit, self.sparks = False, []
-        self.canvas.bind("<Enter>", self.enter)
-        self.canvas.bind("<Leave>", self.leave)
+        self.lit = self.active = False
+        self.born = _time.perf_counter()
+        self.changed = self.born
+        self.start_level = 0.0
+        self.phase = len(screen.cards) * 1.7
+        self.level = 0.0
+        self.offset = 36
+        self.picture = canvas.create_image(0, self.offset, anchor="nw", image=self.normal)
+        if self.seal is not None:
+            self.emblem = ImageTk.PhotoImage(self.seal)
+            self.badge = canvas.create_image(cc.CROWN[0], cc.CROWN[1] + self.offset, image=self.emblem)
+            self.glint = None
+        if kind not in screen.lights:
+            screen.lights[kind] = [ImageTk.PhotoImage(cc.twinkle(kind, r)) for r in (2, 4, 7, 11)]
+        self.lights = screen.lights[kind]
+        self.stars = [canvas.create_image(0, 0, state="hidden") for _ in range(10)]
+        canvas.configure(cursor="hand2")
+        canvas.bind("<Enter>", self.enter)
+        canvas.bind("<Leave>", self.leave)
         pick = on_pick or screen.picked
         self.pick, self.ghost, self.press_at, self.target = pick, None, None, None
-        if render is None and c is not None:     # (2026-12-01) a character's card: click to play, drag onto the bin
-            # the small copy that follows the mouse while it is dragged (small, so the bin stays in sight)
+        if render is None and c is not None:
             self.small = ImageTk.PhotoImage(lit.resize((self.w * 2 // 5, self.h * 2 // 5)))
-            screen.images.append(self.small)
-            self.canvas.bind("<ButtonPress-1>", self.press)
-            self.canvas.bind("<B1-Motion>", self.drag)
-            self.canvas.bind("<ButtonRelease-1>", self.release)
-            self.canvas.bind("<Button-3>", self.menu)
+            canvas.bind("<ButtonPress-1>", self.press)
+            canvas.bind("<B1-Motion>", self.drag)
+            canvas.bind("<ButtonRelease-1>", self.release)
+            canvas.bind("<Button-3>", self.menu)
         else:
-            self.canvas.bind("<Button-1>", lambda e: pick(c))
+            canvas.bind("<Button-1>", lambda e: pick(c))
 
     # (2026-12-01) dragging a character's card: a see-through copy follows the mouse; dropped on the bin, it asks to delete
     def press(self, e):
@@ -1000,72 +1053,161 @@ class Card:
 
     def enter(self, _e=None):
         self.lit = True
-        self.canvas.itemconfigure(self.picture, image=self.lit_img)
+        self.step(_time.perf_counter())
 
     def leave(self, _e=None):
         self.lit = False
-        self.canvas.itemconfigure(self.picture, image=self.normal)
+        self.step(_time.perf_counter())
+
+    def step(self, now):
+        second = self.screen.second_pick
+        held = second and self.c and self.c.get("dualbox") and second.get("charid") == self.c.get("charid")
+        active = bool(self.lit or held)
+        if active != self.active:
+            self.active = active
+            self.changed = now
+            self.start_level = self.level
+            self.canvas.itemconfigure(self.picture, image=self.lit_img if active else self.normal)
+            if not active:
+                for star in self.stars:
+                    self.canvas.itemconfigure(star, state="hidden")
+        age = now - self.born
+        if not active and not self.level and self.seal is None and self.offset == 6 and age > 0.4:
+            return
+        progress = min(1.0, (now - self.changed) / 0.18)
+        self.level = float(active) + (self.start_level - float(active)) * (1 - progress) ** 3
+        # Ease up into the reserved slot, with a small settling motion.
+        rest = max(0.0, 1.0 - age / 0.38)
+        y = round(6 + 30 * rest * rest * (2.15 * rest - 1.15) - 6 * self.level)
+        if y != self.offset:
+            self.offset = y
+            self.canvas.coords(self.picture, 0, y)
+        t = age + self.phase
+        if self.seal is not None:
+            lift = round((2.5 + 1.5 * self.level) * math.sin(t * 1.9))
+            self.canvas.coords(self.badge, cc.CROWN[0], cc.CROWN[1] + y + lift)
+            sweep = (now - self.changed) / 0.68 if active else 1.0
+            if sweep < 1:
+                from PIL import ImageTk
+
+                image = cc.gleam(self.seal, sweep)
+                if self.glint is None:
+                    self.glint = ImageTk.PhotoImage(image)
+                    self.canvas.itemconfigure(self.badge, image=self.glint)
+                else:
+                    self.glint.paste(image)
+            elif self.glint is not None:
+                self.canvas.itemconfigure(self.badge, image=self.emblem)
+                self.glint = None
+            # Two points of light travel on opposite sides of the compass.
+            for i, direction in enumerate((-1, 1)):
+                angle = t * 0.6 + self.level * 0.35
+                self._star(
+                    i,
+                    cc.CROWN[0] + direction * 76 * math.cos(angle),
+                    cc.CROWN[1] + direction * 76 * math.sin(angle),
+                    0.44 + 0.32 * self.level + 0.21 * math.sin(t * 3 + i),
+                )
+        elif active:
+            # On portraits the light traces the frame instead of crossing the face.
+            path = min(1.0, (now - self.changed) / 1.15)
+            distance = 510 * (1 - (1 - path) ** 2)
+            x = min(101, distance, 510 - distance)
+            for i, side in enumerate((-1, 1)):
+                self._star(i, 116 + side * x, max(14, min(316, distance - 87)), 0.98 * math.sin(math.pi * path))
+        if active:
+            # Light rises along the edges of the illustration, never through the type or face.
+            for i in range(2, len(self.stars)):
+                p = (t * 0.32 + i / 8) % 1
+                x = 18 + (i * 7 % 17) + 5 * math.sin(8 * p + i)
+                self._star(
+                    i, x if i % 2 else self.w - x, 193 - 166 * p, self.level * math.sin(p * math.pi) * (0.5 + 0.11 * (i % 4))
+                )
+
+    def _star(self, index, x, y, power):
+        item = self.stars[index]
+        self.canvas.coords(item, round(x), round(y) + self.offset)
+        self.canvas.itemconfigure(item, state="normal" if power > 0.13 else "hidden", image=self.lights[min(3, int(power * 4))])
+
+
+def draw_footer_rule(event):
+    """Match the title ornament, with a small crystal above the controls."""
+    bar, mid = event.widget, event.width // 2
+    bar.delete("all")
+    for sign in (-1, 1):
+        x = mid + sign * 23
+        bar.create_line(x, 8, mid + sign * (mid - 12), 8, fill="#876942")
+        bar.create_line(x + sign * 8, 11, x + sign * 68, 11, fill="#59432d")
+        for dist in (16, mid - 9):
+            x = mid + sign * dist
+            bar.create_polygon(x-3, 8, x, 5, x+3, 8, x, 11, fill="#a17134", outline="#f2d497")
+    bar.create_polygon(mid, 0, mid+6, 8, mid, 15, mid-6, 8, fill="#3283b1", outline="#ffdda2")
+    bar.create_polygon(mid, 2, mid, 12, mid-4, 8, fill="#bcfcff")
+
+
+class FooterButton(tk.Button):
+    """A native button with an enamel frame that brightens on hover or keyboard focus."""
+
+    def __init__(self, parent, text, command):
+        from PIL import Image, ImageTk
+        normal, lit = (cc.footer_button(text == "Back", on) for on in (False, True))
+        self.frames = [ImageTk.PhotoImage(Image.blend(normal, lit, i/5)) for i in range(6)]
+        super().__init__(parent, text=text, command=command, image=self.frames[0], compound="center",
+                         takefocus=True, font=w.head_font(parent, -18), relief="flat", bd=0, highlightthickness=0,
+                         cursor="hand2", bg=DARK, activebackground=DARK, fg="#ffe6ac", activeforeground="#fff9e5",
+                         padx=0, pady=0)
+        self.level, self.hover, self.focused = 0, False, False
+        self.bind("<Enter>", lambda _: setattr(self, "hover", True))
+        self.bind("<Leave>", lambda _: setattr(self, "hover", False))
+        self.bind("<FocusIn>", lambda _: setattr(self, "focused", True))
+        self.bind("<FocusOut>", lambda _: setattr(self, "focused", False))
 
     def step(self):
-        if self.rise > 0:
-            move = max(1, self.rise // 3)
-            self.rise -= move
-            self.canvas.move(self.picture, 0, -move)
-        held = self.screen.second_pick is not None and self.c is not None and self.c.get("dualbox") and \
-            self.screen.second_pick.get("charid") == self.c.get("charid")
-        if (self.lit or held) and len(self.sparks) < 36 and random.random() < 0.8:
-            for _ in range(2):
-                x = random.uniform(10, self.w - 10)
-                size = random.uniform(1.5, 3.2)
-                item = self.canvas.create_rectangle(x, self.h - 8, x + size, self.h - 8 + size, fill=random.choice(self.colours),
-                                                    outline="")
-                self.sparks.append([item, random.uniform(-0.5, 0.5), random.uniform(1.4, 3.2), random.randint(40, 90)])
-        alive = []
-        for item, dx, dy, life in self.sparks:
-            life -= 1
-            if life <= 0:
-                self.canvas.delete(item)
-                continue
-            dx += random.uniform(-0.2, 0.2)
-            self.canvas.move(item, dx, -dy)
-            if life < 15:
-                self.canvas.itemconfigure(item, stipple="gray50")
-            alive.append([item, dx, dy, life])
-        self.sparks = alive
+        target = len(self.frames)-1 if self.hover or self.focused else 0
+        if self.level != target:
+            self.level += 1 if self.level < target else -1
+            self.configure(image=self.frames[self.level])
 
 
-class TrashCan(tk.Canvas):
-    """(2026-12-01) The card screen's bin: a character's card dropped on it asks to delete that character. It glows red
-    with its lid up while a card is over it."""
+class FooterHint(tk.Canvas):
+    """An illustrated gesture hint, with the same heading and caption spacing for all three actions."""
+
+    def __init__(self, parent, title, tip):
+        from PIL import ImageTk
+        self.compact = parent.winfo_screenwidth() < 960
+        if self.compact and title == "Rename":
+            tip = "Right-click"
+        super().__init__(parent, width=164 if self.compact else 196, height=60, bg=DARK, highlightthickness=0)
+        self.icon = ImageTk.PhotoImage(cc.footer_icon(title))
+        self.symbol = self.create_image(30, 30, image=self.icon)
+        self.title = self.create_text(70, 18, text=title, font=w.head_font(self, -18), fill="#ffe1a2", anchor="w")
+        self.caption = self.create_text(70, 41, text=tip, font=(w.UI_FONT, -12 if self.compact else -14),
+                                        fill="#c3d4ef", anchor="w")
+
+
+class TrashCan(FooterHint):
+    """A card dropped here still opens the normal confirmation dialog."""
 
     def __init__(self, parent):
-        super().__init__(parent, width=64, height=72, bg=DARK, highlightthickness=0)
+        from PIL import ImageTk
+        super().__init__(parent, "Delete", "Drop a card here")
+        self.open_icon = ImageTk.PhotoImage(cc.footer_icon("Delete", opened=True))
         self.lit = None
         self.hot(False)
 
     def hot(self, on):
-        on = bool(on)
-        if on == self.lit:
+        if self.lit == bool(on):
             return
-        self.lit = on
-        self.delete("all")
-        colour = "#ff5a4a" if on else "#7a7064"
-        if on:                                   # the lid up and tipped back
-            self.create_polygon(12, 14, 52, 4, 53, 9, 13, 19, fill=colour, outline="")
-            self.create_polygon(27, 9, 36, 7, 37, 3, 28, 5, fill="", outline=colour, width=2)
-        else:
-            self.create_rectangle(10, 16, 54, 21, fill=colour, outline="")
-            self.create_rectangle(26, 11, 38, 16, outline=colour, width=2)
-        self.create_polygon(14, 25, 50, 25, 46, 67, 18, 67, fill="", outline=colour, width=3)
-        for top, bottom in ((24, 26), (32, 32), (40, 38)):
-            self.create_line(top, 31, bottom, 61, fill=colour, width=2)
+        self.lit = bool(on)
+        self.itemconfigure(self.symbol, image=self.open_icon if on else self.icon)
+        self.itemconfigure(self.title, text="Delete?" if on else "Delete", fill="#ff796f" if on else "#ffb5a2")
+        tip = "Release to review" if on else "Drop a card here"
+        if self.compact:
+            tip = "Release here" if on else "Drop here"
+        self.itemconfigure(self.caption, text=tip, fill="#fff0d9" if on else "#c3d4ef")
 
     def over(self, x, y):
-        """Is the screen point (x, y) on the bin (with some room around it)?"""
-        try:
-            left, top = self.winfo_rootx(), self.winfo_rooty()
-            width, height = self.winfo_width(), self.winfo_height()
-        except tk.TclError:
+        if not self.winfo_ismapped():
             return False
-        room = 18
-        return left - room <= x <= left + width + room and top - room <= y <= top + height + room
+        left, top = self.winfo_rootx(), self.winfo_rooty()
+        return left <= x < left + self.winfo_width() and top <= y < top + self.winfo_height()

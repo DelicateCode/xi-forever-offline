@@ -11,12 +11,14 @@ The slot is the character's place in the list the login server sends: your accou
 The list is kept in charcards.json too, so the cards show before the world's database is running (a player install
 starts its database at PLAY): it is read again whenever the database is up (the card screen, and the end of every game).
 
-The picture: the character's own face, the character creation portrait of its race and face (assets\\faces, the ones the
-Squad page and the website show), in the Hardcore cards' gold frame over its nation's colours.
+The picture uses the character creation portrait for that race and face. The path cards pair the mode shields
+with the local Ventures landscapes. All art is rendered at the original card size.
 """
 import json
+import math
 import os
 import shutil
+from functools import lru_cache
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = "charcards.json"
@@ -279,7 +281,7 @@ def face_path(c):
 # ------------------------------------------------------------------ the looks: every launcher theme, every kind of character
 # kind: "regular", "iron", "steel", "silver", "random" (the Hardcore modes, [HC]Mode 1-4) or "dualbox" (the second window)
 # (2026-12-14, Era mode step P1) "era" = [HC]Mode 6. Its shield is
-# hc_icon_era.png (art-src\scripts\era_shield_art.py) and its border the shield's bronze (set under METALS).
+# hc_icon_era.png (art-src\scripts\mode_marks_art.py --atlas) and its border the shield's bronze (set under METALS).
 KINDS = ("regular", "iron", "steel", "silver", "random", "era", "dualbox")
 HC_KEYS = {1: "iron", 2: "steel", 3: "silver", 4: "random", 6: "era"}
 KIND_LABEL = {"regular": "", "iron": "IRON", "steel": "STEEL", "silver": "SILVER", "random": "RANDOMIZED", "dualbox": "2ND WINDOW",
@@ -319,6 +321,8 @@ METALS = {
               "steel": ((176, 210, 240), (52, 96, 150), (120, 170, 220)), "silver": ((252, 248, 236), (78, 48, 30), (236, 176, 52)),
               "random": ((220, 236, 200), (70, 120, 60), (170, 210, 140)), "dualbox": ((168, 216, 240), (58, 132, 204), (255, 204, 60))},
 }
+METALS["starlight"] = dict(METALS["classic"], regular=((255, 241, 192), (175, 116, 46), (255, 211, 115)))
+METALS["vsr_remix"] = dict(METALS["vaporwave"], regular=((255, 153, 222), (177, 76, 255), (45, 222, 240)))
 # (2026-12-15) Era: the bronze of its shield in every look (the 8-bit look's from its own palette)
 for _name, _look in METALS.items():
     _look.setdefault("era", ((248, 184, 0), (172, 124, 0), (252, 224, 168)) if _name == "8bit"
@@ -326,7 +330,9 @@ for _name, _look in METALS.items():
 # each look's colours round the picture: card top, card bottom, the panel under the name, the small text
 LOOK_PANELS = {
     "playoffline": ((75, 113, 145), (31, 56, 78), (28, 51, 72, 242), (212, 232, 246)),
-    "classic": ((40, 36, 46), (10, 8, 12), (8, 6, 10, 210), (230, 216, 180)),
+    "classic": ((36, 51, 88), (8, 11, 26), (10, 16, 37, 250), (235, 232, 214)),
+    "starlight": ((32, 54, 96), (7, 14, 38), (11, 20, 46, 250), (228, 239, 255)),
+    "vsr_remix": ((56, 14, 89), (13, 7, 22), (23, 13, 38, 250), (243, 236, 255)),
     "chronicle": ((60, 38, 22), (30, 18, 10), (236, 222, 186, 240), (80, 56, 34)),
     "aero": ((210, 236, 250), (150, 200, 236), (240, 250, 255, 225), (30, 70, 110)),
     "vaporwave": ((40, 14, 70), (14, 6, 30), (20, 8, 44, 215), (240, 200, 255)),
@@ -348,23 +354,22 @@ def look_key():
     return key if key in METALS else "classic"
 
 
-def spark_colours(c, look=None):
-    """The sparks a lit card sends up: its border's colours."""
-    look = look or look_key()
-    light, dark, accent = METALS[look][kind_of(c) if c else "regular"]
-    return tuple("#%02x%02x%02x" % tuple(v) for v in (light, accent, dark))
-
-
 def kind_of(c):
     if c.get("dualbox"):
         return "dualbox"
     return HC_KEYS.get(int(c.get("hc") or 0), "regular")
 
 
+@lru_cache(maxsize=64)
 def _font(size, look="8bit"):
     from PIL import ImageFont
     windows = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
-    wanted = {"playoffline": ["tahomabd.ttf", "DejaVuSans-Bold.ttf"],
+    if look in ("starlight", "plume", "windurst", "vows"):
+        look = "classic"
+    elif look == "vsr_remix":
+        look = "vaporwave"
+    wanted = {"body": ["seguisb.ttf", "DejaVuSans.ttf"],
+              "playoffline": ["tahomabd.ttf", "DejaVuSans-Bold.ttf"],
               "classic": ["georgiab.ttf", "Caladea-Bold.ttf", "DejaVuSerif-Bold.ttf"],
               "chronicle": ["georgiab.ttf", "Caladea-Bold.ttf", "DejaVuSerif-Bold.ttf"],
               "aero": ["segoeuib.ttf", "DejaVuSans-Bold.ttf"],
@@ -387,7 +392,7 @@ def _mix(a, b, t):
 
 def _icon(kind, look, size, perma=False):
     """The Hardcore mode's shield (assets\\ui\\hc_icon_<mode>.png), or the second window's "2" badge. perma: a Randomized
-    character with permadeath has its own shield (hc_icon_random_perma.png, art-src\\scripts\\perma_shield_art.py)."""
+    character with permadeath has its own shield (hc_icon_random_perma.png, art-src\\scripts\\mode_marks_art.py)."""
     from PIL import Image, ImageDraw
     if kind in ("iron", "steel", "silver", "random", "era"):
         file = "hc_icon_random_perma.png" if (perma and kind == "random") else f"hc_icon_{kind}.png"
@@ -422,7 +427,7 @@ def _photo_for(look, photo):
         out = small.resize(photo.size, Image.NEAREST)
         out.putalpha(photo.split()[3])
         return out
-    if look == "vaporwave":
+    if look in ("vaporwave", "vsr_remix"):
         grey = ImageOps.grayscale(photo.convert("RGB"))
         tone = ImageOps.colorize(grey, (40, 10, 90), (255, 150, 230), mid=(150, 60, 200)).convert("RGBA")
         out = Image.blend(photo.convert("RGBA"), tone, 0.55)
@@ -457,7 +462,7 @@ def _border(card, look, kind, lit):
         if twin:
             d.rectangle([14, 14, w - 15, h - 15], outline=light, width=2)
         return card
-    if look == "vaporwave":                                      # neon tubes: a blurred glow and a bright core
+    if look in ("vaporwave", "vsr_remix"):                         # neon tubes: a blurred glow and a bright core
         glow = Image.new("RGBA", card.size, (0, 0, 0, 0))
         g = ImageDraw.Draw(glow)
         lines = [3] + ([12] if twin else [])
@@ -511,162 +516,423 @@ def _text(d, xy, s, f, fill, anchor="mm", shadow=(0, 0, 0)):
     d.text((x, y), s, font=f, fill=fill, anchor=anchor)
 
 
-def render_card(c, lit=False, look=None):
-    """One character's card (232 x 330) in the launcher's look: the portrait, the name, job and place, a border that
-    says what kind of character it is (regular, Iron, Steel, Silver, Randomized, second window) and the mode's shield."""
-    from PIL import Image, ImageDraw, ImageEnhance
-    look = look or look_key()
-    kind = kind_of(c)
-    w, h = CARD
-    top, bottom, panel, small = LOOK_PANELS[look]
-    light, dark, accent = METALS[look][kind]
-    card = Image.new("RGBA", (w, h))
-    d = ImageDraw.Draw(card)
-    for y in range(h):
-        d.line([(0, y), (w, y)], fill=_mix(top, bottom, y / (h - 1)) + (255,))
-    inset = 8 if look != "8bit" else 12
-    try:                                                      # the character's portrait, fading into the card
-        photo = Image.open(face_path(c)).convert("RGBA")
-        pw, ph = w - inset * 2, 236 - inset
-        k = max(pw / photo.width, ph / photo.height)
-        photo = photo.resize((round(photo.width * k), round(photo.height * k)), Image.LANCZOS)
-        x0 = (photo.width - pw) // 2
-        photo = _photo_for(look, photo.crop((x0, 0, x0 + pw, ph)))
-        if look != "8bit":
-            fade = Image.linear_gradient("L").resize(photo.size).point(lambda v: 255 if v < 160 else max(0, 255 - (v - 160) * 3))
-            photo.putalpha(fade)
-        card.alpha_composite(photo, (inset, inset))
+# A compass over a view of Vana'diel. The landscape and the seal are separate
+# so Tk can float the seal without repainting a card on every frame.
+CROWN = (CARD[0] // 2, 106)
+SCENES = {
+    "create": ("ronfaure", 0.44),
+    "regular": ("latheine", 0.64),
+    "hardcore": ("krt", 0.49),
+    "iron": ("ifrits", 0.42),
+    "steel": ("garlaige", 0.46),
+    "silver": ("caedarva", 0.58),
+    "random": ("crawlers", 0.57),
+    "era": ("konschtat", 0.30),
+    "dualbox": ("qufim", 0.62),
+    "one": ("sarutabaruta", 0.55),
+    "skull": ("zhayolm", 0.46),
+    "dice": ("aydeewa", 0.5),
+}
+AURAS = {
+    "regular": (74, 207, 255),
+    "iron": (255, 149, 61),
+    "steel": (80, 171, 255),
+    "silver": (255, 57, 73),
+    "random": (198, 104, 255),
+    "era": (255, 184, 72),
+    "dualbox": (65, 234, 195),
+}
+
+
+@lru_cache(maxsize=16)
+def _landscape(scene):
+    """Use the Ventures backgrounds. A minimal install still gets a coloured sky and the compass."""
+    from PIL import Image, ImageOps
+
+    name, x = SCENES[scene]
+    try:
+        with Image.open(os.path.join(HERE, "addons-src", "venture", "assets", "bg", name + ".png")) as im:
+            return ImageOps.fit(im.convert("RGB"), (CARD[0], 214), Image.LANCZOS, centering=(x, 0.5))
     except OSError:
-        pass
-    if lit:
-        card = ImageEnhance.Brightness(card).enhance(1.1)
-    # the name panel
-    plate = Image.new("RGBA", (w, 96), (0, 0, 0, 0))
-    pd = ImageDraw.Draw(plate)
-    if look == "8bit":
-        pd.rectangle([inset, 6, w - inset - 1, 95 - inset + 4], fill=panel, outline=(252, 252, 252), width=2)
-    else:
-        for y in range(96):
-            a = int(panel[3] * min(1.0, y / 28))
-            pd.line([(0, y), (w, y)], fill=panel[:3] + (a,))
-    card.alpha_composite(plate, (0, h - 96))
+        return None
+
+
+def _line(card, y, text, size, colour, look, *, body=False, room=192):
+    """Size to the actual font (including the pixel font and translated zone names)."""
+    from PIL import ImageDraw
+
     d = ImageDraw.Draw(card)
-    name = c.get("name", "?")
-    name_colour = accent if look != "chronicle" else (60, 34, 18)
-    shadow = None if look in ("chronicle", "aero") else (0, 0, 0)
-    big = 26 if look != "8bit" else 22
-    if len(name) > 11:
-        big = 20 if look != "8bit" else 11
-    _text(d, (w // 2, h - 70), name.upper() if look != "chronicle" else name, _font(big, look), name_colour, shadow=shadow)
-    _text(d, (w // 2, h - 45), job_line(c), _font(12 if look != "8bit" else 11, look), small, shadow=shadow)
-    where = c.get("zone_name") or NATION_NAMES[NATIONS.get(c.get("nation", 0), "sandoria")]
-    _text(d, (w // 2, h - 28), where[:30], _font(11, look), _mix(small, panel[:3], 0.3), shadow=shadow)
-    label = KIND_LABEL[kind]
-    if kind == "random" and c.get("perma"):
-        label = "PERMA RANDOMIZED"                    # (2026-11-25) made with permadeath
-    if c.get("perma") and c.get("dead"):                  # fallen for good: grey, with FALLEN across the picture
-        grey = ImageEnhance.Color(card).enhance(0.15)
-        card = ImageEnhance.Brightness(grey).enhance(0.6)
-        d = ImageDraw.Draw(card)
-        _text(d, (w // 2, 120), "FALLEN", _font(30 if look != "8bit" else 26, look), (230, 70, 60), shadow=(0, 0, 0))
-    if label:                                                  # the kind, as a small ribbon under the picture
-        f = _font(11, look)
-        tw = int(d.textlength(label, font=f)) + 16
-        y = h - 98
-        ribbon = (118, 14, 22) if (kind == "random" and c.get("perma")) else dark     # (2026-12-01) blood red for perma
-        d.rectangle([w // 2 - tw // 2, y - 8, w // 2 + tw // 2, y + 8], fill=ribbon, outline=(16, 12, 8))
-        _text(d, (w // 2, y), label, f, (255, 255, 255), shadow=(0, 0, 0) if look != "aero" else None)
+    face = "body" if body and look != "8bit" else look
+    font = _font(size, face)
+    while size > 11 and d.textlength(text, font=font) > room:
+        size -= 1
+        font = _font(size, face)
+    if d.textlength(text, font=font) > room:
+        while text and d.textlength(text + "...", font=font) > room:
+            text = text[:-1]
+        text = text.rstrip() + "..."
+    shadow = None if sum(colour) < 390 else (6, 9, 21)
+    _text(d, (CARD[0] // 2, y), text, font, colour, shadow=shadow)
+
+
+def _gem(d, x, y, r, light, dark):
+    d.polygon([(x, y - r), (x + r, y), (x, y + r), (x - r, y)], fill=dark, outline=light)
+    if 4 <= r <= 16:
+        d.line((x - r + 2, y, x, y - r + 2, x + 1, y), fill=light)
+
+
+def _frame(card, look, kind, lit):
+    """Metal corner inlays and a small jewel at the foot of each card."""
+    from PIL import ImageDraw
+
     card = _border(card, look, kind, lit)
-    # (2026-12-01, the user: "when adding permadeath can we add a mark onto the randomized shield ... it needs to look way
-    # cooler, maybe redo the shield a bit, just for randomized perma") a Randomized character with permadeath carries
-    # its own shield: the Randomized one cursed, with a skull. Silver's own shield already means permadeath.
-    icon = _icon(kind, look, 50, perma=bool(c.get("perma")))
-    if icon is not None:                                       # the mode's shield, pinned to the top-left corner
-        card.alpha_composite(icon, (10, 10))
+    if look == "8bit":
+        return card
+    d = ImageDraw.Draw(card)
+    w, h = CARD
+    light, dark, _ = METALS[look][kind]
+    if lit:
+        light = _mix(light, (255, 255, 255), 0.6)
+    edge = 15 if kind == "dualbox" else 10 if look == "chronicle" else 8
+    for x, sx in ((edge, 1), (w - 1 - edge, -1)):
+        for y, sy in ((edge, 1), (h - 1 - edge, -1)):
+            for i, colour in ((0, dark), (1, light)):
+                points = [(x + sx * (a + i), y + sy * (b + i)) for a, b in ((0, 35), (0, 10), (10, 0), (35, 0))]
+                d.line(points, fill=colour)
+            _gem(d, x + sx * 6, y + sy * 6, 4, light, dark)
+    if kind == "dualbox":
+        return card  # the second rim occupies the space at the foot
+    for side in (-1, 1):
+        d.line((116 + side * 8, 316, 116 + side * 38, 316), fill=_mix(light, dark, 0.5))
+        _gem(d, 116 + side * 41, 316, 2, light, dark)
+    _gem(d, 116, 316, 5, light, dark)
     return card
 
 
+def _plate(card, look, kind, lit, y, label=""):
+    """The divider sits between the illustration and the text on a tinted menu panel."""
+    from PIL import ImageDraw
 
-def render_screen_card(lit=False, look=None):
-    """The last card: the game's own character screen (to make a new character, or pick one yourself)."""
-    from PIL import Image, ImageDraw
-    look = look or look_key()
     w, h = CARD
-    top, bottom, panel, small = LOOK_PANELS[look]
-    light, dark, accent = METALS[look]["regular"]
-    card = Image.new("RGBA", (w, h))
-    d = ImageDraw.Draw(card)
-    for y in range(h):
-        d.line([(0, y), (w, y)], fill=_mix(top, bottom, y / (h - 1)) + (255,))
-    plus = _mix(accent, (255, 255, 255), 0.3) if lit else accent
-    if look == "chronicle":                               # parchment ink on this look's dark leather (2026-11-25)
-        plus = (226, 196, 140) if not lit else (255, 226, 170)
-        small = (196, 172, 130)
-    d.rectangle([w // 2 - 4, 90, w // 2 + 4, 170], fill=plus)
-    d.rectangle([w // 2 - 40, 126, w // 2 + 40, 134], fill=plus)
-    shadow = None if look == "aero" else (0, 0, 0)
-    _text(d, (w // 2, 246), "CREATE A", _font(20 if look != "8bit" else 22, look), plus, shadow=shadow)
-    _text(d, (w // 2, 272), "CHARACTER", _font(20 if look != "8bit" else 22, look), plus, shadow=shadow)
-    _text(d, (w // 2, 298), "or choose one in the game", _font(11, look), small, shadow=shadow)
-    return _border(card, look, "regular", lit)
-
-
-def render_choice_card(title, lines, kind="regular", lit=False, look=None, mark=None):
-    """(2026-11-25) A card for one step of CREATE A CHARACTER (Normal / Hardcore / Randomized, Yes / No, Main / 2nd
-    window): a title, a few short lines, the border of the kind it leads to and that kind's shield (mark: "plus",
-    "skull", "dice", "window" or None)."""
-    from PIL import Image, ImageDraw
-    look = look or look_key()
-    w, h = CARD
-    top, bottom, panel, small = LOOK_PANELS[look]
     light, dark, accent = METALS[look][kind]
-    card = Image.new("RGBA", (w, h))
+    _, _, panel, small = LOOK_PANELS[look]
+    paper = sum(panel[:3]) > 510
+    tone = panel[:3] if paper else _mix(panel, dark, 0.15)
     d = ImageDraw.Draw(card)
-    for y in range(h):
-        d.line([(0, y), (w, y)], fill=_mix(top, bottom, y / (h - 1)) + (255,))
-    ink = _mix(accent, (255, 255, 255), 0.3) if lit else accent
-    if look == "chronicle":                               # parchment ink on the dark leather of this look
-        ink = (226, 196, 140) if not lit else (255, 226, 170)
-        small = (196, 172, 130)
-    shadow = None if look in ("aero",) else (0, 0, 0)
-    icon = _icon(kind, look, 96) if kind != "regular" else None
-    cx, cy = w // 2, 120
-    perma = _icon("random", look, 96, perma=True) if mark == "skull" else None
-    if perma is not None:                                 # (2026-12-01) Randomized, Permadeath?: its own shield
-        card.alpha_composite(perma, (cx - perma.width // 2, cy - perma.height // 2))
-    elif icon is not None and mark is None:
-        card.alpha_composite(icon, (cx - icon.width // 2, cy - icon.height // 2))
-    elif mark == "plus" or (mark is None and icon is None):
-        d.rectangle([cx - 4, cy - 40, cx + 4, cy + 40], fill=ink)
-        d.rectangle([cx - 40, cy - 4, cx + 40, cy + 4], fill=ink)
-    elif mark == "skull":
-        d.ellipse([cx - 34, cy - 40, cx + 34, cy + 22], fill=ink)
-        d.rectangle([cx - 20, cy + 14, cx + 20, cy + 38], fill=ink)
-        for ex in (cx - 15, cx + 15):
-            d.ellipse([ex - 10, cy - 16, ex + 10, cy + 4], fill=_mix(top, bottom, 0.4))
-        for tx in range(cx - 14, cx + 15, 9):
-            d.line([(tx, cy + 22), (tx, cy + 38)], fill=_mix(top, bottom, 0.4), width=2)
-    elif mark == "dice":
-        for ox, oy in ((-26, -18), (18, 6)):
-            d.rectangle([cx + ox - 22, cy + oy - 22, cx + ox + 22, cy + oy + 22], outline=ink, width=4)
-            for px, py in ((-10, -10), (0, 0), (10, 10)):
-                d.ellipse([cx + ox + px - 4, cy + oy + py - 4, cx + ox + px + 4, cy + oy + py + 4], fill=ink)
-    elif mark == "window":
-        for ox, oy in ((-16, -14), (14, 12)):
-            d.rectangle([cx + ox - 34, cy + oy - 26, cx + ox + 34, cy + oy + 26], outline=ink, width=4, fill=_mix(top, bottom, 0.5))
-            d.rectangle([cx + ox - 34, cy + oy - 26, cx + ox + 34, cy + oy - 16], fill=ink)
-    elif mark == "one":
-        d.rectangle([cx - 36, cy - 28, cx + 36, cy + 28], outline=ink, width=4)
-        d.rectangle([cx - 36, cy - 28, cx + 36, cy - 18], fill=ink)
-    big = 22 if look != "8bit" else 18
-    if len(title) > 12:
-        big = 18 if look != "8bit" else 14
-    _text(d, (w // 2, 216), title.upper() if look != "chronicle" else title, _font(big, look), ink, shadow=shadow)
-    y = 246
-    for line in lines[:4]:
-        _text(d, (w // 2, y), line, _font(11, look), small, shadow=shadow)
-        y += 18
-    return _border(card, look, kind, lit)
+    for i in range(y, h):
+        d.line((0, i, w, i), fill=_mix(tone, panel, (i - y) / (h - y)))
+    d.line((7, y, w - 8, y), fill=dark, width=3)
+    d.line((7, y + 1, w - 8, y + 1), fill=light)
+    d.line((10, y + 5, w - 11, y + 5), fill=_mix(tone, dark, 0.5))
+    if label:
+        half = 16 + int(d.textlength(label, font=_font(12, "8bit" if look == "8bit" else "body")) / 2)
+        fill = (101, 16, 29) if "PERMA" in label or kind == "silver" else _mix((9, 14, 31), dark, 0.47)
+        points = [
+            (116 + sign * a, y + 1 + b * sign) for sign in (1, -1) for a, b in ((half - 10, -11), (half, 0), (half - 10, 11))
+        ]
+        d.polygon(points, fill=fill, outline=light)
+        _line(card, y + 1, label, 12, (255, 249, 225), look, body=True)
+    else:
+        for dx in (-13, 0, 13):
+            _gem(d, 116 + dx, y + 1, 7 if not dx else 3, light, dark)
+    ink = _mix(dark, small, 0.65) if paper else _mix(accent, light, 0.19)
+    if lit:
+        ink = _mix(ink, (0, 0, 0) if paper else (255, 255, 255), 0.4)
+    return ink, small
+
+
+def _glow(card, centre, radius, colour, strength):
+    from PIL import Image
+
+    light = Image.new("RGBA", (2 * radius, 2 * radius), colour)
+    mask = Image.radial_gradient("L").resize(light.size)
+    light.putalpha(mask.point(lambda p: round(strength * (1 - p / 255) ** 2)))
+    card.alpha_composite(light, (centre[0] - radius, centre[1] - radius))
+
+
+def render_card(c, lit=False, look=None):
+    """A portrait, the mode's shield and a job/location plate. Keep the fallen state unambiguous."""
+    from PIL import Image, ImageEnhance, ImageOps
+
+    look = look or look_key()
+    kind = kind_of(c)
+    w, h = CARD
+    top, bottom, panel, _ = LOOK_PANELS[look]
+    fallen = c.get("perma") and c.get("dead")
+    card = Image.new("RGBA", CARD, bottom)
+    try:
+        with Image.open(face_path(c)) as im:
+            photo = ImageOps.fit(im.convert("RGBA"), (w, 242), Image.LANCZOS, centering=(0.5, 0))
+    except OSError:
+        photo = Image.new("RGBA", (w, 242), top)
+        _glow(photo, CROWN, 120, AURAS[kind], 180)
+        _line(photo, 107, c.get("name", "?")[:1].upper(), 68, (255, 236, 183), look)
+    photo = _photo_for(look, photo)
+    if fallen:
+        photo = ImageEnhance.Color(photo).enhance(0.10)
+    photo = ImageEnhance.Brightness(photo).enhance(0.63 if fallen else 1.10 if lit else 1)
+    shade = Image.radial_gradient("L").resize((w, 242)).point(lambda i: 255 - int(155 * (i / 255) ** 3))
+    photo.putalpha(shade)
+    card.alpha_composite(photo)
+    fade = Image.new("RGBA", (w, 64), bottom)
+    fade.putalpha(Image.linear_gradient("L").resize(fade.size))
+    card.alpha_composite(fade, (0, 162))
+    label = KIND_LABEL[kind] or "NORMAL"
+    if kind == "random" and c.get("perma"):
+        label = "PERMA RANDOMIZED"
+    ink, small = _plate(card, look, kind, lit, 221, label)
+    _line(card, 252, c.get("name", "?"), 26, ink, look)
+    _line(card, 278, job_line(c), 15, small, look, body=True)
+    where = c.get("zone_name") or NATION_NAMES[NATIONS.get(c.get("nation", 0), "sandoria")]
+    _line(card, 298, where, 13, _mix(small, panel, 0.16), look, body=True, room=174 if kind == "dualbox" else 192)
+    if fallen:
+        card.alpha_composite(Image.new("RGBA", (w, 46), (41, 4, 16, 213)), (0, 93))
+        _line(card, 116, "FALLEN", 28, (255, 161, 142), look)
+    icon = _icon(kind, look, 48, perma=bool(c.get("perma")))
+    if icon is not None:
+        _glow(card, (44, 45), 46, (3, 5, 16), 245)
+        card.alpha_composite(icon, (20, 19))
+    return _frame(card, look, kind, lit)
+
+
+@lru_cache(maxsize=8)
+def _compass(kind):
+    """A fine eight-point compass around the floating shield, shared between hover states."""
+    from PIL import Image, ImageDraw
+
+    cx, cy = CROWN
+    aura = AURAS[kind]
+    ring = Image.new("RGBA", (3 * CARD[0], 3 * 210))
+    d = ImageDraw.Draw(ring)
+    pale = _mix(aura, (255, 249, 205), 0.76)
+    for radius, width, opacity in [(76, 3, 168), (71, 2, 134), (59, 2, 100)]:
+        d.ellipse(
+            ((cx - radius) * 3, (cy - radius) * 3, (cx + radius) * 3, (cy + radius) * 3), outline=pale + (opacity,), width=width
+        )
+    for n in range(64):
+        angle = math.tau * n / 64
+
+        def point(r, offset=0):
+            return (round((cx + r * math.cos(angle + offset)) * 3), round((cy + r * math.sin(angle + offset)) * 3))
+
+        if n % 8 == 0:
+            p = point(91 if n % 16 == 0 else 82)
+            d.polygon([p, point(71, 0.058), point(54), point(71, -0.058)], fill=pale + (190,))
+            d.polygon([p, point(71, 0.058), point(54)], fill=aura + (188,))
+        else:
+            d.line([point(72), point(76 if n % 4 else 80)], fill=pale + (180,), width=3)
+    return ring.resize((CARD[0], 210), Image.LANCZOS)
+
+
+def _crystal(d, x, y, size, tilt=0):
+    """Facets of a home point crystal, drawn at the seal's resolution."""
+
+    def p(a, b):
+        return (round(x + size * (a - tilt * b)), round(y + size * b))
+
+    tip, left, right, foot = p(0, -1), p(-0.50, -0.34), p(0.50, -0.34), p(0, 1)
+    a, b, c, e = p(-0.36, 0.48), p(0.36, 0.48), p(-0.14, -0.20), p(0.06, 0.51)
+    for face, ink in [
+        ([tip, left, c], "#eaffff"),
+        ([tip, c, right], "#8cf7ff"),
+        ([left, a, e, c], "#66dfff"),
+        ([c, e, b, right], "#188ada"),
+        ([a, foot, e], "#b0faff"),
+        ([e, foot, b], "#3976e9"),
+        ([c, right, p(0.15, 0.12)], "#4fcaff"),
+        ([c, e, p(0.15, 0.12)], "#85f5ff"),
+        ([left, c, p(-0.27, 0.28)], "#cfffff"),
+    ]:
+        d.polygon(face, fill=ink)
+    d.line([tip, left, a, foot, b, right, tip], fill="#e4ffff", width=3)
+    d.line([tip, c, e, foot], fill="#c0ffff", width=2)
+
+
+@lru_cache(maxsize=32)
+def _seal(kind, mark, look):
+    from PIL import Image, ImageDraw, ImageFilter
+
+    seal = Image.new("RGBA", (180, 146))
+    if mark == "hardcore":
+        # Steel has its own card on the next page. Show all three shields here.
+        for key, size, x, y in [("iron", 76, 5, 31), ("silver", 76, 99, 31), ("steel", 100, 40, 32)]:
+            icon = _icon(key, look, size)
+            if icon is not None:
+                seal.alpha_composite(icon, (x, y))
+    elif mark in ("one", "window"):
+        d = ImageDraw.Draw(seal)
+        for x, y in ([(78, 61), (102, 85)] if mark == "window" else [(90, 73)]):
+            d.rounded_rectangle((x - 44, y - 33, x + 44, y + 33), 6, fill="#122b58", outline="#ffe7ab", width=3)
+            d.line((x - 40, y - 23, x + 40, y - 23), fill="#abc7f8")
+            _crystal(d, x, y + 4, 21)
+    elif kind != "regular":
+        icon = _icon("random" if mark == "skull" else kind, look, 112, perma=mark == "skull")
+        if icon is not None:
+            seal.alpha_composite(icon, (34, 17))
+    if not seal.getbbox():
+        large = Image.new("RGBA", (540, 438))
+        d = ImageDraw.Draw(large)
+        if mark == "create":
+            _crystal(d, 180, 250, 115, -0.37)
+            _crystal(d, 360, 250, 115, 0.37)
+        _crystal(d, 270, 210, 174)
+        seal = large.resize(seal.size, Image.LANCZOS)
+    if look == "8bit" and (kind == "regular" or mark == "window"):
+        seal = seal.resize((90, 73), Image.BOX).resize(seal.size, Image.NEAREST)
+    shade = Image.new("RGBA", seal.size, (2, 5, 18))
+    shade.putalpha(seal.getchannel("A").filter(ImageFilter.GaussianBlur(5)))
+    return Image.alpha_composite(shade, seal)
+
+
+def render_screen_card(lit=False, look=None, *, layers=False):
+    """The last card in the roster opens the character creation path."""
+    return render_choice_card(
+        "Create a character", ["Choose a path", "for a new adventurer"], "regular", lit, look, "create", layers=layers
+    )
+
+
+def render_choice_card(title, lines, kind="regular", lit=False, look=None, mark=None, *, layers=False):
+    """With layers=True, return the background and seal separately for the Tk animation."""
+    from PIL import Image, ImageEnhance
+
+    look = look or look_key()
+    w = CARD[0]
+    top, bottom, _, _ = LOOK_PANELS[look]
+    scene = mark if mark in SCENES else kind
+    card = Image.new("RGBA", CARD, top)
+    landscape = _landscape(scene)
+    if landscape is not None:
+        sky = _photo_for(look, landscape.convert("RGBA"))
+        sky = ImageEnhance.Brightness(sky).enhance(1.10 if lit else 0.90)
+        sky.putalpha(Image.radial_gradient("L").resize(sky.size).point(lambda v: 250 - int(135 * (v / 255) ** 2)))
+        card.alpha_composite(sky)
+    tint = _mix(bottom, AURAS[kind], 0.12)
+    mist = Image.new("RGBA", (w, 201), tint)
+    mist.putalpha(Image.linear_gradient("L").resize(mist.size).point(lambda p: int(15 + 240 * (p / 255) ** 3)))
+    card.alpha_composite(mist)
+    _glow(card, CROWN, 130, AURAS[kind], 230 if lit else 150)
+    card.alpha_composite(_compass(kind))
+    ink, small = _plate(card, look, kind, lit, 197)
+    if mark == "create":
+        _line(card, 223, "CREATE A", 19, ink, look)
+        _line(card, 247, "CHARACTER", 23, ink, look)
+        start = 274
+    else:
+        _line(card, 224, title.upper(), 23, ink, look)
+        start = 262 if len(lines) == 2 else 253 if len(lines) <= 3 else 245
+    for i, line in enumerate(lines[:4]):
+        _line(card, start + i * 18, line, 14, small, look, body=True)
+    _frame(card, look, kind, lit)
+    seal = _seal(kind, mark, look)
+    if layers:
+        return card, seal
+    card.alpha_composite(seal, (CROWN[0] - seal.width // 2, CROWN[1] - seal.height // 2))
+    return card
+
+
+def twinkle(kind, radius):
+    """One small four-point star. All cards of a kind share the same four sizes."""
+    from PIL import Image, ImageDraw
+
+    c = radius * 2
+    light = Image.new("RGBA", (2 * c + 1, 2 * c + 1))
+    _glow(light, (c, c), c, AURAS[kind], 200)
+    d = ImageDraw.Draw(light)
+    r = radius
+    d.polygon(
+        [(c, c - r), (c + 1, c - 1), (c + r, c), (c + 1, c + 1), (c, c + r), (c - 1, c + 1), (c - r, c), (c - 1, c - 1)],
+        fill=(255, 248, 215, 211),
+    )
+    return light
+
+
+def gleam(seal, progress):
+    """A single sweep of reflected light clipped to the opaque facets of the seal."""
+    from PIL import Image, ImageDraw
+
+    w, h = seal.size
+    x = round((w + 112) * progress) - 30
+    band = Image.new("L", seal.size)
+    d = ImageDraw.Draw(band)
+    for i in range(-20, 21):
+        d.line((x + i, 0, x + i - 52, h), fill=round(106 * (1 - abs(i) / 20) ** 2), width=2)
+    out = Image.composite(Image.new("RGBA", seal.size, "white"), seal, band)
+    out.putalpha(seal.getchannel("A"))
+    return out
+
+
+# ------------------------------------------------------------------ character menu footer
+
+def footer_icon(action, opened=False):
+    """Small illustrated controls. Draw at triple size for the diagonals and metallic inlay."""
+    from PIL import Image, ImageDraw
+
+    art = Image.new("RGBA", (180, 180))
+    d = ImageDraw.Draw(art)
+    gold, brass, ink = "#ffe3a0", "#b48042", "#0a1022"
+    colour = {"Delete": "#fa9388", "Reorder": "#87ddff", "Rename": gold}[action]
+    field = {"Delete": "#471e33", "Reorder": "#123260", "Rename": "#353050"}[action]
+    _gem(d, 90, 90, 82, brass, ink)
+    _gem(d, 90, 90, 74, colour, "#9e2638" if opened else field)
+    for x in (11, 169):
+        _gem(d, x, 90, 8, gold, brass)
+    if action == "Delete":
+        d.polygon([(58, 72), (122, 72), (114, 133), (66, 133)], fill="#411c2a", outline=gold, width=5)
+        for x in (75, 90, 105):
+            d.line((x, 82, x+(90-x)//4, 121), fill=colour, width=5)
+        d.line((65, 129, 114, 129), fill=brass, width=4)
+        if opened:
+            d.line([(74, 44), (71, 33), (96, 25), (100, 36)], fill=gold, width=5)
+            d.polygon([(47, 52), (123, 29), (126, 39), (50, 62)], fill=gold)
+            d.line((64, 67, 117, 67), fill="#ff624c", width=5)
+        else:
+            d.rectangle((77, 43, 103, 59), outline=gold, width=5)
+            d.rectangle((51, 56, 129, 66), fill=gold)
+        _gem(d, 90, 101, 14, gold, "#e53446")
+    elif action == "Reorder":
+        for x, y in ((51, 66), (85, 44)):
+            d.rounded_rectangle((x, y, x+46, y+68), radius=5, fill="#1c457b", outline=gold, width=4)
+            _gem(d, x+23, y+34, 13, "#c4f5ff", "#2bbfff")
+        for x, y, sign in ((42, 51, -1), (138, 128, 1)):
+            d.line((x, y, x-sign*31, y), fill=colour, width=5)
+            d.polygon([(x+sign*8, y), (x-sign*8, y-11), (x-sign*8, y+11)], fill=colour)
+    else:
+        # A gilt quill with a split, blue-shadowed vane.
+        d.polygon([(62, 117), (69, 87), (78, 78), (77, 88), (86, 70), (108, 52),
+                   (141, 36), (128, 74), (113, 83), (125, 81), (111, 99), (87, 108)],
+                  fill=gold, outline="#fff4d4", width=3)
+        d.polygon([(66, 115), (128, 54), (111, 82), (120, 81), (107, 95)], fill=brass)
+        d.line((47, 135, 124, 56), fill="#fff8d5", width=5)
+        d.line((67, 133, 118, 133), fill=gold, width=4)
+    return art.resize((60, 60), Image.LANCZOS)
+
+
+def footer_button(back, lit):
+    """Cut-corner blue enamel and gilt trim. Tk draws the caption at native resolution."""
+    from PIL import Image, ImageDraw
+
+    w, h = 456, 144
+    art = Image.new("RGBA", (w, h))
+    d = ImageDraw.Draw(art)
+    gold = "#fff3c5" if lit else "#efcd86"
+    top, base = ((57, 111, 177), (15, 43, 96)) if lit else ((35, 61, 107), (10, 20, 48))
+    for y in range(6, h-6):
+        inset = 6 + max(0, abs(y-h//2)-43)
+        d.line((inset, y, w-inset, y), fill=_mix(top, base, y/h))
+    for i, colour, thickness in ((5, "#996735", 6), (8, gold, 3), (15, "#82a9de" if lit else "#526a96", 2)):
+        q = 31 + i//2
+        d.line([(q, i), (w-q, i), (w-i, q), (w-i, h-q), (w-q, h-i), (q, h-i),
+                (i, h-q), (i, q), (q, i)], fill=colour, width=thickness)
+    d.line((45, 18, w-45, 18), fill="#baecff" if lit else "#7188b5", width=2)
+    _gem(d, 75, 72, 41, gold, "#245991" if lit else "#101934")
+    if back:
+        d.line([(81, 55), (63, 72), (81, 89)], fill=gold, width=6)
+        d.line((64, 72, 94, 72), fill=gold, width=6)
+    else:
+        for y in (58, 86):
+            d.line((61, y, 89, h-y), fill=gold, width=6)
+    _gem(d, w-50, 72, 13, gold, "#83eaff" if lit else "#9e703d")
+    return art.resize((w//3, h//3), Image.LANCZOS)
 
 
 # ------------------------------------------------------------------ deleting and renaming (2026-12-01)
