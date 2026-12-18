@@ -184,8 +184,8 @@ def world_rates(answers):
 
 
 def server_item(item, fetch):
-    """The manifest's server entry pointed at the newest full release. (The players' setup also takes a test build
-    when that is the newest; a world never does, and never updates to one.)"""
+    """The manifest's server entry pointed at the newest full release. (2026-12-17: the players' setup takes the
+    newest full release too, thirdparty.json no longer asks for test builds; a world never updates to one.)"""
     import launcher_update as lu
     release = lu.newest_release(lu.SERVER_REPO, False, fetch)
     if not release:

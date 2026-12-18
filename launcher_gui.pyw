@@ -3535,6 +3535,9 @@ class UpdatesTab(tk.Frame):
     def restart_launcher(self):
         try:
             extra = {} if IS_WINDOWS else {"start_new_session": True}
+            # (2026-12-17, krazy: "The launcher is already open" after an update) the new launcher is told it is a
+            # restart, so it waits longer for this one to finish closing (one_launcher_only)
+            extra["env"] = dict(os.environ, XIFO_RESTARTED="1")
             if getattr(sys, "frozen", False):
                 subprocess.Popen([sys.executable], cwd=HERE, **extra)
             else:
@@ -5241,7 +5244,7 @@ class App(tk.Tk):
                 f"XI: Forever Offline: {launcher_update.installed_version(HERE) or 'self-built'}")
         self.say(text.replace("\n\n", " ").replace("\n", "; "))
         messagebox.showerror("Client version does not match server version", text + "\n\nThe game was not started. Please "
-                             "report this in #bug-reports on Discord. Ctrl+C copies this message.", parent=self)
+                             "report this in #crashes-and-launcher on Discord. Ctrl+C copies this message.", parent=self)
 
     def offer_game_files(self, why, ask=True, info=None):
         """(2026-11-23) Offers to bring the game up to date from XI: Forever Offline's own release of the game files
@@ -7076,7 +7079,9 @@ def one_launcher_only():
     try:
         import ctypes
         k32 = ctypes.windll.kernel32
-        for _ in range(15):                # (a launcher that restarts itself after an update: the old one is still closing)
+        # (2026-12-17, krazy) after an update the old launcher also stops the database, which had just been updated and
+        # can take well over 15 seconds: a restarted launcher waits up to 90 before it asks
+        for _ in range(90 if os.environ.pop("XIFO_RESTARTED", None) else 15):   # (the old one is still closing)
             _LAUNCHER_MUTEX = k32.CreateMutexW(None, False, "XIForeverOfflineLauncher")
             if k32.GetLastError() != 183:  # ERROR_ALREADY_EXISTS
                 return True
