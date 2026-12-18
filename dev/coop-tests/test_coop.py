@@ -623,6 +623,20 @@ class TwoLaunchers(unittest.TestCase):
         co.start_visit(self.cfg, self.kit_home, self.invite, CHAR + 5, **self.kw())
         self.assertEqual(sorted(g["name"] for g in self.host.guests()), ["Second", "Visitor"])
 
+    def test_a_world_takes_only_the_kinds_of_characters_it_switched_on(self):
+        """(2026-12-17) one switch for each kind of visitor: a character the world does not take never leaves home."""
+        import launcher_hardcore as hc
+        hc.save_settings(self.kit_host, hc.set_visitors(hc.settings(self.kit_host), {mode: mode == hc.ERA for mode in hc.VISITOR_KINDS}))
+        self.assertEqual(co.hello(self.invite, post=self.post)["rules"]["visitors"], [hc.ERA])
+        with self.assertRaises(co.Refused) as stop:
+            self.go()
+        self.assertEqual(stop.exception.code, "kind")
+        self.assertIn("Era characters only", str(stop.exception))
+        self.assertEqual(co.away(self.cfg, self.home_conn), [], "not packed: it is still home")
+        ct.run(self.home, "INSERT INTO char_vars (charid, varname, value) VALUES (?, '[HC]Mode', ?)", (CHAR, hc.ERA))
+        self.home.commit()
+        self.assertTrue(self.go()["arrived"], "an Era character goes")
+
     # --- over a real socket ---
     def test_real_http(self):
         with socket.socket() as probe:

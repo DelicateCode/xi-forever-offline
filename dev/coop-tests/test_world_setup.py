@@ -11,6 +11,7 @@ import launcher_setup as setup
 import launcher_thirdparty as tp
 import launcher_update as lu
 import launcher_world_keep as keep
+import launcher_hardcore as hc  # noqa: E402
 import launcher_world_setup as ws
 
 NETWORK = "xi.settings.network =\n{\n    SQL_HOST     = '127.0.0.1',\n    SQL_PORT     = 3306,\n    SQL_LOGIN    = 'root',\n    SQL_PASSWORD = 'root',\n    SQL_DATABASE = 'xidb',\n}\n"
@@ -391,11 +392,11 @@ class WholeSetup(unittest.TestCase):
                 return answer if answer else default
 
             choose = ws.Terminal.choose
-        terminal = Asked(["", "", "9", "2", "6", "2"])
+        terminal = Asked(["", "", "9", "2", "6", "2", "2"])
         self.assertEqual(self.command("--rates", "relaxed", terminal=terminal), 0)
         asked = [q[0] for q in terminal.questions]
         self.assertEqual(asked, ["The world's name", "This server's address on the internet", "Who can come in", "Who can come in",
-                                 "Visitors at most", "The world"])
+                                 "Visitors at most", "The world", "Which characters may visit"])
         self.assertEqual(terminal.answers, [], "friends only: no password is asked for; a quiet world: no population")
         self.assertEqual(terminal.questions[1][1], "93.184.216.34", "the address that was found is offered")
         self.assertNotIn("The rates", asked, "what an option said is not asked")
@@ -403,6 +404,24 @@ class WholeSetup(unittest.TestCase):
         settings = co.load_settings(self.kit)
         self.assertEqual((settings["open"], settings["max_guests"], settings["password"]), (False, 6, ""))
         self.assertEqual((self.json("rates.json")["bots"], self.json("rates.json")["map.EXP_RATE"]), (False, 2.0))
+        self.assertEqual(hc.visitors(hc.settings(self.kit)), {0: False, 1: False, 2: False, 3: False, 4: False, 6: True},
+                         "the second answer: Era characters only")
+
+    def test_which_characters_may_visit(self):
+        """(2026-12-17) --visitors: a switch for each kind of character; left out, a second run keeps the switches."""
+        self.assertEqual(self.command("--yes", "--visitors", "era"), 0)
+        self.assertEqual(hc.visitors(hc.settings(self.kit)), {0: False, 1: False, 2: False, 3: False, 4: False, 6: True})
+        self.assertIn("Visitors it takes: Era characters only.", self.lines)
+        self.assertIn("visitors = { [0] = false, [1] = false, [2] = false, [3] = false, [4] = false, [6] = true }",
+                      hc.world_lua(self.kit))
+        self.assertEqual(self.command("--yes", "--name", "Again"), 0)
+        self.assertEqual(hc.visitors(hc.settings(self.kit))[6], True, "not said again: kept")
+        self.assertEqual(self.command("--yes", "--visitors", "regular, era"), 0)
+        self.assertEqual(hc.describe_visitors(hc.visitors(hc.settings(self.kit))), "regular and Era characters")
+        self.assertEqual(self.command("--yes", "--visitors", "all"), 0)
+        self.assertEqual(hc.describe_visitors(hc.visitors(hc.settings(self.kit))), "everyone")
+        self.assertEqual(self.command("--yes", "--visitors", "era,elves"), 1)
+        self.assertTrue(any("--visitors era" in line for line in self.lines), "a wrong word says what is right")
 
 
 if __name__ == "__main__":

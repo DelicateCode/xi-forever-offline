@@ -278,12 +278,12 @@ def face_path(c):
 
 # ------------------------------------------------------------------ the looks: every launcher theme, every kind of character
 # kind: "regular", "iron", "steel", "silver", "random" (the Hardcore modes, [HC]Mode 1-4) or "dualbox" (the second window)
-# (2026-12-14, Era mode step P1) "era" = [HC]Mode 6. Its ribbon always says the rules are self-reported. Its shield is
+# (2026-12-14, Era mode step P1) "era" = [HC]Mode 6. Its shield is
 # hc_icon_era.png (art-src\scripts\era_shield_art.py) and its border the shield's bronze (set under METALS).
 KINDS = ("regular", "iron", "steel", "silver", "random", "era", "dualbox")
 HC_KEYS = {1: "iron", 2: "steel", 3: "silver", 4: "random", 6: "era"}
 KIND_LABEL = {"regular": "", "iron": "IRON", "steel": "STEEL", "silver": "SILVER", "random": "RANDOMIZED", "dualbox": "2ND WINDOW",
-              "era": "ERA RULES (SELF-REPORTED)"}
+              "era": "ERA"}
 # each look's border colours per kind: (light, dark, accent for the name and the sparks)
 METALS = {
     "playoffline": {

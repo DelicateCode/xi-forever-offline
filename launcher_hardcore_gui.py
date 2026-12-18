@@ -211,7 +211,7 @@ class HardcoreMenu(tk.Toplevel):
     # ----- the list of hardcore characters
     def show_list(self):
         body = self.clear()
-        self.header(body, "HARDCORE", "Iron, Steel and Silver characters (and Era). Their rates are locked, they earn everything "
+        self.header(body, "HARDCORE", "Iron, Steel, Silver and Era characters. Their rates are locked, they earn everything "
                                       "themselves, and the harder the mode, the more a fall costs.")
         top = tk.Frame(body, bg=w.BG)
         top.pack(fill="x")
@@ -316,17 +316,33 @@ class HardcoreMenu(tk.Toplevel):
         box = tk.Frame(body, bg=w.BG)
         box.pack(fill="x", side="bottom")
         s = hc.settings(HERE)
-        self.only = tk.BooleanVar(value=bool(s["hardcore_only"]))
+        # (2026-12-17, the user: "switches for all these options") one switch for each kind of visitor
+        kinds = tk.Frame(box, bg=w.BG)
+        kinds.pack(fill="x")
+        tk.Label(kinds, text="Visitors my world takes:", bg=w.BG, fg=w.FG, font=(w.UI_FONT, 10)).pack(side="left")
+        allowed = hc.visitors(s)
+        self.kinds = {mode: tk.BooleanVar(value=allowed[mode]) for mode in hc.VISITOR_KINDS}
+        for mode, var in self.kinds.items():
+            tk.Checkbutton(kinds, text=hc.VISITOR_NAMES[mode], variable=var, command=self.save_options, bg=w.BG, fg=w.FG,
+                           selectcolor=w.PANEL2, activebackground=w.BG, activeforeground=w.GOLD, font=(w.UI_FONT, 10)).pack(side="left")
         self.share = tk.BooleanVar(value=bool(s["share"]))
-        for var, text in ((self.only, "My world takes hardcore visitors only (co-op and open worlds; the world list says so)"),
-                          (self.share, "Share my hardcore milestones and deaths on the hub and in Stinkshell")):
+        for var, text in ((self.share, "Share my hardcore milestones and deaths on the hub and in Stinkshell"),):
             tk.Checkbutton(box, text=text, variable=var, command=self.save_options, bg=w.BG, fg=w.FG, selectcolor=w.PANEL2,
                            activebackground=w.BG, activeforeground=w.GOLD, font=(w.UI_FONT, 10), anchor="w").pack(fill="x")
         tk.Label(box, text="Changes to these apply at your next PLAY.", bg=w.BG, fg=w.DIM, font=(w.UI_FONT, 8)).pack(anchor="w")
 
     def save_options(self):
         s = hc.settings(HERE)
-        s["hardcore_only"], s["share"] = bool(self.only.get()), bool(self.share.get())
+        if not any(var.get() for var in self.kinds.values()):
+            # (2026-12-17, polish) a world that takes nobody would still be listed, and every visitor turned away
+            saved = hc.visitors(s)
+            for mode, var in self.kinds.items():
+                var.set(saved[mode] if any(saved.values()) else True)   # (a hand-edited file with all off: all back on)
+            messagebox.showinfo("Visitors", "Keep at least one kind of visitor. To take no visitors at all, turn co-op off on "
+                                "the CO-OP page.", parent=self)
+            return
+        hc.set_visitors(s, {mode: bool(var.get()) for mode, var in self.kinds.items()})
+        s["share"] = bool(self.share.get())
         hc.save_settings(HERE, s)
 
     # ----- actions

@@ -967,9 +967,11 @@ def world_rules(kit):
             return default
     out = {"exp": number("map.EXP_RATE"), "drops": number("map.DROP_RATE_MULTIPLIER"), "skill": number("map.SKILLUP_CHANCE_MULTIPLIER"),
            "bots": bool(rates.get("bots", False)), "bots_online": int(number("bots_online", 0))}
-    try:                                        # (2026-11-23) HARDCORE menu: this world takes hardcore visitors only
+    try:                                        # (2026-11-23; 2026-12-17 one switch per kind) who may visit
         import launcher_hardcore
         out["hardcore_only"] = bool(launcher_hardcore.settings(kit).get("hardcore_only"))
+        # (2026-12-17) which kinds of characters may come: [modes] (0 regular, 1 Iron ... 6 Era)
+        out["visitors"] = [mode for mode, on in launcher_hardcore.visitors(launcher_hardcore.settings(kit)).items() if on]
         out["visitor_rates"] = bool(launcher_hardcore.settings(kit).get("visitor_rates"))   # (The Hub, 2026-11-25)
     except Exception:
         pass
@@ -993,11 +995,53 @@ def describe_rules(rules):
     if rules.get("visitor_rates"):            # (2026-11-25) The Hub: you keep your own rates there
         parts = ["your own rates (exp, drops, skill-ups and the rest come with you from home)"]
     parts.append("bot players on" if rules.get("bots") else "no bot players")
-    if rules.get("hardcore_only"):
-        parts.insert(0, "HARDCORE: Iron, Steel, Silver and Randomized characters only")
+    kinds = visitor_kinds(rules)
+    if kinds is not None:
+        import launcher_hardcore
+        allowed = {mode: mode in kinds for mode in launcher_hardcore.VISITOR_KINDS}
+        if not all(allowed.values()):
+            who = launcher_hardcore.describe_visitors(allowed)
+            parts.insert(0, who[:1].upper() + who[1:] if who.endswith(" only") else "visitors: " + who)
     if rules.get("ai_chat") == "google":
         parts.append("bot chat by Google's Gemma AI")
     return ", ".join(parts)
+
+
+def visitor_kinds(rules):
+    """The kinds of characters a world takes ([modes]), or None when it takes everyone. A world from before the switches
+    says only hardcore_only (no regular characters)."""
+    rules = rules or {}
+    if isinstance(rules.get("visitors"), list):
+        try:
+            return [int(mode) for mode in rules["visitors"]]
+        except (TypeError, ValueError):
+            return None
+    if rules.get("hardcore_only"):
+        return [1, 2, 3, 4, 6]
+    return None
+
+
+def character_mode(conn, charid, kit=None):
+    """The character's kind: 0 regular, 1 Iron, 2 Steel, 3 Silver, 4 Randomized, 6 Era ([HC]Mode). None when the database
+    can't say: the visit then goes ahead and the host's server decides (never a wrong "regular" refusal)."""
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT value FROM char_vars WHERE charid = ? AND varname = '[HC]Mode'", (int(charid),))
+        row = cur.fetchone()
+        if row:
+            return int(row[0])
+        if kit:                                   # not played yet: the mode it takes at its first log in (if any)
+            cur.execute("SELECT charname FROM chars WHERE charid = ?", (int(charid),))
+            named = cur.fetchone()
+            import launcher_hardcore
+            for entry in launcher_hardcore.settings(kit).get("pending", []):
+                if named and isinstance(entry, dict) and str(entry.get("name", "")).lower() == str(named[0]).lower():
+                    return int(entry.get("mode", 0))
+        return 0
+    except Exception:
+        return None
+    finally:
+        cur.close()
 
 
 # ----- talking to a host (the visitor's side) -----
@@ -1168,6 +1212,12 @@ def start_visit(cfg, kit, invite, charid, log=print, post=None, connect=None, pa
                               "up to date, start your own world once (PLAY), close it, and visit again.", "version")
         if greeting["world"]["id"] == pp.world_identity(conn)["id"]:
             raise Refused("That invite is for your own world.", "self")
+        kinds = visitor_kinds(greeting.get("rules"))     # (2026-12-17) before packing: does that world take this kind?
+        mine = character_mode(conn, charid, kit) if kinds is not None else None
+        if mine is not None and mine not in kinds:
+            import launcher_hardcore
+            allowed = {mode: mode in kinds for mode in launcher_hardcore.VISITOR_KINDS}
+            raise Refused(f"That world takes {launcher_hardcore.describe_visitors(allowed)}. Pick another character.", "kind")
         guest_id = secrets.token_hex(12)
         if invite.get("open"):               # this launcher's own id and key for that world; the world remembers them
             vid, vkey = world_keys(identity(kit), invite["pin"])

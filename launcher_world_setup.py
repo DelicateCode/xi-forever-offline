@@ -30,6 +30,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import launcher_coop as co                      # noqa: E402
 import launcher_core as core                    # noqa: E402
+import launcher_hardcore as hc                  # noqa: E402
 import launcher_setup as setup                  # noqa: E402
 import launcher_world_keep as keep              # noqa: E402
 
@@ -79,6 +80,18 @@ def find_address(fetch):
     return ""
 
 
+def visitor_kinds(text):
+    """(2026-12-17) --visitors: "all", or some of regular, iron, steel, silver, random, era (by commas). {mode: allowed}."""
+    words = [w.strip().lower() for w in str(text or "").split(",") if w.strip()]
+    if words == ["all"]:
+        return {mode: True for mode in hc.VISITOR_KINDS}
+    known = {key: mode for mode, key in hc.VISITOR_KINDS.items()}
+    wrong = [w for w in words if w not in known]
+    if wrong or not words:
+        raise SetupError("The visitors are 'all', or some of " + ", ".join(known) + " (by commas), like --visitors era.")
+    return {mode: key in words for mode, key in hc.VISITOR_KINDS.items()}
+
+
 def clean_answers(given):
     """The answers with every value checked and filled in. SetupError says what is wrong with one."""
     out = {}
@@ -116,6 +129,7 @@ def clean_answers(given):
     out["rates"] = given.get("rates") or "era"
     if out["rates"] not in RATES:
         raise SetupError("The rates are era, classic, easy, relaxed or fast.")
+    out["visitors"] = None if given.get("visitors") in (None, "") else visitor_kinds(given["visitors"])   # None: as it is
     bots = given.get("bots")
     try:
         out["bots"] = None if bots in (None, "") else max(0, min(550, int(bots)))
@@ -306,6 +320,9 @@ def setup_world(kit, given, log=print, fetch=None, run=subprocess.run, popen=sub
         settings["password"] = ""
     co.save_settings(kit, settings)
     _private(os.path.join(kit, co.SETTINGS_FILE))
+    if answers["visitors"] is not None:          # (2026-12-17) which kinds of characters may visit (hardcore.json)
+        hc.save_settings(kit, hc.set_visitors(hc.settings(kit), answers["visitors"]))
+    log("Visitors it takes: " + hc.describe_visitors(hc.visitors(hc.settings(kit))) + ".")
     if not os.path.exists(os.path.join(kit, keep.WORLD_FILE)):
         keep.save_settings(kit, keep.load_settings(kit))
     invite = None if answers["open"] else co.make_invite(answers["address"], answers["port"], settings["secret"], name)
@@ -389,6 +406,10 @@ def ask_answers(given, terminal, found_address=""):
         out["rates"] = terminal.choose("The rates", [("era", "Era+ (our default: the era's pace with the comforts on)"),
                                                      ("classic", "Era Classic (the game as it was, comforts off)"),
                                                      ("easy", "Easy mode (about 5x, comforts on)")], "era")
+    if out.get("visitors") is None:
+        out["visitors"] = terminal.choose("Which characters may visit", [
+            ("all", "Everyone"), ("era", "Era characters only (level cap 75, 1x rates, no Trusts or trades)"),
+            ("iron,steel,silver,random", "Hardcore and Randomized characters only (Iron, Steel, Silver, Randomized)")], "all")
     return out
 
 
@@ -407,6 +428,8 @@ def parse(argv):
     parser.add_argument("--population", choices=sorted(core.POPULATIONS))
     parser.add_argument("--rates", choices=sorted(RATES))
     parser.add_argument("--bots", type=int, help="bot players online at once (a living world)")
+    parser.add_argument("--visitors", help="which characters may visit: all, or some of regular, iron, steel, silver, "
+                                           "random, era (by commas), like --visitors era")
     parser.add_argument("--yes", action="store_true", help="ask nothing: defaults for whatever was not said "
                                                            "(a world that is already set up keeps what it has)")
     return parser.parse_args(argv)
@@ -418,7 +441,8 @@ def main(argv, kit=HERE, log=print, fetch=None, terminal=None, **stand_ins):
     args = parse(argv)
     fetch = fetch or tp._get
     given = {"name": args.name, "address": args.address, "port": args.port, "open": args.open, "max_guests": args.max_guests,
-             "world": args.world, "population": args.population, "rates": args.rates, "bots": args.bots, "password": None}
+             "world": args.world, "population": args.population, "rates": args.rates, "bots": args.bots, "password": None,
+             "visitors": args.visitors}
     try:
         if args.password_file is not None:
             with open(args.password_file, encoding="utf-8") as handle:
