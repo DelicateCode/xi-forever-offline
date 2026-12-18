@@ -328,6 +328,9 @@ local S = {
             -- had no default here, so it was saved but not read back after a reload: only keys listed here are read)
             launcher_gambits = 'true', camp_compact = 'false',
             launcher_trove = 'true',   -- (1.82b) the launcher's Trove half (Options > Show Trove shortcut), shown while XITrove is loaded
+            -- (2026-12-18, Discord Quaiton: "i disabled the new pictures and after restart, they appeared again") the bar's
+            -- right-click choice Names only / Pictures over the names had no default here, so it was saved but never read back
+            launcher_icons = 'true',
             mates_page = '6',       -- (1.75) mates on a page of the Squad tab: 5, 6 or all
             own_colors = 'false',   -- (1.66) "This window only": the menu keeps its own theme (not "..._theme": a test reads the file for "theme=")
             theme = '' },   -- (1.27) classic | squad | crimson; '' = not decided yet (see the load event)

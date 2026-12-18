@@ -877,6 +877,42 @@ class CardScreen(tk.Toplevel):
 
         threading.Thread(target=work, daemon=True).start()
 
+    def ask_step_down(self, c):
+        """(2026-12-18, Discord Yumainai: "all I can do is right-click on a card, and the only options are to rename or
+        delete it"; CoronaCyrus) Steel or Silver down to Iron, Iron down to a regular character, from the card. The step
+        itself is launcher_hardcore.step_down, the one the Hardcore and Randomized characters list uses (it is
+        opened from SYSTEM > Logs > Characters and windows, where neither player found it). The character must be logged out; it can never go back up."""
+        if c is None or c.get("charid") is None:
+            return
+        import launcher_hardcore as hc
+        mode, name = int(c.get("hc") or 0), c.get("name") or ""
+        if mode not in (1, 2, 3):
+            return
+        lower = "a regular character" if mode == 1 else "Iron"
+        if not messagebox.askyesno("Step down", f"Step {name} down from {hc.MODES[mode]} to {lower}?\n\nThis can't be undone: "
+                                   "a character never goes back up to a harder mode.", parent=self):
+            return
+        self.sub.configure(text=f"Stepping {name} down...")
+        app, cfg = self.app, self.app.cfg
+
+        def work():
+            try:
+                conn = _open_db(app)
+                try:
+                    hc.step_down(conn, int(c["charid"]))
+                finally:
+                    conn.close()
+            except Exception as e:
+                self._edit_done(None, str(e), False, c)
+                return
+            try:
+                chars = cc.refresh(cc.HERE, cfg, lambda: _connect(app))
+            except Exception:
+                chars = None
+            self._edit_done(chars, f"{name} is now {'a regular character' if mode == 1 else 'an Iron character'}.", True, c)
+
+        threading.Thread(target=work, daemon=True).start()
+
     def _edit_done(self, chars, text, ok, c, removed=False):
         def done():
             try:
@@ -1044,6 +1080,11 @@ class Card:
         m = tk.Menu(self.canvas, tearoff=0, bg="#16131c", fg="#e8dcc8", activebackground="#3a2f22",
                     activeforeground="#ffe6b0")
         m.add_command(label="Rename...", command=lambda: self.screen.ask_rename(self.c))
+        # (2026-12-18, Discord Yumainai, CoronaCyrus) the card screen had no way to step a hardcore character down
+        step = {1: "Step down to a regular character...", 2: "Step down to Iron...", 3: "Step down to Iron..."}.get(
+            int((self.c or {}).get("hc") or 0))
+        if step:
+            m.add_command(label=step, command=lambda: self.screen.ask_step_down(self.c))
         m.add_separator()
         m.add_command(label="Delete...", command=lambda: self.screen.ask_delete(self.c))
         try:

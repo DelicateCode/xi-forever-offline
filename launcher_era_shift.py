@@ -78,7 +78,8 @@ def fix_folder(folder, data=None, log=print, december=None):
     changed = 0
     if data is None:
         table = load(DECEMBER) if os.path.isfile(DECEMBER) else {"files": {}}
-        later = {rel: info.get("fixed_ids") for rel, info in table.get("files", {}).items()}
+        # (2026-12-18) a file may also be in the state the first December table left it in (bad_ids, see _fix)
+        later = {rel: (info.get("fixed_ids"), info.get("bad_ids")) for rel, info in table.get("files", {}).items()}
         changed += _fix(folder, load(), log, "the November game update", later)
         if table.get("files"):
             if december if december is not None else december_game(table=table):
@@ -101,8 +102,29 @@ def _fix(folder, data, log, update, later=None):
             continue
         ids = [struct.unpack_from("<I", raw, start)[0] if size >= 4 else None for start, size in entries]
         state = _ids_hash(ids)
-        if state == info.get("fixed_ids") or (later and state == later.get(rel)):
+        if state == info.get("fixed_ids") or (later and state in (later.get(rel) or ())):
             continue                                   # already renumbered (by this table or a later one)
+        # (2026-12-18, Discord Dexee and Hexblood: the Mog House lift in Ru'Lude Gardens opened nothing) The December
+        # table of 2026-12-16 also renumbered each area's own entry (0x7FFFFFF0 and its neighbours: not NPC numbers,
+        # the area's own events hang on them), so those events did not play in 14 areas. A file in that state
+        # (bad_ids) gets those entries back (repair: wrong -> right); nothing else in it changes.
+        if info.get("bad_ids") and state == info["bad_ids"] and info.get("repair"):
+            back = {int(wrong): int(right) for wrong, right in info["repair"]}
+            out = bytearray(raw)
+            for (start, size), npc in zip(entries, ids):
+                if npc in back:
+                    struct.pack_into("<I", out, start, back[npc])
+            check = [struct.unpack_from("<I", out, start)[0] if size >= 4 else None for start, size in entries]
+            if _ids_hash(check) != info.get("fixed_ids") or len(set(check)) != len(check):
+                log(f"Era NPC numbers: {rel} could not be put right; left as it is.")
+                continue
+            tmp = path + ".shift-tmp"
+            with open(tmp, "wb") as handle:
+                handle.write(out)
+            os.replace(tmp, path)
+            changed += 1
+            log(f"Era NPC numbers: {info.get('zone', rel)} put right: the area's own events play again ({rel}).")
+            continue
         if state != info.get("era_ids"):
             log(f"Era NPC numbers: {rel} is not the era pack's version this fix knows; left as it is.")
             continue

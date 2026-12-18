@@ -76,6 +76,40 @@ class December(unittest.TestCase):
         for rel, info in table["files"].items():
             deltas = {new - old for old, new in info["ids"]}
             self.assertEqual(deltas, {2} if rel == "ROM/21/52.DAT" else {1}, rel)
+            # (2026-12-18) only NPC numbers are renumbered: never an area's own entry (0x7FFFFFF0 and its neighbours)
+            self.assertTrue(all(old < 0x40000000 and new < 0x40000000 for old, new in info["ids"]), rel)
+            for wrong, right in info.get("repair", ()):
+                self.assertTrue(wrong >= 0x7FFFFFF0 and right >= 0x7FFFFFF0 and wrong != right, rel)
+            self.assertEqual("bad_ids" in info, "repair" in info, rel)
+            self.assertNotEqual(info.get("bad_ids"), info["fixed_ids"], rel)
+
+    def test_a_file_the_first_table_renumbered_too_far_is_put_right(self):
+        # the table of 2026-12-16 moved the area's own entry as well: 0x7FFFFFF0 became 0x7FFFFFF1
+        bad = [17232181, 17232183, 2147483633]
+        with open(S.DECEMBER, encoding="utf-8") as handle:
+            table = json.load(handle)
+        info = table["files"][self.rel]
+        info["bad_ids"], info["repair"] = S._ids_hash(bad), [[2147483633, 2147483632]]
+        info["bad_december_sha"] = P.blob_sha(event_file(bad))
+        with open(S.DECEMBER, "w", encoding="utf-8") as handle:
+            json.dump(table, handle)
+        with open(os.path.join(self.folder, *self.rel.split("/")), "wb") as handle:
+            handle.write(event_file(bad))
+        manifest = {"files": {self.rel: {"new": [0, P.blob_sha(event_file(self.old))], "old": [0, "x"]}}}
+        self.assertEqual(P.wrong_files(self.kit, "new", manifest), [])      # not downloaded again first
+        lines = []
+        self.assertEqual(S.fix_folder(self.folder, log=lines.append, december=True), 1)
+        self.assertEqual(self.ids(), self.new)                              # the area's own entry is back, the NPCs stay
+        self.assertTrue(len(lines) == 1 and "put right" in lines[0], lines)
+        self.assertEqual(P.wrong_files(self.kit, "new", manifest), [])
+        lines = []
+        self.assertEqual(S.fix_folder(self.folder, log=lines.append, december=True), 0)   # once, then quiet
+        self.assertEqual(lines, [])
+        # a game that is not on the December update is not touched, in either state
+        with open(os.path.join(self.folder, *self.rel.split("/")), "wb") as handle:
+            handle.write(event_file(bad))
+        self.assertEqual(S.fix_folder(self.folder, log=lines.append, december=False), 0)
+        self.assertEqual(self.ids(), bad)
 
 
 if __name__ == "__main__":

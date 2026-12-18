@@ -1,5 +1,5 @@
 {
- "about": "The December 2026 game update moved NPC numbers up by one in 37 outdoor areas (two in Ru'Lude Gardens); Phoenix's server follows it (LandSandBoat bbfde513c1). Sixteen of those areas have an era event file in Phoenix's Era-DATs (the November set). launcher_era_shift.py renumbers them, only for a game on the December update (FFXiMain.dll built on or after min_build). Made 2026-12-16 from the game's own NPC lists before and after the update; every renamed NPC was checked by name.",
+ "about": "The December 2026 game update moved NPC numbers up by one in 37 outdoor areas (two in Ru'Lude Gardens); Phoenix's server follows it (LandSandBoat bbfde513c1). Sixteen of those areas have an era event file in Phoenix's Era-DATs (the November set). launcher_era_shift.py renumbers them, only for a game on the December update (FFXiMain.dll built on or after min_build). Made 2026-12-16 from the game's own NPC lists before and after the update; every renamed NPC was checked by name. (2026-12-18) The table of 2026-12-16 also renumbered each area's own entry (0x7FFFFFF0 and its neighbours, which are not NPC numbers), so the area's own events did not play (the Mog House lift in Ru'Lude Gardens, Dexee and Hexblood); bad_ids, bad_december_sha and repair say how such a file is put right.",
  "min_build": [
   2026,
   12,
@@ -589,16 +589,20 @@
     [
      17199778,
      17199779
-    ],
-    [
-     2147483632,
-     2147483633
     ]
    ],
    "era_ids": "8db2ef2ca682a8f8f49067f558d5fdc9d6cfa195cb694ad2c5f49dcf50762ec2",
-   "fixed_ids": "9b8815bdc3b45beec28e3be5360bb3acf86f6e612a80615ff0f54ffa0804d406",
+   "fixed_ids": "d31e5852579c6ff07b000366f489a35cb34f30deebca3895863225a479d91f40",
    "pack_sha": "f2fdc8eb4d5bbd1061eafd9ef2838bf6bc0c74fa",
-   "december_sha": "47d51022a65928b5d83e83c56b0a442aa72a6bd7"
+   "december_sha": "c87e794ac5946966bdc070d305ba35d529d77168",
+   "bad_ids": "9b8815bdc3b45beec28e3be5360bb3acf86f6e612a80615ff0f54ffa0804d406",
+   "bad_december_sha": "47d51022a65928b5d83e83c56b0a442aa72a6bd7",
+   "repair": [
+    [
+     2147483633,
+     2147483632
+    ]
+   ]
   },
   "ROM/20/41.DAT": {
    "zone": "jugner_forest",
@@ -1074,16 +1078,20 @@
     [
      17203947,
      17203948
-    ],
-    [
-     2147483632,
-     2147483633
     ]
    ],
    "era_ids": "02c573414cf986d403c0121dc728c90851d8be582e9bed7761a5f69fe484bcb9",
-   "fixed_ids": "eaeb0a6e8b502dbeebdbc6077087223cfbcddf74d3c5d2899860a540ed708e8a",
+   "fixed_ids": "4315f2151243c8269ca442d408b201dc233957e7ceda1927aa2d6ceaf8723d8b",
    "pack_sha": "879df3c79bffb1b55a165a17cb866fa14a6bba67",
-   "december_sha": "ccb201616c6a27c1e63378524504409b6938bb39"
+   "december_sha": "f5b0d9671c79e7c9a82b48149ca5209a68960a0b",
+   "bad_ids": "eaeb0a6e8b502dbeebdbc6077087223cfbcddf74d3c5d2899860a540ed708e8a",
+   "bad_december_sha": "ccb201616c6a27c1e63378524504409b6938bb39",
+   "repair": [
+    [
+     2147483633,
+     2147483632
+    ]
+   ]
   },
   "ROM/20/43.DAT": {
    "zone": "north_gustaberg",
@@ -1447,36 +1455,40 @@
     [
      17212147,
      17212148
-    ],
-    [
-     2147483632,
-     2147483633
-    ],
-    [
-     2147483633,
-     2147483634
-    ],
-    [
-     2147483634,
-     2147483635
-    ],
-    [
-     2147483635,
-     2147483636
-    ],
-    [
-     2147483636,
-     2147483637
-    ],
-    [
-     2147483637,
-     2147483638
     ]
    ],
    "era_ids": "94a298558d46b4219dd3e348e0b1f26637b7786ffcc4562e01cfc847c4291adb",
-   "fixed_ids": "065549f38296652c73be87a452a4141258d7fc3349dcd8f61bd2886f07f83d87",
+   "fixed_ids": "cbcd607f61872789130ebe97a237018ed39eb1818ceae91e1bef9aeacbe1a866",
    "pack_sha": "1acda258c0547782cafb8a885d25a5a12adb530c",
-   "december_sha": "73e7e2c03494c8356a2f802fccea99b52e07ec06"
+   "december_sha": "6fff52203080dd62d667f721bba323ffbe6ee135",
+   "bad_ids": "065549f38296652c73be87a452a4141258d7fc3349dcd8f61bd2886f07f83d87",
+   "bad_december_sha": "73e7e2c03494c8356a2f802fccea99b52e07ec06",
+   "repair": [
+    [
+     2147483633,
+     2147483632
+    ],
+    [
+     2147483634,
+     2147483633
+    ],
+    [
+     2147483635,
+     2147483634
+    ],
+    [
+     2147483636,
+     2147483635
+    ],
+    [
+     2147483637,
+     2147483636
+    ],
+    [
+     2147483638,
+     2147483637
+    ]
+   ]
   },
   "ROM/20/46.DAT": {
    "zone": "pashhow_marshlands",
@@ -1760,16 +1772,20 @@
     [
      17224381,
      17224382
-    ],
-    [
-     2147483632,
-     2147483633
     ]
    ],
    "era_ids": "d34631dc4de286e7f93253c6fc36d3e13392fe10f3a927bde3ec377367b5516a",
-   "fixed_ids": "b07baea26ce13a6597a7d08e2296ade564cc6977308333c42c7beb9fd2a36c3e",
+   "fixed_ids": "54bb98664ad6958bc4b3214444604bef9055c3910ff832741b093fc467112948",
    "pack_sha": "0f0e4789132194260999a694dd3df6ff81f238da",
-   "december_sha": "ecf23f8af149fc43f07983ad7701a33b861ebb7a"
+   "december_sha": "7321c6f34a342c847421a9b2d7c028b79f4ac8a8",
+   "bad_ids": "b07baea26ce13a6597a7d08e2296ade564cc6977308333c42c7beb9fd2a36c3e",
+   "bad_december_sha": "ecf23f8af149fc43f07983ad7701a33b861ebb7a",
+   "repair": [
+    [
+     2147483633,
+     2147483632
+    ]
+   ]
   },
   "ROM/20/48.DAT": {
    "zone": "beaucedine_glacier",
@@ -2305,16 +2321,20 @@
     [
      17232346,
      17232347
-    ],
-    [
-     2147483632,
-     2147483633
     ]
    ],
    "era_ids": "8ddd8e7cdb1281ad639f08892f90c4626770d49ae5f011323f9a40f3f3237d03",
-   "fixed_ids": "8215573fd6d23d580b92d657249ee5f4b9d39ae732bd9b11a7835adab7df3130",
+   "fixed_ids": "a3f1ced7666fb743e4adea823889ef23593f6ba1bb332589defdf17194cd824a",
    "pack_sha": "8b1a154716ea3b9ed89c4347ac4f9a0998e4cb85",
-   "december_sha": "c7bae6601fb9519547526d80febe2ac051909de2"
+   "december_sha": "42cb18b24be551c8c5d0f1693b8f1f2b19ad7490",
+   "bad_ids": "8215573fd6d23d580b92d657249ee5f4b9d39ae732bd9b11a7835adab7df3130",
+   "bad_december_sha": "c7bae6601fb9519547526d80febe2ac051909de2",
+   "repair": [
+    [
+     2147483633,
+     2147483632
+    ]
+   ]
   },
   "ROM/20/49.DAT": {
    "zone": "xarcabard",
@@ -2802,16 +2822,20 @@
     [
      17236417,
      17236418
-    ],
-    [
-     2147483632,
-     2147483633
     ]
    ],
    "era_ids": "e54d8ee671a1b3bb053a184adbfa3a849a4a1da4a7c50b76cd2e19768480b506",
-   "fixed_ids": "87c1668b368f72f151300bf21014d3d02b855d20a77c7924ec782a6c149be3ac",
+   "fixed_ids": "dce7fe15335db16540aa5a3807532720157d2b3a72afafc33a86ab1d22d1dddd",
    "pack_sha": "106fa7fe11db3490f7493b3e9a95308b9acb5fc8",
-   "december_sha": "cdc751b57adff654592b2d23355a1fc56963c717"
+   "december_sha": "e2a80429030a136eaa1a3a157ed6e84eeda7955b",
+   "bad_ids": "87c1668b368f72f151300bf21014d3d02b855d20a77c7924ec782a6c149be3ac",
+   "bad_december_sha": "cdc751b57adff654592b2d23355a1fc56963c717",
+   "repair": [
+    [
+     2147483633,
+     2147483632
+    ]
+   ]
   },
   "ROM2/13/6.DAT": {
    "zone": "eastern_altepa_desert",
@@ -2983,16 +3007,20 @@
     [
      17244669,
      17244670
-    ],
-    [
-     2147483632,
-     2147483633
     ]
    ],
    "era_ids": "a534310a7a7403d2eabbbe925f060589748a7361d8fef8d2c03a32305f970cf7",
-   "fixed_ids": "86a6d3a1439c3d6002968442110c73ec3482eb89739eba3319451b5efbf82803",
+   "fixed_ids": "8b9f41945bc00e6163305c27cb3f29aef51ad9b3acee5d883f6050db38b6084e",
    "pack_sha": "301c478066a6e9760d14e1fc3bd186b84c403775",
-   "december_sha": "6e91f5524cf2b64a13f32502420ce011619c3ad5"
+   "december_sha": "a16b6ec4b7ef10c0a17784ba606e461b0ff3b669",
+   "bad_ids": "86a6d3a1439c3d6002968442110c73ec3482eb89739eba3319451b5efbf82803",
+   "bad_december_sha": "6e91f5524cf2b64a13f32502420ce011619c3ad5",
+   "repair": [
+    [
+     2147483633,
+     2147483632
+    ]
+   ]
   },
   "ROM/20/52.DAT": {
    "zone": "west_sarutabaruta",
@@ -3516,16 +3544,20 @@
     [
      17248940,
      17248941
-    ],
-    [
-     2147483632,
-     2147483633
     ]
    ],
    "era_ids": "58ee454fcf81bc006bdb367f4718e41f6b23ce8deddc5cc455bbf72bfdb146d4",
-   "fixed_ids": "265e06bf56f5387c89b335635317e9a7cdfded94374aa0d573d1ef98b2b50b1d",
+   "fixed_ids": "cc85b97f25c3b2799c210c870891e37941c55782cbf3f5fd6e41e2e703ca16a8",
    "pack_sha": "1881260553c817315e2309542481ab88900441c4",
-   "december_sha": "0786b3ad07f49ee42fc067726fa6d1fd242a97b7"
+   "december_sha": "a477e797f6431ab84fc6096b07a84e56fc295795",
+   "bad_ids": "265e06bf56f5387c89b335635317e9a7cdfded94374aa0d573d1ef98b2b50b1d",
+   "bad_december_sha": "0786b3ad07f49ee42fc067726fa6d1fd242a97b7",
+   "repair": [
+    [
+     2147483633,
+     2147483632
+    ]
+   ]
   },
   "ROM/20/55.DAT": {
    "zone": "buburimu_peninsula",
@@ -3813,16 +3845,20 @@
     [
      17261225,
      17261226
-    ],
-    [
-     2147483632,
-     2147483633
     ]
    ],
    "era_ids": "ed090ef15083117f796723d425a4a2cd2ad73ade6279523452eaf23215758d13",
-   "fixed_ids": "46f04eaf7ad8797652de2761377910fb74b8c0900a7a76f99897922136035dc9",
+   "fixed_ids": "f12ccba141c9ac4f8c463bff3106dabf8b13fd47522c44e6a43744fa42b66460",
    "pack_sha": "545b6f97869c58af68aca647aaca499f05a0e5fd",
-   "december_sha": "f13b30efd937064c8b759e9eb93e63450ce4e2e7"
+   "december_sha": "74381dafcb86b430feb836e18f62c15f098925f1",
+   "bad_ids": "46f04eaf7ad8797652de2761377910fb74b8c0900a7a76f99897922136035dc9",
+   "bad_december_sha": "f13b30efd937064c8b759e9eb93e63450ce4e2e7",
+   "repair": [
+    [
+     2147483633,
+     2147483632
+    ]
+   ]
   },
   "ROM/20/56.DAT": {
    "zone": "meriphataud_mountains",
@@ -4098,16 +4134,20 @@
     [
      17265322,
      17265323
-    ],
-    [
-     2147483632,
-     2147483633
     ]
    ],
    "era_ids": "687fe82503a167b965949f3fd35f9b154f89783448698dfa833e1efdede87663",
-   "fixed_ids": "58ea6e28d2581f35cf88e2a3610ecd52515f3411ba5e8385bebd6aeec7682ff3",
+   "fixed_ids": "c819e4a48ad5b7e778052df67f9600800e469b037aeacab9df97c379a4a468f1",
    "pack_sha": "ebed81c7d4f34b9c6da9263f506a8c8c4f2a81a6",
-   "december_sha": "98b2eb7f2cc54a2be8b38a6b75ae64250f043ed3"
+   "december_sha": "1426eaad3b4476c143d7579b1a3040e36798e2ff",
+   "bad_ids": "58ea6e28d2581f35cf88e2a3610ecd52515f3411ba5e8385bebd6aeec7682ff3",
+   "bad_december_sha": "98b2eb7f2cc54a2be8b38a6b75ae64250f043ed3",
+   "repair": [
+    [
+     2147483633,
+     2147483632
+    ]
+   ]
   },
   "ROM2/13/7.DAT": {
    "zone": "the_sanctuary_of_zitah",
@@ -4383,16 +4423,20 @@
     [
      17273435,
      17273436
-    ],
-    [
-     2147483632,
-     2147483633
     ]
    ],
    "era_ids": "6452056a5f969d7eeffc74ec0b8420b8f87a314be02234d0998b82c099d6a292",
-   "fixed_ids": "4372b0ae77c135888c1e1c65bd4bc27ca67dcb62fc9e66e7f195df7cf7aaf124",
+   "fixed_ids": "ee2617bfb4cc7236804992a323e2af9c5120c51c6382f994fec6adce53916260",
    "pack_sha": "bdbd6d4ad3d87c4473ab5b673580f0a163bb376e",
-   "december_sha": "f3debdc67f47e5653daf6deacb95b8b1d9416927"
+   "december_sha": "c45ae3905fe389fbe053788bb80d5d4891f2e525",
+   "bad_ids": "4372b0ae77c135888c1e1c65bd4bc27ca67dcb62fc9e66e7f195df7cf7aaf124",
+   "bad_december_sha": "f3debdc67f47e5653daf6deacb95b8b1d9416927",
+   "repair": [
+    [
+     2147483633,
+     2147483632
+    ]
+   ]
   },
   "ROM2/13/9.DAT": {
    "zone": "yuhtunga_jungle",
@@ -4720,16 +4764,20 @@
     [
      17281685,
      17281686
-    ],
-    [
-     2147483632,
-     2147483633
     ]
    ],
    "era_ids": "6b93a97aad7f890aca42bc6e59bceaa6dc9927941e089ac60eb24966cd89a665",
-   "fixed_ids": "842c0836832e063b3c908978db7363213372b6a575a2115592591eb7b40fe299",
+   "fixed_ids": "4217259750c5d464873d46680ed2b425a4f6a7a5dd34a54d36c10ae773b1b7da",
    "pack_sha": "4a2196298770a28005c7b7ad337aceb174aa000a",
-   "december_sha": "258c15bf2206a1219a16361a1c304b3b668e98ff"
+   "december_sha": "86564145273db6f8c4ab1571d94f84fa309a7fe5",
+   "bad_ids": "842c0836832e063b3c908978db7363213372b6a575a2115592591eb7b40fe299",
+   "bad_december_sha": "258c15bf2206a1219a16361a1c304b3b668e98ff",
+   "repair": [
+    [
+     2147483633,
+     2147483632
+    ]
+   ]
   },
   "ROM2/13/10.DAT": {
    "zone": "yhoator_jungle",
@@ -4921,16 +4969,20 @@
     [
      17285713,
      17285714
-    ],
-    [
-     2147483632,
-     2147483633
     ]
    ],
    "era_ids": "030316be8fd92763144929b78672a150b4671ebbb2a4108bd20fb91c520acbef",
-   "fixed_ids": "c20c8f915269996512bfdb655a8beb049d5fedf7ccb6c827acb78a0120a4357f",
+   "fixed_ids": "e6ce5a74367e79882c969443f373361a12e90ed71c325932e4ec78c30dd2eb4e",
    "pack_sha": "d120e1b3643296189a79a47d971392fda22dfe42",
-   "december_sha": "96970c48f999df70c44666d9a46693db8495102a"
+   "december_sha": "e5dc7dd18f8a6f8c1b4e6b0397608f455618021e",
+   "bad_ids": "c20c8f915269996512bfdb655a8beb049d5fedf7ccb6c827acb78a0120a4357f",
+   "bad_december_sha": "96970c48f999df70c44666d9a46693db8495102a",
+   "repair": [
+    [
+     2147483633,
+     2147483632
+    ]
+   ]
   },
   "ROM/20/63.DAT": {
    "zone": "qufim_island",
@@ -5779,16 +5831,20 @@
     [
      17772876,
      17772878
-    ],
-    [
-     2147483632,
-     2147483634
     ]
    ],
    "era_ids": "bf62241e57b239e9a246880f6ab51db98ea74fe6dbbe1162728aac9d9286003c",
-   "fixed_ids": "2f174c3a89b15540b21ced1959319800ab4d0cbeecbc2e128cd99e02e3fb25f1",
+   "fixed_ids": "c00adc9db3ef28adbb16500bdb5d25dd71a2b9dd07cc19fa32b78641bf523fbb",
    "pack_sha": "3381314f4f59cb52045f48f362a1b44a031c7c7e",
-   "december_sha": "7f9a885fcdbd9d88b573b53e06f0106f512f5d45"
+   "december_sha": "95b6326484a6572396f2b1aa1d8aa086932f6f83",
+   "bad_ids": "2f174c3a89b15540b21ced1959319800ab4d0cbeecbc2e128cd99e02e3fb25f1",
+   "bad_december_sha": "7f9a885fcdbd9d88b573b53e06f0106f512f5d45",
+   "repair": [
+    [
+     2147483634,
+     2147483632
+    ]
+   ]
   }
  }
 }
