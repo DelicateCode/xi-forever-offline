@@ -158,6 +158,7 @@ RULES = {
         "Job quests still unlock jobs for your squad mates", "Drops, chests, caskets and battlefield crates are random but fit",
         "Its own auction house (stock rotates, prices swing 20% more); trading, any party",
         "Normal deaths, or permadeath if you choose it when you make the character (it falls like Silver)",
+        "With permadeath: a fifth job once all four have reached 75",
         "Squad spells of level 18 and up come from scrolls (always on, whatever the Rates switch says)"],
     ERA: [ERA_LABEL + ": level cap 75 and every rate at 1x, in every world",
           "The 75 era's world: no mounts, Home Point warps, full bags or modern stacks",
