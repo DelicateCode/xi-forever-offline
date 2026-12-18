@@ -5944,6 +5944,9 @@ class App(tk.Tk):
         (the default), VanaCore isn't installed, this is the GM game or a visit, or it could not be made ready."""
         try:
             import launcher_vanacore as vc
+        except ImportError:                     # a build without the module: Ashita, and nothing said
+            return False
+        try:
             main = boot == self.cfg.get("ashita_boot", core.DEFAULT_BOOT) and not getattr(self, "visit_mode", False)
             if not vc.use(HERE, self.cfg, main):
                 return False
