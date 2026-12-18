@@ -971,10 +971,23 @@ end
 -- P.expand(payload) -> nil: an ordinary line, read it as always; {...}: read these lines instead (none for a marker)
 P.uiHeld = { n = 0, parts = {} };
 local coming = nil;
+-- an answer that could not be rebuilt is asked again at once, at most once in 10 s (lines lost on a busy line: the next poll
+-- asks for everything anyway)
+function P.uiAgain()
+    if K.now() - (P.uiAgainAt or -1000) < 10 then return; end
+    P.uiAgainAt = K.now();
+    P.uiDue = true;
+end
 function P.expand(payload)
     local n = payload:match('^alseq|(%d+)$');
     if n then coming = { n = tonumber(n), parts = {}, count = 0 }; return {}; end
-    if coming == nil then return nil; end
+    if coming == nil then
+        if not (payload:find('^alpart|') or payload:find('^alsame|') or payload:find('^alsend|')) then return nil; end
+        -- (review: the alseq line was lost) the answer cannot be rebuilt: nothing of it is read, and it is asked again whole
+        P.uiHeld = { n = 0, parts = {} };
+        P.uiAgain();
+        return {};
+    end
     local part = payload:match('^alpart|(.+)$');
     if part then coming.part = part; coming.parts[part] = {}; return {}; end
     local same = payload:match('^alsame|(.+)$');
@@ -996,8 +1009,8 @@ function P.expand(payload)
         local whole = not coming.broken and tonumber(id) == coming.n and tonumber(total) == coming.count;
         P.uiHeld = whole and { n = coming.n, parts = coming.parts } or { n = 0, parts = {} };
         coming = nil;
-        -- (a part was missing or a line lost: asked again at once, for everything)
-        if not whole then P.uiDue = true; end
+        -- (a part was missing or a line lost: asked again, for everything)
+        if not whole then P.uiAgain(); end
         return {};
     end
     if coming.part then
