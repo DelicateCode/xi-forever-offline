@@ -2,6 +2,22 @@
 
 Newest first. The launcher shows this file on SYSTEM > Patch notes; the same notes go to #patch-notes on Discord.
 
+## v0.5.1 · 18 December 2026
+
+### Fixes
+• Black screens after cutscenes and the Mog House lift in Ru'Lude Gardens: v0.5.0's December game update renumbered the area's own entry in the event files of 14 areas, so their own events did not play (Maat's Limit Break scenes, the rank 5 audience, the lift). PLAY puts those files right by itself, with no new download. The areas: Ru'Lude Gardens, North Gustaberg, West Sarutabaruta, Valkurm Dunes, Buburimu Peninsula, Jugner Forest, Pashhow Marshlands, Meriphataud Mountains, Beaucedine Glacier, Xarcabard, the Sanctuary of Zi'Tah, Eastern Altepa Desert, Yuhtunga Jungle and Yhoator Jungle. Thanks Dexee, Hexblood, Hasuko, Meli, Albe, Mushruum and Podo.
+• VanaCore: the launcher now tells it where the game is (without that it closed after a second and nothing started), passes on a European or Japanese game's language, and starts the game through Ashita by itself when a VanaCore start closes within 20 seconds. Installing works again and takes VanaCore's newest release. New on its row under Downloads: Updates by itself, off by default; with it on, PLAY installs a newer VanaCore release first. Thanks CoronaCyrus, Ken Z., Euthice, Momo and krazy.
+• Randomized: New squad mates get their extra jobs at 18, 33 and 65, and mates already past those levels get the ones they missed when you log in. Thanks Decimus and Hasuko.
+• New squad mates at 75 earn limit points while you are below 75. Thanks Albe and tealeah.
+• Dynamis: only an area's Mega Boss leaves the ??? with the win key item, not the attestation NMs of Beaucedine or the Animated weapons of Xarcabard. Thanks Birkin07.
+• Squad mates ride along when you rent a chocobo too, not only after the mount command. Thanks Hasuko.
+• Craftzilla on your phone: with XITrove on, what you make or send home goes to the trove first, as your catches and auction house buys do; only what the trove has no room for goes to the Mog House and the delivery box. Thanks Miraglyth.
+• The Squads bar keeps Names only after a restart. Thanks Quaiton.
+• Character cards: right-click a hardcore card to step it down (Steel or Silver to Iron, Iron to a regular character). Thanks Yumainai and CoronaCyrus.
+• !help new lists the newest commands. Thanks Quaiton.
+• A world set up on a Linux server waits for its database to finish before it says Stopped.
+• A squad mate that can't join your party now writes the reason in the server log.
+
 ## v0.5.0 · 18 December 2026
 
 ### New

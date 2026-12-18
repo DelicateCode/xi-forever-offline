@@ -81,6 +81,25 @@ class AppTrove(unittest.TestCase):
                          [(640, 25), (4096, 8), (17386, 1), (17396, 14)])
         self.assertEqual(q("SELECT COUNT(*) FROM warehouse_log WHERE op = 'app'"), [(4,)])
 
+    def test_craft_results_go_to_the_trove(self):
+        """(2026-12-18, Miraglyth) what Craftzilla made or sent home: XITrove first, as the catches."""
+        conn = world()
+        before = conn.execute("SELECT IFNULL(SUM(quantity), 0) FROM warehouse_item WHERE itemid = 640 AND owner = '' AND signature = ''").fetchone()[0]
+        said = []
+        rep = {"id": "t-5", "char": "Hurami", "catches": [{"item": 640, "count": 3}], "skill": 0, "gil": 0, "gilFound": 0, "bait": [],
+               "craft": {"n": 1, "used": [], "made": [{"item": 640, "count": 8}]}}
+        self.assertEqual(L.apply_reports(conn, [rep], said.append, trove=True), ["t-5"])
+        after = conn.execute("SELECT IFNULL(SUM(quantity), 0) FROM warehouse_item WHERE itemid = 640 AND owner = '' AND signature = ''").fetchone()[0]
+        self.assertEqual(after - before, 11)              # the catch (3) and what was made (8): both, though the same item
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM delivery_box WHERE itemid = 640").fetchone()[0], 0)
+        self.assertTrue(any("8 in XITrove" in line for line in said), said)
+        # switched off: the Mog House storage and the delivery box, as before
+        conn = world()
+        rep["id"] = "t-6"
+        L.apply_reports(conn, [rep], lambda s: None)
+        left = conn.execute("SELECT IFNULL(SUM(quantity), 0) FROM warehouse_item WHERE itemid = 640 AND owner = '' AND signature = ''").fetchone()[0]
+        self.assertEqual(left, before)
+
     def test_trove_off_leaves_it_alone(self):
         conn = world()
         rep = {"id": "t-2", "char": "Hurami", "bait": [{"item": 17396, "count": 15}], "craft": {"n": 1, "used": [{"item": 640, "count": 70}]}}

@@ -969,7 +969,8 @@ def apply_craft(cur, charid, name, craft, trove=False, report_id=None):
     - the character's own materials used: out of the carried bags first, then wherever else they are (never what is
       worn, never gil). What is no longer there (used in the game since) is let go: nothing else is held back for it;
     - gil spent in the app's shop (never below 0);
-    - the results: the Mog House storage where there is room, the rest the delivery box, from "Craftzilla" (deliver);
+    - the results: XITrove first when it is on, then the Mog House storage where there is room, the rest the delivery
+      box, from "Craftzilla" (deliver);
     - skill: up to the guild rank's cap, as the server would; a negative amount is the specialization rule's."""
     worn = {(int(c), int(s)) for c, s in _all(cur, "SELECT containerid, slotid FROM char_equip WHERE charid = ?", (charid,))}
     gone = 0
@@ -1009,7 +1010,10 @@ def apply_craft(cur, charid, name, craft, trove=False, report_id=None):
             cur.execute("UPDATE char_inventory SET quantity = ? WHERE charid = ? AND location = 0 AND slot = 0 AND itemId = ?",
                         (max(0, int(g[0]) - spent), charid, GIL))
     made = deliver(cur, charid, name, {int(m.get("item", 0) or 0): int(m.get("count", 0) or 0)
-                                      for m in craft.get("made") or [] if int(m.get("item", 0) or 0) not in (0, GIL)}, CRAFT_SENDER)
+                                      for m in craft.get("made") or [] if int(m.get("item", 0) or 0) not in (0, GIL)}, CRAFT_SENDER,
+                   # (2026-12-18, Discord Miraglyth: Send Home never reached the trove) as the catches and the auction
+                   # house's: XITrove first when it is on ("k": its own request ids, a catch of the same item has "f")
+                   trove=report_id if trove and report_id is not None else None, seq="k")
     made_where = where_text(made)
     ups = []
     for craft_name, change in (craft.get("skills") or {}).items():
