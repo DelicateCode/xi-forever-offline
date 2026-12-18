@@ -1,7 +1,7 @@
-"""The five 16x16 marks the game draws beside a name (2026-11-23): the four mode shields (the A2 set, from
-assets/ui/hc_icon_*.png) and XI: Forever's own new-player "?" (crystal blue to violet, dark outline).
+"""Six mode shields and the original new-player question mark, in both nameplate sizes.
 
-    python art-src/scripts/mode_marks_art.py     -> art-src/marks/*.png and client-patches/mode_marks.json
+    python art-src/scripts/mode_marks_art.py --atlas   -> launcher, hcicons and native nameplates
+    python art-src/scripts/mode_marks_art.py           -> native nameplates from existing launcher PNGs
 
 mode_marks.json holds each picture already compressed (DXT3, the game's format) with the cell of the game's icon
 sheet it goes in ("ustats" in ROM/0/1.DAT, 128x64, 16x16 cells); launcher_client.py writes them at PLAY.
@@ -9,16 +9,17 @@ Cells: iron = the trial-account leaf (row 3, col 1), steel = the PlayOnline orb 
 (2, 5), random = the "accepting party requests" goblet (0, 3), newplayer = the "?" (1, 1), era = the link-dead mark
 (0, 1).
 """
-import json, os, struct
+import argparse, json, os, struct
+from pathlib import Path
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageChops
 
 KIT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CELLS = {"iron": (3, 1), "steel": (0, 0), "silver": (2, 5), "random": (0, 3), "newplayer": (1, 1),
          # (2026-12-01, the user) Randomized with permadeath: the away mark (the white disc with blue dots; /away is
-         # switched off on the server), drawn as hc_icon_random_perma.png (perma_shield_art.py)
+         # switched off on the server), drawn as hc_icon_random_perma.png
          "random_perma": (0, 2),
          # (2026-12-15) Era: the link-dead mark (the red circle with a white bar; the server shows it only on Era
-         # characters), drawn as hc_icon_era.png (era_shield_art.py)
+         # characters), drawn as hc_icon_era.png
          "era": (0, 1)}
 # (2026-11-24) the game's high-resolution copy "ustatshd" (256x256, 32x32 cells; the large nameplates draw from it, so
 # the goblet kept showing): the same five marks, and its top-left 128x64 holds the 16x16 sheet again (CELLS)
@@ -26,7 +27,93 @@ HD_CELLS = {"iron": (2, 5), "steel": (1, 7), "silver": (3, 2), "random": (2, 2),
             "era": (3, 0)}
 
 
+def export_atlas():
+    """Pack the six transparent 512px cells, centring each on its visible shield."""
+    root = Path(KIT)
+    names = ("iron", "steel", "silver", "random", "random_perma", "era")
+    with Image.open(root / "art-src/mode-shields.png") as atlas:
+        if atlas.size != (1536, 1024) or atlas.mode != "RGBA":
+            raise ValueError("Expected a 3 by 2 shield atlas with alpha")
+        for i, name in enumerate(names):
+            x, y = 512 * (i % 3), 512 * (i // 3)
+            tile = atlas.crop((x, y, x + 512, y + 512))
+            # Ignore stray low-alpha texels when measuring the rim, keep the antialiasing.
+            left, top, right, bottom = tile.getchannel("A").point(lambda a: 255 if a >= 32 else 0).getbbox()
+            tile = tile.crop((left-2, top-2, right+2, bottom+2))
+            for size, path in [(128, root / f"assets/ui/hc_icon_{name}.png"),
+                               (64, root / f"addons-src/hcicons/icons/{name}.png")]:
+                # The party add-on receives mode 4 for both kinds of Randomized player.
+                if size == 64 and name == "random_perma":
+                    continue
+                h = size - (4 if size == 128 else 2)
+                w = round(h * tile.width / tile.height)
+                out = Image.new("RGBA", (size, size))
+                out.paste(tile.resize((w, h), Image.LANCZOS), ((size-w)//2, (size-h)//2))
+                out.save(path, optimize=True)
+
+
+# At 16px, even a rivet competes with the emblem. Give the centre ten pixels
+# for the symbol and keep the same enamel colours and rim as the large art.
+# . = enamel, # = recess, + = highlight, * = body, o = jewel or flame.
+MINI = {
+    "iron": ("393644", "e7d3ba", "fff7d8", "b0b5c9", "ffc652", [
+        "..o..o..o.", "...o.o.o..", "....ooo...", "++++++++++", "#*********",
+        ".#*******#", "..##***##.", "...#***#..", "..#*****#.", "..+++++++.",
+    ]),
+    "steel": ("07309e", "c4e6ff", "fffaaf", "ffb224", "ff5a21", [
+        "+...++...+", "*+..+...+*", ".*+.**.+*.", "+**++++**+", ".o**++**o.",
+        "...o++o...", "....**....", "...o**o...", "..o.**.o..", "....oo....",
+    ]),
+    "silver": ("970c2c", "e9e9ff", "ffffff", "b7d2ff", "9b0028", [
+        "....++....", "....*+....", "...**++...", "..***+++..", ".***oo+++.",
+        ".***oo+++.", "..***+++..", "...**++...", "....*+....", "....++....",
+    ]),
+    "random": ("582590", "ffe275", "fff198", "ffc52e", "fffca7", [
+        "..######..", ".##++++##.", "##++##++##", "######++##", "#####++###",
+        "####++####", "####**####", "..######..", "...#oo#...", "....##....",
+    ]),
+    "random_perma": ("861024", "ff5539", "fff5ca", "ffd496", "f32e1d", [
+        "...++++...", ".++++++++.", ".++++++++.", "++##++##++", "+###++###+",
+        ".+#o++o#+.", ".+++##+++.", "..******..", "...+*+*...", "...+.+....",
+    ]),
+    "era": ("743603", "ffcc64", "fff3ac", "469eff", "69e4ff", [
+        "++++++++++", "+########+", "+#******#+", "+##****##+", "+###oo###+",
+        "+###oo###+", "+##*oo*##+", "+#******#+", "+########+", "++++++++++",
+    ]),
+}
+
+
+def miniature(name):
+    base, rim, light, middle, accent, symbol = MINI[name]
+    palette = {"#": "#150f23", "+": "#"+light, "*": "#"+middle, "o": "#"+accent}
+    if name == "era":
+        palette["#"] = "#02123f"
+    icon = Image.new("RGBA", (16, 16))
+    d = ImageDraw.Draw(icon)
+    for y, inset in enumerate([4, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 4, 5, 6, 7]):
+        d.line((inset, y, 15-inset, y), fill="#"+rim)
+        if 1 < y < 14:
+            d.line((inset+1, y, 14-inset, y), fill="#"+base)
+            if name == "random":
+                a, b = ("#f53d99", "#139aff") if y < 8 else ("#ffa31d", "#13c975")
+                d.line((inset+1, y, 7, y), fill=a)
+                d.line((8, y, 14-inset, y), fill=b)
+    for y, row in enumerate(symbol, 3):
+        for x, pixel in enumerate(row, 3):
+            if pixel in palette:
+                d.point((x, y), fill=palette[pixel])
+    if name == "random":
+        # Each DXT block only carries two colour endpoints, so keep the
+        # quartered enamel at the corners free of the central dark outline.
+        for x, y, hue in [(1, 1, "#ff4998"), (12, 1, "#27bfff"), (2, 8, "#ffac0f"), (12, 8, "#12d180")]:
+            d.rectangle((x, y, x+(1 if y == 8 else 2), y+2), fill=hue)
+        d.line((12, 11, 13, 11), fill="#12d180")
+    return icon
+
+
 def shield(name, size=16):
+    if size == 16:
+        return miniature(name)
     im = Image.open(os.path.join(KIT, "assets", "ui", f"hc_icon_{name}.png")).convert("RGBA")
     im = im.crop(im.getbbox())
     side = max(im.size)
@@ -96,19 +183,28 @@ def dxt3_encode(img):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--atlas", action="store_true", help="Rebuild launcher and party icons from mode-shields.png first")
+    if parser.parse_args().atlas:
+        export_atlas()
     out_dir = os.path.join(KIT, "art-src", "marks")
     os.makedirs(out_dir, exist_ok=True)
     data = {"texture": "ustats", "file": "ROM/0/1.DAT", "size": [128, 64], "cells": []}
-    for name, (row, col) in CELLS.items():
-        img = question_mark() if name == "newplayer" else shield(name)
-        img.save(os.path.join(out_dir, f"{name}16.png"))
-        data["cells"].append({"name": name, "row": row, "col": col, "dxt3": dxt3_encode(img).hex()})
     data["hd"] = {"texture": "ustatshd", "size": [256, 256], "cells": []}
-    for name, (row, col) in HD_CELLS.items():
-        img = question_mark(32) if name == "newplayer" else shield(name, 32)
-        img.save(os.path.join(out_dir, f"{name}32.png"))
-        data["hd"]["cells"].append({"name": name, "row": row, "col": col, "dxt3": dxt3_encode(img).hex()})
-    with open(os.path.join(KIT, "client-patches", "mode_marks.json"), "w", encoding="utf-8") as handle:
+    for size, positions, sheet in ((16, CELLS, data), (32, HD_CELLS, data["hd"])):
+        for name, (row, col) in positions.items():
+            path = Path(out_dir) / f"{name}{size}.png"
+            # Keep the shipped question mark identical regardless of host font availability.
+            if name == "newplayer" and path.exists():
+                with Image.open(path) as old:
+                    img = old.convert("RGBA")
+            else:
+                img = question_mark(size) if name == "newplayer" else shield(name, size)
+                img.save(path)
+            if img.size != (size, size):
+                raise ValueError(f"Wrong size for {path}")
+            sheet["cells"].append({"name": name, "row": row, "col": col, "dxt3": dxt3_encode(img).hex()})
+    with open(os.path.join(KIT, "client-patches", "mode_marks.json"), "w", encoding="utf-8", newline="\n") as handle:
         json.dump(data, handle, indent=1)
     print("written", len(data["cells"]), "marks")
 
