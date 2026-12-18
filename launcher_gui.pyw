@@ -4834,9 +4834,12 @@ class App(tk.Tk):
             while True:
                 kind, val = self.q.get_nowait()
                 if kind == "status":
-                    self.status.set(val)
+                    self.status.set(self.with_percent(val))
                 elif kind == "log":
-                    self.status.set(val)
+                    launch_pct = getattr(self, "launch_pct", None)
+                    if launch_pct is not None:            # (2026-12-17) the line moves the start's percentage on
+                        launch_pct.note(val)
+                    self.status.set(self.with_percent(val))
                     if str(val).startswith("Game is running") and hasattr(self.progress, "success"):
                         self.progress.success()          # (2026-11-21) the loading crystals turn green
                     self.log.configure(state="normal")
@@ -4860,13 +4863,36 @@ class App(tk.Tk):
                 elif kind == "error":
                     messagebox.showerror("Launcher", val)
                 elif kind == "done":
+                    if getattr(self, "launch_pct", None) is not None:
+                        self.launch_pct.stop()
                     self.progress.stop()
                     self.play_btn.configure(state="normal")
                     self.stop_btn.configure(state="disabled")
                     self.refresh_stage()
         except queue.Empty:
             pass
+        try:                                      # (2026-12-17) the percentage keeps moving between two lines
+            launch_pct = getattr(self, "launch_pct", None)
+            if launch_pct is not None and launch_pct.active and getattr(self, "status_plain", None) is not None:
+                shown = launch_pct.text(self.status_plain)
+                if shown != self.status.get():
+                    self.status.set(shown)
+        except Exception:
+            pass
         self.after(200, self.pump)
+
+    def with_percent(self, line):
+        """(2026-12-17, Hurami: "a load percentage ... they need to see it's still running") The status line with a
+        percentage in front while PLAY starts the world (launcher_percent.LaunchPercent) or while the game files
+        update runs (update_pct, set by offer_game_files). The line itself is kept in status_plain."""
+        self.status_plain = line
+        try:
+            if getattr(self, "update_pct", None) is not None:
+                return f"{self.update_pct}%  {line}"
+            launch_pct = getattr(self, "launch_pct", None)
+            return launch_pct.text(line) if launch_pct is not None else line
+        except Exception:
+            return line
 
     def lights(self):
         up = 0
@@ -5069,6 +5095,12 @@ class App(tk.Tk):
         self.stop_btn.configure(state="normal")
         self.progress.start(14)
         self.refresh_stage()
+        try:                                      # (2026-12-17) 1-100% in front of the status line while the world starts
+            import launcher_percent
+            self.launch_pct = launcher_percent.LaunchPercent(os.path.join(LOGS, "launch-times.json"))
+            self.launch_pct.start()
+        except Exception:
+            self.launch_pct = None
         threading.Thread(target=self.worker, daemon=True).start()
 
     def game_too_old(self):
@@ -5245,11 +5277,21 @@ class App(tk.Tk):
 
         def work():
             done = False
+
+            def show(part):                       # (2026-12-17) the update's percentage in front of the status line
+                number = max(1, min(99, int(part * 100)))
+                if number != getattr(self, "update_pct", None):
+                    self.update_pct = number
+                    self.q.put(("status", getattr(self, "status_plain", None) or "Updating the game..."))
+
             try:
-                gf.update(HERE, ffxi, viewer, log=self.say, context=tp.ssl_context(), manifest=manifest)
+                self.update_pct = 1
+                gf.update(HERE, ffxi, viewer, log=self.say, context=tp.ssl_context(), manifest=manifest, progress=show)
+                self.update_pct = None
                 done = True
                 self.say("The game is up to date. Press PLAY.")
             except Exception as e:
+                self.update_pct = None
                 self.say(f"Could not update the game: {e}  Press PLAY to try again (finished parts are kept).")
 
             def finish():

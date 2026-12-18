@@ -120,6 +120,17 @@ class GameFiles(unittest.TestCase):
         self.assertEqual(gf.update(self.kit, self.base_f, self.base_v, log=lambda *_: None, manifest=manifest,
                                    download=self.fake_download([])), 0)
 
+    def test_update_reports_its_progress(self):
+        # (2026-12-17) one number from 0 to 1 for the launcher's percentage: never down, and 1 when everything is in place
+        manifest = self.build(base_dir=self.base_copy, limit=600)
+        seen = []
+        gf.update(self.kit, self.base_f, self.base_v, log=lambda *_: None, manifest=manifest,
+                  download=self.fake_download([]), progress=seen.append)
+        self.assertTrue(seen)
+        self.assertEqual(seen, sorted(seen))
+        self.assertGreaterEqual(seen[0], 0.0)
+        self.assertAlmostEqual(seen[-1], 1.0)
+
     def test_era_files_stay_and_their_originals_update(self):
         manifest = self.build()
         backup = os.path.join(self.kit, "dat-backup")
