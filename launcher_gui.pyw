@@ -5571,6 +5571,9 @@ class App(tk.Tk):
 
     def launch(self):
         cfg = self.cfg
+        # (2026-12-18) the server's files are read on several threads while the steps below run, so Windows Defender scans
+        # them before the map server needs them (launcher_core.prewarm); waited for just before the servers start
+        prewarming = core.prewarm_start(cfg.get("server_dir", ""))
         self.say("Cleaning up old processes...")
         for n in core.SERVERS + ["xiloader"]:
             core.kill(n)
@@ -5862,6 +5865,12 @@ class App(tk.Tk):
                 self.say(said)
         except Exception as e:
             self.say(f"World monitor: {e}")
+
+        if not prewarming.get("result") and not prewarming.get("error"):
+            self.say("Preparing the server's files...")
+        warmed = core.prewarm_join(prewarming)
+        if warmed:
+            self.say(f"Server files ready: {warmed[0]} read in {warmed[1]:.1f} s.")
 
         self.procs.clear()
         for n in core.SERVERS:
