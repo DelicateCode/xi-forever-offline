@@ -3145,21 +3145,50 @@ class UpdatesTab(tk.Frame):
         tk.Button(bar, text="My sent updates", command=self.contrib_mine, bg=PANEL2, fg=FG, relief="flat", padx=12, pady=5).pack(side="left", padx=(0, 8))
         tk.Button(bar, text="Sign out", command=self.contrib_sign_out, bg=PANEL2, fg=FG, relief="flat", padx=12, pady=5).pack(side="left")
 
-    def contrib_sign_in(self):
+    def contrib_sign_in(self, token=None):
         self.write("Signing in to GitHub (a browser page may open the first time)...")
 
         def work():
+            import launcher_contrib as lc
             try:
-                import launcher_contrib as lc
-                token, login, areas = lc.sign_in()
+                token_found, login, areas = lc.sign_in(token=token)
+            except lc.NeedToken as e:
+                self.after(0, lambda m=str(e): self.contrib_ask_token(m))
+                return
             except Exception as e:
                 self.lines.put(("line", f"Sign-in stopped: {e}"))
                 return
+            if token:                            # a pasted token that GitHub accepted: kept for the next sign-in
+                try:
+                    lc.save_token(token)
+                except Exception as e:
+                    self.lines.put(("line", f"Could not keep the token: {e}"))
             if not areas:
                 self.lines.put(("line", f"Signed in as {login}, but {login} is not on the contributor list. Ask Hurami to add you."))
                 return
             self.after(0, lambda: self.contrib_signed_in(login, areas))
         threading.Thread(target=work, daemon=True).start()
+
+    def contrib_ask_token(self, why):
+        """(2026-12-17, Dexee) Linux and Steam Deck: no Git sign-in to borrow, so the contributor pastes a GitHub token
+        (classic, public_repo). The page that makes one opens first; the token is checked with GitHub before it is kept."""
+        import launcher_contrib as lc
+        if not messagebox.askyesno("Contributor sign-in", why + "\n\nOpen GitHub's page to make a token now?\n\n"
+                                   "Keep the ticks it opens with (public_repo), press Generate token at the bottom and "
+                                   "copy the token. Then paste it in the next box.", parent=self):
+            self.write("Sign-in stopped: no GitHub token.")
+            return
+        try:
+            import webbrowser
+            webbrowser.open(lc.TOKEN_PAGE)
+        except Exception:
+            pass
+        typed = simpledialog.askstring("Contributor sign-in", "Paste your GitHub token (it starts with ghp_):",
+                                       show="*", parent=self)
+        if not (typed or "").strip():
+            self.write("Sign-in stopped: no GitHub token.")
+            return
+        self.contrib_sign_in(token=typed.strip())
 
     def contrib_signed_in(self, login, areas):
         self.contributor = login
@@ -3174,6 +3203,11 @@ class UpdatesTab(tk.Frame):
 
     def contrib_sign_out(self):
         self.contributor = None
+        try:
+            import launcher_contrib as lc
+            lc.forget_token()                    # a token pasted for contributor mode goes with the sign-in
+        except Exception:
+            pass
         for key in ("contributor", "contributor_areas", "contributor_mode"):
             self.app.cfg.pop(key, None)
             try:

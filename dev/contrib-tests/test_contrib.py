@@ -255,5 +255,59 @@ class OneButtonTests(unittest.TestCase):
         self.assertEqual([e["path"] for e in srv_tree["tree"]], ["modules/custom/lua/squad.lua"])
 
 
+class SignInWithoutGitTests(unittest.TestCase):
+    """(2026-12-17, Dexee) Linux / Steam Deck: no Git sign-in, so a pasted token is used and kept."""
+
+    def setUp(self):
+        self.old = {k: os.environ.get(k) for k in ("XDG_CONFIG_HOME", "APPDATA", "GH_TOKEN", "GITHUB_TOKEN")}
+        tmp = tempfile.mkdtemp()
+        os.environ["XDG_CONFIG_HOME"] = os.environ["APPDATA"] = tmp
+        os.environ.pop("GH_TOKEN", None)
+        os.environ.pop("GITHUB_TOKEN", None)
+
+    def tearDown(self):
+        for k, v in self.old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    def nothing(self, cmd, **kw):
+        if cmd[:2] == ["git", "config"]:
+            return Done("", 1)                       # no credential helper set up
+        if cmd[0] == "git":
+            raise AssertionError("git credential must not run without a helper (it would wait for a terminal)")
+        raise FileNotFoundError                       # no gh
+
+    def test_env_token_comes_first(self):
+        os.environ["GH_TOKEN"] = "ghp_env"
+        self.assertEqual(lc.github_token(self.nothing), "ghp_env")
+
+    def test_no_sign_in_asks_for_a_token(self):
+        if os.name == "nt":
+            self.skipTest("Windows always has Git's helper")
+        with self.assertRaises(lc.NeedToken):
+            lc.github_token(self.nothing)
+
+    def test_pasted_token_is_checked_then_kept_privately(self):
+        gh = FakeGitHub(PEOPLE, {})
+        self.assertEqual(lc.sign_in(self.nothing, gh, token=" ghp_pasted "), ("ghp_pasted", "WildCabbagePatch", ["gambits"]))
+        lc.save_token("ghp_pasted")
+        self.assertEqual(lc.github_token(self.nothing), "ghp_pasted")
+        if os.name != "nt":
+            self.assertEqual(os.stat(lc.token_file()).st_mode & 0o777, 0o600)
+        lc.forget_token()
+        self.assertEqual(lc.saved_token(), "")
+
+    def test_revoked_kept_token_is_forgotten(self):
+        lc.save_token("ghp_old")
+
+        def refuses(method, url, token, data=None):
+            raise RuntimeError("GitHub said 401: Bad credentials")
+        with self.assertRaises(lc.NeedToken):
+            lc.sign_in(self.nothing, refuses)
+        self.assertEqual(lc.saved_token(), "")
+
+
 if __name__ == "__main__":
     unittest.main()
