@@ -144,7 +144,7 @@ end
 
 section('(1.94) no alliance word (switched off, or an older server): the release\'s text, settings keys and help line')
 do
-    -- the release's keys: servermenu's own defaults (S.cfg), the same table as in v0.4.28; squadally adds six more
+    -- the release's keys: servermenu's own defaults (S.cfg), the same table as in v0.4.30; squadally adds six more
     local src = assert(io.open(HERE .. '/../../addons-src/servermenu/servermenu.lua', 'rb')):read('*a')
     local release = {}
     for key in assert(src:match('\n    cfg = (%b{})')):gmatch('([%w_]+) = \'') do release[#release + 1] = key end
@@ -156,7 +156,7 @@ do
         table.sort(out)
         return table.concat(out, ',')
     end
-    check(#release == 16, string.format('the release\'s settings has 16 keys: %d', #release))
+    check(#release == 17, string.format('the release\'s settings has 17 keys (v0.4.30): %d', #release))
     local RELEASE_HELP = '/menu  open or close  |  /menu squad|dualbox  |  /menu gambits (dualbox)  |  /menu button  |  /menu resetbutton  |  /menu scale <0.75-3>  |  /menu opacity <10-100>  |  /menu theme classic|squad|crimson  |  /sq  |  /sq gear [slot]'
     local function help(W)
         local lines, real = {}, print

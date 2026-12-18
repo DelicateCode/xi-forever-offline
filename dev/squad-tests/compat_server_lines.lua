@@ -122,7 +122,9 @@ local out = {}
 for _, l in ipairs(p.printed) do if tostring(l):sub(1, 11) == 'squadpanel:' then out[#out + 1] = l end end
 return out
 ]==]
-arg = { [0] = TESTS .. '/test_squad_item_commands.lua', LUA, ROOT .. '/scripts/globals/gambits.lua', ROOT .. '/scripts/enum/job_ability.lua', ROOT .. '/sql' }
+arg = { [0] = TESTS .. '/test_squad_item_commands.lua', LUA, ROOT .. '/scripts/globals/gambits.lua',
+    -- (2026-12-17) from v0.4.30 on the ability ids are generated
+    ROOT .. (readAll(ROOT .. '/scripts/enum/job_ability.codegen.lua') and '/scripts/enum/job_ability.codegen.lua' or '/scripts/enum/job_ability.lua'), ROOT .. '/sql' }
 local chunk = assert((loadstring or load)(prefix .. '\nreturn (function(...)\n' .. body .. '\nend)(...)', '=compat panel'))
 local realPrint = print
 if MODE == 'panel-words' then

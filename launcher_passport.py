@@ -729,12 +729,36 @@ def _travel_rows(table, block, mates=None):
     return rows
 
 
-def _put_squad(cur, squad, charid, theirs, keep_ids):
+def single_squad_names(theirs):
+    """(2026-12-17, the owner) no two squadmates of the same name: a squad block (a file from before that rule may have them)
+    where a later mate (by slot) of a name gets a letter at its end. -> the block, [(slot, old name, new name)]."""
+    import launcher_squad as sq
+    mates = theirs["squad_mate"]
+    sloti, namei = mates["cols"].index("slot"), mates["cols"].index("name")
+    order = sorted(range(len(mates["rows"])), key=lambda i: int(mates["rows"][i][sloti]))
+    names = sq.single_names([str(mates["rows"][i][namei]) for i in order])
+    rows, renamed = list(mates["rows"]), []
+    for i, name in zip(order, names):
+        row = rows[i]
+        if name != str(row[namei]):
+            renamed.append((int(row[sloti]), str(row[namei]), name))
+            rows[i] = list(row[:namei]) + [name] + list(row[namei + 1:])
+    return (dict(theirs, squad_mate=dict(mates, rows=rows)) if renamed else theirs), renamed
+
+
+def renamed_note(renamed):
+    return [f"Two squadmates were named {old}: the one in slot {slot} is called {new} now." for slot, old, new in renamed]
+
+
+def _put_squad(cur, squad, charid, theirs, keep_ids, notes=None):
     """Puts a passport's squad in place of the character's squad here. Returns {a mate's number in the passport: here}.
     keep_ids=True (coming home, restoring): a mate in the same slot keeps the number it has here, so nothing else that
     knows it by number changes; mates whose slot is not in the passport were dismissed for good while away."""
     if not squad or not theirs:
         return {}
+    theirs, renamed = single_squad_names(theirs)
+    if notes is not None:
+        notes.extend(renamed_note(renamed))
     mates = theirs["squad_mate"]
     mcols = mates["cols"]
     idi, sloti = mcols.index("id"), mcols.index("slot")
@@ -1136,8 +1160,9 @@ def come_home(conn, data, backup_dir=None, strict=False):
             with open(backup_path, "wb") as handle:
                 handle.write(pack(_make("backup", before_tables, name_row[0], world, {"world": world["id"], "charid": charid},
                                         "", 0, layout_signature(layout, squad), squad=before_squad)))
-        mates = _put_squad(cur, squad, charid, passport.get("squad"), keep_ids=True) if took_squad else None
-        notes = _replace_rows(cur, layout, charid, passport["tables"], accid=int(away[0]), mates=mates, squad_home=not took_squad)
+        doubles = []
+        mates = _put_squad(cur, squad, charid, passport.get("squad"), keep_ids=True, notes=doubles) if took_squad else None
+        notes = _replace_rows(cur, layout, charid, passport["tables"], accid=int(away[0]), mates=mates, squad_home=not took_squad) + doubles
         if freed:
             notes.append(f"{name_row[0]} came back from that world's jail and was put at its home point.")
         cur.execute("UPDATE coop_away SET state = 'home', generation = ?, updated = ? WHERE charid = ?",
@@ -1858,12 +1883,12 @@ def load_carry(conn, data, backup_dir=None, stopped=False):
         with open(saved, "wb") as handle:
             handle.write(backup_character(conn, charid))
     try:
-        notes = []
+        notes, doubles = [], []
         if here:
             if _one(cur, "SELECT 1 FROM chars WHERE charid = ? FOR UPDATE", (charid,)) is None or (not stopped and is_online(cur, charid)):
                 raise PassportError(f"{name} changed while the file was being read. Try again.")
             _trove_guard(cur, charid, passport["tables"], name)      # (again under the lock of the transaction that writes)
-            mates = _put_squad(cur, squad, charid, passport.get("squad"), keep_ids=True)
+            mates = _put_squad(cur, squad, charid, passport.get("squad"), keep_ids=True, notes=doubles)
             notes = _replace_rows(cur, layout, charid, passport["tables"], mates=mates)
         else:
             renamed = _make_room_for_name(cur, name)          # (a bot with that name gets another one)
@@ -1883,14 +1908,14 @@ def load_carry(conn, data, backup_dir=None, stopped=False):
                 extra_vals.append(accid)
             cur.execute(f"INSERT INTO chars ({', '.join('`' + c + '`' for c in extra_cols)}, {', '.join('`' + c + '`' for c in cols)}) "
                         f"VALUES ({', '.join('?' for _ in extra_cols)}, {', '.join('?' for _ in cols)})", tuple(extra_vals + values))
-            mates = _put_squad(cur, squad, charid, passport.get("squad"), keep_ids=False)
+            mates = _put_squad(cur, squad, charid, passport.get("squad"), keep_ids=False, notes=doubles)
             for table in ONE_ROW + MANY_ROWS:      # the new-character trigger made empty rows: the file's replace them
                 if table in layout:
                     cur.execute(f"DELETE FROM `{table}` WHERE charid = ?", (charid,))
                     _insert(cur, table, layout[table], _travel_rows(table, passport["tables"][table], mates), charid)
             if "char_stats" in layout and "zoning" in layout["char_stats"]:
                 cur.execute("UPDATE char_stats SET zoning = 0 WHERE charid = ?", (charid,))
-        notes = list(notes) + _put_own(cur, charid, passport)      # (2026-12-12, Zelmin) the raised chocobo
+        notes = list(notes) + doubles + _put_own(cur, charid, passport)      # (2026-12-12, Zelmin) the raised chocobo
         conn.commit()
         return {"name": name, "charid": charid, "new": not here, "backup": saved, "notes": notes,
                 "summary": passport.get("summary", {}), "made": int(passport.get("made", 0)),

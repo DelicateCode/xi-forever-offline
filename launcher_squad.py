@@ -335,8 +335,42 @@ def _require_unlocked(conn, charid, jobs, already=()):
             raise ValueError(f"{JOBS[job - 1]} is an advanced job that has not been unlocked on this character yet.")
 
 
+# (2026-12-17, the owner) a player never has two squadmates of the same name (as !squad new and !squad rename in the game)
+def name_taken(conn, charid, name, besides=None):
+    """The name of this character's squadmate that has `name`, whatever the case, or None. besides: a mate left out."""
+    for mate_id, other in _all(conn, "SELECT id, name FROM squad_mate WHERE charid = ?", (charid,)):
+        if str(other).casefold() == str(name).casefold() and (besides is None or int(mate_id) != int(besides)):
+            return str(other)
+    return None
+
+
+def require_free_name(conn, charid, name, besides=None):
+    other = name_taken(conn, charid, name, besides)
+    if other is not None:
+        raise ValueError(f"You already have a squadmate named {other}. Pick another name.")
+
+
+NAME_LETTERS = ("a", "o", "e", "i", "u")     # (as the server's: squad_recruits.lua R.NAME_LETTERS)
+
+
+def single_names(names):
+    """A squad that comes from a file (a backup, a character file, a visit): the first mate of a name keeps it, a later one
+    gets a letter at its end, so nobody is left out. A list as long as `names`."""
+    taken, seen, out = {str(n).casefold() for n in names}, set(), []
+    for name in names:
+        if str(name).casefold() in seen:
+            letters = [""] + list(NAME_LETTERS) + [chr(c) for c in range(ord("a"), ord("z") + 1)]
+            name = next(form for form in (name[:15 - len(end)] + end for end in (a + b for a in letters for b in letters) if end)
+                        if form.casefold() not in taken)
+            taken.add(name.casefold())
+        seen.add(str(name).casefold())
+        out.append(name)
+    return out
+
+
 def create_mate(conn, charid, name, job, level):
     _require_unlocked(conn, charid, [job])
+    require_free_name(conn, charid, name)
     taken = {int(r[0]) for r in _all(conn, "SELECT slot FROM squad_mate WHERE charid = ?", (charid,))}
     slot = next((s for s in range(1, MAX_SLOTS + 1) if s not in taken), None)
     if slot is None:
@@ -387,6 +421,9 @@ def delete_mate(conn, mate_id):
 
 
 def rename_mate(conn, mate_id, name):
+    row = _all(conn, "SELECT charid, name FROM squad_mate WHERE id = ?", (mate_id,))
+    if row and str(row[0][1]).casefold() != str(name).casefold():      # (its own name, in another case too, is always fine)
+        require_free_name(conn, int(row[0][0]), name, mate_id)
     _run(conn, "UPDATE squad_mate SET name = ? WHERE id = ?", (name, mate_id))
 
 

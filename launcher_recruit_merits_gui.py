@@ -135,8 +135,8 @@ class MeritsDialog(tk.Toplevel):
             self.status.config(text="No recruits are written down for this character yet.")
             self.results.config(text="")
             tk.Label(self.rows, bg=t["BG"], fg=t["DIM"], wraplength=520, justify="left",
-                     text="A recruit shows up here once it has been with you in the game: the Squads menu's Bots tab, "
-                          "the Recruit button on a bot player in your party, or !recruit add <Name>.").grid(row=0, column=0, sticky="w")
+                     text="A recruit shows up here once it has been with you in the game: press Recruit on a bot player of your party "
+                          "in the Squads menu, or type !recruit add <Name>.").grid(row=0, column=0, sticky="w")
             return
         r = self.recruit()
         if r is None:

@@ -816,6 +816,10 @@ class CrystalPage(tk.Frame):
             notes.append((getattr(st, "LEVEL3_UNUSED_NOTE", ""), pal.GOLD))
         if entry["key"] == "buff_range" and str(var.get()) == "extended":
             notes.append((getattr(st, "BUFF_RANGE_WARNING", ""), pal.GOLD))
+        if entry["key"] == "main.SQUAD_BODIES" and str(var.get()) == "0":
+            notes.append((getattr(st, "SQUAD_BODIES_OWN_NOTE", ""), pal.GOLD))
+        if entry["key"] == "main.SQUAD_ALLIANCES" and w.is_on(var.get()) and str(self.tab.vars["main.SQUAD_BODIES"].get()) == "1":
+            notes.append((getattr(st, "SQUAD_ALLIANCES_CLASSIC_NOTE", ""), pal.GOLD))
         for words, colour in notes:
             if words:
                 item = s.create_text(14, self.y + 2, text=words, anchor="nw", fill=colour, font=self.f[9], width=width - 28, tags="content")
@@ -1537,6 +1541,7 @@ RULES = [
         ("Bags and storage", ["full_bags", "modern_stacks", "xitrove"]),
         ("Moogles", ["main.EPHEMERAL_MOOGLES", "main.ANCESTRY_MOOGLES"])]),
     ("Squad", "Calling your squad mates, their gear and how they behave.", [
+        ("Squadmates", ["main.SQUAD_BODIES"]),
         ("Calling", ["squad_call_cooldown", "main.SQUAD_FALLEN_RECALL", "main.SQUAD_MATES_RAISABLE"]),
         ("Gear and spells", ["squad_gear", "squad_keep_gear", "spell_scrolls"]),
         ("In the field", ["squad_aggro", "training_dummies", "main.QUIET_CHATTER", "main.SQUAD_ALLIANCES"]),

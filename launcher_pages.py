@@ -159,6 +159,8 @@ def variable_of(tab, entry):
         return squad_gear_var(tab)
     if entry["kind"] in (st.RATE, st.PERCENT, st.NUMBER, st.FLAG):
         return tab.vars[entry["key"]]
+    if entry["kind"] == st.CHOICE and entry["key"] in getattr(tab, "vars", {}):
+        return tab.vars[entry["key"]]                    # (2026-12-16: a RATE_FIELDS number shown as named choices, Squadmates)
     return getattr(tab, entry["attr"])
 
 

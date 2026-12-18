@@ -2902,8 +2902,20 @@ do
 
     local O = world()
     O.command('/menu squad'); O.frame(); feed(O); O.frame()
-    check(O.button('Classic##bodyclassic') == nil, 'an older server: no switch')
+    check(O.button('Classic##bodyclassic') == nil and O.text('Set in the launcher') == nil, 'an older server: no switch, no line')
     O.close()
+
+    -- (1.83) the launcher's Squadmates setting decides for everyone (cap3 bodies1): no switch, no default note
+    local L = world()
+    L.command('/menu squad'); L.frame()
+    feed(L, { extra = { 'squadpanel:cap3|foodforget,recruits,bodymode,bodies1', 'squadpanel:body|new|1' } }); L.frame(); L.frame()
+    check(L.button('Classic##bodyclassic') == nil and L.button('New (test)##bodynew') == nil, 'cap3 bodies1: no Bodies switch')
+    check(L.text('(this world\'s default: not chosen yet)') == nil, '... and no default note')
+    check(L.text('Squadmates: New. Set in the launcher: RULES > Squad > Squadmates.') ~= nil, '(1.83n) ... the line says where it is set')
+    L.line('squadpanel:body|classic|1'); L.frame()
+    check(L.text('Squadmates: Classic. Set in the launcher: RULES > Squad > Squadmates.') ~= nil, '... and Classic when it is Classic')
+    check(L.colors == 0 and L.vars == 0 and L.begins == L.ends, '... and nothing left pushed')
+    L.close()
 end
 
 -- ================================================================= 27. (1.77) when a card has Merits and Release
