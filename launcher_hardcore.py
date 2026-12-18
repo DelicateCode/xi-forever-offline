@@ -111,6 +111,7 @@ ERA_PROFILE = {
     "main.SNEAK_INVIS_DURATION_MULTIPLIER": 1.0,
     # no later comforts
     "full_bags": False, "modern_stacks": False, "short_quest_waits": False, "main.CASKET_SHOW_CODE": 0,
+    "main.LEVEL_CAPS_OFF": 0, "main.SIGNET_NEVER_EXPIRES": 0,
     "main.TRADEABLE_DROPS": 0, "main.GUILD_SHOPS_ALWAYS_OPEN": 0, "main.GUILD_SHOPS_ALWAYS_STOCKED": 0,
     "map.FULL_MERITS": 0, "map.MAX_MERIT_POINTS": 30, "map.AH_ANYWHERE": 0, "main.CONQUEST_OWN_FIRST": 0,
     "main.ANCESTRY_MOOGLES": 0, "main.EPHEMERAL_MOOGLES": 0, "main.TREASURE_WAIT_MULTIPLIER": 1.0,

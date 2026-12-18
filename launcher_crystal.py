@@ -1534,9 +1534,9 @@ RULES = [
         ("Mounts", ["main.MOUNTS", "map.MOUNT_SPEED", "main.ZONE_AUTO_DISMOUNT"])]),
     ("Content & quests", "Expansions, quests, Dynamis, Field Support and your nation.", [
         ("Expansions", ["main.ENABLE_COP", "main.ENABLE_TOAU", "pankration"]),
-        ("Quests", ["short_quest_waits", "main.NEW_CHARACTER_CUTSCENE", "main.AF_UPGRADE_MIDNIGHT"]),
+        ("Quests", ["short_quest_waits", "main.NEW_CHARACTER_CUTSCENE", "main.AF_UPGRADE_MIDNIGHT", "main.LEVEL_CAPS_OFF"]),
         ("Dynamis", ["main.DYNAMIS_LOCKOUT"]),
-        ("Field and nation", ["main.ENABLE_FIELD_SUPPORT", "main.CONQUEST_OWN_FIRST"])]),
+        ("Field and nation", ["main.ENABLE_FIELD_SUPPORT", "main.CONQUEST_OWN_FIRST", "main.SIGNET_NEVER_EXPIRES"])]),
     ("Bags & storage", "Inventory space, stacks, account storage and the moogles.", [
         ("Bags and storage", ["full_bags", "modern_stacks", "xitrove"]),
         ("Moogles", ["main.EPHEMERAL_MOOGLES", "main.ANCESTRY_MOOGLES"])]),

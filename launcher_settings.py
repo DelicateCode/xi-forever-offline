@@ -320,6 +320,13 @@ S("main.NEW_CHARACTER_CUTSCENE", "rules", "Comforts", FLAG, "New-character cutsc
 S("main.CASKET_SHOW_CODE", "rules", "Comforts", FLAG, "Caskets tell you the code",
   tip="A locked treasure casket tells your party its two-digit combination when you touch it; enter it to open. "
       "Off = the era's guessing game.")
+S("main.LEVEL_CAPS_OFF", "rules", "Comforts", FLAG, "Level caps off",
+  tip="Level-capped fights and areas (capped battlefields, Promyvion, the Riverne sites and so on) no longer lower "
+      "your level: you, your gear and your squad stay as they are. The game still takes your buffs off on the way in. "
+      "Off = the era's caps. Not for Hardcore, Randomized or Era characters. (Ricc)")
+S("main.SIGNET_NEVER_EXPIRES", "rules", "Comforts", FLAG, "Signet never runs out",
+  tip="Signet, Sanction and Sigil stay until another one replaces them, so a camp you logged out at still has its "
+      "Signet the next day. Off = the era's hours. Not for Hardcore, Randomized or Era characters. (blitz)")
 S("main.TRADEABLE_DROPS", "rules", "Comforts", FLAG, "Tradeable drops",
   tip="Monster drops that Square Enix later made Rare/Ex come as the item they were before: the same stats and look, "
       "but you can trade, bazaar and sell them. Bounding Boots become Leaping Boots, Empress Hairpin Emperor Hairpin, "

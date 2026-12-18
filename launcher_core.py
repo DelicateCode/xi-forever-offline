@@ -989,6 +989,9 @@ RATE_FIELDS = [
     # (2026-11-22, suggestions: Dugahst, delukard, PTgamerguy, Ricc) comforts, off = the era (server: custom/late/comforts.lua,
     # merit.cpp)
     ("main.CASKET_SHOW_CODE",           "main.lua", "CASKET_SHOW_CODE",            "Caskets tell you their combination (1 = on)", 0, 0, 1, "int"),
+    # (2026-12-17, suggestions: Ricc, blitz; the owner) two more comforts, off = the era (server: custom/late/comforts.lua)
+    ("main.LEVEL_CAPS_OFF",             "main.lua", "LEVEL_CAPS_OFF",              "Level caps off (1 = on)", 0, 0, 1, "int"),
+    ("main.SIGNET_NEVER_EXPIRES",       "main.lua", "SIGNET_NEVER_EXPIRES",        "Signet, Sanction and Sigil never run out (1 = on)", 0, 0, 1, "int"),
     # (2026-12-01, the user: a comfort switch, off = as it is today) server: custom/late/comforts.lua + mob_entity.cpp
     ("main.TRADEABLE_DROPS",            "main.lua", "TRADEABLE_DROPS",             "Drops made Rare/Ex later come tradeable (1 = on)", 0, 0, 1, "int"),
     ("main.GUILD_SHOPS_ALWAYS_STOCKED", "main.lua", "GUILD_SHOPS_ALWAYS_STOCKED",  "Guild shops never run out (1 = on)",  1,   0,   1,     "int"),
@@ -2206,8 +2209,50 @@ def graphics_path(here):
     return os.path.join(here, "graphics.json")
 
 
+# (2026-12-17, Kiltnodi: one install on an SD card, moved between a Steam Machine and a Steam Deck, "without having to
+# manually change graphics settings each time") the graphics choices are kept per device as well: graphics-devices.json
+# holds one set for every PC this folder has been used on. A PC that has a set gets it back; a PC seen for the first
+# time starts from the last choices made (graphics.json, as before) and has its own from its first save on.
+def graphics_devices_path(here):
+    return os.path.join(here, "graphics-devices.json")
+
+
+def device_id():
+    """A name for the PC this runs on: its model and board (Linux: 'Jupiter' and 'Galileo' are the Steam Decks) and its
+    network name. Only used to tell this folder's PCs apart."""
+    parts = []
+    for path in ("/sys/class/dmi/id/product_name", "/sys/class/dmi/id/board_name"):
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as f:
+                text = f.read().strip()
+        except OSError:
+            text = ""
+        if text and text not in parts:
+            parts.append(text)
+    try:
+        import platform
+        host = platform.node().strip()
+    except Exception:
+        host = ""
+    if host and host not in parts:
+        parts.append(host)
+    return " / ".join(parts)[:120] or "this PC"
+
+
+def _load_graphics_devices(here):
+    try:
+        with open(graphics_devices_path(here), "r", encoding="utf-8-sig") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def load_graphics(here, ini_path=None):
-    """Saved choices if there are any, otherwise whatever the boot file says now."""
+    """This PC's saved choices if it has any, otherwise the last saved ones, otherwise whatever the boot file says now."""
+    mine = _load_graphics_devices(here).get(device_id())
+    if isinstance(mine, dict):
+        return clean_graphics(mine)
     try:
         with open(graphics_path(here), "r", encoding="utf-8-sig") as f:
             return clean_graphics(json.load(f))
@@ -2216,8 +2261,16 @@ def load_graphics(here, ini_path=None):
 
 
 def save_graphics(here, values):
+    values = clean_graphics(values)
     with open(graphics_path(here), "w", encoding="utf-8") as f:
-        json.dump(clean_graphics(values), f, indent=2)
+        json.dump(values, f, indent=2)
+    try:                                    # (this PC's own set; never worth losing the save above over)
+        devices = _load_graphics_devices(here)
+        devices[device_id()] = values
+        with open(graphics_devices_path(here), "w", encoding="utf-8") as f:
+            json.dump(devices, f, indent=2, sort_keys=True)
+    except OSError:
+        pass
 
 
 # ---------- graphics mod: dgVoodoo + ReShade, installed next to pol.exe ----------

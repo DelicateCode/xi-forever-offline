@@ -825,6 +825,24 @@ def _free_id(cur, table, column, start, limit, avoid=()):
     return candidate
 
 
+def _own_house(cols, values, charid):
+    """(2026-12-17, Yurial: "when my wife joins my game, her moogle doesn't function until she zones out of her Mog House
+    and back in") chars.moghouse holds the id of the character whose Mog House this one stands in: its own id while it is
+    at home there. A passport carries the id the character had in the world it left, and in this world it can have
+    another one: a guest usually finds its number taken (the host's own character is 1), so it stood in "the host's"
+    house as a visitor, whose Moogle does nothing for it. A character that arrives inside a Mog House is in its own:
+    the column gets the id it has here. Changes `values` in place and returns it."""
+    if "moghouse" in cols:
+        i = cols.index("moghouse")
+        try:
+            inside = values[i] is not None and int(values[i]) != 0
+        except (TypeError, ValueError):
+            inside = False
+        if inside:
+            values[i] = charid
+    return values
+
+
 def _make_room_for_name(cur, name):
     """A bot may be using the visitor's name: the bot gets another one. A real character with it stops the visit."""
     row = _one(cur, "SELECT charid, accid FROM chars WHERE charname = ? LIMIT 1", (name,))
@@ -1021,7 +1039,7 @@ def _replace_rows(cur, layout, charid, tables, accid=None, mates=None, squad_hom
             cur.execute(f"DELETE FROM `{table}` WHERE charid = ?", (charid,))
         _insert(cur, table, layout[table], rows, charid)
     cols = layout["chars"]
-    row = [_dec(v) for v in tables["chars"]["rows"][0]]
+    row = _own_house(cols, [_dec(v) for v in tables["chars"]["rows"][0]], charid)
     pairs = [(c, v) for c, v in zip(cols, row) if c != "charname"]
     sets = ", ".join(f"`{c}` = ?" for c, _v in pairs)
     params = [v for _c, v in pairs]
@@ -1086,7 +1104,8 @@ def restore_backup(conn, data, trove_operator=False):
                 cur.execute(f"DELETE FROM `{table}` WHERE charid = ?", (charid,))
                 _insert(cur, table, layout[table], rows, charid)
         cols = layout["chars"]
-        pairs = [(c, _dec(v)) for c, v in zip(cols, passport["tables"]["chars"]["rows"][0]) if c != "charname"]
+        backed = _own_house(cols, [_dec(v) for v in passport["tables"]["chars"]["rows"][0]], charid)
+        pairs = [(c, v) for c, v in zip(cols, backed) if c != "charname"]
         cur.execute(f"UPDATE chars SET {', '.join(f'`{c}` = ?' for c, _v in pairs)} WHERE charid = ?",
                     tuple(v for _c, v in pairs) + (charid,))
         _put_own(cur, charid, passport)                # (2026-12-12) the raised chocobo, when the backup has it
@@ -1322,7 +1341,7 @@ def import_guest(conn, data, guest_id, gkey, login, password, max_guests=6, stam
         charid = home_charid if not _one(cur, "SELECT 1 FROM chars WHERE charid = ?", (home_charid,)) and \
             home_charid < BOT_CHAR_BASE else _free_id(cur, "chars", "charid", 1, BOT_CHAR_BASE, avoid)
         cols = layout["chars"]
-        values = [_dec(v) for v in passport["tables"]["chars"]["rows"][0]]
+        values = _own_house(cols, [_dec(v) for v in passport["tables"]["chars"]["rows"][0]], charid)
         values[cols.index("charname")] = local
         names = ", ".join(f"`{c}`" for c in cols)
         extra_cols, extra_vals = ["charid", "accid"], [charid, accid]
@@ -1900,7 +1919,7 @@ def load_carry(conn, data, backup_dir=None, stopped=False):
                 else _free_id(cur, "chars", "charid", 1, BOT_CHAR_BASE)
             _trove_guard(cur, charid, passport["tables"], name, new_on=accid)      # (before the character is made)
             cols = layout["chars"]
-            values = [_dec(v) for v in passport["tables"]["chars"]["rows"][0]]
+            values = _own_house(cols, [_dec(v) for v in passport["tables"]["chars"]["rows"][0]], charid)
             values[cols.index("charname")] = name
             extra_cols, extra_vals = ["charid", "accid"], [charid, accid]
             if "original_accid" in table_columns(cur, "chars"):
