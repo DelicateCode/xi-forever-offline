@@ -28,7 +28,7 @@ for _, l in ipairs(SI.answer('formed', '!squad plan ui orders')) do
     if l:find('^squadpanel:aldw|') then FINAL_ORDERS[#FINAL_ORDERS + 1] = l:sub(#'squadpanel:' + 1) end
 end
 local BASE_ROWS = { 'follow|all|place|follow|normal', 'join engage|all|join|join|engage', 'defend on|all|defend|defend|on',
-                    'getup safe|all|getup|getup|safe', 'rest on|all|rest|rest|on',
+                    'getup safe|all|getup|getup|safe', 'rest 100|all|rest|rest|100',
                     'restfight off|all|restfight|restfight|off' }
 -- the aldf lines for own rows (each 'call|who|kind|id|value') and the base rows after them
 local function defaultsOf(own)
@@ -123,20 +123,37 @@ do
         check(W.combos['##k4def' .. n .. 'who'] == nil and W.combos['##k4def' .. n .. 'what'] == nil and not W.button('##k4def' .. n .. 'rm')
               and not W.button('##k4def' .. n .. 'up'), 'base row ' .. n .. ': who and kind fixed, no arrows, no Remove')
     end
-    check(W.combos['##k4def3val'] == 'Follow me: normal distance' and W.combos['##k4def4val'] == 'when I engage' and W.combos['##k4def8val'] == 'off',
-          'base rows: only the value to choose (Follow me: normal distance, when I engage; Rest in fights off as row 9)')
+    check(W.combos['##k4def3val'] == 'Follow me: normal distance' and W.combos['##k4def4val'] == 'when I engage' and W.ints['##k4defrestb6v'] == 0,
+          'base rows: only the value to choose (Follow me: normal distance, when I engage; Rest in fights Off as a number box)')
+    -- (1.83r) the texts of the plain-meaning audit
+    local R = plan.rows.R
+    check(R.WHO_TIP:find('Mages: White', 1, true) and R.WHO_TIP:find('Sleepers: everyone whose Gambits rules', 1, true) and R.WHO_TIP:find('Melee: by job', 1, true), 'Who says what each group means')
+    check(R.KIND_TIPS.position:find('wins over its own Position', 1, true) and R.KIND_TIPS.getup:find('own After a Raise', 1, true) and R.MEMBER_TIPS.attack.on:find('too far away to swing', 1, true)
+          and R.RANGE_NOTE:find('stands still and casts', 1, true) and R.MARK_TIP:find('60 yalms', 1, true), 'what wins over what, and what really happens')
+check(R.kindText('stop') == 'They stop and take no monster by themselves, until you order an attack or put your weapon away and engage again.'
+          and plan.orders.tipOf({ key = 'stop' }) == R.kindText('stop') and plan.orders.tipOf({ key = 'attack' }) == R.kindText('attack'), 'one text for Stop and for Attack my target, bar and rows')
+    check(R.valueTip(R.entry('range'), 'far', 'WHM'):find('out of its Cure range', 1, true) and not R.valueTip(R.entry('range'), 'far', 'BLM'):find('Cure', 1, true)
+          and R.valueTip(R.entry('position'), 'behind', 'THF'):find('Sneak or Trick', 1, true), 'what a White Mage and a Thief add')
+    check(R.kindText('attack'):find('Lifts their holds for it, not Hold two-hours', 1, true) and #R.kindText('attack') <= 165 and R.KIND_TIPS.hold:find('An attack order lifts it for that monster', 1, true)
+          and R.KIND_TIPS.kill:find('lifts no hold', 1, true), '(1.83t) an attack lifts holds, a primary target does not; Attack my target stays short: ' .. #R.kindText('attack'))
+    -- a row that does nothing (aldf's last field): grey, why, Remove
+    local D = plan.data.defaults
+    local row1 = D.byN[1]; row1.dead = true
+    W.hover = true; W.frame(); W.hover = false
+    local why = false; for _, t in ipairs(W.tips) do why = why or t:find('Bringing the enemy is done once, for one fight', 1, true) ~= nil end
+    check(not W.combos['##k4def1what'] and W.text('does nothing') and W.button('Remove##k4def1rm') and W.combos['##k4def2what'] and why, 'a row that does nothing is grey, says why and can be removed')
+    row1.dead = false; W.frame()
+    check(W.combos['##k4def1what'] == 'Go to mark', 'and is a row again without it')
     check(W.text('Rest in fights') and W.text('Where they are') and W.text('Join fights'), 'the kinds as fixed text')
     check(W.text('/p pt2 to ledge') and W.text('/p hold 2hr') and W.text('/p join engage') and W.text('/p restfight off') and not W.text('sleep adds'),
           'the chat line beside each row')
     check(W.text('A change takes effect at once') and W.text('A command you give stays until you cancel it under In force')
           and W.text('/p reset all goes back to these rows'), '(1.83h) the help in a player\'s words: at once, In force, /p reset all')
     check(W.button('Back to a new plan\'s defaults##k4defreset') ~= nil, 'Back to a new plan\'s defaults')
-    -- the place row offers every value of its kind; Rest in fights off and 10 to 90
+    -- the place row offers every value of its kind
     W.openCombo = '##k4def3val'; W.frame()
     check(offered(W, 'Follow me: far') and offered(W, 'Hold here') and offered(W, 'Back to marks') and offered(W, 'Go to mark: ledge')
           and not offered(W, 'Join fights'), 'the place row offers Follow me, Hold here, Back to marks, Go to mark')
-    W.openCombo = '##k4def8val'; W.frame()
-    check(offered(W, 'below 10% MP') and offered(W, 'below 90% MP') and offered(W, 'off##'), 'Rest in fights: off, below 10 to 90% MP')
     W.openCombo = '##k4def2what'; W.frame()
     check(offered(W, 'Hold##') and offered(W, 'Stand back') and not offered(W, 'Two-hour now') and not offered(W, 'Attack my target')
           and not offered(W, 'Position') and not offered(W, 'Range') and offered(W, 'Rest in fights'),
@@ -144,9 +161,9 @@ do
     W.openCombo = nil
     -- every kind and every value has a tooltip, on the selected value and on each choice of the open list
     W.hover = true; W.openCombo = '##k4def4val'; W.frame(); W.hover = false; W.openCombo = nil
-    check(tipHas(W, 'They attack your target as soon as you are engaged') and tipHas(W, 'They never start a fight by themselves'),
+    check(tipHas(W, 'They attack your target as soon as you are engaged') and tipHas(W, 'They leave the monster you fight to you'),
           '"join fights: order" says what it means')
-    local R = plan.rows
+    local R = plan.rows.R
     local missing = {}
     for _, e in ipairs(plan.data.orders.list) do
         if R.kindTip(e) == nil or R.kindTip(e) == '' then missing[#missing + 1] = e.id end
@@ -223,8 +240,38 @@ do
     check(said(W, 'default set 4 join_order') == 1, 'Join fights only on my order: set 4 join_order')
     pick(W, srv, '##k4def6val', 'get up at once')
     check(said(W, 'default set 6 getup_now') == 1, 'After a Raise at once: set 6 getup_now')
-    pick(W, srv, '##k4def8val', 'below 40% MP')
-    check(said(W, 'default set 8 restfight_40') == 1, 'Rest in fights below 40%: set 8 restfight_40')
+    -- (1.83q) the two rest rows have one control: Off, or below n %, typed or stepped
+    check(W.ints['##k4defrestb5v'] == 100 and W.ints['##k4defrestb6v'] == 0 and W.text('Off') and not W.combos['##k4def7val'] and not W.combos['##k4def8val'],
+          'Rest between fights below 100 %, Rest in fights Off, as number boxes')
+    -- (this stand-in answers a set with its own rows, 100 and Off, again: every check starts from them)
+    W.typeInt['##k4defrestb6v'], W.enterOn = 40, '##k4defrestb6v'; W.frame(); W.frame()
+    check(W.ints['##k4defrestb6v'] == 40 and W.text('% MP'), 'typed 40: shown at once, % MP after it')
+    srv.frames(4)
+    check(said(W, 'default set 8 restfight_40') == 1, 'Rest in fights below 40 %: set 8 restfight_40')
+    W.typeInt['##k4defrestb5v'], W.enterOn = 85, '##k4defrestb5v'; W.frame(); srv.frames(4)
+    check(said(W, 'default set 7 rest_85') == 1, 'Rest between fights below 85 % (any number): set 7 rest_85')
+    W.typeInt['##k4defrestb5v'], W.enterOn = 4, '##k4defrestb5v'; W.frame(); srv.frames(4)
+    check(said(W, 'default set 7 rest_10') == 1, 'typed 4: 10, the lowest')
+    W.typeInt['##k4defrestb5v'], W.enterOn = 0, '##k4defrestb5v'; W.frame(); srv.frames(4)
+    check(said(W, 'default set 7 rest_off') == 1, '0 is Off: set 7 rest_off')
+    for _ = 1, 3 do W.click('##k4defrestb6up', 0) end
+    check(W.ints['##k4defrestb6v'] == 20 or W.ints['##k4defrestb6v'] == 15, 'steps: Off, 10, 15, 20')
+    srv.frames(6)
+    check(said(W, 'default set 8 restfight_20') == 1 and said(W, 'default set 8 restfight_10') == 0 and said(W, 'default set 8 restfight_15') == 0,
+          'three quick clicks on + are one command: restfight_20')
+    W.hover = true; W.frame(); W.hover = false
+    local tip5, tip6 = false, false
+    for _, t in ipairs(W.tips) do
+        if t:find('stay down until both are full', 1, true) then tip5 = true end
+        if t:find('sit until they have 20 % more', 1, true) then tip6 = true end
+    end
+    check(tip5 and tip6, 'each says what it does')
+    -- a number typed a moment ago goes before a plan is left (R.after)
+    W.click('##k4defrestb6up', 0)
+    local queued = false
+    plan.rows.after(nil, function() for _, q in ipairs(plan.K.S.queue) do if q.command:find('restfight_10', 1, true) then queued = true end end queued = queued or said(W, 'restfight_10') > 0 end)
+    srv.frames(4)
+    check(queued and said(W, 'default set 8 restfight_10') == 1, 'a step just made is sent before the next thing')
     pick(W, srv, '##k4def3val', 'Hold here')
     check(said(W, 'default set 3 stay') == 1, 'the place row: Hold here: set 3 stay')
     pick(W, srv, '##k4def1what', 'Stand back')
@@ -433,7 +480,7 @@ do
     W.command('/menu plan camp'); srv.frames(6)
     check(W.ticks['Show the camp row on the orders bar##k4camprow'] == true and plan.campRowShown() == true,
           '(1.83h) a plan that never chose, even without a camp: the camp row is on')
-    check(W.text('Camp here, Camp on / off, Pulling on / off, Puller') ~= nil, 'the line naming what the row has')
+    check(W.text('Camp here, Camp on / off, Pulls on / off, Pull target, Puller') ~= nil, 'the line naming what the row has')
     check(W.text('No camp is set here') ~= nil, 'no camp: says where it is set')
     W.clicks['Show the camp row on the orders bar##k4camprow'] = true; W.frame()
     check(plan.campRowShown() == false, 'unticked: hidden at once')
@@ -584,7 +631,7 @@ do
     W.command('/menu plan tactics'); srv.frames(6)
     W.click('##k4tacburn', 1)
     check(W.combos['##k4tacburn1what'] == 'Position' and W.combos['##k4tacburn1val'] == 'For my Trick Attack', 'a Position row: For my Trick Attack')
-    check(W.combos['##k4tacburn2what'] == 'Range' and W.combos['##k4tacburn2val'] == '15 yalms (job default)', 'a Range row for Mira (WHM): its job default by name')
+    check(W.combos['##k4tacburn2what'] == 'Range' and W.combos['##k4tacburn2val'] == 'By job (15 yalms)', 'a Range row for Mira (WHM): by job, with her job\'s distance')
     check(W.combos['##k4tacburn5val'] == 'Off', 'an Attack row: Off')
     W.openCombo = '##k4tacburn1val'; W.frame(); W.openCombo = nil
     check(offered(W, 'Normal##') and offered(W, 'For my Trick Attack') and not offered(W, 'Front##') and not offered(W, 'Side##'),
@@ -654,7 +701,7 @@ do
     W.command('/menu plan marks'); srv.frames(6)
     check(W.combos['##k4marksendwall'] == 'Send here' and W.combos['##k4marksendledge'] == 'Send here', 'every mark row: a Send here dropdown')
     W.hover = true; W.frame(); W.hover = false
-    check(tipHas(W, 'They go to that mark and fight from there'), 'its tooltip (ORDER-TERMS.md)')
+    check(tipHas(W, 'They go to that mark and hold it'), 'its tooltip (ORDER-TERMS.md)')
     for _, c in ipairs({ { 'all', '/say !p to wall', 'Everyone' }, { 'pt2', '/say !p pt2 to wall', 'PT2' }, { 'mages', '/say !p mages to wall', 'Mages' },
                          { 'mira', '/say !p mira to wall', 'Mira' } }) do
         W.openCombos['##k4marksendwall'] = true; W.frame()

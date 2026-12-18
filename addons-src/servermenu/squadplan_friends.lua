@@ -92,6 +92,16 @@ local function jobButton(r)
         { button = 'frjobs', popup = 'frjobs', main = 'frjob', sub = 'frsub' });
 end
 
+-- (1.83p) a friend's Gambits: the server lists a bot player's rules only while it is in your party or alliance, by its character id
+function M.gambitsWhy(r)
+    if M.partyOf(r) > 0 then return nil; end
+    return plan.GAMBITS_AWAY;
+end
+function M.gid(r)
+    local m = plan.data.members.byName[r.name];
+    return (m and m.gid) or r.id;
+end
+
 -- the actions under the list for the friend chosen
 local function selectedFriend(r)
     local X, C, imgui = K.X, K.C, K.imgui;
@@ -123,6 +133,8 @@ local function selectedFriend(r)
     X.fit(56);
     if K.button('Tell', 'frtell', 56, 0) then M.tell(r.name); end
     K.tooltip(string.format('Puts "/tell %s " into your chat line.', r.name));
+    X.fit(plan.buttonNeed(plan.GAMBITS));
+    plan.gambitsButton('frgambits', r.name, M.gid(r), M.gambitsWhy(r));
     X.fit(220, 12);
     if plan.confirm('Recruit', 'frrecruit' .. r.name, 0, 'Sure? It becomes your squadmate', r.name) then
         plan.say(string.format('/say !recruit add %s', r.name));
@@ -156,7 +168,8 @@ local function friendsList()
         return;
     end
     if M.selected and F.byName[M.selected] == nil then M.selected = nil; end
-    local cols = { { 'Friend', 120 }, { 'Job', 110 }, { 'Where', 150 }, { 'Doing', 200 }, { 'Friendship', 80 } };
+    local cols = { { 'Friend', 120, min = 108 }, { 'Job', 110, min = 96 }, { 'Where', 150, min = 80 }, { 'Doing', 200, min = 100, grow = true }, { 'Friendship', 76 },
+                   { '', 56, fit = { plan.GAMBITS } } };
     plan.table('frlist', cols, { height = K.px(230), freeze = 1 }, function(T)
         for _, r in ipairs(F.list) do
             T.row(); T.col();
@@ -168,6 +181,8 @@ local function friendsList()
             if no then K.colorText(C.warn, no); else K.dimText(r.doingText ~= '' and r.doingText or tostring(r.doing or '')); end
             T.col(); K.colorText(C.text, (r.word ~= nil and r.word ~= '-') and r.word or '');
             if r.points and r.points > 0 then K.tooltip(string.format('%d friendship points', r.points)); end
+            T.col();
+            plan.gambitsButton('frgambitsrow' .. r.name, r.name, M.gid(r), M.gambitsWhy(r));
         end
         if F.page < F.pages then
             T.row(); T.col();
@@ -202,7 +217,7 @@ local function partyList()
     if #F.party == 0 then
         plan.placeholder('No bot player in your party who is not your friend.');
     else
-        plan.table('frparty', { { 'Bot player', 120 }, { 'Job', 110 }, { 'Party', 60 }, { '', 200 } }, { height = K.px(160) }, function(T)
+        plan.table('frparty', { { 'Bot player', 120 }, { 'Job', 110 }, { 'Party', 60 }, { '', 200, fit = { 'Add friend', 'Sure? Recruit', plan.GAMBITS } } }, { height = K.px(160) }, function(T)
             for _, r in ipairs(F.party) do
                 T.row(); T.col(); K.colorText(C.gold, r.name);
                 T.col(); K.colorText(C.text, plan.jobText(r.job, r.lvl, r.sub, r.slvl));
@@ -210,17 +225,19 @@ local function partyList()
                 T.col();
                 if K.button('Add friend', 'frbefriend' .. r.name, 84, 0) then plan.say(string.format('/say !bots befriend %s', r.name)); end
                 K.tooltip(M.REQUEST_TIP);
-                K.imgui.SameLine(0, 6);
-                if plan.confirm('Recruit', 'frprecruit' .. r.name, 0, 'Sure? It becomes your squadmate') then
+                K.imgui.SameLine(0, 4);
+                if plan.confirm('Recruit', 'frprecruit' .. r.name, 0, 'Sure? Recruit') then
                     plan.say(string.format('/say !recruit add %s', r.name));
                     K.ask(4);
                     K.enqueue(pageLine(1), 5);
                 end
                 K.tooltip('It becomes your squadmate, with a card on the Squad tab. Click twice.');
+                K.imgui.SameLine(0, 4);
+                plan.gambitsButton('frpgambits' .. r.name, r.name, r.id);
             end
         end);
     end
-    K.dimText('Bot players in your party who are not on your friend list. Add one as a friend to invite it again later, or recruit it to make it yours.');
+    K.wrapped('Bot players in your party who are not on your friend list. Add one as a friend to invite it again later, or recruit it to make it yours.', K.C.dim);
 end
 
 local function knowList()
@@ -228,7 +245,7 @@ local function knowList()
     if #F.know == 0 then
         plan.placeholder('Nobody yet.');
     else
-        plan.table('frknow', { { 'Bot player', 120 }, { 'Job', 110 }, { 'Points', 60 }, { '', 140 } }, { height = K.px(160) }, function(T)
+        plan.table('frknow', { { 'Bot player', 120 }, { 'Job', 110 }, { 'Points', 60 }, { '', 140, fit = { 'Ask to be friends' } } }, { height = K.px(160) }, function(T)
             for _, r in ipairs(F.know) do
                 T.row(); T.col(); K.colorText(C.gold, r.name);
                 T.col(); K.colorText(C.text, plan.jobText(r.job, r.lvl));

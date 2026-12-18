@@ -62,9 +62,9 @@ do
     for _, b in ipairs(W.buttons) do local id = b:match('##tab(%a+)$'); if id then order[#order + 1] = id end end
     check(table.concat(order, ',') == 'Squad,Friends,Plan,Dualbox,Auto', 'tabs in the design\'s order: ' .. table.concat(order, ','))
     check(W.button('Orders bar##ordersbar') and W.button('Options##options'), 'the Orders bar button, then Options')
-    check(W.nextSize and W.nextSize[1] == 860 and W.nextSize[2] == 600 and W.minSize[1] == 780, 'first use 860 x 600 (fix round 2: the whole Members row), never narrower than 780 on the Squad tab')
+    check(W.nextSize and W.nextSize[1] == 860 and W.nextSize[2] == 600 and W.minSize[1] == 640, 'first use 860 x 600, never narrower than 640 (1.83p)')
     W.command('/menu plan members'); W.frame(); W.frame()
-    check(W.minSize[1] == 980, 'on Plan > Members never narrower than 980 (1.83b: Range and Attack name the job default; a smaller saved window is widened)')
+    check(W.minSize[1] == 640, 'the same minimum on Plan > Members (1.83p)')
     W.command('/menu squad'); W.frame()
     local unlit = W.look['Orders bar##ordersbar']
     W.click('##ordersbar', 1)
@@ -421,6 +421,8 @@ do
           'X.campSettings, X.restAtCamp, X.pullLevels, X.sendOrder, X.openGambits, X.arrangeList')
     check(type(plan.K.enqueue) == 'function' and type(plan.K.combo) == 'function' and type(plan.K.ask) == 'function' and plan.K.ally ~= nil,
           'enqueue, combo, ask, the squadally library')
+    X.openGambits(21000003, 'Hana')
+    check(W.sent[#W.sent] == '/gambits show 21000003 Hana', 'with who it is, for the window to name: ' .. tostring(W.sent[#W.sent]))
     X.openGambits(21000003)
     check(W.sent[#W.sent] == '/gambits show 21000003', 'the Gambits window on a member by its gid: ' .. tostring(W.sent[#W.sent]))
     W.close()

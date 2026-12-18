@@ -89,6 +89,18 @@ do
     st3:leave(); st3:frameEnd()
     check(got[1] == 'x' and a == true and b == 7 and x == 40 and y == 60, 'every call reaches the ImGui under it with its results')
 end
+-- (1.1) a call after which ImGui still names the control before it was skipped: not a doubled id; a real doubled id still is
+do
+    local id = 0
+    local next = { A = 1, B = 2, C = 1 }
+    local skip = false
+    local st5 = S.new({ match = 'test_imstrict', itemId = function() return id end })
+    local im = S.proxy(st5, { Begin = function() id = 99; return true end, End = function() end, Button = function(l) if not skip then id = next[l] end end })
+    st5:frameBegin(); im.Begin('W'); im.Button('A'); skip = true; im.Button('B'); skip = false; im.End(); st5:frameEnd()
+    check(#st5:list() == 0 and st5.skipped == 1, 'a skipped control: no fault, counted')
+    st5:frameBegin(); im.Begin('W'); im.Button('A'); im.Button('B'); im.Button('C'); im.End(); st5:frameEnd()
+    check(#st5:list() == 1 and st5:list()[1].kind == 'imguiid', 'ImGui\'s own id seen twice in a frame is still a fault')
+end
 -- patch / unpatch: the real table of the game gets its own functions back
 do
     local base = { Button = function() return 'real' end }

@@ -75,13 +75,13 @@ local function rowsOf(srv)
     return by, order
 end
 
--- (1.83b, F4) Range and Attack name the job's own value for auto ("Melee (job default)"), Range in yalms
+-- (1.83p) Range and Attack show what is in effect for auto ("Melee", "On"); WHM and BLM have "By job (15)"
 local RANGE = { ['1'] = 'Melee', ['4'] = '6 yalms', ['5'] = '10 yalms', ['2'] = '15 yalms', ['6'] = '18 yalms', ['3'] = '20 yalms' }
 local ATTACK = { ['1'] = 'On', ['2'] = 'Off' }
-local JOB_RANGE = { WHM = '15 yalms', BLM = '15 yalms', RDM = '9 yalms', BRD = '14 yalms', RNG = '12 yalms', SMN = '15 yalms', COR = '10 yalms' }
+local JOB_RANGE = { WHM = 'By job (15)', BLM = 'By job (15)', RDM = '9 yalms', BRD = '14 yalms', RNG = '12 yalms', SMN = '15 yalms', COR = '10 yalms' }
 local JOB_ATTACK = { BLM = 'Off', RNG = 'Off' }
-local function rangeLabel(v, job) if v == '0' then return (JOB_RANGE[job] or 'Melee') .. ' (job default)' end return RANGE[v] end
-local function attackLabel(v, job) if v == '0' then return (JOB_ATTACK[job] or 'On') .. ' (job default)' end return ATTACK[v] end
+local function rangeLabel(v, job) if v == '0' then return JOB_RANGE[job] or 'Melee' end return RANGE[v] end
+local function attackLabel(v, job) if v == '0' then return JOB_ATTACK[job] or 'On' end return ATTACK[v] end
 local POS = { ['0'] = 'Normal', ['1'] = 'Behind enemy', ['2'] = 'For my Trick Attack', ['3'] = 'With you', ['4'] = 'Behind tank', ['5'] = 'Front', ['6'] = 'Side' }
 
 -- every command the menu sent to a word of the plans path: taken (alok / a changed line), or listed why not
@@ -166,6 +166,8 @@ for _, sc in ipairs(RS.SCENARIOS) do
         if f[2] == '1' then
             if not seenBase[f[3]] then seenBase[f[3]] = true; bases = bases + 1 end
             local val = W.combos['##k4def' .. f[1] .. 'val']
+            -- (1.83q) the two rest rows: a number box
+            if f[5] == 'rest' or f[5] == 'restfight' then val = W.ints['##k4defrestb' .. (f[5] == 'rest' and 5 or 6) .. 'v'] end
             if W.combos['##k4def' .. f[1] .. 'what'] ~= nil or val == nil or val == '?' then unknown[#unknown + 1] = 'base ' .. f[1] .. ' ' .. f[3] .. ' -> ' .. tostring(val) end
         else
             local what = W.combos['##k4def' .. f[1] .. 'what']
@@ -247,14 +249,14 @@ do
           'the row shows the server\'s answer')
     plan.say('/say !squad plan ui')   -- (the edits below wait behind it: merged)
     W.openCombo, W.pick = '##k3rangeWabu', 'Melee##'; W.frame()
-    W.openCombo, W.pick = '##k3attackWabu', 'On##'; W.frame()
+    W.openCombo, W.pick = '##k3attackWabu', 'Off##'; W.frame()
     W.openCombo, W.pick = '##k3posWabu', 'Behind tank'; W.frame()
     W.openCombo, W.pick = nil, nil
     frames(W, srv, 4)
     local merged = nil
     for _, s in ipairs(srv.said) do if s.cmd:find('^!squad plan member Wabu ') then merged = s.cmd end end
     rows = rowsOf(srv)
-    check(merged and select(2, merged:gsub('=', '')) == 3 and rows.Wabu[12] == '1' and rows.Wabu[13] == '1' and rows.Wabu[14] == '4',
+    check(merged and select(2, merged:gsub('=', '')) == 3 and rows.Wabu[12] == '1' and rows.Wabu[13] == '2' and rows.Wabu[14] == '4',
           'three changes in one command of field=value tokens, all three stored: ' .. tostring(merged))
     -- the job pop-up: a squadmate through the plan's setter
     W.clicks['##k3jobKoten'] = true; W.frame(); frames(W, srv, 1)
@@ -416,20 +418,24 @@ do
     end
     local function nOf(kind) local _, base = rows() for _, f in ipairs(base) do if f[5] == kind then return f[1] end end end
     -- everyone rest between fights off: the base row
-    pick(W, srv, '##k4def' .. nOf('rest') .. 'val', 'off##')
+    -- (1.83q) the rest rows are number boxes: the base row 5, the own rows by their place in the list
+    local function rest(n, v)
+        local id = n == 'base' and 'b5' or tostring(plan.rows.R.cidAt and plan.rows.R.cidAt('default', n))
+        W.typeInt['##k4defrest' .. id .. 'v'], W.enterOn = v, '##k4defrest' .. id .. 'v'; W.frame(); frames(W, srv, 3)
+    end
+    rest('base', 0)
     -- add mages on (a new row lands at the top)
     click(W, srv, '##k4defadd'); frames(W, srv, 2)
     pick(W, srv, '##k4def1who', 'Mages')
     pick(W, srv, '##k4def1what', 'Rest between fights')
-    pick(W, srv, '##k4def1val', 'on##')
+    rest(1, 80)
     -- add sleepers off
     click(W, srv, '##k4defadd'); frames(W, srv, 2)
     pick(W, srv, '##k4def1who', 'Sleepers')
     pick(W, srv, '##k4def1what', 'Rest between fights')
-    pick(W, srv, '##k4def1val', 'off##')
-    frames(W, srv, 3)
+    frames(W, srv, 3)   -- (a new rest row is Off)
     local own, base = rows()
-    check(#own == 3 and own[1][3] == 'sleepers rest off' and own[2][3] == 'mages rest on' and own[3][3] == 'pt1 hold 2hr', 'the list: sleepers as row 1, mages as row 2 (the scenario\'s own row after them): '
+    check(#own == 3 and own[1][3] == 'sleepers rest off' and own[2][3] == 'mages rest 80' and own[3][3] == 'pt1 hold 2hr', 'the list: sleepers as row 1, mages as row 2 (the scenario\'s own row after them): '
           .. tostring(own[1] and own[1][3]) .. ' / ' .. tostring(own[2] and own[2][3]))
     check(#base == 6 and tonumber(base[1][1]) == 4, 'the six base rows below, from row 4 (F17)')
     local restRow = nil
@@ -443,7 +449,7 @@ do
     check(W.combos['##k4def1who'] == 'Mages' and W.combos['##k4def2who'] == 'Sleepers', 'move mages up: shown in the frame of the click')
     frames(W, srv, 3)
     own = rows()
-    check(own[1][3] == 'mages rest on' and own[2][3] == 'sleepers rest off', 'the server has mages first now')
+    check(own[1][3] == 'mages rest 80' and own[2][3] == 'sleepers rest off', 'the server has mages first now')
     local sent = {}
     for _, x in ipairs(srv.said) do if x.cmd:find('^!squad plan default ') then sent[#sent + 1] = x.cmd:sub(#'!squad plan default ' + 1) end end
     io.write('  sent: ', table.concat(sent, ' ; '), '\n')
@@ -484,7 +490,7 @@ do
     W.close()
 end
 
-section('feedback round 1: the party header\'s Remove from plan (lined up) is taken by the server')
+section('feedback round 1: the party header\'s Remove party (lined up) is taken by the server')
 do
     local W, srv, plan = open('lined')
     W.command('/menu plan members'); frames(W, srv, 8)

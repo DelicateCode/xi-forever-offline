@@ -92,7 +92,7 @@ end
 local FIELDS = { ['pt2 to ledge'] = 'pt2|place|tomark|ledge', ['pt2 to wall'] = 'pt2|place|tomark|wall', ['hold 2hr'] = 'all|hold2hr|hold2hr|on',
                  ['hold 2hr off'] = 'all|hold2hr|hold2hr|off', ['hold all'] = 'all|hold|hold|all', ['pt1 hold all'] = 'pt1|hold|hold|all' }
 local BASE = { 'follow|all|place|follow|normal', 'join engage|all|join|join|engage', 'defend on|all|defend|defend|on',
-               'getup now|all|getup|getup|now', 'rest on|all|rest|rest|on', 'restfight off|all|restfight|restfight|off' }
+               'getup now|all|getup|getup|now', 'rest 100|all|rest|rest|100', 'restfight off|all|restfight|restfight|off' }
 local function rowsServer(srv, refuse)
     local D = { list = { 'pt2 to ledge', 'hold 2hr' }, held = {}, got = {} }
     local function lines()
@@ -798,12 +798,12 @@ do
     W.close()
 end
 
-section('R2-7: on Plan > Members the window is never narrower than the whole row')
+section('1.83p: on Plan > Members the window has the minimum of the other tabs (R2-7 had a wider one)')
 do
     local W, srv, plan = open()
     package.loaded['imgui'].SetNextWindowSizeConstraints = function(lo, hi) if hi[1] >= 1000 then W.minSize = lo end end   -- (1.83a: not a pop-out's)
     W.command('/menu plan members'); srv.frames(2)
-    check(W.minSize and W.minSize[1] >= 860, 'the minimum width on Members: ' .. tostring(W.minSize and W.minSize[1]))
+    check(W.minSize and W.minSize[1] == 640, 'the minimum width on Members: ' .. tostring(W.minSize and W.minSize[1]))
     W.close()
 end
 

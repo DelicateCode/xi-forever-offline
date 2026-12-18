@@ -122,10 +122,10 @@ local P = {
     PARTS = { 'Members', 'Defaults', 'Tactics', 'Marks', 'Roles', 'Camp', 'Orders bar' },   -- (1.83c, F14: Orders bar, squadplan_orders.lua)
     FILES = { 'squadplan_bar', 'squadplan_orders', 'squadplan_members', 'squadplan_roles', 'squadplan_rows',
               'squadplan_parts', 'squadplan_squad', 'squadplan_friends' },
-    -- the window on this path (decision "Members table"): first use 800 x 600, never narrower than the Members row needs
+    -- the window on this path: first use 860 x 600; one minimum for every tab (1.83p, the owner: Members forced the window wider).
+    -- 640 is the narrowest where nothing of any tab is cut off (test_squad_plan_width.lua); a wider table scrolls sideways
     SIZE = { 860, 600 },
-    MIN_W = 780,
-    MIN_W_MEMBERS = 980,   -- (fix round 2) Plan > Members: the whole row with the scrollbar; (1.83b) Range and Attack name the job's value
+    MIN_W = 640,
     BAR_BUTTON_W = 86,
     SEND_MAX = 120,      -- the longest line the client sends (P 1)
     EVERY_UI = 9,        -- s between asks for the plan while it is shown (P 3)
@@ -537,6 +537,7 @@ H.aldf = function(f)
     if not n then return; end
     local r = orderRow(n, f, 3);
     r.base = f[2] == '1';
+    r.dead = f[8] == '1';   -- (1.83r) the row does nothing (a bring row of an older plan)
     P.data.defaults.byN = P.data.defaults.byN or {};
     P.data.defaults.byN[n] = r;
     mark('defaults', n);
@@ -1084,7 +1085,7 @@ P.ORDER = {
     range = { 'auto', 'melee', 'close', 'near', 'mid', 'long', 'far' },
     attack = { 'auto', 'on', 'off' },
     pos = { 'normal', 'behind', 'ta', 'withyou', 'tank', 'front', 'side' },
-    rest = { 'off', '20', '40', '60' },
+    rest = { 'off', '20', '40', '60', '80', '100' },
     getup = { 'default', 'safe', 'now', 'call' },
 };
 function P.word(field, stored)
@@ -1160,13 +1161,8 @@ function P.campRowShown()
     return P.value('plan', 'camprow', 'on', stored) == true;
 end
 
--- the narrowest the window may be now: the whole Members row while Plan > Members is shown (a smaller saved window is
--- widened by the constraint), else the usual minimum
-function P.minWidth()
-    -- (1.83g) as wide as the Members row needs with its fitted columns (squadplan_members.lua M.needW), at least MIN_W_MEMBERS
-    if K.S.tab == 'Plan' and P.part() == 'Members' then return math.max(P.MIN_W_MEMBERS, (P.members and P.members.needW) or 0); end
-    return P.MIN_W;
-end
+-- the narrowest the window may be, at the usual size: the same on every tab (1.83p), so changing tabs never changes its size
+function P.minWidth() return P.MIN_W; end
 
 function P.barOpen() return K.S.cfg.orders_bar == 'true'; end
 function P.setBarOpen(on) K.setCfg('orders_bar', on and 'true' or 'false'); end
@@ -1200,10 +1196,48 @@ local function within(body, finish)
 end
 P.within = within;
 
+-- (1.83p) the widths of a table's columns in the window as it is now, at the usual size -> { widths }, what they take together.
+-- A column: { label, width, fit = { the labels of the buttons that stand side by side in it }, min = the width it may shrink to,
+-- grow = true: the room that is left }. fit is measured with the font in use (P.buttonNeed), so a button is never past its cell.
+-- In a narrow window the columns with a min give, in their order; what still does not fit scrolls sideways.
+P.SCROLLBAR = 14;
+function P.columns(columns, opts)
+    local pad = 2 * ((opts and opts.cellPadding and opts.cellPadding[1]) or 4);
+    local w, total = {}, 0;
+    for i, c in ipairs(columns) do
+        w[i] = c[2] or 60;
+        if c.fit then w[i] = math.max(w[i], P.lineNeed(c.fit)); end
+        total = total + w[i] + pad;
+    end
+    local scale = K.px(1000) / 1000;
+    local avail = K.U.avail(K.imgui);
+    avail = avail and math.floor((avail - math.max(P.SCROLLBAR, K.px(P.SCROLLBAR))) / scale) or total;
+    for i, c in ipairs(columns) do
+        if c.min and total > avail then
+            local give = math.min(total - avail, math.max(0, w[i] - c.min));
+            w[i], total = w[i] - give, total - give;
+        end
+    end
+    for i, c in ipairs(columns) do
+        if c.grow and total < avail then w[i] = w[i] + avail - total; total = avail; end
+    end
+    return w, total;
+end
+-- what a button needs for its label with the font in use, at the usual size: the text and the frame's padding; and several on a line
+function P.buttonNeed(label)
+    return math.ceil((K.X.textW(tostring(label)) + 2 * K.X.sv(4) + 2) / (K.px(1000) / 1000));
+end
+function P.lineNeed(labels)
+    local w = 0;
+    for i, label in ipairs(labels) do w = w + P.buttonNeed(label) + (i > 1 and 4 or 0); end
+    return w;
+end
+
 -- a table with a fixed heading row that scrolls (and keeps its first columns in view when it scrolls sideways)
 function P.table(id, columns, opts, body)
     local imgui, G, px = K.imgui, K.G, K.px;
     opts = opts or {};
+    local widths = P.columns(columns, opts);
     local T = {};
     if K.has('BeginTable') and K.has('EndTable') and K.has('TableSetupColumn') and K.has('TableNextRow') and K.has('TableNextColumn') then
         local flags = (G('ImGuiTableFlags_RowBg') or 0) + (G('ImGuiTableFlags_BordersInnerH') or 0) + (G('ImGuiTableFlags_ScrollY') or 0)
@@ -1216,7 +1250,8 @@ function P.table(id, columns, opts, body)
         within(function()
             if K.has('TableSetupScrollFreeze') then imgui.TableSetupScrollFreeze(opts.freeze or 1, 1); end
             local fixed = G('ImGuiTableColumnFlags_WidthFixed') or 0;
-            for _, c in ipairs(columns) do imgui.TableSetupColumn(c[1], fixed, px(c[2] or 60)); end
+            for i, c in ipairs(columns) do imgui.TableSetupColumn(c[1], fixed, px(widths[i])); end
+            T.widths = widths;
             if K.has('TableHeadersRow') then imgui.TableHeadersRow(); end
             T.row = function() imgui.TableNextRow(); end;
             T.col = function() imgui.TableNextColumn(); end;
@@ -1226,7 +1261,8 @@ function P.table(id, columns, opts, body)
     end
     -- (an ImGui without tables: the columns at fixed places on a line, as the gear list does)
     local xs, x = {}, 0;
-    for i, c in ipairs(columns) do xs[i] = x; x = x + px(c[2] or 60) + K.X.sv(8); end
+    for i, c in ipairs(columns) do xs[i] = x; x = x + px(widths[i]) + K.X.sv(8); end
+    T.widths = widths;
     local col = 0;
     for i, c in ipairs(columns) do
         if i > 1 then imgui.SameLine(xs[i], 0); end
@@ -1263,6 +1299,22 @@ end
 
 -- the control drawn last is under the mouse (build its tooltip only then)
 function P.hovered() return K.X.imYes('IsItemHovered') == true; end
+
+-- (1.83p, the owner) the way from a member to ITS Gambits, the same on Plan > Members, the Squad tab, Friends and a member's
+-- click menu: the Gambits window opens on it (Gambits: "/gambits show <id> <name>"). why: greyed, with the reason
+P.GAMBITS = 'Gambits';
+function P.gambitsButton(id, name, gid, why)
+    if why or gid == nil then
+        K.button(P.GAMBITS, id, 0, 0, 'busy');
+        K.tooltip(why or 'Not known yet.');
+        return false;
+    end
+    local clicked = K.button(P.GAMBITS, id, 0, 0);
+    if clicked then K.X.openGambits(gid, name); end
+    K.tooltip(string.format('Opens the Gambits window on %s.', name));
+    return clicked;
+end
+P.GAMBITS_AWAY = 'Invite it first: its Gambits can be edited while it is with you.';
 
 function P.popupOn(id)
     if K.X.imYes('IsItemClicked', 0) and K.has('OpenPopup') then K.imgui.OpenPopup('##' .. id); end
@@ -1545,6 +1597,12 @@ end
 function P.init(k)
     K = k;
     P.K = k;
+    -- (1.83p) a button given a width is never narrower than its label with the font in use (a fixed width cut "Edit" and "Profile")
+    local button = k.button;
+    k.button = function(label, id, w, h, look)
+        if w and w > 0 then w = math.max(w, P.buttonNeed(label)); end
+        return button(label, id, w, h, look);
+    end
     -- (1.83a) the look of this path (squadstyle.lua, beside this file): loaded before the files that draw with it
     local okY, style = pcall(dofile, (k.dir or '') .. 'squadstyle.lua');
     if not (okY and type(style) == 'table') then

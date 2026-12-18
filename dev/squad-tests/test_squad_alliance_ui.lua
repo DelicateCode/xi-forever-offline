@@ -206,7 +206,7 @@ do
             local out = assert(io.open(dir .. name, 'wb')); out:write(text); out:close()
         end
         addon.path = dir
-        W.selfcheckPath = dir .. 'selfcheck.txt'
+        W.selfcheckPath = dir .. 'selfcheck-100.txt'
         return W
     end
     local function written(W)
@@ -249,7 +249,7 @@ do
     local lines = said(W, '/menu selfcheck')
     check(lines[1] ~= nil and lines[1]:find('self-check', 1, true) ~= nil, 'with plans1, /menu selfcheck starts: ' .. tostring(lines[1]))
     for _ = 1, 150 do W.frame(0.02) end
-    check(written(W), 'and writes selfcheck.txt')
+    check(written(W), 'and writes selfcheck-100.txt (one file per Size)')
     W.close()
     for _, m in ipairs({ 'squadally' }) do package.loaded[m] = nil end
 end

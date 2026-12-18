@@ -283,7 +283,7 @@ do
         io.write('  click ', i, ': ', s[1], '=', s[2], ', shows ', tostring(shown), ', queued: ')
         for _, q in ipairs(plan.K.S.queue) do if has(q.command, 'Mira') then io.write('[', q.command:sub(26), '] ') end end
         io.write('\n')
-        if shown ~= s[2] then shownOk = false end
+        if shown ~= ((s[1] == 'attack' and s[2] == 'on') and 'auto' or s[2]) then shownOk = false end   -- (1.83p: a WHM's own Attack is On: stored as auto)
     end
     check(shownOk, 'ten quick clicks on three controls: each shows its latest value at once')
     local queued = 0

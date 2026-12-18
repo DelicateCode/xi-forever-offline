@@ -7,8 +7,8 @@ nothing here is drawn or sent). Design: DESIGN-plan-menu.md, the owner's changes
              Attack my target, Stop, Hold here, Follow)
   For        All, PT1, PT2, PT3: only when the plan has a second party. An order goes to the party chosen here
   Tactics    only while a tactic is pinned: the pinned ones, lit while on; a click turns it on or off
-  Camp       only when the plan shows the camp row: Camp here, Camp: on / off, Pulling: on / off, Pull my target, Puller,
-             the state
+  Camp       only when the plan shows the camp row: Camp here, Camp: on / off, Pulls: on / off / wait, Pull target, Puller; the
+             camp's state is in the Pulls button's tooltip
   In force   only while something differs from the Defaults: a chip per tactic that is on and per order given by hand
              (a click removes just that one, by who and kind), then Reset all
 
@@ -50,11 +50,11 @@ local O = {
     },
     -- the orders of the row (keys: these, or 'c:<catalogue id>:<value>'); words without the who
     FIXED = {
-        { key = 'attack', label = 'Attack my target', words = 'attack', tip = 'They attack your target now. For everyone, it also becomes the primary target.' },
-        { key = 'stop', label = 'Stop', words = 'stop', tip = 'They stop fighting and come back.' },
-        { key = 'here', label = 'Hold here', words = 'stay', tip = 'A mark where you stand; they go there and hold it. Follow brings them back.' },
-        { key = 'follow', label = 'Follow', words = 'follow', tip = 'They follow you again.' },
-        { key = 'tomarks', label = 'To marks', words = 'to marks', tip = 'Each party goes to its mark and holds it.' },
+        { key = 'attack', label = 'Attack my target', words = 'attack' },
+        { key = 'stop', label = 'Stop', words = 'stop' },
+        { key = 'here', label = 'Hold here', words = 'stay' },
+        { key = 'follow', label = 'Follow', words = 'follow' },
+        { key = 'tomarks', label = 'To marks', words = 'to marks' },
         { key = 'holdmelee', label = 'Hold melee', words = 'hold melee', tip = 'They stay in the fight but do not swing. Cures and hate go on.' },
         { key = 'holdmagic', label = 'Hold magic', words = 'hold magic', tip = 'No damage spells. Cures and support go on.' },
         { key = 'swap', label = 'Swap tank', words = 'tank swap', everyone = true, tip = 'The next tank takes over.' },
@@ -407,7 +407,8 @@ local function orderButton(e, id)
     if e.twice then clicked = plan.confirm(e.label, id, 0, nil, e.key);
     else clicked = K.button(e.label, id, 0, 0); end
     if clicked then O.send(e.words, e.everyone); end
-    K.tooltip((e.tip and (e.tip .. '\n') or '') .. line);
+    local tip = e.tip or O.tipOf(e);
+    K.tooltip((tip and (tip .. '\n') or '') .. line);
     return clicked;
 end
 
@@ -505,6 +506,25 @@ function O.campText(camp)
     return string.format(W.ready, camp.pulls or 0);
 end
 
+-- (1.83p, the owner: the Camp row was the bar's longest) the state, in the Pulls button's tooltip: nothing that the buttons beside it say already
+-- ("Camp: off", "Pulls: off" with no pulls), else one word; the sentence is its tooltip. -> text, tooltip
+function O.campShort(camp)
+    if not (camp and camp.on) then return '', nil; end
+    local n = camp.pulls or 0;
+    local count = n == 1 and '1 pull' or string.format('%d pulls', n);
+    if camp.paused then
+        if n == 0 then return '', nil; end
+        return count, string.format('Pulls are off. %s so far at this camp.', count);
+    end
+    if camp.state == 'pulling' then return O.WORDS.pulling, string.format('The puller is out for the next monster. %s so far.', count); end
+    if camp.state == 'fighting' then return O.WORDS.fighting, string.format('They fight at the camp. %s so far.', count); end
+    -- (what the puller waits for, the server's campwait line, as the release's Camp row says it)
+    if K.X.campWait then
+        return 'Waiting', string.format('%s. The puller goes on by itself when this changes. %s so far.', (tostring(K.X.campWait):gsub('^%l', string.upper):gsub('%.$', '')), count);
+    end
+    return 'Ready', string.format('Ready for the next pull. %s so far.', count);
+end
+
 local function campSay(line)
     send(line);
     if K.ask then K.ask(1.5); end
@@ -523,22 +543,28 @@ local function campRow()
     K.tooltip((camp.on and 'Moves the camp to where you stand.' or 'Sets the camp where you stand.') .. '\nSends:  ' .. here);
     imgui.SameLine(0, 4);
     local onOff = camp.on and W.campOff or W.campOn;
-    if K.button(camp.on and 'Camp: on' or 'Camp: off', 'k2campon', 0, 0, camp.on and 'on' or nil) then campSay(onOff); end
+    -- (1.83p: as wide as with "off", so nothing beside it moves when it is switched)
+    if K.button(camp.on and 'Camp: on' or 'Camp: off', 'k2campon', plan.buttonNeed('Camp: off'), 0, camp.on and 'on' or nil) then campSay(onOff); end
     K.tooltip((camp.on and 'Lifts the camp (its spot stays in the plan).' or 'Camps at this plan\'s spot here (none yet: where you stand).') .. '\nSends:  ' .. onOff);
     imgui.SameLine(0, 4);
     local pulling = camp.on and not camp.paused;
     local pullLine = pulling and W.pullOff or W.pullOn;
-    if K.button(pulling and 'Pulling: on' or 'Pulling: off', 'k2pull', 0, 0, (not camp.on and 'busy') or (pulling and 'on') or nil) and camp.on then
+    -- (1.83s) what the puller does now is in this button's tooltip; that it waits, which nobody can see in the game, is on the
+    -- button. As wide as its longest word, so the row (the bar's longest) keeps its width
+    local state, stateTip = O.campShort(camp);
+    local pullWord = (not pulling and 'Pulls: off') or (state == 'Waiting' and 'Pulls: wait') or 'Pulls: on';
+    if K.button(pullWord, 'k2pull', plan.buttonNeed('Pulls: wait'), 0, (not camp.on and 'busy') or (pulling and 'on') or nil) and camp.on then
         campSay(pullLine);
     end
-    K.tooltip(not camp.on and 'No camp: Camp: on first.' or ((pulling and 'The puller waits (the squad still holds camp).' or 'The puller pulls.') .. '\nSends:  ' .. pullLine));
+    K.tooltip(not camp.on and 'No camp: Camp: on first.' or ((stateTip and (stateTip .. '\n') or '')
+        .. (pulling and 'Click: the puller stops pulling (the squad still holds camp).' or 'Click: the puller pulls.') .. '\nSends:  ' .. pullLine));
     imgui.SameLine(0, 4);
-    -- Pull my target: the plan's puller (not you) pulls your current target once, to the camp (no camp: to you)
+    -- Pull target: the plan's puller (not you) pulls your current target once, to the camp (no camp: to you)
     local someone = (camp.puller or 0) ~= 0 or camp.botPuller ~= nil;
-    if K.button('Pull my target', 'k2pulltarget', 0, 0, (not someone) and 'busy' or nil) and someone then campSay(W.pullTarget); end
-    K.tooltip(someone and ('The puller pulls your current target once and brings it back. Works with Pulling off.  !squad camp pull')
+    if K.button('Pull target', 'k2pulltarget', 0, 0, (not someone) and 'busy' or nil) and someone then campSay(W.pullTarget); end
+    K.tooltip(someone and ('The puller pulls your current target once and brings it back. Works with Pulls: off.  !squad camp pull')
         or 'You are the puller: set a puller first.');
-    imgui.SameLine(0, 6);
+    imgui.SameLine(0, 4);
     K.dimText('Puller');
     imgui.SameLine(0, 4);
     local names, current = { 'You' }, 'You';
@@ -554,15 +580,47 @@ local function campRow()
         names[#names + 1] = b; bots[b] = true;
         if camp.botPuller == b then current = b; end
     end
-    local pick = plan.combo('k2puller', current, names, 90);
+    -- (a long name is cut in the field; whole in the tooltip and in the open list, which is as wide as its longest name)
+    -- (room for four letters and the arrow)
+    local pick = plan.combo('k2puller', current, names, math.min(90, plan.style.comboNeed({ 'Mmmm' })), { exact = true });
+    K.tooltip(current == 'You' and 'You pull. Pick who pulls.' or (current .. ' pulls. Pick who pulls.'));
     if pick and pick ~= current then
         if pick == 'You' then campSay(W.pullMe);
         elseif bots[pick] then campSay(string.format(W.pullName, pick));
         elseif bySlot[pick] then campSay(string.format(W.pullSlot, bySlot[pick])); end
     end
-    imgui.SameLine(0, 6);
-    local text = O.campText(camp);
-    K.colorText(camp.on and (K.C.good or K.C.gold) or K.C.dim, text);
+end
+
+-- (1.83q) a command in force as the bar names it: the server sends it as typed ("mira rest 80"), the two rest values in words
+function O.chipText(text)
+    text = tostring(text or '');
+    text = text:gsub('%f[%w]restfight (%d+)%f[^%w]', 'rest in fights below %1%%');
+    return (text:gsub('%f[%w]rest (%d+)%f[^%w]', 'rest below %1%%'));
+end
+
+-- (1.83r) the basic orders say the same here as in the rows of the Defaults and the tactics (squadplan_rows.lua KIND_TIPS)
+function O.tipOf(e)
+    local R = plan.rows and plan.rows.R;
+    local t = R and R.KIND_TIPS[e.key] and R.kindText(e.key) or '';
+    return t ~= '' and t or nil;
+end
+
+-- the chip's words. (1.83s) "Stopped: until ..." names its members in its who field only: they go in front, unless they are many
+function O.chipLabel(c)
+    local text = O.chipText(c.text);
+    if (c.kind ~= 'stop' and c.kind ~= 'lift') or c.who == nil or c.who == 'all' then return text; end
+    local who = O.chipWho(c);
+    who = #who <= 12 and who or 'Some';
+    -- (1.83t) "Holds lifted for the attack on Ouryu": shorter with the members in front, the tooltip says the rest
+    if c.kind == 'lift' then return string.format('%s: %s', who, (text:gsub('^H', 'h'):gsub('for the attack on ', 'for ', 1))); end
+    return string.format('%s stopped%s', who, (text:gsub('^[Ss]topped', '')));
+end
+function O.chipWho(c)
+    local out = {};
+    for w in tostring(c.who or ''):gmatch('[^_%s,]+') do
+        if w ~= 'and' then out[#out + 1] = w:match('^pt%d$') and w:upper() or (w:sub(1, 1):upper() .. w:sub(2)); end
+    end
+    return table.concat(out, ', ');
 end
 
 local function inForceRow()
@@ -571,7 +629,7 @@ local function inForceRow()
     local imgui = K.imgui;
     caption('In force');
     for i, c in ipairs(chips) do
-        if i > 1 then K.X.fitAt(K.X.textW(c.text) + K.X.sv(24), K.px(64), 4); end
+        if i > 1 then K.X.fitAt(K.X.textW(O.chipLabel(c)) + K.X.sv(24), K.px(64), 4); end
         if c.tactic then
             local line = O.line(string.format(O.WORDS.tacticOff, c.tactic), true);
             if K.button(c.text .. ' x', 'k2chipt' .. c.tactic, 0, 0, 'on') then
@@ -587,7 +645,7 @@ local function inForceRow()
             else
                 line = O.line(tostring(c.ends or ''), true);   -- (a server without who and kind: the call that ends it)
             end
-            if K.button(c.text .. ' x', 'k2chip' .. i, 0, 0, 'on') then
+            if K.button(O.chipLabel(c) .. ' x', 'k2chip' .. i, 0, 0, 'on') then
                 if key then plan.edit('inforce', key, 'inforce:' .. key, line, { gone = true }); else O.send(tostring(c.ends or ''), true); end
             end
             -- (the real server's text of a hand order is its chat line, who included: "mira hold magic"; an older text without
@@ -595,7 +653,15 @@ local function inForceRow()
             local made = tostring(c.text):gsub('^[^:]*: ', '');
             local who = (c.who and c.who ~= 'all') and c.who or nil;
             if who and made:lower():sub(1, #who + 1) ~= who:lower() .. ' ' then made = who .. ' ' .. made; end
-            K.tooltip(string.format('/p %s\nClick to cancel it.', made));
+            if c.kind == 'stop' then
+                K.tooltip(string.format('%s.\nClick to end it: they fight again as Join fights and Defend the party say.',
+                    (who == nil and 'Everyone' or O.chipWho(c)) .. ' was told to stop'));
+            elseif c.kind == 'lift' then
+                K.tooltip(string.format('Attacking in spite of a hold: %s. They hold again when the attack order ends.\nClick: they hold again now, the attack goes on.',
+                    who == nil and 'everyone told to hold' or O.chipWho(c)));
+            else
+                K.tooltip(string.format('/p %s\nClick to cancel it.', made));
+            end
         end
     end
     imgui.SameLine(0, 8);
@@ -962,7 +1028,7 @@ local function orderLine(e, i, shownRow, at, grid)
     elseif K.has('Dummy') and not grid then
         imgui.Dummy({ K.px(44), 1 }); imgui.SameLine(0, 6);
     end
-    plan.style.fixed(e.label, 200, e.tip or (e.picker and ('A dropdown of this area\'s marks on the bar. ' .. ((plan.rows and plan.rows.kindTip(e.picker)) or '')))
+    plan.style.fixed(e.label, 200, e.tip or O.tipOf(e) or (e.picker and ('A dropdown of this area\'s marks on the bar. ' .. ((plan.rows and plan.rows.kindTip(e.picker)) or '')))
         or (e.custom and (O.customWhy(e.custom) or O.describe(e.custom))) or nil);
     imgui.SameLine(0, 6);
     local full = not pinned and #row >= O.ROW_MAX;
@@ -1250,7 +1316,7 @@ local function barPart()
     -- the Camp row (the plan's tick, as on Plan > Camp)
     plan.style.section('Camp');
     local shown = plan.campRowShown();
-    if tickButton('Show the camp row on the bar', 'k6camprow', shown, 'Camp here, Camp on / off, Pulling and Puller on the bar.') then
+    if tickButton('Show the camp row on the bar', 'k6camprow', shown, 'The camp\'s buttons on the bar: Camp here, Camp on / off, Pulls on / off, Pull target and Puller.') then
         plan.edit('plan', 'camprow', 'plan:camprow', string.format('/say !squad plan camprow %s', shown and 'off' or 'on'), { on = not shown });
     end
     plan.style.section('For');
@@ -1269,6 +1335,7 @@ function O.init(p)
     p.orders = O;
     p.setOrdersFor = O.setFor;
     p.registerBar(bar);
+    p.OPTIONS_W = 150;   -- (what options() takes, at the usual size: X.optionsRow)
     p.registerOptions(options);
     p.registerPart('Orders bar', barPart);
 end

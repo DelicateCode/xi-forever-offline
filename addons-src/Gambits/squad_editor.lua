@@ -2331,18 +2331,24 @@ end
 function M.load_mates()
     M.read_mates(function()
         -- (0.3.4) "/gambits show <slot>" (the Squads menu's Gambits button): that mate, once the squad is known
-        if S.wantSlot ~= nil then
-            local want = S.wantSlot
-            S.wantSlot = nil
+        if S.wantSlot ~= nil and S.mateSlot == nil then
             for _, m in ipairs(S.mates) do
-                if m.slot == want and S.mateSlot == nil then
-                    S.mateSlot = want -- (the first load: nothing is open yet)
+                if m.slot == S.wantSlot then
+                    S.mateSlot, S.wantSlot, S.wantName = m.slot, nil, nil -- (the first load: nothing is open yet)
+                    break
                 end
             end
         end
 
         if S.mateSlot == nil and S.mates[1] then
             S.mateSlot = S.mates[1].slot
+        end
+
+        -- (0.4.59) still wanted: another member was open (switched to it as a pick in the list does), or it is not in the list
+        local open = S.mateSlot
+        M.land_wanted()
+        if S.mateSlot ~= open then
+            return -- (M.switch_mate loads that member's sets and choices)
         end
 
         local m = M.mate()
@@ -3205,21 +3211,53 @@ end
 
 -- (0.3.4) "/gambits show <slot>": the window on that squad mate. With the squad known it is the same as picking the
 -- mate in the list (unsaved edits are kept as the unsaved draft); before the first answer it is remembered.
-function M.want_mate(slot)
+-- (0.4.59) name: who it is ("/gambits show <slot> <Name>", the Squads menu says it). A member the window does not know (a bot
+-- that joined, a mate made since the list was read) is asked for: the window goes to it when the list comes, also when it is
+-- open on somebody else, and says so when the list does not have it, instead of showing another member without a word.
+function M.want_mate(slot, name)
     slot = tonumber(slot)
     if slot == nil then
         return false
     end
 
+    S.wantSlot, S.wantName = slot, name
     for _, m in ipairs(S.mates) do
         if m.slot == slot then
-            M.switch_mate(slot)
+            M.land_wanted()
             return true
         end
     end
 
-    S.wantSlot = slot
+    -- (with no list yet the first read of the window brings it: M.load_mates lands there)
+    if S.server and S.liveAt ~= nil then
+        M.read_mates(M.land_wanted, function(why)
+            S.wantSlot, S.wantName = nil, nil
+            say('Could not load your squad: ' .. why, false)
+        end)
+    end
+
     return true
+end
+
+-- (0.4.59) the member list is here: the window goes to the member asked for, or says that it is not in the list
+function M.land_wanted()
+    local want, name = S.wantSlot, S.wantName
+    if want == nil then
+        return
+    end
+
+    S.wantSlot, S.wantName = nil, nil
+    for _, m in ipairs(S.mates) do
+        if m.slot == want then
+            M.switch_mate(want)
+            return
+        end
+    end
+
+    local cur = M.mate()
+    say(string.format('%s\'s Gambits cannot be shown: %s.%s', name or 'That member', want > 99
+        and 'a bot player is listed only while it is in your party or alliance' or 'it is not in your squad',
+        cur and string.format(' This is %s.', M.kind_of(cur) == 'me' and 'you' or cur.name) or ''), 'warn')
 end
 
 function M.new_set(job)
@@ -5984,7 +6022,7 @@ M.RULE_STATES = {
     [13] = { 'off by tactic or state', 'The rule\'s tactics or game state keep it out of play now: a tactic it is in is off, '
         .. 'one it is not in is on, or its Game state (In an alliance) does not hold.' },
     [14] = { 'held', 'A hold call stops this kind of rule now: hold, hold melee, hold magic, hold 2hr or kite.' },
-    [15] = { 'another member\'s turn', 'Another member takes this one: the rule is "In turn", or the mate is an off tank and the main tank stands.' },
+    [15] = { 'another member\'s turn', 'Another member takes this one: the rule is "In turn".' },
     [16] = { 'target asleep', 'It would wake a sleeping monster that is not the kill target.' },
     [20] = { 'cannot be used now', 'Left out when the mate got its rules: its level, sub job or weapon does not allow it. Check says why.' },
     [21] = { 'waits', 'Used a short time ago: the rule waits the seconds its "Then wait" says.' },
@@ -6002,6 +6040,17 @@ function M.rule_status_text(r, e, cat)
     end
 
     local short, long, tone = words[1], words[2], 'note'
+    -- (0.4.60, the audit of 2026-12-17) the engine has one number for two cases each: a hate rule left to the main tank is not a
+    -- rule "In turn" (gambits_container.cpp HateLeftToTank, MyTurn), and a cure whose target fits has "nothing to use" when
+    -- another member is casting one on them already (HealComing; only the spells the server picks can have nothing to do)
+    if e.state == 15 and not r.turn then
+        short, long = 'main tank holds it', 'The main tank holds this monster: rules that take its attention are left to the main tank.'
+    elseif e.state == 8 and (r.kind == 'spell' or r.kind == 'family') then
+        short, long = 'someone is casting it', 'Another member is casting it on them already, so this one saves the MP.'
+    elseif e.state == 8 and (r.kind == 'curefit' or r.kind == 'cleanse') then
+        long = long .. ' Or another member is casting a cure on them already.'
+    end
+
     if (e.state == 9 or e.state == 10) and M.RULE_DETAILS[e.arg] then
         short, long = M.RULE_DETAILS[e.arg][1], M.RULE_DETAILS[e.arg][2]
     elseif e.state == 7 then
@@ -6606,12 +6655,12 @@ M.TARGET_HELP = {
         .. 'only after the fight (the Stock White Mage and Red Mage do), or "This mate: MP at least 30%" to save MP.',
     SELF = 'The squad mate itself.',
     PARTY = 'The first party member, in party order, that matches the conditions.',
-    PARTY_LOWEST_HPP = 'The party member with the lowest HP % that matches the conditions (alive, within 15 yalms; '
+    PARTY_LOWEST_HPP = 'The party member with the lowest HP % that matches the conditions (alive, within reach of the rule\'s spell; '
         .. 'equal HP % keeps party order). Good for healing.',
     TANK = 'A party member whose main job is PLD or RUN, or one given the role tank in Party roles (below).',
-    CASTER = 'A party member whose main job is WHM, BLM, RDM, BRD, SMN, BLU, SCH, GEO or RUN, or one given the role mage '
+    CASTER = 'A party member whose main job is WHM, BLM, RDM, BRD, SMN, BLU, SCH or GEO, or one given the role mage '
         .. 'in Party roles (below).',
-    MELEE = 'A party member whose main job is a melee job (WAR MNK THF PLD DRK BST SAM NIN DRG BLU PUP DNC RUN), or one '
+    MELEE = 'A party member whose main job is a melee job (WAR MNK THF DRK BST SAM NIN DRG PUP DNC; not PLD or RUN, they are Tanks), or one '
         .. 'given the role melee in Party roles (below).',
     RANGED = 'A party member whose main job is RNG or COR, or one given the role ranged in Party roles (below).',
     TOP_ENMITY = 'The party member the enemy is attacking (highest enmity).',
@@ -6960,7 +7009,7 @@ M.SUBJECT_HELP = {
         .. 'standing nearby do not count. E.g. at least 3 above 30% -> Stonega, otherwise -> Stone.',
     ECOSYS     = 'The enemy the mate fights is of this ecosystem (Undead, Arcana, Aquan ...), whatever the rule\'s target. '
         .. 'E.g. Undead -> Banish, or for the party: Aquan -> Barthundra.',
-    OOC        = 'Nobody is fighting: not the mate, not you. The rule also runs between fights, when the squad gathers, '
+    OOC        = 'Nobody of the party is fighting, you are not in a town, and you have stood still for 3 seconds. The rule also runs between fights, when the squad gathers, '
         .. 'and never in a fight. E.g. Protect missing -> Protectra, so everyone is in reach when it lands.',
     SKILLCHAIN = 'The enemy\'s skillchain state: an open skillchain, or a magic burst window now. It is always about the enemy: '
         .. 'with another target (Self: a magic burst is possible -> Elemental Seal) the condition is set to Enemy for you.',
@@ -10606,7 +10655,7 @@ local function rf_roles(r, cat, labelW, label)
 
         colored(M.theme.secondary, 'Roles')
         tooltip('For each other role: ignore it, Include it (its members also count) or Exclude it (its members never count, '
-            .. 'even with an included role). E.g. Melee, Tank: Exclude = melee members, but not a Paladin on Auto (Tank and Melee).')
+            .. 'even with an included role). E.g. Melee, Tank: Exclude = melee members, but nobody who is also a Tank (you can tick both).')
         local states = { 'none', 'in', 'out' }
         local stateLabel = { none = '-', ['in'] = 'Include', out = 'Exclude' }
         for _, role in ipairs(M.ROLE_ORDER) do

@@ -29,43 +29,45 @@ local function lower(v) return tostring(v or ''):lower(); end
 -- ================================================================ what each order and value does (ORDER-TERMS.md)
 -- (said only what the server does; the words a player reads in a tooltip)
 R.KIND_TIPS = {
-    follow = 'Follow me: they follow you; every position order ends (to a mark, layout, stand back, side, spread ...).',
-    here = 'Hold here: puts a mark where you stand; they go to it and hold it.',
-    tomarks = 'Back to marks: each party goes back to its own mark in this area.',
-    tomark = 'Go to mark: they go to that mark and fight from there.',
+    follow = 'Follow me: They leave their mark or stack and come to you. Stand back, Side, Front and Spread stay.',
+    here = 'Hold here: Puts a mark where you stand; they go to it and hold it. It does not stop their damage (that is Hold). With Join fights on, they leave for a fight within 60 yalms of it and come back.',
+    tomarks = 'Back to marks: Each party goes back to its own mark in this area.',
+    tomark = 'Go to mark: They go to that mark and hold it. With Join fights on, they leave for a fight within 60 yalms of it and come back. In the Defaults: in every area that has a mark of this name.',
     join = 'Join fights: when members start fighting your target.',
     defend = 'Defend the party: whether they fight what attacks the party while you are not fighting.',
-    getup = 'After a Raise: when a raised member accepts the Raise or Reraise. A waiting member comes along when you are in another area.',
-    rest = 'Rest between fights: whether members sit down to rest out of a fight.',
-    restfight = 'Rest in fights: below this MP, with nothing attacking it, not casting and within 25 yalms of you, a member stops attacking and sits.',
-    hold = 'Hold: stops some of their damage. Hate moves (Provoke, Flash ...) are never held; Attack my target or a new primary target ends a hold.',
-    position = 'Position: where a member stands in a fight while this says so; its own setting in Members comes back when it ends.',
-    range = 'Range: how far from the monster a member stands while this says so; its own setting in Members comes back when it ends.',
-    autoattack = 'Attack: whether a member makes normal attacks while this says so. Never where it stands.',
+    getup = 'After a Raise: when a raised member accepts the Raise or Reraise. A waiting member comes along when you are in another area. A member\'s own After a Raise (click its name) wins over this row of the Defaults.',
+    rest = 'Rest between fights: members sit down to rest when no fight is on.',
+    restfight = 'Rest in fights: members low on MP stop fighting and sit for a while.',
+    hold = 'Hold: Stops some of their damage, never hate moves (Provoke, Flash ...). Rows add up. An attack order lifts it for that monster, then it is back.',
+    position = 'Position: where a member stands in a fight. This wins over its own Position in Members, which comes back when this ends.',
+    range = 'Range: how far from the monster a member stands. This wins over its own Range in Members, which comes back when this ends.',
+    autoattack = 'Attack: whether a member makes normal attacks, never where it stands. This wins over its own Attack in Members, which comes back when this ends.',
     hold2hr = 'Hold two-hours: rules that use the job\'s two-hour ability do not fire (unless the rule carries "free two-hour").',
-    standback = 'Stand back: in fights they stay at least that far from the monster. The main tank is left out; healers step in to cure.',
-    side = 'Side of the enemy: in fights they stand at the monster\'s side, 90 degrees from whoever it attacks, alternating left and right.',
-    front = 'Front of the enemy: in fights they stand on the side of whoever the monster attacks (where the tank stands), fanned out.',
-    spread = 'Spread out: in fights they stand 6 yalms apart on an arc behind the monster, at their usual distance.',
-    stack = 'Stack up: members who stay back follow the main tank (or the first melee member) at 1.5 yalms, in and out of fights.',
+    standback = 'Stand back: in fights they stay at least that far from the monster. The main tank is left out; healers step in to cure. A member the monster attacks stands still and casts where it is. Wins over its own Position.',
+    side = 'Side of the enemy: in fights they stand at the monster\'s side, 90 degrees from whoever it attacks, alternating left and right. Wins over their own Position.',
+    front = 'Front of the enemy: in fights they stand on the side of whoever the monster attacks (where the tank stands), fanned out. Wins over their own Position.',
+    spread = 'Spread out: in fights they stand 6 yalms apart on an arc behind the monster, at their usual distance. Wins over their own Position.',
+    stack = 'Stack up: On the main tank. Members who stay back follow it at 1.5 yalms, in and out of fights. Wins over their own Position.',
     bring = 'Bring the enemy to: once the monster is on it, the main tank (or the members named) walks it to the mark.',
     support = 'Support a party: healers look at that party first with cures and buffs that reach the alliance (Cure, Haste, Protect, Shell, -na, Raise).',
-    mb = 'Burst element: their magic bursts use only that element; if the skillchain does not allow it, they do not burst.',
-    attack = 'Attack my target: they attack your target now. For everyone, it also becomes the primary target. Stop or Follow ends it.',
-    stop = 'Stop: they disengage, stop moving, and do not fight back for 30 s.',
+    mb = 'Burst element: their magic bursts use only that element; if the skillchain does not allow it, they do not burst. Only for rules with the action Magic burst: a rule that names a spell is not changed.',
+    attack = 'Attack my target: They fight it, also beyond the camp. Lifts their holds for it, not Hold two-hours. Ends when it dies, at Stop, Follow, Hold here, or when you engage another.',
+    stop = 'Stop: They stop and take no monster by themselves, until you order an attack or put your weapon away and engage again.',
     twohour = 'Two-hour now: the next member of the 2hr role whose two-hour is ready uses it; with nobody in the role, the first who can.',
     getupnow = 'Get up: members waiting after a Raise get up now.',
     tankswap = 'Swap tank: the next tank of the turn order becomes the main tank, or the member named takes over.',
-    kill = 'Set primary target: everyone fights this monster first once it is in the fight; the others count as adds and it is never put to sleep. It does not start a fight.',
+    kill = 'Set primary target: Everyone fights it first once it is in the fight, damage spells too. It is never put to sleep. It starts no fight and lifts no hold: with a hold on the melee the mages cast on it and the melee stay. Attack my target, for everyone, sets it too.',
     keepasleep = 'Keep my target asleep: the sleepers\' sleep rules take only your target, until you cancel it, reset, or it dies.',
 };
+-- (1.83r; server: alliance_marks.lua MELEE_REACH 8, CAST_REACH 21; bots.lua allyFight, ORDER_LEASH 60) what they do at a mark
+R.MARK_TIP = 'members who fight up close attack what comes within 8 yalms of it, members who stay back cast on what the group fights within 21 yalms. With Join fights on, they also leave for a fight of yours or of your party within 60 yalms of the mark, and come back after it.';
 R.VALUE_TIPS = {
     follow = { normal = 'They follow you at 3 yalms.', close = 'They follow you at 2.1 yalms.', far = 'They follow you at 5.4 yalms.' },
     join = { engage = 'They attack your target as soon as you are engaged with it, after their own Wait.',
-             first = 'They wait until the monster has hate on you (your first hit, spell or ability on it), then attack it.',
-             order = 'They never start a fight by themselves: only Attack my target, the primary target, and (with Defend on) what attacks them or their party.' },
+             first = 'They wait until the monster has hate on you (your first hit, spell or ability on it), then attack it. Also at a camp and at a mark.',
+             order = 'They leave the monster you fight to you. With Defend the party on, they still fight what attacks a member.' },
     defend = { on = 'When you are not fighting, they attack a monster that is fighting the party within 25 yalms of you.',
-               off = 'They fight only your target (by Join fights) and orders. A member hit while you are not fighting does not fight back.' },
+               off = 'They do not fight a monster only because it attacks the party, also at a camp or a mark. When you have fallen they still fight.' },
     getup = { now = 'A raised member accepts the Raise or Reraise at once.',
               safe = 'It stays down until no monster fighting your party or alliance is within 30 yalms of where it lies.',
               call = 'It stays down until you say "get up" (the Get up order).' },
@@ -79,7 +81,7 @@ R.VALUE_TIPS = {
     side = { on = 'They stand at the monster\'s side in fights.', off = 'Ends it: back to each member\'s own Position.' },
     front = { on = 'They stand on the tank\'s side of the monster in fights.', off = 'Ends it: back to each member\'s own Position.' },
     spread = { on = 'They spread out on an arc behind the monster in fights.', off = 'Ends it.' },
-    stack = { on = 'Members who stay back stack on the main tank.', off = 'Ends it.' },
+    stack = { on = 'On the main tank.', off = 'Ends it.' },
     support = { off = 'Healers look after their own party only.' },
     mb = { off = 'The element limit ends: they burst with any element.' },
     standback = { off = 'Ends it: they stand at their usual distance.' },
@@ -93,9 +95,9 @@ R.MEMBER_LABELS = {
             side = 'Side' },
 };
 R.MEMBER_TIPS = {
-    range = { auto = 'The job\'s own distance (shown beside it).', melee = 'At the monster.', close = '6 yalms from the monster.',
+    range = { auto = 'The job\'s own distance.', melee = 'At the monster.', close = '6 yalms from the monster.',
               near = '10 yalms from the monster.', mid = '15 yalms from the monster.', long = '18 yalms from the monster.', far = '20 yalms from the monster.' },
-    attack = { auto = 'Normal attacks by job: Black Mage and Ranger do not, every other job does.', on = 'Always makes normal attacks.',
+    attack = { auto = 'Normal attacks by job: Black Mage and Ranger do not, every other job does, when the monster is in reach: at a Range longer than Melee it stays too far away to swing.', on = 'Makes normal attacks, when the monster is in reach: at a Range longer than Melee it stays too far away to swing.',
                off = 'No normal attacks: it still joins fights and acts by its rules.' },
     pos = { normal = 'Melee members take a flank spot by party slot; members who stay back stand at their range on their own line to the monster.',
             behind = 'Melee members stand behind the monster, unless it attacks them. Not read for members who stay back.',
@@ -104,20 +106,57 @@ R.MEMBER_TIPS = {
             tank = 'Behind whoever the monster attacks, on its far side. Not used when the monster attacks this member.',
             front = 'As the Front of the enemy order.', side = 'As the Side of the enemy order.' },
 };
-R.RANGE_NOTE = 'A member that stays back holds its distance and moves when it drifts more than 4 yalms; cramped, it steps in by 3 yalms (never under 6).';
--- (ORDER-TERMS.md "Job defaults for Range and Attack") what auto is for a main job
-R.JOB_DEFAULTS = {
-    WHM = { range = '15 yalms', attack = 'on' }, BLM = { range = '15 yalms', attack = 'off' }, RDM = { range = '9 yalms', attack = 'on' },
-    BRD = { range = '14 yalms', attack = 'on' }, RNG = { range = '12 yalms', attack = 'off' }, SMN = { range = '15 yalms', attack = 'on' },
-    COR = { range = '10 yalms', attack = 'on' },
-};
--- -> the job's own value of field ('range' or 'attack') as the player reads it, "Melee (job default)"; no job: "Job default"
-function R.jobDefault(field, job)
+-- (1.83r; bots.lua) the two jobs a chosen place means something more for
+R.RANGE_WHM = 'It stays at this distance. Members more than about 20 yalms from it are out of its Cure range.';
+R.POS_THF = 'While it prepares no Sneak or Trick Attack.';
+-- what a job adds to the tooltip of a chosen Range or Position
+function R.jobNote(field, v, job)
     job = tostring(job or ''):upper();
-    if not job:match('^%u%u%u$') then return 'Job default'; end
-    local d = R.JOB_DEFAULTS[job] or { range = 'Melee', attack = 'on' };
-    local word = field == 'range' and d.range or R.MEMBER_LABELS.attack[d.attack];
-    return string.format('%s (job default)', word);
+    if job == 'WHM' and field == 'range' and (v == 'long' or v == 'far') then return ' ' .. R.RANGE_WHM; end
+    if job == 'THF' and field == 'pos' and v ~= 'normal' then return ' ' .. R.POS_THF; end
+    return '';
+end
+-- an order's sentence without its name in front: the bar's buttons, which have it on them
+function R.kindText(id) return (tostring(R.KIND_TIPS[id] or ''):gsub('^[^:]*: ', '', 1)); end
+R.RANGE_NOTE = 'A member that stays back holds its distance and moves when it drifts more than 4 yalms; cramped, it steps in by 3 yalms (never under 6). When the monster attacks it, it stands still and casts where it is.';
+-- (ORDER-TERMS.md "Job defaults for Range and Attack") what auto is for a main job
+-- rangeAs: the word that does exactly what auto does for that job (checked in the server: bots_party.lua P.stayBack / standOff,
+-- bots.lua casterTurn); rangeOwn: no word does, so auto stays a choice of its own with this label. WHM and BLM stand at 15
+-- yalms as the word "15 yalms" does, but cramped they step in to 8 (the word: 9), and a WHM also steps in to keep whoever it
+-- cures in reach; RDM 9, BRD 14 and RNG 12 yalms are no word's distance. SMN (15, down to 9) and COR (10, down to 6) are words
+R.JOB_DEFAULTS = {
+    WHM = { range = '15 yalms', attack = 'on', rangeOwn = 'By job (15)', floor = 8 },
+    BLM = { range = '15 yalms', attack = 'off', rangeOwn = 'By job (15)', floor = 8 },
+    RDM = { range = '9 yalms', attack = 'on', rangeOwn = '9 yalms', floor = 6 },
+    BRD = { range = '14 yalms', attack = 'on', rangeOwn = '14 yalms', floor = 8 },
+    RNG = { range = '12 yalms', attack = 'off', rangeOwn = '12 yalms', floor = 7 },
+    SMN = { range = '15 yalms', attack = 'on', rangeAs = 'mid' },
+    COR = { range = '10 yalms', attack = 'on', rangeAs = 'near' },
+};
+local function jobRow(job)
+    job = tostring(job or ''):upper();
+    if not job:match('^%u%u%u$') then return nil; end
+    return R.JOB_DEFAULTS[job] or { range = 'Melee', attack = 'on', rangeAs = 'melee' }, job;
+end
+-- -> the word that is the same as auto for this job, or nil and the label auto has as a choice of its own (1.83p)
+function R.autoWord(field, job)
+    local d = jobRow(job);
+    if d == nil then return nil, 'By job'; end
+    if field == 'attack' then return d.attack, nil; end
+    return d.rangeAs, d.rangeOwn;
+end
+-- what auto does for this job where no word does the same
+function R.autoTip(field, job)
+    local d, j = jobRow(job);
+    if d == nil or field ~= 'range' then return R.MEMBER_TIPS[field].auto; end
+    return string.format('%s\'s own distance: %s from the monster. Cramped, it steps in to %d.%s', j, d.range, d.floor or 6,
+        j == 'WHM' and ' It also steps in to keep whoever it cures in reach.' or '');
+end
+-- -> auto in a row of the Defaults or a tactic, which can cover several jobs: "By job", and for one job "By job (15 yalms)"
+function R.jobDefault(field, job)
+    local d = jobRow(job);
+    if d == nil then return 'By job'; end
+    return string.format('By job (%s)', field == 'range' and d.range or R.MEMBER_LABELS.attack[d.attack]);
 end
 
 local FIELD_OF = { position = 'pos', range = 'range', autoattack = 'attack' };
@@ -138,8 +177,10 @@ function R.valueTip(e, v, job)
         local tip = R.MEMBER_TIPS[field][v] or '';
         if v == 'auto' then tip = (job and (R.jobDefault(field, job) .. ': ') or '') .. R.MEMBER_TIPS[field].auto; end
         if field == 'range' and v ~= 'melee' then tip = tip .. ' ' .. R.RANGE_NOTE; end
-        return tip;
+        return tip .. R.jobNote(field, v, job);
     end
+    if e.id == 'rest' then return R.REST_TIP; end
+    if e.id == 'restfight' and R.isPct(e) then return R.RESTFIGHT_TIP; end
     if e.id == 'restfight' then
         if v == 'off' then return 'They do not sit out a fight to rest (the default).'; end
         local n = tonumber(v) or 0;
@@ -149,7 +190,7 @@ function R.valueTip(e, v, job)
     if e.id == 'standback' then return string.format('They keep at least %s yalms from the monster in fights.', v); end
     if e.id == 'support' then return string.format('Healers look at party %s first, then their own (pt2 and pt3 need a formed alliance).', v:sub(3)); end
     if e.id == 'mb' then return string.format('Their magic bursts use only %s; if the skillchain does not allow it, they do not burst.', v); end
-    if e.id == 'tomark' then return string.format('They go to the mark %s and fight from there: melee members attack what comes within 8 yalms of it, the others cast within 21.', v); end
+    if e.id == 'tomark' then return string.format('They go to the mark %s and hold it: ' .. R.MARK_TIP, v); end
     if e.id == 'bring' then return string.format('The main tank walks the monster to the mark %s; it gives up after 180 s.', v); end
     if v == 'on' then return R.kindTip(e); end
     if v == 'off' then return 'Ends it.'; end
@@ -174,6 +215,7 @@ function R.valueLabel(e, v, job)
         return R.MEMBER_LABELS[field][v] or v;
     end
     if id == 'restfight' and v ~= 'off' then return string.format('below %s%% MP', v); end
+    if id == 'rest' and tonumber(v) then return string.format('below %s%%', v); end   -- (HP or MP)
     if id == 'standback' and v ~= 'off' then return string.format('%s yalms', v); end
     return (v:gsub('_', ' '));
 end
@@ -235,6 +277,14 @@ function R.chatLine(who, call)
 end
 
 -- ---------------------------------------------------------------- who
+-- (1.83r; server: alliance.lua roleFrom, derived, A.AUTO; squad_party_role.h ByJob) the groups, one line each
+R.WHO_TIP = 'Who it is for: everyone, a party, a role, a job or one member. A greyed choice is set for them by another row.\n\n'
+    .. 'Where you named nobody in Plan > Roles:\n'
+    .. 'Melee: by job everyone but Paladins, Rune Fencers, Rangers, Corsairs and the mages.\n'
+    .. 'Tanks: Paladins, Rune Fencers and whoever you ticked as Tank. A list of tanks you made is used instead.\n'
+    .. 'Mages: White, Black and Red Mages, Bards, Summoners, Blue Mages, Scholars and Geomancers.\n'
+    .. 'Healers: White Mages, and whoever you ticked as Healer.\n'
+    .. 'Sleepers: everyone whose Gambits rules have a sleep spell.';
 R.ROLES = { 'tanks', 'healers', 'melee', 'mages', 'ranged', 'sleepers', 'stunners' };
 R.NEXT_TANK = 'Next tank (turn order)';
 
@@ -334,6 +384,8 @@ local function shown(spec, row, cid)
     if e and e.once then r.once = true; r.kind = nil; end
     -- (alto's standing field: 0 happens once, made in its place)
     if row.standing == false then r.once = true; end
+    -- (aldf's last field, 1.83r) a row that does nothing, until it is given another order
+    r.dead = row.dead == true and r.id == rowId;
     return r;
 end
 
@@ -521,6 +573,7 @@ end
 -- that list (key; nil: of any list) is held. Plan load, new, save as, rename, delete; a tactic switched
 R.afterQueue = {};
 function R.after(key, fn)
+    R.flushPct();
     if not R.waiting(key) and #R.afterQueue == 0 then fn(); return; end
     R.afterQueue[#R.afterQueue + 1] = { key = key, fn = fn };
 end
@@ -600,8 +653,10 @@ end
 R.oneOff = oneOff;
 
 -- ---------------------------------------------------------------- the editor
-R.RULE = 'Read from the top: for each member the first row that fits it decides. The rows for everyone come last.';
+R.RULE = 'Read from the top: for each member the first row that fits it decides. The rows for everyone come last. Hold rows add up.';
+R.DEAD_ROW = 'Bringing the enemy is done once, for one fight: give it as an order or put it in a tactic.';
 R.ONCE_TIP = 'Happens once when the tactic is switched; not undone when it ends.';
+R.GREYED = 'A greyed choice is already set for those members by another row.';
 R.BASE_TITLE = 'For everyone (read last)';
 R.KIND_LABEL = { place = 'Where they are' };
 
@@ -612,12 +667,77 @@ local function tipsOf(e, values, job)
     return out;
 end
 
+-- (1.83q) the two rest rows, "Rest between fights" and "Rest in fights": Off, or below n % (10 to 100), one number box for both, in
+-- the Defaults and in a tactic (Plan > Camp's box: squadplan_parts.lua M.pctBox). An older server's "rest on / off" has no
+-- numbers: its list is drawn as before
+R.REST_TIP = 'When HP or MP is below this, they sit down once you have stood still for 8 seconds (at a camp: at once), and stay down until both are full. '
+    .. 'Their Gambits rules, a fight or you moving off get them up; 100 means whenever they are not full.\n'
+    .. 'A Summoner that keeps its avatar out does not sit for MP.';
+R.RESTFIGHT_TIP = 'When MP is below this and nothing attacks them, they stop fighting and sit until they have 20 % more. '
+    .. 'Cures and buffs of their Gambits rules still come first; being hit gets them up.';
+R.REST_IDS = { rest = true, restfight = true };
+function R.isPct(e)
+    if e == nil or not R.REST_IDS[e.id] then return false; end
+    for _, v in ipairs(e.values or {}) do if v == '100' then return true; end end
+    return false;
+end
+local pctRows = {};   -- [box id] = the row as drawn last: what is typed in the box goes to the row as it is when it is sent
+local function pctSpec(e)
+    return { lo = 0, hi = 100, min = 10, word = function(v) return v == 0 and 'off' or tostring(v); end };
+end
+local function pctValue(spec, r, e)
+    local imgui, X = K.imgui, K.X;
+    local id = string.format('%srest%s', spec.id, tostring(r.cid));
+    -- ("rest on" of a plan from before is 100)
+    local cur = r.value == 'on' and 100 or tonumber(r.value) or 0;
+    pctRows[id] = { spec = spec, row = r, key = spec.key };
+    local tip = e.id == 'rest' and R.REST_TIP or R.RESTFIGHT_TIP;
+    local x0 = X.cursorX();
+    K.dimText('below');
+    K.tooltip(tip);
+    imgui.SameLine(0, 4);
+    local shown = plan.pctBox(id, pctSpec(e), cur, r.value or 'off', tip, function(c)
+        local now = pctRows[id];
+        if now == nil or now.row.id ~= e.id then return; end   -- (another order was picked in this row meanwhile)
+        setRow(now.spec, now.row, now.row.who, e.id, c.word);
+    end);
+    imgui.SameLine(0, 4);
+    X.plainText(K.C.dim, shown == 0 and 'Off' or (e.id == 'restfight' and '% MP' or '%'));   -- (a % never read as a format)
+    K.tooltip(tip);
+    -- (what follows on the line stands where it stands after a list)
+    if x0 and K.has('Dummy') then
+        local left = x0 + K.px(R.ROW_W.value) - (x0 + X.textW('below') + X.textW('% MP') + K.px(70) + X.sv(20));
+        if left > 0 then imgui.SameLine(0, 0); imgui.Dummy({ left, 1 }); end
+    end
+end
+-- a number typed or stepped a moment ago goes now: before a plan is loaded, saved or left
+function R.flushPct()
+    local any = false;
+    for id in pairs(pctRows) do
+        local st = K.X.pct[id];
+        if st and st.pending then st.due, st.editing, any = K.now(), false, true; end
+    end
+    if any then K.X.pctFlush(K.now()); end
+end
+
+-- (tests) the identity of the n-th of the player's own rows as shown
+function R.cidAt(key, n)
+    for _, one in pairs(pctRows) do if one.key == key and one.row.n == n and not one.row.base then return one.row.cid; end end
+    return nil;
+end
+
 local function rowTail(spec, r)
     local imgui, C = K.imgui, K.C;
-    imgui.SameLine(0, 8);
-    K.dimText(r.call and R.chatLine(r.who, r.call) or string.format('/p %s', tostring(r.line or '')));
+    -- (1.83p: in a narrow window it goes under the row's order, not past the window's edge)
+    local X = K.X;
+    local line = r.call and R.chatLine(r.who, r.call) or string.format('/p %s', tostring(r.line or ''));
+    if r.dead then line = 'does nothing'; end   -- (aldf's last field)
+    local indent = K.px(R.ROW_W.n);
+    X.fitAt(X.textW(line), indent, 8);
+    K.dimText(line);
+    if r.dead then K.tooltip(R.DEAD_ROW); end
     if r.once then
-        imgui.SameLine(0, 6);
+        X.fitAt(X.textW(' once ') + X.sv(4), indent, 6);
         plan.tag('once', C.warn);
         K.tooltip(R.ONCE_TIP);
     end
@@ -626,8 +746,27 @@ local function rowTail(spec, r)
     if refused then K.colorText(C.warn or C.gold, '   ' .. tostring(refused.why)); end
 end
 
+-- (1.83r) a row of an older plan that does nothing: grey, why, and Remove
+local function deadRow(spec, i, r, last)
+    local imgui, W = K.imgui, R.ROW_W;
+    local id = string.format('%s%d', spec.id, r.n);
+    K.dimText(string.format('%d', r.n));
+    imgui.SameLine(K.px(W.n), 0);
+    plan.style.fixed(R.whoLabel(r.who), W.who, R.DEAD_ROW);
+    imgui.SameLine(0, 4);
+    local e = R.entry(r.id);
+    plan.style.fixed(e and e.label or tostring(r.line or '?'), W.what, R.DEAD_ROW);
+    imgui.SameLine(0, 4);
+    plan.style.fixed(e and R.valueLabel(e, r.value) or tostring(r.value or ''), W.value, R.DEAD_ROW);
+    imgui.SameLine(0, 4);
+    if K.button('Remove', id .. 'rm', 60, 0) then oneOff(spec, 'remove', r.cid); end
+    K.tooltip('Removes this row.');
+    rowTail(spec, r);
+end
+
 -- one of the player's own rows: number, who, what, value, arrows, Remove
 local function ownRow(spec, rows, i, r, last)
+    if r.dead then deadRow(spec, i, r, last); return; end
     local imgui = K.imgui;
     local W = R.ROW_W;
     local id = string.format('%s%d', spec.id, r.n);
@@ -650,7 +789,7 @@ local function ownRow(spec, rows, i, r, last)
         if not listed then whoItems[#whoItems + 1] = r.who; whoLabels[r.who] = R.whoLabel(r.who); end
         local pickWho = plan.combo(id .. 'who', r.who, whoItems, W.who, { labels = whoLabels, greyed = whoGrey });
         K.tooltip(forms == 'member' and 'Who takes over: the next tank of the turn order, or the member named.'
-            or 'Who it is for: everyone, a party, a role, a job or one member. A greyed choice is set for them by another row.');
+            or R.WHO_TIP);
         if pickWho then setRow(spec, r, pickWho, r.id, r.value); end
     end
     -- What
@@ -674,7 +813,9 @@ local function ownRow(spec, rows, i, r, last)
     imgui.SameLine(0, 4);
     local values = R.valuesOf(e);
     local job = R.jobOf(r.who);
-    if #values > 1 or (#values == 1 and r.value ~= nil and r.value ~= values[1]) then
+    if R.isPct(e) then
+        pctValue(spec, r, e);
+    elseif #values > 1 or (#values == 1 and r.value ~= nil and r.value ~= values[1]) then
         local items, labels, have = {}, {}, false;
         for _, v in ipairs(values) do items[#items + 1] = v; labels[v] = R.valueLabel(e, v, job); if v == r.value then have = true; end end
         if r.value and not have then items[#items + 1] = r.value; labels[r.value] = R.valueLabel(e, r.value, job); end
@@ -742,7 +883,9 @@ local function baseRow(spec, r)
         labels[cur] = e and R.valueLabel(e, r.value) or tostring(r.line or '?');
         help[cur] = e and R.valueTip(e, r.value) or '';
     end
-    if #items <= 1 then
+    if R.isPct(e) then
+        pctValue(spec, r, e);
+    elseif #items <= 1 then
         -- (one possible value: no dropdown, F5)
         plan.style.fixed(labels[cur], W.value, help[cur]);
     else
@@ -803,8 +946,8 @@ function R.editor(spec)
             words = rowCall(fw, call) });
     end
     K.tooltip(why and ('Not now: ' .. why .. '.') or 'Adds a row at the top; then pick who, the order and its value.');
-    K.imgui.SameLine(0, 8);
-    K.dimText('A greyed choice is already set for those members by another row.');
+    K.X.fitAt(K.X.textW(R.GREYED), nil, 8);
+    K.dimText(R.GREYED);
     if #all == 0 then K.dimText(spec.empty or 'No orders yet.'); end
     for i, r in ipairs(own) do ownRow(spec, all, i, r, #own); end
     if #base > 0 then
@@ -844,7 +987,7 @@ function R.init(p)
     plan = p;
     K = p.K;
     p.rows = { after = R.after, drop = R.drop, waiting = R.waiting, editor = R.editor, callOf = R.callOf, chatLine = R.chatLine, whoList = R.whoList, entry = R.entry, taken = R.taken,
-               valuesOf = R.valuesOf, kindTip = R.kindTip, valueTip = R.valueTip, valueLabel = R.valueLabel, jobDefault = R.jobDefault,
+               valuesOf = R.valuesOf, kindTip = R.kindTip, valueTip = R.valueTip, valueLabel = R.valueLabel, jobDefault = R.jobDefault, autoWord = R.autoWord, autoTip = R.autoTip,
                MEMBER_LABELS = R.MEMBER_LABELS, MEMBER_TIPS = R.MEMBER_TIPS, R = R };
     p.registerPart('Defaults', defaults);
     p.registerBar(R.pump);

@@ -606,7 +606,7 @@ class RowOrder(unittest.TestCase):
 
     def test_shown_as_the_menu_shows_them(self):
         plan, _ = lp.clean({"rowOrder": 1, "defaultCalls": list(self.NEW)}, True)
-        self.assertTrue(lp.defaults_text(plan).startswith("sleepers rest off; mages rest on; follow"))
+        self.assertTrue(lp.defaults_text(plan).startswith("sleepers rest off; mages rest 100; follow"))
 
     def test_an_old_sleep_adds_row_is_kept_for_the_game(self):
         # (F17) a plan saved with the row: read without error, left where it is (the game drops it at its next read), shown marked
@@ -622,7 +622,7 @@ class RowOrder(unittest.TestCase):
     def test_base_rows_are_counted_not_fixed(self):
         six = ["follow", "join engage", "defend on", "getup now", "rest on", "restfight off", "pt2 to ledge", "hold"]
         plan, _ = lp.clean({"rowOrder": 1, "defaultCalls": six}, True)
-        self.assertEqual(lp.defaults_text(plan), "pt2 to ledge; hold; follow; join engage; defend on; getup now; rest on; restfight off",
+        self.assertEqual(lp.defaults_text(plan), "pt2 to ledge; hold; follow; join engage; defend on; getup now; rest 100; restfight off",
                          "(F17) six base rows: counted from the list, not a fixed seven")
 
     def test_every_base_word_maps_to_its_row(self):
@@ -653,6 +653,10 @@ class RowOrder(unittest.TestCase):
         self.assertEqual(lp.base_kind("join first"), 1)
         self.assertEqual(lp.base_kind("sleep adds"), None)
         self.assertEqual(lp.base_kind("restfight 5"), None)
+        # (2026-12-17) Rest between fights reads alike, both up to 100; "rest on" of a plan from before is the same row
+        self.assertEqual([lp.base_kind(c) for c in ("rest off", "rest 10", "rest 85", "rest 100", "rest on")], [lp.REST_ROW] * 5)
+        self.assertEqual([lp.base_kind(c) for c in ("rest 9", "rest 101", "restfight 101", "mages rest 80")], [None] * 4)
+        self.assertEqual(lp.base_kind("restfight 100"), lp.RESTFIGHT_ROW)
         self.assertEqual(lp.base_kind("mira restfight 40"), None)
         plan, left = lp.clean({"defaultCalls": ["follow", "assist on", "sleep adds", "restfight 30"]}, True)
         self.assertEqual(plan["defaultCalls"][-1], "restfight 30")

@@ -367,6 +367,9 @@ local function listBody()
             end
             K.tooltip('Calls the preset\'s members with their jobs, as before.\nSends:  !squad preset call ' .. tostring(pr.n));
             imgui.SameLine(0, 4);
+            if plan.confirm('Delete', 'k2presetdel' .. tostring(pr.n), 0, nil, pr.n) then plan.say(string.format('/say !squad preset delete %d', pr.n)); plan.ask('/say !squad plan ui plans'); end
+            K.tooltip('Deletes the preset. Your squadmates and plans are not changed. Click twice.\nSends:  !squad preset delete ' .. tostring(pr.n));
+            imgui.SameLine(0, 4);
             if K.button('Make it a plan', 'k2presetplan' .. tostring(pr.n), 0, 0) then
                 plan.say(string.format('/say !squad plan preset %d', pr.n));
             end

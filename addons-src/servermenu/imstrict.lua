@@ -28,7 +28,9 @@ What it notes, per frame (each with the control's label, its id and the add-on f
   sameline   SameLine with nothing before it in its window, child or popup: the next control is pushed right by the
              item spacing (ImGui keeps the previous line's start there), and it is a sign that a control was dropped.
   outside    a control drawn with no window begun: ImGui puts it into a stray "Debug" window.
-  imguiid    (only where the binding has GetItemID) ImGui's own id of a control seen twice in one frame.
+  imguiid    (only where the binding has GetItemID) ImGui's own id of a control seen twice in one frame. (1.1) Not a call after
+             which ImGui still names the control before it: ImGui skipped that one (a window or child it does not draw), so it
+             has no id to compare; st.skipped counts them. Two controls side by side with one label are still found (dupid).
   error      a Lua error raised by an ImGui call (kept by the caller with note()).
 
   local S = require('imstrict');
@@ -39,7 +41,7 @@ What it notes, per frame (each with the control's label, its id and the add-on f
 ]]
 
 local S = {};
-S.VERSION = '1.0';
+S.VERSION = '1.1';
 local unpack = unpack or table.unpack;
 
 -- the calls that make a control with an id (the first argument is its label or id)
@@ -465,9 +467,13 @@ function W:before(name, a, b, c)
     end
     if S.ITEMS[name] and self.opts.itemId then
         local where = self:where();
+        local okB, idBefore = pcall(self.opts.itemId);
+        self.itemSkipped = false;
         return function()
             local ok, id = pcall(self.opts.itemId);
-            if ok and id ~= nil and id ~= 0 then
+            if ok and okB and id ~= nil and id == idBefore then
+                self.itemSkipped, self.skipped = true, (self.skipped or 0) + 1;
+            elseif ok and id ~= nil and id ~= 0 then
                 if self.imguiSeen[id] then self:note('imguiid', a, tostring(id), 'ImGui gave "' .. S.shown(a) .. '" the id of the control at ' .. self.imguiSeen[id], where);
                 else self.imguiSeen[id] = where; end
             end
@@ -495,6 +501,13 @@ function W:call(name, fn, ...)
     if not res[1] then
         self:note('error', name, nil, name .. '(): ' .. tostring(res[2]));
         error(res[2], 0);
+    end
+    -- (1.1) opts.measure(name, what the call returned, ...): the caller's own look at what was just drawn (squadcheck.lua)
+    if self.opts.measure then
+        self.depth = 1;
+        local okM, why = pcall(self.opts.measure, name, res[2], ...);
+        self.depth = 0;
+        if not okM then self:note('internal', name, nil, 'measure: ' .. tostring(why), '?'); end
     end
     return unpack(res, 2, res.n);
 end
@@ -551,7 +564,7 @@ function S.names()
     for _, name in ipairs({ 'SameLine', 'PushID', 'PopID', 'Begin', 'End', 'BeginPopupModal', 'BeginChild', 'EndChild', 'OpenPopup',
         'BeginPopup', 'BeginPopupContextItem', 'BeginPopupContextWindow', 'BeginPopupContextVoid', 'OpenPopupOnItemClick', 'EndPopup',
         'EndCombo', 'EndListBox', 'BeginTooltip', 'EndTooltip', 'EndMenu', 'BeginGroup', 'EndGroup', 'TreePop', 'EndTabBar',
-        'EndTabItem', 'EndTable', 'SetTooltip' }) do add(name); end
+        'EndTabItem', 'EndTable', 'SetTooltip', 'TableNextColumn', 'TableNextRow', 'TableSetColumnIndex', 'TableHeadersRow' }) do add(name); end
     table.sort(out);
     return out;
 end
