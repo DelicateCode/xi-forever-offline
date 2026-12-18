@@ -3567,7 +3567,7 @@ M.STOCK_TEMPLATES = {
         } },
     WHM = { name = 'Stock White Mage',
         about = 'Best Cure below 25 % HP, Cure a member asleep (Sleep, Sleep II or Lullaby), best Cure below 75 %; Raise a '
-            .. 'fallen party member after the fight (level 25); Protectra and Shellra out of combat; Poisona, Paralyna, Blindna, Silena, Stona, Cursna and Erase; Dia while the WHM has '
+            .. 'fallen party member after the fight (level 25); Protectra and Shellra out of combat; Poisona, Paralyna, Blindna, Silena, Stona, Cursna and Erase; Haste (40) for the melee and the tank while the WHM has 50 % MP; Dia while it has '
             .. '40 % MP (every 60 s).' .. STOCK_NOTE,
         rules = {
             { on = true, target = 'PARTY', cond = 'HPP_LT', arg = '25', kind = 'family', name = 'CURE' },
@@ -3585,26 +3585,34 @@ M.STOCK_TEMPLATES = {
             { on = true, target = 'PARTY', cond = 'STATUS', arg = 'CURSE_I', kind = 'spell', name = 'CURSNA' },
             { on = true, target = 'SELF', cond = 'ERASABLE', kind = 'spell', name = 'ERASE' },
             { on = true, target = 'PARTY', cond = 'ERASABLE', kind = 'spell', name = 'ERASE' },
+            -- (below every Cure, and with MP to spare for them)
+            { on = true, target = 'MELEE', rolesIn = 'TANK', cond = 'NOT_STATUS', arg = 'HASTE', cond2 = 'MPP_GTE', arg2 = '50', of2 = 'SELF',
+              kind = 'family', name = 'HASTE' },
             { on = true, target = 'TARGET', cond = 'MPP_GTE', arg = '40', of1 = 'SELF', cond2 = 'NOT_STATUS', arg2 = 'DIA', kind = 'family',
               name = 'DIA', retry = '60' },
         } },
     BLM = { name = 'Stock Black Mage',
         about = 'Elemental Seal when a burst window opens (level 15); magic burst; else the nuke the enemy is weakest to, '
-            .. 'every 12 s at most, when it cannot close a skillchain. /WHM: Cure itself below 50 %.' .. STOCK_NOTE,
+            .. 'every 12 s at most. /WHM: Cure itself below 50 %.' .. STOCK_NOTE,
         rules = {
             { on = true, target = 'SELF', cond = 'MB_AVAILABLE', of1 = 'ENEMY', kind = 'ja', name = 'ELEMENTAL_SEAL' }, -- (0.4.29) of1: it read the mate's own skillchain, never there
             { on = true, target = 'TARGET', cond = 'MB_AVAILABLE', kind = 'burst' },
-            { on = true, target = 'TARGET', cond = 'NOT_SC_AVAILABLE', kind = 'nuke', retry = '12' },
+            { on = true, target = 'TARGET', cond = 'ALWAYS', kind = 'nuke', retry = '12' },
             { on = true, target = 'SELF', cond = 'HPP_LT', arg = '50', kind = 'family', name = 'CURE' },
         } },
     RDM = { name = 'Stock Red Mage',
-        about = 'Convert below 25 % MP (level 40); Cure below 50 %; Raise a fallen party member after the fight (38); Dia (every 15 s); Haste for the melee and the tank, Refresh '
+        about = 'Convert below 25 % MP (level 40); Cure below 50 %; Raise a fallen party member after the fight (38); Silence (18) on an enemy that casts, Dispel (32) '
+            .. 'when the enemy has a buff it can remove; Dia (every 15 s); Haste for the melee and the tank, Refresh '
             .. 'for the mages, the tank and the healers; Phalanx; the Enspell for the enemy\'s weakness; Slow and Paralyze (60 s); Protect '
             .. 'and Shell for the party; burst with 30 % MP, and the nuke the enemy is weakest to with 50 % MP (every 30 s).' .. STOCK_NOTE,
         rules = {
             { on = true, target = 'SELF', cond = 'MPP_LT', arg = '25', kind = 'ja', name = 'CONVERT' },
             { on = true, target = 'PARTY', cond = 'HPP_LT', arg = '50', kind = 'family', name = 'CURE' },
             { on = true, target = 'PARTY_FALLEN', cond = 'OUT_OF_COMBAT', kind = 'family', name = 'RAISE' }, -- (0.4.38, the owner)
+            { on = true, target = 'TARGET', cond = 'CASTING_MA', cond2 = 'NOT_STATUS', arg2 = 'SILENCE', cond3 = 'NOT_IMMUNE_TO', arg3 = 'SILENCE',
+              of3 = 'ENEMY', kind = 'spell', name = 'SILENCE', retry = '10' },
+            { on = true, target = 'TARGET', cond = 'DISPELLABLE', cond2 = 'NOT_IMMUNE_TO', arg2 = 'DISPEL', of2 = 'ENEMY', kind = 'spell',
+              name = 'DISPEL', retry = '10' },
             { on = true, target = 'TARGET', cond = 'NOT_STATUS', arg = 'DIA', kind = 'family', name = 'DIA', retry = '15' },
             { on = true, target = 'MELEE', rolesIn = 'TANK', cond = 'NOT_STATUS', arg = 'HASTE', kind = 'family', name = 'HASTE' },
             { on = true, target = 'CASTER', rolesIn = 'TANK.HEALER', cond = 'NOT_STATUS', arg = 'REFRESH', kind = 'spell', name = 'REFRESH' },
@@ -3632,10 +3640,12 @@ M.STOCK_TEMPLATES = {
             utsusemi(),
         } },
     DRK = { name = 'Stock Dark Knight',
-        about = 'Arcane Circle (level 5), Last Resort (15) and Souleater (30) whenever they are not on; Drain below 75 % HP '
+        about = 'Stun (37) on an enemy that casts; Arcane Circle (level 5), Last Resort (15) and Souleater (30) whenever they are not on; Drain below 75 % HP '
             .. 'on an enemy that is not undead (every 30 s) and Aspir below 50 % MP on an enemy that has MP and is not immune '
             .. '(every 60 s) - checked on the DRK, cast on the enemy. /WAR: Berserk, Warcry. /SAM: Hasso, Meditate.' .. STOCK_NOTE,
         rules = {
+            -- (first: a spell is soon cast. In a formed alliance the Stuns in turn do this, M.ALLIANCE_DELTA.DRK)
+            { on = true, target = 'TARGET', cond = 'CASTING_MA', cond2 = 'NOT_IMMUNE_TO', arg2 = 'STUN', of2 = 'ENEMY', kind = 'spell', name = 'STUN' },
             selfJa('ARCANE_CIRCLE'), selfJa('LAST_RESORT'), selfJa('SOULEATER'),
             { on = true, target = 'TARGET', cond = 'HPP_LT', arg = '75', of1 = 'SELF', cond2 = 'NOT_ENEMY_ECOSYSTEM', arg2 = 'UNDEAD',
               kind = 'spell', name = 'DRAIN', retry = '30' },
@@ -3664,10 +3674,11 @@ M.STOCK_TEMPLATES = {
             utsusemi(),
         } },
     RNG = { name = 'Stock Ranger',
-        about = 'Sharpshot when it is not on (from level 20), then a ranged attack every 3 s at most. /WAR: Berserk. /NIN: '
+        about = 'Sharpshot when it is not on (from level 20) and Barrage (30) on every recast, then a ranged attack every 3 s at most. /WAR: Berserk. /NIN: '
             .. 'Utsusemi. /SAM: Meditate.' .. STOCK_NOTE,
         rules = {
             { on = true, target = 'SELF', cond = 'NOT_STATUS', arg = 'SHARPSHOT', kind = 'ja', name = 'SHARPSHOT', level = '20' },
+            selfJa('BARRAGE'),
             { on = true, target = 'TARGET', cond = 'ALWAYS', kind = 'ranged', retry = '3' },
             selfJa('BERSERK'), utsusemi(), meditate(),
         } },
@@ -3710,7 +3721,8 @@ M.STOCK_TEMPLATES = {
     BLU = { name = 'Stock Blue Mage',
         about = 'Magic Fruit and Wild Carrot for a member below 50 %, Healing Breeze and Pollen for itself below 50 %; '
             .. 'Cocoon and Metallic Body when they are not on; the two strongest attack spells of its level while it has 30 % '
-            .. 'MP (Jet Stream and Uppercut from 38, Screwdriver and Bludgeon 26-37, Bludgeon and Head Butt 18-25, Head Butt '
+            .. 'MP (Disseverment and Hysteric Barrage from 72, Hysteric Barrage and Frenetic Rip 69-71, Frenetic Rip and Jet '
+            .. 'Stream 63-68, Jet Stream and Uppercut 38-62, Screwdriver and Bludgeon 26-37, Bludgeon and Head Butt 18-25, Head Butt '
             .. 'and Battle Dance 12-17, Power Attack and Sprout Smack 4-11). /WAR: Berserk, Warcry. /NIN: Utsusemi.' .. STOCK_NOTE,
         rules = {
             { on = true, target = 'PARTY', cond = 'HPP_LT', arg = '50', kind = 'spell', name = 'MAGIC_FRUIT' },
@@ -3720,20 +3732,21 @@ M.STOCK_TEMPLATES = {
             { on = true, target = 'SELF', cond = 'NOT_STATUS', arg = 'DEFENSE_BOOST', kind = 'spell', name = 'COCOON' },
             { on = true, target = 'SELF', cond = 'NOT_STATUS', arg = 'STONESKIN', kind = 'spell', name = 'METALLIC_BODY' },
             -- one row per attack spell: the level turns it on, Self level below turns it off once two stronger ones are there
-            blu('JET_STREAM', '20', '38'), blu('UPPERCUT', '35', '38'), blu('SCREWDRIVER', '20', '26', '38'),
+            blu('DISSEVERMENT', '35', '72'), blu('HYSTERIC_BARRAGE', '30', '69'), blu('FRENETIC_RIP', '30', '63', '72'),
+            blu('JET_STREAM', '20', '38', '69'), blu('UPPERCUT', '35', '38', '63'), blu('SCREWDRIVER', '20', '26', '38'),
             blu('BLUDGEON', '25', '18', '38'), blu('HEAD_BUTT', '25', '12', '26'), blu('BATTLE_DANCE', '35', '12', '18'),
             blu('POWER_ATTACK', '20', '4', '12'), blu('SPROUT_SMACK', '35', '4', '12'),
             selfJa('BERSERK'), selfJa('WARCRY'), utsusemi(),
         } },
     COR = { name = 'Stock Corsair',
         needsCap = 'cor1',
-        about = 'Double-Up like a player: again on the roll\'s unlucky number, and again while the roll is below 7. Rolls by '
+        about = 'Double-Up like a player: again on the roll\'s unlucky number, and again while the roll is below 7, but never on its lucky number. Rolls by '
             .. 'party role: Chaos Roll (level 14) for the melee and the tank, Corsair\'s Roll (5, experience) for everyone, '
             .. 'Hunter\'s Roll (11) for the ranged below level 14; never more than two at once. Then ranged attacks. /NIN: '
             .. 'Utsusemi.' .. STOCK_NOTE,
         rules = {
             { on = true, target = 'SELF', cond = 'ROLL_UNLUCKY', kind = 'ja', name = 'DOUBLE_UP' },
-            { on = true, target = 'SELF', cond = 'ROLL_BELOW', arg = '7', kind = 'ja', name = 'DOUBLE_UP' },
+            { on = true, target = 'SELF', cond = 'ROLL_BELOW', arg = '7', cond2 = 'ROLL_NOT_LUCKY', kind = 'ja', name = 'DOUBLE_UP' },
             { on = true, target = 'MELEE', rolesIn = 'TANK', cond = 'NOT_STATUS', arg = 'CHAOS_ROLL', kind = 'ja', name = 'CHAOS_ROLL' },
             { on = true, target = 'PARTY', cond = 'NOT_STATUS', arg = 'CORSAIRS_ROLL', kind = 'ja', name = 'CORSAIRS_ROLL' },
             { on = true, target = 'RANGED', cond = 'NOT_STATUS', arg = 'HUNTERS_ROLL', cond2 = 'LVL_LT', arg2 = '14', of2 = 'SELF', kind = 'ja',
@@ -3744,7 +3757,7 @@ M.STOCK_TEMPLATES = {
     SMN = { name = 'Stock Summoner',
         needsCap = 'pact3', -- (0.4.39) the Weakness pacts
         about = 'Blood Pacts as rules: the Burst pact when a burst window opens; Healing Ruby (Carbuncle) for a member below '
-            .. '50 %; Earthen Ward (Titan, 46) out of combat without Stoneskin; Hastega (Garuda, 48) on you; while the SMN has '
+            .. '50 %; Earthen Ward (Titan, 46) out of combat without Stoneskin; Hastega (Garuda, 48) when a party member has no Haste; while the SMN has '
             .. '60 % MP the Weakness pact (physical) - a Rage of the damage type the enemy is weak to, such as Claw on birds - '
             .. 'else the Weakness pact (element) - the magic pact of its weakest element, from level 10 - and Poison Nails '
             .. '(Carbuncle, 5) below level 10. /WHM: Cure below 50 %. With '
@@ -3756,7 +3769,7 @@ M.STOCK_TEMPLATES = {
             { on = true, target = 'TARGET', cond = 'MB_AVAILABLE', kind = 'pact', name = 'BURST' },
             { on = true, target = 'PARTY', cond = 'HPP_LT', arg = '50', kind = 'pact', name = 'HEALING_RUBY' },
             { on = true, target = 'SELF', cond = 'OUT_OF_COMBAT', cond2 = 'NOT_STATUS', arg2 = 'STONESKIN', kind = 'pact', name = 'EARTHEN_WARD' },
-            { on = true, target = 'MASTER', cond = 'NOT_STATUS', arg = 'HASTE', kind = 'pact', name = 'HASTEGA' },
+            { on = true, target = 'PARTY', cond = 'NOT_STATUS', arg = 'HASTE', kind = 'pact', name = 'HASTEGA' },
             -- (0.4.39, 2026-12-11, Discord thecursedcometh / Jaymz) the Weakness pacts instead of Claw: Claw borrowed Garuda
             -- for every Rage, whatever the enemy was weak to
             { on = true, target = 'TARGET', cond = 'MPP_GTE', arg = '60', of1 = 'SELF', kind = 'pact', name = 'WEAK_PHYSICAL' },
@@ -3787,7 +3800,7 @@ M.STOCK_TEMPLATES = {
             selfJa('BERSERK'), selfJa('WARCRY'), utsusemi(),
         } },
     BST = { name = 'Stock Beastmaster',
-        about = 'The jug pet: called when none is out, sent at the enemy the BST fights, and tended (Reward) below 50 % HP, '
+        about = 'The jug pet: called when none is out (between fights too), sent at the enemy the BST fights, and tended (Reward) below 50 % HP, '
             .. 'every 90 s at most. Which pet is the jug of its level (from its bag when bags are on). /WHM or /RDM: Cure '
             .. 'itself below 50 %. /WAR: Berserk while it does not have the enemy\'s attention, Warcry. /NIN: Utsusemi.' .. STOCK_NOTE,
         rules = {
@@ -3829,12 +3842,12 @@ do
         -- (0.4.24, the owner) how soon a fallen pet comes back is the Call rule's own wait (120 s, as the squad's hidden
         -- wait was); Reward and Repair already had theirs (90 s)
         BST = function() return {
-            pet('CALL', { cond = 'NOT_HAS_PET', retry = '120' }),
+            pet('CALL', { cond = 'NOT_HAS_PET', ooc = true, retry = '120' }),
             pet('FIGHT', { cond = 'NOT_PET_FIGHTS_ENEMY' }),
             pet('REWARD', { cond = 'HPP_LT', arg = '50', of1 = 'PET', retry = '90' }),
         } end,
         DRG = function() return {
-            pet('CALL', { cond = 'NOT_HAS_PET', retry = '120' }),
+            pet('CALL', { cond = 'NOT_HAS_PET', ooc = true, retry = '120' }),
             { on = true, target = 'SELF', cond = 'HPP_LT', arg = '40', of1 = 'PET', cond2 = 'HPP_GTE', arg2 = '60', kind = 'ja',
               name = 'SPIRIT_LINK', retry = '5' },
         } end,
@@ -3848,7 +3861,7 @@ do
     local WS_CHAIN_TEXT = 'Weapon skills: closes an open skillchain from 1000 TP, opens one when a partner is ready to close it, '
         .. 'and goes at 1500 TP anyway. '
     local WS_PLAIN_TEXT = 'Weapon skill at 1000 TP. '
-    local PET_TEXT = { DRG = 'The wyvern is called when it is not out; Spirit Link (25) when it is below 40 % HP and the DRG has 60 %. ' }
+    local PET_TEXT = { DRG = 'The wyvern is called when it is not out (between fights too); Spirit Link (25) when it is below 40 % HP and the DRG has 60 %. ' }
     -- (0.4.22, owner 2026-12-07: weapon skills only by rules) the usual weapon skill rules of a job, as the Stock set has
     -- them: what "Add weapon skill rules" puts into a set that has none
     function M.stock_ws_rows(job)
@@ -4102,6 +4115,7 @@ M.ALLIANCE_DELTA = {
     DRK = { about = 'Stun (37), else Weapon Bash (20), in turn when the enemy readies an area move or casts an area spell; Sleep (30) '
             .. 'on an add nobody fights while the adds are kept asleep (the mages sleep first).',
         { after = 'SELF ja:SOULEATER', add = { stunArea('spell', 'STUN'), stunArea('ja', 'WEAPON_BASH'), sleepAdd('SLEEP', 'DARK_SLEEP') } },
+        { change = 'TARGET spell:STUN', set = { tacticsNot = 'alliance' } },
     },
     BRD = { about = 'Horde Lullaby (27) on an add nobody fights with another add near it, else Foe Lullaby (16), while the adds are '
             .. 'kept asleep; /WHM: Cure on the main tank below 40 % in any party (after its own party);' .. RERAISE_NOTE .. ' (from level 50).',
