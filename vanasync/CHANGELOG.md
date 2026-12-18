@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.14.0 · Gilded Empire by CANDESCENCE: 4 of 12 (2026-12-17)
+
+J's CANDESCENCE Gilded Empire 01-04 handoff.
+
+- **New album: Gilded Empire** by CANDESCENCE, inspired by Treasures of Aht Urhgan. Twelve titles in four acts; the
+  first four are out: 01 East of Everything, 02 Silk & Gold, 03 Gilded Empire and 04 Strings Attached — Puppetmaster.
+  05-12 show as Upcoming and are never queued, shuffled or sent to Radio until their audio arrives.
+- The album reads "4 of 12 tracks available" and joins Radio by itself (unless you untick it). Artist and album artist
+  CANDESCENCE; searching "jnull" finds the songs too.
+- The four files are bundled and checked against J's SHA-256 list (01-03 are the recordings of the earlier 01-02 and
+  01-03 handoffs, which had not been bundled yet).
+- Not in this version: act headings in the album list (the acts are kept in the catalog's notes), and the Windows media
+  keys handoff.
+
 ## 0.13.0 · Six Melodies of Forever battle sets, Chains of Creation complete, A Starlight to Remember (2026-12-14)
 
 J's Melodies of Forever Six Battle Profiles, Chains of Creation 01-08 Complete and Starlight Launcher handoffs.

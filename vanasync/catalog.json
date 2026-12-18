@@ -652,6 +652,87 @@
    ]
   },
   {
+   "id": "A005",
+   "group": "album",
+   "name": "Gilded Empire",
+   "artist": "CANDESCENCE",
+   "project": "CANDESCENCE",
+   "size": 12,
+   "planned": [
+    {
+     "no": 5,
+     "title": "Borrowed Monsters — Blue Mage"
+    },
+    {
+     "no": 6,
+     "title": "Loaded Dice — Corsair"
+    },
+    {
+     "no": 7,
+     "title": "Beneath the Gold"
+    },
+    {
+     "no": 8,
+     "title": "The City Will Not Fall"
+    },
+    {
+     "no": 9,
+     "title": "A Different Tomorrow"
+    },
+    {
+     "no": 10,
+     "title": "Divine Machinery"
+    },
+    {
+     "no": 11,
+     "title": "The Last Wager"
+    },
+    {
+     "no": 12,
+     "title": "Beyond the Gold"
+    }
+   ],
+   "about": "(0.14.0, J's CANDESCENCE Gilded Empire 01-04 handoff, 17 Dec) Gilded Empire by CANDESCENCE, a Treasures of Aht Urhgan inspired album: 12 locked titles in four acts. Act I, The Promise: 01-03. Act II, The Fracture: 04-06. Act III, The Reckoning: 07-09. Act IV, The True Treasure: 10-12. Released: 01 East of Everything, 02 Silk & Gold, 03 Gilded Empire and 04 Strings Attached (Puppetmaster); 05-12 stay Upcoming (planned) until their audio arrives. The job subtitles (Puppetmaster, Blue Mage, Corsair) are part of the titles. Artist and album artist CANDESCENCE (jnull kept as a search alias). The player has no act headings yet: the acts are recorded here.",
+   "tracks": [
+    {
+     "no": 1,
+     "id": "6f0cfb2c0e08f80f1f42b6d36116a58e",
+     "title": "East of Everything",
+     "artist": "CANDESCENCE",
+     "aliases": [
+      "jnull"
+     ]
+    },
+    {
+     "no": 2,
+     "id": "1201d77537cbbe4f7d8f2416960709fc",
+     "title": "Silk & Gold",
+     "artist": "CANDESCENCE",
+     "aliases": [
+      "jnull"
+     ]
+    },
+    {
+     "no": 3,
+     "id": "bcce68ccea4f8a340e4e252b3948be4f",
+     "title": "Gilded Empire",
+     "artist": "CANDESCENCE",
+     "aliases": [
+      "jnull"
+     ]
+    },
+    {
+     "no": 4,
+     "id": "4496bd9e2dd6e5d0ed8210e37ff5f835",
+     "title": "Strings Attached — Puppetmaster",
+     "artist": "CANDESCENCE",
+     "aliases": [
+      "jnull"
+     ]
+    }
+   ]
+  },
+  {
    "id": "P001",
    "group": "podcast",
    "series": "out-of-sync",
