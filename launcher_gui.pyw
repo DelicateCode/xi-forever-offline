@@ -4523,6 +4523,11 @@ class App(tk.Tk):
                 tk.Button(self.dl_rows, text=("On - turn off" if on else "Off - turn on"), relief="flat",
                           bg=PANEL, fg=GREEN if on else FG, padx=10,
                           command=lambda i=item, v=not on: self.toggle_polplugin(i, v)).grid(row=row * 2 + 1, column=2, sticky="w")
+            if item["id"] == "vanacore" and installed and IS_WINDOWS:      # (2026-12-17) the game client switch; off = Ashita
+                on = str(self.cfg.get("game_client") or "").lower() == "vanacore"
+                tk.Button(self.dl_rows, text=("On - turn off" if on else "Off - turn on"), relief="flat",
+                          bg=PANEL, fg=GREEN if on else FG, padx=10,
+                          command=lambda v=not on: self.toggle_vanacore(v)).grid(row=row * 2 + 1, column=2, sticky="w")
             if item.get("patch") and installed:
                 tk.Button(self.dl_rows, text="Apply era edits", relief="flat", bg=PANEL, fg=FG, padx=10,
                           command=lambda i=item: self.apply_download_patch(i)).grid(row=row * 2 + 1, column=2, sticky="w")
@@ -5887,7 +5892,6 @@ class App(tk.Tk):
                 self.say(f"Could not apply the graphics settings ({e}) - starting with the boot file as it is.")
         self.apply_gamepad()
         self.apply_revamped()
-        self.say("Starting the game through Ashita...")
         alog = open(os.path.join(LOGS, "ashita.log"), "wb")
         self.logfiles.append(alog)
         boot = getattr(self, "launch_boot", None) or cfg.get("ashita_boot", core.DEFAULT_BOOT)      # the GM game starts with its own boot file
@@ -5897,16 +5901,20 @@ class App(tk.Tk):
             import launcher_game as lg
             if lg.start_switch(HERE, cfg, run_elevated, is_running=lambda: core.is_running("xiloader")):
                 self.say("Pointed PlayOnline at XI: Forever Offline's copy of the game (put back when the game closes).")
-        subprocess.Popen([cli, boot], cwd=self.ashita, stdout=alog,
-                         stderr=subprocess.STDOUT, creationflags=core.NO_WINDOW)
-        for _ in range(60):
-            self.check()
-            if core.is_running("xiloader"):
-                break
-            time.sleep(1)
-        else:
-            raise RuntimeError("The game loader never started.\n\nAshita said:\n"
-                               + core.tail(os.path.join(LOGS, "ashita.log")))
+        # (2026-12-17, redhairss) the VanaCore switch (launcher_vanacore.py): off or not installed, and this is False
+        vana = self.start_vanacore(boot)
+        if vana and not self.loader_started():
+            self.say("VanaCore did not get the game started within a minute (logs\\vanacore.log says why) - starting it "
+                     "through Ashita instead.")
+            core.kill("VanaCore")
+            vana = False
+        if not vana:
+            self.say("Starting the game through Ashita...")
+            subprocess.Popen([cli, boot], cwd=self.ashita, stdout=alog,
+                             stderr=subprocess.STDOUT, creationflags=core.NO_WINDOW)
+            if not self.loader_started():
+                raise RuntimeError("The game loader never started.\n\nAshita said:\n"
+                                   + core.tail(os.path.join(LOGS, "ashita.log")))
         self.say("Game is running in your friend's world." if getattr(self, "visit_mode", False)
                  else "Game is running. Closing it will stop the servers.")
         began = time.time()
@@ -5914,7 +5922,62 @@ class App(tk.Tk):
             self.check()
             time.sleep(2)
         self.say("Game closed.")
-        self.explain_quick_close(began)
+        if vana:                # Ashita's Sandbox is no answer to a VanaCore start that closed early
+            if time.time() - began <= 75 and not self.stop_requested:
+                self.say("The game closed within about a minute of starting through VanaCore. logs\\vanacore.log and "
+                         "VanaCore\\logs say why; OPTIONS > Downloads > VanaCore switches back to Ashita.")
+        else:
+            self.explain_quick_close(began)
+
+    def loader_started(self, seconds=60):
+        """Waits for the game loader (xiloader) to show up after a start; False when it never did."""
+        for _ in range(seconds):
+            self.check()
+            if core.is_running("xiloader"):
+                return True
+            time.sleep(1)
+        return False
+
+    def start_vanacore(self, boot):
+        """(2026-12-17, redhairss: "VanaCore support for the XI Forever launcher") With VanaCore installed and switched on
+        (OPTIONS > Downloads), the main game starts through it in place of Ashita. False = start Ashita: the switch is off
+        (the default), VanaCore isn't installed, this is the GM game or a visit, or it could not be made ready."""
+        try:
+            import launcher_vanacore as vc
+            main = boot == self.cfg.get("ashita_boot", core.DEFAULT_BOOT) and not getattr(self, "visit_mode", False)
+            if not vc.use(HERE, self.cfg, main):
+                return False
+            for line in vc.prepare(HERE, self.ashita, boot, self.cfg):
+                self.say("VanaCore: " + line)
+            vlog = open(os.path.join(LOGS, "vanacore.log"), "wb")
+            self.logfiles.append(vlog)
+            self.say("Starting the game through VanaCore (experimental; OPTIONS > Downloads switches back to Ashita)...")
+            vc.start(HERE, vlog, flags=core.NO_WINDOW)
+            return True
+        except Exception as e:
+            self.say(f"VanaCore could not be started ({e}) - starting the game through Ashita instead.")
+            return False
+
+    def toggle_vanacore(self, on):
+        """(2026-12-17) The game client switch on the VanaCore download's row: config.json "game_client". Off = Ashita."""
+        if on and not messagebox.askyesno(
+                "VanaCore", "Start the game with VanaCore in place of Ashita from the next PLAY?\n\nVanaCore is another team's "
+                "game client and still in testing. Some add-ons and plugins may not work with it, and the launcher's "
+                "Shaders, DLSS 5, HD packs and a character card's automatic log in are Ashita's and don't apply. If "
+                "VanaCore can't start the game, Ashita starts as usual. The second window, the GM game and visits to a "
+                "friend's world always use Ashita.\n\nYou can switch back here at any time."):
+            return
+        try:
+            save_config_value("game_client", "vanacore" if on else None)
+            if on:
+                self.cfg["game_client"] = "vanacore"
+            else:
+                self.cfg.pop("game_client", None)
+            self.say("VanaCore is now on: the next PLAY starts the game through it." if on
+                     else "VanaCore is now off: PLAY starts the game through Ashita.")
+        except Exception as e:
+            self.say(f"Could not change the game client ({e}).")
+        self.show_downloads()
 
     def apply_revamped(self):
         """Before every game start: the start scripts follow the saved Revamped choice (launcher_revamped.py)."""
