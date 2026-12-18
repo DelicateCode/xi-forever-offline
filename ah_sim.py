@@ -283,10 +283,17 @@ MERIT_SPELLS = {"protectra_v", "shellra_v", "flare_ii", "freeze_ii", "tornado_ii
                 "dia_iii", "slow_ii", "paralyze_ii", "phalanx_ii", "bio_iii", "blind_ii", "foe_sirvente",
                 "adventurers_dirge", "katon_san", "hyoton_san", "huton_san", "doton_san", "raiton_san", "suiton_san"}
 
+# (2026-12-17, tealeah_: a Scroll of Inundation on the auction house with "Out of era items" off) spells the server's
+# data gives no expansion tag and a level under 76, although they came long after the era (Inundation: November 2015).
+# Their scrolls are not stocked either. Add more here as they turn up.
+LATER_UNTAGGED_SPELLS = {"inundation"}
+
 
 def spell_in_era(jobs, tag, era, name=None):
     """jobs: spell_list.jobs, one byte per job (byte 0 = WAR); 0 = that job never learns it."""
     if name is not None and str(name) in set(era.get("merit_spells", MERIT_SPELLS)):
+        return False
+    if name is not None and str(name) in LATER_UNTAGGED_SPELLS:
         return False
     if (tag or "") not in era.get("spell_tags", ["", "ROTZ", "COP", "TOAU"]):
         return False
