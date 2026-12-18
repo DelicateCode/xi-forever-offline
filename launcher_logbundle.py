@@ -8,6 +8,9 @@ One button makes one zip a player can drop into Discord when a dev asks for thei
   about.txt                      when the bundle was made, the version, Windows, and what was cut short
 (2026-12-16, the user) no rates.json: the devs ask for it when they need it. Never config.json (the database password). The files go in as they are.
 The zip goes to <kit>\reports (the newest few are kept) and that folder opens with it selected.
+(2026-12-18, tealeah's 200 MB bundle) World Monitor keeps its caches in logs (map pictures, item icons, update backups):
+those stay out, only world_monitor.log goes in. The whole zip stays under ZIP_LIMIT so Discord takes it: the map log
+and the crash go in first, then the logs folder newest first; what does not fit is listed in about.txt.
 """
 import os
 import platform
@@ -15,11 +18,23 @@ import subprocess
 import sys
 import time
 import zipfile
+import zlib
 
 MAP_TAIL = 10 * 1024 * 1024        # the map server's own log: its last 10 MB
 FILE_TAIL = 5 * 1024 * 1024        # any one file of the logs folder: its last 5 MB
+ZIP_LIMIT = 9 * 1024 * 1024        # the whole zip (Discord's limit without Nitro is 10 MB)
+ABOUT_ROOM = 64 * 1024             # kept free for about.txt and the zip's own directory
 KEEP = 10                          # bundles kept in the reports folder
 PREFIX = "XIFO-logs-"
+
+
+def left_out(rel):
+    """True for what World Monitor keeps in logs that is not a log: its cache folders and its .json/.csv files."""
+    parts = rel.lower().split("/")
+    if any(p.startswith("world_monitor") for p in parts[:-1]):
+        return True
+    name = parts[-1]
+    return name.endswith(".zip") or (name.startswith("world_monitor") and not name.endswith(".log"))
 
 
 def reports_dir(kit):
@@ -68,64 +83,54 @@ def make_bundle(kit, server_dir, logs_dir=None, out_dir=None, now=None):
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, PREFIX + time.strftime("%Y%m%d-%H%M%S", now) + ".zip")
     notes = []
+    room = {"left": ZIP_LIMIT - ABOUT_ROOM}
+    full_up = []                       # what did not fit under ZIP_LIMIT
 
     def add(archive, name, data):
+        """Adds it when its packed size still fits; False when it does not."""
+        packed = len(zlib.compress(data, 6)) + 128
+        if packed > room["left"]:
+            full_up.append(name)
+            return False
         archive.writestr(name, data)
+        room["left"] -= packed
+        return True
 
     partial = path + ".part"
     with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as archive:
-        # the logs folder
-        count = 0
+        server_notes = add_server_log(archive, add, server_dir)
+        crash_notes = add_crash(archive, add, server_dir)
+
+        # the logs folder, newest first, without World Monitor's caches
+        found, skipped = [], 0
         for root, _dirs, files in os.walk(logs_dir):
-            for n in sorted(files):
+            for n in files:
                 full = os.path.join(root, n)
                 rel = os.path.relpath(full, logs_dir).replace(os.sep, "/")
-                if n.lower().endswith(".zip"):
+                if left_out(rel):
+                    skipped += 1
                     continue
                 try:
-                    data, cut = tail(full, FILE_TAIL)
-                except OSError as e:
-                    notes.append(f"logs/{rel}: could not be read ({e.__class__.__name__})")
-                    continue
-                add(archive, "logs/" + rel, data)
-                count += 1
-                if cut:
-                    notes.append(f"logs/{rel}: only its last {FILE_TAIL // (1024 * 1024)} MB")
-        notes.insert(0, f"logs folder: {count} file(s)")
-
-        # the map server's own log, topped up from the one before it
-        log_dir = os.path.join(server_dir, "log")
-        room = MAP_TAIL
-        main = os.path.join(log_dir, "map-server.log")
-        if os.path.isfile(main):
+                    found.append((os.path.getmtime(full), full, rel))
+                except OSError:
+                    pass
+        count, log_notes = 0, []
+        for _when, full, rel in sorted(found, reverse=True):
             try:
-                data, cut = tail(main, room)
-                add(archive, "server-log/map-server.log", data)
-                room -= len(data)
-                notes.append(f"server log: map-server.log, {'its last ' if cut else 'all '}{len(data) // 1024} KB")
+                data, cut = tail(full, FILE_TAIL)
             except OSError as e:
-                notes.append(f"server log: map-server.log could not be read ({e.__class__.__name__})")
-        else:
-            notes.append("server log: no map-server.log")
-        old = os.path.join(log_dir, "map-server.old.log")
-        if room > 1024 * 1024 and os.path.isfile(old):
-            try:
-                data, _cut = tail(old, room)
-                add(archive, "server-log/map-server.old.log", data)
-                notes.append(f"server log: the end of map-server.old.log too, {len(data) // 1024} KB")
-            except OSError as e:
-                notes.append(f"server log: map-server.old.log could not be read ({e.__class__.__name__})")
-
-        # the newest crash report
-        crash = newest_crash(server_dir)
-        for full in crash:
-            with open(full, "rb") as f:
-                add(archive, "crash/" + os.path.basename(full), f.read())
-        if crash:
-            stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(crash[0])))
-            notes.append(f"crash: {os.path.splitext(os.path.basename(crash[0]))[0]} (from {stamp})")
-        else:
-            notes.append("crash: none in server\\dmp")
+                log_notes.append(f"logs/{rel}: could not be read ({e.__class__.__name__})")
+                continue
+            if not add(archive, "logs/" + rel, data):
+                continue
+            count += 1
+            if cut:
+                log_notes.append(f"logs/{rel}: only its last {FILE_TAIL // (1024 * 1024)} MB")
+        notes.append(f"logs folder: {count} file(s)"
+                     + (f", {skipped} World Monitor cache file(s) left out" if skipped else ""))
+        notes += log_notes + server_notes + crash_notes
+        if full_up:
+            notes.append(f"left out to keep the zip under {ZIP_LIMIT // (1024 * 1024)} MB: " + ", ".join(full_up))
 
         about = ["XI: Forever Offline log bundle",
                  "Made: " + time.strftime("%Y-%m-%d %H:%M:%S", now),
@@ -137,6 +142,48 @@ def make_bundle(kit, server_dir, logs_dir=None, out_dir=None, now=None):
     os.replace(partial, path)
     prune(out_dir)
     return path, notes
+
+
+def add_server_log(archive, add, server_dir):
+    """The map server's own log, topped up from the one before it. Returns its lines for about.txt."""
+    notes = []
+    log_dir = os.path.join(server_dir, "log")
+    room = MAP_TAIL
+    main = os.path.join(log_dir, "map-server.log")
+    if os.path.isfile(main):
+        try:
+            data, cut = tail(main, room)
+            if add(archive, "server-log/map-server.log", data):
+                room -= len(data)
+                notes.append(f"server log: map-server.log, {'its last ' if cut else 'all '}{len(data) // 1024} KB")
+        except OSError as e:
+            notes.append(f"server log: map-server.log could not be read ({e.__class__.__name__})")
+    else:
+        notes.append("server log: no map-server.log")
+    old = os.path.join(log_dir, "map-server.old.log")
+    if room > 1024 * 1024 and os.path.isfile(old):
+        try:
+            data, _cut = tail(old, room)
+            if add(archive, "server-log/map-server.old.log", data):
+                notes.append(f"server log: the end of map-server.old.log too, {len(data) // 1024} KB")
+        except OSError as e:
+            notes.append(f"server log: map-server.old.log could not be read ({e.__class__.__name__})")
+    return notes
+
+
+def add_crash(archive, add, server_dir):
+    """The newest crash report and its dump. Returns its line for about.txt."""
+    crash = newest_crash(server_dir)
+    for full in crash:
+        try:
+            with open(full, "rb") as f:
+                add(archive, "crash/" + os.path.basename(full), f.read())
+        except OSError:
+            pass
+    if not crash:
+        return ["crash: none in server\\dmp"]
+    stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(crash[0])))
+    return [f"crash: {os.path.splitext(os.path.basename(crash[0]))[0]} (from {stamp})"]
 
 
 def prune(out_dir, keep=KEEP):
