@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.15.0 · Media keys, Windows Now Playing, podcast places (2026-12-17)
+
+J's Windows Media Controls handoff (revision 3). Report: `handoff/REPORT-0.15.0.md`.
+
+- **Media keys and headset buttons.** Play, Pause, Stop, Next and Previous on keyboards, headsets and other devices
+  work in **Playlist, Podcasts and Radio**, also while the game has the focus. They press the player's own buttons, so
+  shuffle, repeat, hidden tracks and Upcoming songs are treated as always. Next and Previous move one item per press
+  and are only offered when there is somewhere to go. Radio's Previous goes back through what was heard.
+- **Game Sync is never touched.** Zone, battle, Fishing, Venture and Mount music ignore every one of those keys. A press
+  made for another mode is thrown away, also after that mode comes back.
+- **Windows Now Playing.** While Playlist, Podcasts or Radio plays, Windows' media panel shows the song, artist and
+  album, and whether it is paused. Nothing is shown of Game Sync's music.
+- **Podcasts remember each episode's place.** An unfinished episode goes on from where it was left; **Start over** plays
+  it from its beginning. An episode heard to its end starts fresh. Opening the player never starts a podcast by itself.
+- **Settings > Media controls**, four switches: Enable hardware media controls (on), Windows Now Playing integration
+  (on), Remember podcast position (on), Control VanaSync volume independently (off). With the last one on, three
+  shortcuts you choose (unassigned at first) change only the player's own volume, in Playlist, Podcasts and Radio.
+  Windows' volume and mute keys always stay Windows'.
+- How it is done: the browser's Media Session (the player's window is Microsoft Edge or Edge WebView2, which hands it
+  to Windows). No helper program and no key hook. New file `app/media.js` holds the rules.
+- Limits: Stop pauses (the player has no Stop of its own). No artwork is published (the player has none). The volume
+  shortcuts work while the player's window has the focus. While Game Sync makes sound Windows may still list the player
+  by name; keys sent to it there do nothing.
+
+## 0.14.1 · Gilded Empire: 6 of 12, Acts I and II complete (2026-12-17)
+
+J's CANDESCENCE Gilded Empire 01-06 handoff, which takes the place of the four-track one.
+
+- **Two more Gilded Empire songs:** 05 Borrowed Monsters — Blue Mage and 06 Loaded Dice — Corsair. The album reads
+  "6 of 12 tracks available"; 07-12 stay Upcoming and are never queued, shuffled or sent to Radio.
+- Both join the album and Radio by themselves, once each, as CANDESCENCE (searching "jnull" finds them too).
+- 01-04 are the files 0.14.0 already bundled (same SHA-256 as J's list), so only the two new files were added.
+
+## 0.14.0 · Gilded Empire by CANDESCENCE: 4 of 12 (2026-12-17)
+
+J's CANDESCENCE Gilded Empire 01-04 handoff.
+
+- **New album: Gilded Empire** by CANDESCENCE, inspired by Treasures of Aht Urhgan. Twelve titles in four acts; the
+  first four are out: 01 East of Everything, 02 Silk & Gold, 03 Gilded Empire and 04 Strings Attached — Puppetmaster.
+  05-12 show as Upcoming and are never queued, shuffled or sent to Radio until their audio arrives.
+- The album reads "4 of 12 tracks available" and joins Radio by itself (unless you untick it). Artist and album artist
+  CANDESCENCE; searching "jnull" finds the songs too.
+- The four files are bundled and checked against J's SHA-256 list (01-03 are the recordings of the earlier 01-02 and
+  01-03 handoffs, which had not been bundled yet).
+- Not in this version: act headings in the album list (the acts are kept in the catalog's notes), and the Windows media
+  keys handoff.
+
 ## 0.13.0 · Six Melodies of Forever battle sets, Chains of Creation complete, A Starlight to Remember (2026-12-14)
 
 J's Melodies of Forever Six Battle Profiles, Chains of Creation 01-08 Complete and Starlight Launcher handoffs.

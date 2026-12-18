@@ -816,6 +816,10 @@ class CrystalPage(tk.Frame):
             notes.append((getattr(st, "LEVEL3_UNUSED_NOTE", ""), pal.GOLD))
         if entry["key"] == "buff_range" and str(var.get()) == "extended":
             notes.append((getattr(st, "BUFF_RANGE_WARNING", ""), pal.GOLD))
+        if entry["key"] == "main.SQUAD_BODIES" and str(var.get()) == "0":
+            notes.append((getattr(st, "SQUAD_BODIES_OWN_NOTE", ""), pal.GOLD))
+        if entry["key"] == "main.SQUAD_ALLIANCES" and w.is_on(var.get()) and str(self.tab.vars["main.SQUAD_BODIES"].get()) == "1":
+            notes.append((getattr(st, "SQUAD_ALLIANCES_CLASSIC_NOTE", ""), pal.GOLD))
         for words, colour in notes:
             if words:
                 item = s.create_text(14, self.y + 2, text=words, anchor="nw", fill=colour, font=self.f[9], width=width - 28, tags="content")
@@ -877,7 +881,7 @@ class CrystalPage(tk.Frame):
             colour = (pal.ON if on else pal.DIM) if enabled else mix(pal.DIM, pal.BG, 0.4)
             item = s.create_text(cx + wd // 2, mid, text=text, fill=colour, font=self.f_bold, tags=("content", tag))
             if enabled:
-                s.tag_bind(item, "<Button-1>", lambda e, v=value: var.set(v))
+                s.tag_bind(item, "<Button-1>", lambda e, v=value: var.get() != v and var.set(v))   # (the picked one: no change)
                 s.tag_bind(item, "<Enter>", lambda e: s.configure(cursor="hand2"))
                 s.tag_bind(item, "<Leave>", lambda e: s.configure(cursor=""))
             cx += wd
@@ -1530,13 +1534,14 @@ RULES = [
         ("Mounts", ["main.MOUNTS", "map.MOUNT_SPEED", "main.ZONE_AUTO_DISMOUNT"])]),
     ("Content & quests", "Expansions, quests, Dynamis, Field Support and your nation.", [
         ("Expansions", ["main.ENABLE_COP", "main.ENABLE_TOAU", "pankration"]),
-        ("Quests", ["short_quest_waits", "main.NEW_CHARACTER_CUTSCENE", "main.AF_UPGRADE_MIDNIGHT"]),
+        ("Quests", ["short_quest_waits", "main.NEW_CHARACTER_CUTSCENE", "main.AF_UPGRADE_MIDNIGHT", "main.LEVEL_CAPS_OFF"]),
         ("Dynamis", ["main.DYNAMIS_LOCKOUT"]),
-        ("Field and nation", ["main.ENABLE_FIELD_SUPPORT", "main.CONQUEST_OWN_FIRST"])]),
+        ("Field and nation", ["main.ENABLE_FIELD_SUPPORT", "main.CONQUEST_OWN_FIRST", "main.SIGNET_NEVER_EXPIRES"])]),
     ("Bags & storage", "Inventory space, stacks, account storage and the moogles.", [
         ("Bags and storage", ["full_bags", "modern_stacks", "xitrove"]),
         ("Moogles", ["main.EPHEMERAL_MOOGLES", "main.ANCESTRY_MOOGLES"])]),
     ("Squad", "Calling your squad mates, their gear and how they behave.", [
+        ("Squadmates", ["main.SQUAD_BODIES"]),
         ("Calling", ["squad_call_cooldown", "main.SQUAD_FALLEN_RECALL", "main.SQUAD_MATES_RAISABLE"]),
         ("Gear and spells", ["squad_gear", "squad_keep_gear", "spell_scrolls"]),
         ("In the field", ["squad_aggro", "training_dummies", "main.QUIET_CHATTER", "main.SQUAD_ALLIANCES"]),
@@ -1725,6 +1730,12 @@ def install():
     try:                                               # (2026-12-15) SYSTEM in the crystal look
         import launcher_crystal_system
         launcher_crystal_system.install()
+    except Exception:
+        import traceback
+        traceback.print_exc()
+    try:                                               # (2026-12-16) CO-OP in the crystal look
+        import launcher_crystal_coop
+        launcher_crystal_coop.install()
     except Exception:
         import traceback
         traceback.print_exc()

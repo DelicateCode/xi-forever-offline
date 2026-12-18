@@ -228,8 +228,9 @@ end
 
 -- ---------------------------------------------------------------- the self-check, run as the owner runs it
 -- (in the stand-in game: the menu's files in an add-on folder of their own, /menu selfcheck, frames until it is done)
-local function selfcheck(revert)
-    local W = popups(LIB.world())
+local function selfcheck(revert, opts)
+    opts = opts or {}
+    local W = popups(LIB.world({ cfg = opts.cfg }))
     local win = package.config:sub(1, 1) == '\\'
     local dir = W.dir .. '/addons/servermenu/'
     os.execute(win and ('mkdir "' .. dir:gsub('/', '\\'):gsub('\\$', '') .. '" 2>nul') or ('mkdir -p "' .. dir .. '"'))
@@ -251,13 +252,14 @@ local function selfcheck(revert)
     for _, l in ipairs(states.formed.asks['/say !squad panel'][1]) do W.line(l) end   -- (/menu selfcheck needs plans1)
     W.frame()
     local sent = #W.sent
+    if opts.before then opts.before(W) end
     W.command('/menu selfcheck')
     for _ = 1, 150 do W.frame(0.02) end
-    local h = io.open(dir .. 'selfcheck.txt', 'rb')
+    local h = io.open(dir .. (opts.file or 'selfcheck-100.txt'), 'rb')
     local report = h and h:read('*a') or ''
     if h then h:close() end
     local said = nil
-    for _, p in ipairs(W.prints) do if p:find('self-check:', 1, true) and p:find('states', 1, true) then said = p end end
+    for _, p in ipairs(W.prints) do if p:find('self-check at Size', 1, true) and p:find('states', 1, true) then said = p end end
     local extra = {}
     for i = sent + 1, #W.sent do if not W.sent[i]:find('^/say !squad panel') then extra[#extra + 1] = W.sent[i] end end
     return W, report, said, extra
@@ -273,10 +275,10 @@ do
     check(n > 200 and #hits == 0, string.format('%d texts drawn, none with %s: %s', n, table.concat(BANNED, ', '), table.concat(hits, ' | ')))
 end
 
-section('the self-check: /menu selfcheck draws every screen of every state, sends nothing, writes selfcheck.txt')
+section('the self-check: /menu selfcheck draws every screen of every state, sends nothing, writes selfcheck-<Size>.txt')
 do
     local W, report, said, extra = selfcheck(false)
-    check(report:find('States: ' .. #order, 1, true) ~= nil, 'selfcheck.txt names every state: ' .. (report:match('States:[^\n]*') or report:sub(1, 200)))
+    check(report:find('States: ' .. #order, 1, true) ~= nil, 'the file names every state: ' .. (report:match('States:[^\n]*') or report:sub(1, 200)))
     check(report:find('No fault found.', 1, true) ~= nil and report:find('Lua errors: 0', 1, true) ~= nil, 'and finds nothing in this menu: ' .. report:sub(1, 600))
     check(said ~= nil, 'one chat line says the count: ' .. tostring(said))
     check(#extra == 0, 'nothing is sent while it runs: ' .. table.concat(extra, ' | '))
@@ -288,6 +290,46 @@ do
     check(said2 ~= nil and said2:find('fault', 1, true) ~= nil, 'and its chat line says so: ' .. tostring(said2))
     W2.lax = true
     W2.close()
+    -- (1.83p) the layout measured as in the game (the stand-in says where each control ended), at Size 85 %, in a file of its own
+    local function measured(textMul, skip)
+        return function(W)
+            W.scale, W.textMul = 0.85, textMul
+            local im = package.loaded['imgui']
+            local function last() return W.at[#W.at] or { x = 0, w = 0 } end
+            local function line() local y = 0; for _, e in ipairs(W.at) do if e.x == 0 then y = y + 20 end end return y end
+            im.GetItemRectMin = function() return last().x, line() end
+            -- (a wrapped text takes the lines it needs: it ends inside the window)
+            local wrap, lastWrapped = false, false
+            local push, pop, text = im.PushTextWrapPos, im.PopTextWrapPos, im.TextUnformatted
+            im.PushTextWrapPos = function(...) wrap = true; return push(...) end
+            im.PopTextWrapPos = function(...) wrap = false; return pop(...) end
+            im.TextUnformatted = function(...) lastWrapped = wrap and W.at[#W.at + 1] == nil and #W.at + 1 or lastWrapped; return text(...) end
+            im.GetItemRectMax = function() return last().x + ((lastWrapped == #W.at) and math.min(last().w, 40) or last().w), line() + 18 end
+            im.GetCursorScreenPos = function() return im.GetCursorPosX(), 0 end
+            im.GetIO = function() return { DisplaySize = { x = 1920, y = 1080 } } end
+            im.GetFontSize = function() return 13 * ((#W.fontPushes > W.fontPops) and 0.85 or 1) end
+            -- ImGui's own ids: one per label; a control of a window it does not draw keeps the id of the one before it
+            local id, ids, n = 0, {}, 0
+            im.GetItemID = function() return id end
+            for _, name in ipairs({ 'Button', 'BeginCombo', 'Selectable', 'InputText', 'InputInt' }) do
+                local fn = im[name]
+                im[name] = function(label, ...)
+                    if not (skip and tostring(label):find(skip, 1, true)) then n = n + 1; id = n end
+                    return fn(label, ...)
+                end
+            end
+        end
+    end
+    local W3, report3, said3 = selfcheck(false, { cfg = 'scale=0.85\n', file = 'selfcheck-85.txt', before = measured(1, '##k2row') })
+    check(report3:find('Size: 85 %, font: 13 px (11.05 px at this Size), screen: 1920 x 1080, the menu\'s narrowest: 544 px', 1, true) ~= nil, 'a file per Size, with the Size, the font and the screen: ' .. (report3:match('Size:[^\n]*') or report3:sub(1, 300)))
+    check(report3:find('No fault found.', 1, true) ~= nil, 'nothing runs over at 85 %: ' .. report3:sub((report3:find('\n\n', 300, true) or 1), (report3:find('Layout', 1, true) or 0)):sub(1, 1800))
+    check((tonumber(report3:match('Controls ImGui skipped[^:]*: (%d+)')) or 0) > 0 and not report3:find('imguiid', 1, true), 'a control ImGui skipped is counted, not taken for a doubled id')
+    check(report3:find('k3members +column 3: +%d+ of +%d+') ~= nil and report3:find('\n +%d+  Camp%f[%W]') ~= nil, 'the widest content of each table column, the width of each bar row: ' .. (report3:match('[^\n]*k3members[^\n]*') or '?'))
+    local where = false
+    for _, p in ipairs(W3.prints) do if p:find('self-check: the file is ', 1, true) and p:find('selfcheck-85.txt', 1, true) then where = true end end
+    check(where, 'and the chat says where the file is')
+    io.write((report3:gsub('[^\n]*\n?', function(l) return (l:find('column') or l:find('^ +%d+  ')) and ('  ' .. l) or '' end)))
+    W3.close()
 end
 
 -- ---------------------------------------------------------------- the limits

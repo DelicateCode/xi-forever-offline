@@ -495,13 +495,15 @@ def _get(url, timeout=60):
 
 
 def stream_to_file(url, path, sha256=None, mismatch="The download does not match its published checksum - not installed.",
-                   chunk=1 << 20, timeout=600):
+                   chunk=1 << 20, timeout=600, progress=None):
     """Saves a download to disk a piece at a time (never the whole file in memory: the server zip is hundreds of MB),
     working out its SHA-256 on the way. The data goes to <path>.part first; when `sha256` is given and does not match,
-    the part file is deleted and nothing is left at `path`. Returns the SHA-256 of what was saved."""
+    the part file is deleted and nothing is left at `path`. Returns the SHA-256 of what was saved.
+    Optional progress(received) gets cumulative bytes written for this attempt, before checksum verification."""
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     part = path + ".part"
     digest = hashlib.sha256()
+    received = 0
     try:
         with _open_url(url, timeout) as response, open(part, "wb") as handle:
             while True:
@@ -510,6 +512,12 @@ def stream_to_file(url, path, sha256=None, mismatch="The download does not match
                     break
                 handle.write(block)
                 digest.update(block)
+                if progress is not None:
+                    received += len(block)
+                    try:
+                        progress(received)
+                    except Exception:
+                        pass  # A display problem must never break a download or trigger a retry.
         actual = digest.hexdigest()
         if sha256 and actual != sha256.lower():
             raise RuntimeError(mismatch)

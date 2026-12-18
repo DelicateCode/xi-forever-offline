@@ -156,8 +156,9 @@ local function frames(W, srv, seconds, each)
 end
 
 -- the commands of a stretch of time: { [normalized command] = { n, how } }, the numbers of k words and slots kept apart
+-- (2026-12-18) the plan's ask names the answer it holds ("ui same <n>"): counted as the plain ask
 local function norm(c)
-    return (c:gsub(' k%d+', ' k#'))
+    return ((c:gsub(' k%d+', ' k#'):gsub('^(/say !squad plan ui) same %d+$', '%1')))
 end
 local function tally(srv, from)
     local t, order = {}, {}

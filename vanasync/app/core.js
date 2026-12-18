@@ -1,3 +1,5 @@
+// (0.15.0) media.js has no imports of its own, so this stays loadable in the browser ("/core.js") and in Node
+import { mediaSettings, episodeMarks } from "./media.js";
 export const ARRANGEMENTS = ["solo", "party", "alliance"];
 export const SLOTS = ["solo", "party", "alliance", "nativeSolo", "nativeParty",
   "nativeAlliance", "exploration", "cutscene", "ambience", "fishing", "venture", "moghouse", "mount"];
@@ -31,7 +33,8 @@ export const MOG_HOUSES = [
   { zone: 50, name: "Aht Urhgan Whitegate", nation: "Aht Urhgan" },
   { zone: 48, name: "Al Zahbi", nation: "Aht Urhgan" }
 ];
-export const KEYS = { collapse: "F2", album: "F3", emergency: "F8" };
+// (0.15.0) volUp / volDown / volMute: VanaSync's own volume shortcuts, unassigned until chosen (Settings > Media controls)
+export const KEYS = { collapse: "F2", album: "F3", emergency: "F8", volUp: "", volDown: "", volMute: "" };
 const idPattern = /^[a-f0-9]{32}$/;
 const validId = value => typeof value === "string" && idPattern.test(value);
 const listId = /^p[a-z0-9]{1,16}$/;
@@ -129,7 +132,11 @@ export function settings(raw = {}) {
     // (0.12.0, J's Podcasts handoff) Podcasts keeps its own place and pause, apart from Playlist and Radio
     podcast: { set: /^P\d{3}$/.test(raw.podcast?.set) ? raw.podcast.set : "",
       cursor: Math.floor(number(raw.podcast?.cursor, 0, 0, 999)),
-      position: number(raw.podcast?.position, 0, 0, 86400), paused: raw.podcast?.paused === true },
+      position: number(raw.podcast?.position, 0, 0, 86400), paused: raw.podcast?.paused === true,
+      // (0.15.0, J's Windows Media Controls handoff) each episode's own place: { episode id: seconds }
+      marks: episodeMarks(raw.podcast?.marks) },
+    // (0.15.0) Settings > Media controls: hardware media keys, Windows Now Playing, podcast places, own volume shortcuts
+    media: mediaSettings(raw.media),
     // (0.6.0, J's VSR handoff) VSR's street labels and its Radio splash: cosmetic, both off unless chosen
     vsrLabels: raw.vsrLabels === true, vsrSplash: raw.vsrSplash === true,
     jokes: raw.jokes !== false,       // Crayon NOX's one-liners in the in-game icon's hover text (only with NOX)

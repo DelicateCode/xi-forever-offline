@@ -13,6 +13,7 @@ PLAY (before the servers start) and catches the world up on the time you were aw
 
 Modes:
   python conquest_sim.py tick [--dry-run]   catch up (the launcher runs this before starting the servers)
+  python conquest_sim.py tally [--dry-run]  Conquest off: no imaginary players, only one tally if one passed while the server was closed
   python conquest_sim.py stamp              note that a play session has ended (the launcher runs this after the servers stop)
   python conquest_sim.py report             show the regions, owners and influence
   python conquest_sim.py restore FILE       put a saved backup of the table back
@@ -368,6 +369,75 @@ def tick(conn, state, now, dry_run=False):
     return rows, notes, True
 
 
+# ---------- Conquest off: only the real tally, no imaginary players (2026-12-17, the user) ----------
+# Conquest off on the World page = only you and the bot players move Conquest. The game tallies only while its world
+# server is running at that moment (Monday 00:00 JST), and never makes a missed one up. So when PLAY finds that a tally
+# passed while the server was closed, it runs ONE tally from the table as it is (the last week you played): a long
+# break gives one tally, not a row of empty weeks that would turn every region Neutral.
+# Safeguard: a tally the server already ran itself must never run twice (that would decide every region from the few
+# minutes played since). The server counts as running until the later of: the time the launcher noted when the last
+# session ended (stamp), and the last write to the server's own log files (a launcher that crashed notes nothing). A
+# tally less than MARGIN after that counts as run by the server; in doubt it is skipped (that week then simply adds to
+# the next one).
+WEEK = 7 * 86400
+MARGIN = 15 * 60
+SERVER_LOGS = ("world-server.log", "map-server.log", "map-server.old.log")
+
+
+def server_last_alive():
+    """When the server's own logs were last written (seconds since 1970), or None."""
+    try:
+        with open(os.path.join(HERE, "config.json"), "r", encoding="utf-8-sig") as f:
+            server_dir = json.load(f).get("server_dir") or ""
+    except (OSError, ValueError):
+        return None
+    times = []
+    for name in SERVER_LOGS:
+        try:
+            times.append(os.path.getmtime(os.path.join(server_dir, "log", name)))
+        except OSError:
+            pass
+    return max(times) if times else None
+
+
+def last_tally_time(now):
+    """The most recent tally moment (Monday 00:00 JST) at or before now."""
+    return ANCHOR + ((now - ANCHOR) // WEEK) * WEEK
+
+
+def missed_tally(state, now, alive):
+    """(True, note) when a tally passed while the server was closed and has not run yet."""
+    known = [t for t in (state.get("last_seen"), alive) if t]
+    if "last_step" in state:
+        known.append(ANCHOR + int(state["last_step"]) * STEP)
+    if not known:
+        return False, "first look at this world: nothing to catch up"
+    covered = max(known)
+    if now < covered:
+        return False, "the clock went backwards - nothing done"
+    tally_at = last_tally_time(now)
+    if tally_at <= covered + MARGIN:
+        return False, "no tally missed"
+    return True, "a weekly tally passed while the server was closed: tallied once"
+
+
+def tally_only(conn, state, now, dry_run=False):
+    rows = read_rows(conn)
+    due, note = missed_tally(state, now, server_last_alive())
+    notes = [note]
+    if due:
+        tally(rows)
+    if not dry_run:
+        if due:
+            path = backup(read_rows(conn))
+            write_rows(conn, rows)
+            notes.append("the old table is in " + path)
+        state["last_seen"] = now
+        state["last_step"] = step_of(now)
+        save_state(state)
+    return rows, notes, due
+
+
 def report(rows):
     lines = [f"{'#':>2} {'region':<22} {'owner':<10} {'last week':<10} {'Sandy':>7} {'Bastok':>7} {'Windy':>7} {'Beast':>9} {'kills':>6} {'hp':>3}"]
     counts = {}
@@ -391,10 +461,17 @@ def main(argv):
         print("conquest simulator:", "; ".join(notes))
         if dry:
             print(report(rows))
+    elif mode == "tally":
+        rows, notes, _ = tally_only(conn, state, time.time(), dry)
+        print("conquest (only you and the bot players):", "; ".join(notes))
+        if dry:
+            print(report(rows))
     elif mode == "stamp":
+        now = time.time()
         if "last_step" in state:
-            state["last_step"] = step_of(time.time())
-            save_state(state)
+            state["last_step"] = step_of(now)
+        state["last_seen"] = now              # (2026-12-17) Conquest off: when the server was last known to run
+        save_state(state)
         print("conquest simulator: session noted")
     elif mode == "report":
         print(report(read_rows(conn)))

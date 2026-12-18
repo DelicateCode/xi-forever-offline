@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 import shutil
+import threading
 import sys
 import urllib.request
 import zipfile
@@ -230,7 +231,7 @@ def targets(manifest, ffxi_dir, viewer_dir, kit):
     return out
 
 
-def plan(manifest, ffxi_dir, viewer_dir, kit, log=print):
+def plan(manifest, ffxi_dir, viewer_dir, kit, log=print, progress=None):
     """What has to come down: {"files": [(entry, dest)], "bundles": [bundle], "download": bytes, "write": bytes}."""
     todo = []
     pairs = targets(manifest, ffxi_dir, viewer_dir, kit)
@@ -246,18 +247,35 @@ def plan(manifest, ffxi_dir, viewer_dir, kit, log=print):
             todo.append((entry, dest))
         if index % 5000 == 0:
             log(f"   {index}/{len(pairs)}")
+        if progress and index % 200 == 0:          # (2026-12-17) how far the check is, 0 to 1
+            progress(index / len(pairs))
     wanted = {entry["bundle"] for entry, _dest in todo}
     bundles = [b for b in manifest["bundles"] if b["name"] in wanted]
     return {"files": todo, "bundles": bundles, "download": sum(b["size"] for b in bundles),
             "write": sum(entry["size"] for entry, _dest in todo)}
 
 
-def update(kit, ffxi_dir, viewer_dir, log=print, context=None, manifest=None, download=None, free=None, keep=False):
-    """Brings the game up to date from the release. Returns the number of files written (0: it already was)."""
+def update(kit, ffxi_dir, viewer_dir, log=print, context=None, manifest=None, download=None, free=None, keep=False,
+           progress=None):
+    """Brings the game up to date from the release. Returns the number of files written (0: it already was).
+    progress (2026-12-17, Hurami: "a load percentage ... they need to see it's still running"): called with the whole
+    update as one number from 0 to 1 (launcher_percent.update_fraction: the check, the downloads, the files put in place)."""
     import launcher_game as lg
     download = download or lg.download_to
     manifest = manifest or fetch_manifest(context=context)
-    work = plan(manifest, ffxi_dir, viewer_dir, kit, log=log)
+    state = {"down": 0, "down_all": 0, "wrote": 0, "wrote_all": 0}
+
+    def tell(checked=1.0, extra=0):
+        if progress:
+            try:
+                import launcher_percent
+                progress(launcher_percent.update_fraction(checked, state["down"] + extra, state["down_all"],
+                                                          state["wrote"], state["wrote_all"]))
+            except Exception:
+                pass
+
+    work = plan(manifest, ffxi_dir, viewer_dir, kit, log=log, progress=(lambda part: tell(min(part, 0.999))) if progress else None)
+    state["down_all"], state["wrote_all"] = work["download"], work["write"]
     if not work["files"]:
         log("Your game files are already up to date.")
         return 0
@@ -278,7 +296,29 @@ def update(kit, ffxi_dir, viewer_dir, log=print, context=None, manifest=None, do
     for number, bundle in enumerate(work["bundles"], 1):
         path = os.path.join(folder, bundle["name"])
         log(f"   Download {number} of {len(work['bundles'])}: {bundle['name']} ({bundle['size'] / 2**30:.2f} GB)")
-        download(bundle_url(manifest, bundle["name"]), path, log=log, context=context)
+        watching = threading.Event()
+
+        def watch(path=path):                   # how much of this download is on disk so far (its .part file)
+            while not watching.wait(0.5):
+                for name in (path + ".part", path):
+                    try:
+                        tell(extra=min(os.path.getsize(name), bundle["size"]))
+                        break
+                    except OSError:
+                        pass
+
+        if progress:
+            watcher = threading.Thread(target=watch, daemon=True)
+            watcher.start()
+        try:
+            download(bundle_url(manifest, bundle["name"]), path, log=log, context=context)
+        finally:
+            watching.set()
+            if progress:
+                # Finish sampling this file before counting it or moving to the next bundle.
+                watcher.join()
+        state["down"] += bundle["size"]
+        tell()
         if os.path.getsize(path) != bundle["size"] or sha256(path) != bundle["sha256"]:
             os.remove(path)
             raise RuntimeError(f"{bundle['name']} didn't download correctly (it was removed). Try again.")
@@ -293,6 +333,8 @@ def update(kit, ffxi_dir, viewer_dir, log=print, context=None, manifest=None, do
                     raise RuntimeError(f"{entry['path']} in {bundle['name']} isn't the right file. Try again.")
                 os.replace(temp, dest)
                 written += 1
+                state["wrote"] += entry["size"]
+                tell()
         if not keep:
             os.remove(path)
         log(f"   {written}/{len(work['files'])} files updated")

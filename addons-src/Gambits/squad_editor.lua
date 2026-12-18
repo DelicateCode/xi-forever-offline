@@ -268,7 +268,23 @@ M.SUBJECTLESS = { ALWAYS = true, RANDOM = true, TIMER = true, PARTY_COUNT = true
                   NOT_ENEMY_ECOSYSTEM = true, SC_PARTNER_READY = true, NOT_IN_MELEE_REACH = true, IN_MELEE_REACH = true,
                   HATE_LT = true, HATE_GTE = true, ENEMY_NAMED = true, NOT_ENEMY_NAMED = true, ENEMY_MOVE = true,
                   ENEMY_WATCH = true, ENEMY_EFFECTS = true, ENEMY_KILL_NEXT = true, -- (0.4.41, alliances)
-                  HATE_LT_TANK = true } -- (0.4.45)
+                  HATE_LT_TANK = true, MAIN_TANK_NOT_ON = true } -- (0.4.45; 0.4.61)
+
+-- (0.4.62) takes a condition out of a row; the ones after it move up
+function M.drop_cond(r, name)
+    for i = #M.COND_SLOTS, 1, -1 do
+        if r[M.COND_SLOTS[i][1]] == name then
+            for j = i, #M.COND_SLOTS do
+                local to, from = M.COND_SLOTS[j], M.COND_SLOTS[j + 1]
+                for k = 1, 4 do
+                    r[to[k]] = from ~= nil and r[from[k]] or nil
+                end
+            end
+        end
+    end
+
+    r.or1 = nil -- (never on the first)
+end
 
 -- the conditions of a row in order: { { cond, arg, of }, ... } (slots after an empty one are not read)
 function M.cond_pairs(r)
@@ -2331,18 +2347,24 @@ end
 function M.load_mates()
     M.read_mates(function()
         -- (0.3.4) "/gambits show <slot>" (the Squads menu's Gambits button): that mate, once the squad is known
-        if S.wantSlot ~= nil then
-            local want = S.wantSlot
-            S.wantSlot = nil
+        if S.wantSlot ~= nil and S.mateSlot == nil then
             for _, m in ipairs(S.mates) do
-                if m.slot == want and S.mateSlot == nil then
-                    S.mateSlot = want -- (the first load: nothing is open yet)
+                if m.slot == S.wantSlot then
+                    S.mateSlot, S.wantSlot, S.wantName = m.slot, nil, nil -- (the first load: nothing is open yet)
+                    break
                 end
             end
         end
 
         if S.mateSlot == nil and S.mates[1] then
             S.mateSlot = S.mates[1].slot
+        end
+
+        -- (0.4.59) still wanted: another member was open (switched to it as a pick in the list does), or it is not in the list
+        local open = S.mateSlot
+        M.land_wanted()
+        if S.mateSlot ~= open then
+            return -- (M.switch_mate loads that member's sets and choices)
         end
 
         local m = M.mate()
@@ -2672,6 +2694,10 @@ function M.load_catalog_for(m)
             -- (0.4.45) "...abt": and "My hate below N% of the tank's" (server cap allyhate1)
             if M.cap('allyhate1') then
                 words[3] = words[3] .. 't'
+                -- (0.4.61) "...abtk": and "The main tank is not on this monster" (server cap maintank1)
+                if M.cap('maintank1') then
+                    words[3] = words[3] .. 'k'
+                end
             end
         end
     end
@@ -3205,21 +3231,53 @@ end
 
 -- (0.3.4) "/gambits show <slot>": the window on that squad mate. With the squad known it is the same as picking the
 -- mate in the list (unsaved edits are kept as the unsaved draft); before the first answer it is remembered.
-function M.want_mate(slot)
+-- (0.4.59) name: who it is ("/gambits show <slot> <Name>", the Squads menu says it). A member the window does not know (a bot
+-- that joined, a mate made since the list was read) is asked for: the window goes to it when the list comes, also when it is
+-- open on somebody else, and says so when the list does not have it, instead of showing another member without a word.
+function M.want_mate(slot, name)
     slot = tonumber(slot)
     if slot == nil then
         return false
     end
 
+    S.wantSlot, S.wantName = slot, name
     for _, m in ipairs(S.mates) do
         if m.slot == slot then
-            M.switch_mate(slot)
+            M.land_wanted()
             return true
         end
     end
 
-    S.wantSlot = slot
+    -- (with no list yet the first read of the window brings it: M.load_mates lands there)
+    if S.server and S.liveAt ~= nil then
+        M.read_mates(M.land_wanted, function(why)
+            S.wantSlot, S.wantName = nil, nil
+            say('Could not load your squad: ' .. why, false)
+        end)
+    end
+
     return true
+end
+
+-- (0.4.59) the member list is here: the window goes to the member asked for, or says that it is not in the list
+function M.land_wanted()
+    local want, name = S.wantSlot, S.wantName
+    if want == nil then
+        return
+    end
+
+    S.wantSlot, S.wantName = nil, nil
+    for _, m in ipairs(S.mates) do
+        if m.slot == want then
+            M.switch_mate(want)
+            return
+        end
+    end
+
+    local cur = M.mate()
+    say(string.format('%s\'s Gambits cannot be shown: %s.%s', name or 'That member', want > 99
+        and 'a bot player is listed only while it is in your party or alliance' or 'it is not in your squad',
+        cur and string.format(' This is %s.', M.kind_of(cur) == 'me' and 'you' or cur.name) or ''), 'warn')
 end
 
 function M.new_set(job)
@@ -3529,7 +3587,7 @@ M.STOCK_TEMPLATES = {
         } },
     WHM = { name = 'Stock White Mage',
         about = 'Best Cure below 25 % HP, Cure a member asleep (Sleep, Sleep II or Lullaby), best Cure below 75 %; Raise a '
-            .. 'fallen party member after the fight (level 25); Protectra and Shellra out of combat; Poisona, Paralyna, Blindna, Silena, Stona, Cursna and Erase; Dia while the WHM has '
+            .. 'fallen party member after the fight (level 25); Protectra and Shellra out of combat; Poisona, Paralyna, Blindna, Silena, Stona, Cursna and Erase; Haste (40) for the melee and the tank while the WHM has 50 % MP; Dia while it has '
             .. '40 % MP (every 60 s).' .. STOCK_NOTE,
         rules = {
             { on = true, target = 'PARTY', cond = 'HPP_LT', arg = '25', kind = 'family', name = 'CURE' },
@@ -3547,26 +3605,34 @@ M.STOCK_TEMPLATES = {
             { on = true, target = 'PARTY', cond = 'STATUS', arg = 'CURSE_I', kind = 'spell', name = 'CURSNA' },
             { on = true, target = 'SELF', cond = 'ERASABLE', kind = 'spell', name = 'ERASE' },
             { on = true, target = 'PARTY', cond = 'ERASABLE', kind = 'spell', name = 'ERASE' },
+            -- (below every Cure, and with MP to spare for them)
+            { on = true, target = 'MELEE', rolesIn = 'TANK', cond = 'NOT_STATUS', arg = 'HASTE', cond2 = 'MPP_GTE', arg2 = '50', of2 = 'SELF',
+              kind = 'family', name = 'HASTE' },
             { on = true, target = 'TARGET', cond = 'MPP_GTE', arg = '40', of1 = 'SELF', cond2 = 'NOT_STATUS', arg2 = 'DIA', kind = 'family',
               name = 'DIA', retry = '60' },
         } },
     BLM = { name = 'Stock Black Mage',
         about = 'Elemental Seal when a burst window opens (level 15); magic burst; else the nuke the enemy is weakest to, '
-            .. 'every 12 s at most, when it cannot close a skillchain. /WHM: Cure itself below 50 %.' .. STOCK_NOTE,
+            .. 'every 12 s at most. /WHM: Cure itself below 50 %.' .. STOCK_NOTE,
         rules = {
             { on = true, target = 'SELF', cond = 'MB_AVAILABLE', of1 = 'ENEMY', kind = 'ja', name = 'ELEMENTAL_SEAL' }, -- (0.4.29) of1: it read the mate's own skillchain, never there
             { on = true, target = 'TARGET', cond = 'MB_AVAILABLE', kind = 'burst' },
-            { on = true, target = 'TARGET', cond = 'NOT_SC_AVAILABLE', kind = 'nuke', retry = '12' },
+            { on = true, target = 'TARGET', cond = 'ALWAYS', kind = 'nuke', retry = '12' },
             { on = true, target = 'SELF', cond = 'HPP_LT', arg = '50', kind = 'family', name = 'CURE' },
         } },
     RDM = { name = 'Stock Red Mage',
-        about = 'Convert below 25 % MP (level 40); Cure below 50 %; Raise a fallen party member after the fight (38); Dia (every 15 s); Haste for the melee and the tank, Refresh '
+        about = 'Convert below 25 % MP (level 40); Cure below 50 %; Raise a fallen party member after the fight (38); Silence (18) on an enemy that casts, Dispel (32) '
+            .. 'when the enemy has a buff it can remove; Dia (every 15 s); Haste for the melee and the tank, Refresh '
             .. 'for the mages, the tank and the healers; Phalanx; the Enspell for the enemy\'s weakness; Slow and Paralyze (60 s); Protect '
             .. 'and Shell for the party; burst with 30 % MP, and the nuke the enemy is weakest to with 50 % MP (every 30 s).' .. STOCK_NOTE,
         rules = {
             { on = true, target = 'SELF', cond = 'MPP_LT', arg = '25', kind = 'ja', name = 'CONVERT' },
             { on = true, target = 'PARTY', cond = 'HPP_LT', arg = '50', kind = 'family', name = 'CURE' },
             { on = true, target = 'PARTY_FALLEN', cond = 'OUT_OF_COMBAT', kind = 'family', name = 'RAISE' }, -- (0.4.38, the owner)
+            { on = true, target = 'TARGET', cond = 'CASTING_MA', cond2 = 'NOT_STATUS', arg2 = 'SILENCE', cond3 = 'NOT_IMMUNE_TO', arg3 = 'SILENCE',
+              of3 = 'ENEMY', kind = 'spell', name = 'SILENCE', retry = '10' },
+            { on = true, target = 'TARGET', cond = 'DISPELLABLE', cond2 = 'NOT_IMMUNE_TO', arg2 = 'DISPEL', of2 = 'ENEMY', kind = 'spell',
+              name = 'DISPEL', retry = '10' },
             { on = true, target = 'TARGET', cond = 'NOT_STATUS', arg = 'DIA', kind = 'family', name = 'DIA', retry = '15' },
             { on = true, target = 'MELEE', rolesIn = 'TANK', cond = 'NOT_STATUS', arg = 'HASTE', kind = 'family', name = 'HASTE' },
             { on = true, target = 'CASTER', rolesIn = 'TANK.HEALER', cond = 'NOT_STATUS', arg = 'REFRESH', kind = 'spell', name = 'REFRESH' },
@@ -3594,10 +3660,12 @@ M.STOCK_TEMPLATES = {
             utsusemi(),
         } },
     DRK = { name = 'Stock Dark Knight',
-        about = 'Arcane Circle (level 5), Last Resort (15) and Souleater (30) whenever they are not on; Drain below 75 % HP '
+        about = 'Stun (37) on an enemy that casts; Arcane Circle (level 5), Last Resort (15) and Souleater (30) whenever they are not on; Drain below 75 % HP '
             .. 'on an enemy that is not undead (every 30 s) and Aspir below 50 % MP on an enemy that has MP and is not immune '
             .. '(every 60 s) - checked on the DRK, cast on the enemy. /WAR: Berserk, Warcry. /SAM: Hasso, Meditate.' .. STOCK_NOTE,
         rules = {
+            -- (first: a spell is soon cast. In a formed alliance the Stuns in turn do this, M.ALLIANCE_DELTA.DRK)
+            { on = true, target = 'TARGET', cond = 'CASTING_MA', cond2 = 'NOT_IMMUNE_TO', arg2 = 'STUN', of2 = 'ENEMY', kind = 'spell', name = 'STUN' },
             selfJa('ARCANE_CIRCLE'), selfJa('LAST_RESORT'), selfJa('SOULEATER'),
             { on = true, target = 'TARGET', cond = 'HPP_LT', arg = '75', of1 = 'SELF', cond2 = 'NOT_ENEMY_ECOSYSTEM', arg2 = 'UNDEAD',
               kind = 'spell', name = 'DRAIN', retry = '30' },
@@ -3626,10 +3694,11 @@ M.STOCK_TEMPLATES = {
             utsusemi(),
         } },
     RNG = { name = 'Stock Ranger',
-        about = 'Sharpshot when it is not on (from level 20), then a ranged attack every 3 s at most. /WAR: Berserk. /NIN: '
+        about = 'Sharpshot when it is not on (from level 20) and Barrage (30) on every recast, then a ranged attack every 3 s at most. /WAR: Berserk. /NIN: '
             .. 'Utsusemi. /SAM: Meditate.' .. STOCK_NOTE,
         rules = {
             { on = true, target = 'SELF', cond = 'NOT_STATUS', arg = 'SHARPSHOT', kind = 'ja', name = 'SHARPSHOT', level = '20' },
+            selfJa('BARRAGE'),
             { on = true, target = 'TARGET', cond = 'ALWAYS', kind = 'ranged', retry = '3' },
             selfJa('BERSERK'), utsusemi(), meditate(),
         } },
@@ -3672,7 +3741,8 @@ M.STOCK_TEMPLATES = {
     BLU = { name = 'Stock Blue Mage',
         about = 'Magic Fruit and Wild Carrot for a member below 50 %, Healing Breeze and Pollen for itself below 50 %; '
             .. 'Cocoon and Metallic Body when they are not on; the two strongest attack spells of its level while it has 30 % '
-            .. 'MP (Jet Stream and Uppercut from 38, Screwdriver and Bludgeon 26-37, Bludgeon and Head Butt 18-25, Head Butt '
+            .. 'MP (Disseverment and Hysteric Barrage from 72, Hysteric Barrage and Frenetic Rip 69-71, Frenetic Rip and Jet '
+            .. 'Stream 63-68, Jet Stream and Uppercut 38-62, Screwdriver and Bludgeon 26-37, Bludgeon and Head Butt 18-25, Head Butt '
             .. 'and Battle Dance 12-17, Power Attack and Sprout Smack 4-11). /WAR: Berserk, Warcry. /NIN: Utsusemi.' .. STOCK_NOTE,
         rules = {
             { on = true, target = 'PARTY', cond = 'HPP_LT', arg = '50', kind = 'spell', name = 'MAGIC_FRUIT' },
@@ -3682,20 +3752,21 @@ M.STOCK_TEMPLATES = {
             { on = true, target = 'SELF', cond = 'NOT_STATUS', arg = 'DEFENSE_BOOST', kind = 'spell', name = 'COCOON' },
             { on = true, target = 'SELF', cond = 'NOT_STATUS', arg = 'STONESKIN', kind = 'spell', name = 'METALLIC_BODY' },
             -- one row per attack spell: the level turns it on, Self level below turns it off once two stronger ones are there
-            blu('JET_STREAM', '20', '38'), blu('UPPERCUT', '35', '38'), blu('SCREWDRIVER', '20', '26', '38'),
+            blu('DISSEVERMENT', '35', '72'), blu('HYSTERIC_BARRAGE', '30', '69'), blu('FRENETIC_RIP', '30', '63', '72'),
+            blu('JET_STREAM', '20', '38', '69'), blu('UPPERCUT', '35', '38', '63'), blu('SCREWDRIVER', '20', '26', '38'),
             blu('BLUDGEON', '25', '18', '38'), blu('HEAD_BUTT', '25', '12', '26'), blu('BATTLE_DANCE', '35', '12', '18'),
             blu('POWER_ATTACK', '20', '4', '12'), blu('SPROUT_SMACK', '35', '4', '12'),
             selfJa('BERSERK'), selfJa('WARCRY'), utsusemi(),
         } },
     COR = { name = 'Stock Corsair',
         needsCap = 'cor1',
-        about = 'Double-Up like a player: again on the roll\'s unlucky number, and again while the roll is below 7. Rolls by '
+        about = 'Double-Up like a player: again on the roll\'s unlucky number, and again while the roll is below 7, but never on its lucky number. Rolls by '
             .. 'party role: Chaos Roll (level 14) for the melee and the tank, Corsair\'s Roll (5, experience) for everyone, '
             .. 'Hunter\'s Roll (11) for the ranged below level 14; never more than two at once. Then ranged attacks. /NIN: '
             .. 'Utsusemi.' .. STOCK_NOTE,
         rules = {
             { on = true, target = 'SELF', cond = 'ROLL_UNLUCKY', kind = 'ja', name = 'DOUBLE_UP' },
-            { on = true, target = 'SELF', cond = 'ROLL_BELOW', arg = '7', kind = 'ja', name = 'DOUBLE_UP' },
+            { on = true, target = 'SELF', cond = 'ROLL_BELOW', arg = '7', cond2 = 'ROLL_NOT_LUCKY', kind = 'ja', name = 'DOUBLE_UP' },
             { on = true, target = 'MELEE', rolesIn = 'TANK', cond = 'NOT_STATUS', arg = 'CHAOS_ROLL', kind = 'ja', name = 'CHAOS_ROLL' },
             { on = true, target = 'PARTY', cond = 'NOT_STATUS', arg = 'CORSAIRS_ROLL', kind = 'ja', name = 'CORSAIRS_ROLL' },
             { on = true, target = 'RANGED', cond = 'NOT_STATUS', arg = 'HUNTERS_ROLL', cond2 = 'LVL_LT', arg2 = '14', of2 = 'SELF', kind = 'ja',
@@ -3706,7 +3777,7 @@ M.STOCK_TEMPLATES = {
     SMN = { name = 'Stock Summoner',
         needsCap = 'pact3', -- (0.4.39) the Weakness pacts
         about = 'Blood Pacts as rules: the Burst pact when a burst window opens; Healing Ruby (Carbuncle) for a member below '
-            .. '50 %; Earthen Ward (Titan, 46) out of combat without Stoneskin; Hastega (Garuda, 48) on you; while the SMN has '
+            .. '50 %; Earthen Ward (Titan, 46) out of combat without Stoneskin; Hastega (Garuda, 48) when a party member has no Haste; while the SMN has '
             .. '60 % MP the Weakness pact (physical) - a Rage of the damage type the enemy is weak to, such as Claw on birds - '
             .. 'else the Weakness pact (element) - the magic pact of its weakest element, from level 10 - and Poison Nails '
             .. '(Carbuncle, 5) below level 10. /WHM: Cure below 50 %. With '
@@ -3718,7 +3789,7 @@ M.STOCK_TEMPLATES = {
             { on = true, target = 'TARGET', cond = 'MB_AVAILABLE', kind = 'pact', name = 'BURST' },
             { on = true, target = 'PARTY', cond = 'HPP_LT', arg = '50', kind = 'pact', name = 'HEALING_RUBY' },
             { on = true, target = 'SELF', cond = 'OUT_OF_COMBAT', cond2 = 'NOT_STATUS', arg2 = 'STONESKIN', kind = 'pact', name = 'EARTHEN_WARD' },
-            { on = true, target = 'MASTER', cond = 'NOT_STATUS', arg = 'HASTE', kind = 'pact', name = 'HASTEGA' },
+            { on = true, target = 'PARTY', cond = 'NOT_STATUS', arg = 'HASTE', kind = 'pact', name = 'HASTEGA' },
             -- (0.4.39, 2026-12-11, Discord thecursedcometh / Jaymz) the Weakness pacts instead of Claw: Claw borrowed Garuda
             -- for every Rage, whatever the enemy was weak to
             { on = true, target = 'TARGET', cond = 'MPP_GTE', arg = '60', of1 = 'SELF', kind = 'pact', name = 'WEAK_PHYSICAL' },
@@ -3749,7 +3820,7 @@ M.STOCK_TEMPLATES = {
             selfJa('BERSERK'), selfJa('WARCRY'), utsusemi(),
         } },
     BST = { name = 'Stock Beastmaster',
-        about = 'The jug pet: called when none is out, sent at the enemy the BST fights, and tended (Reward) below 50 % HP, '
+        about = 'The jug pet: called when none is out (between fights too), sent at the enemy the BST fights, and tended (Reward) below 50 % HP, '
             .. 'every 90 s at most. Which pet is the jug of its level (from its bag when bags are on). /WHM or /RDM: Cure '
             .. 'itself below 50 %. /WAR: Berserk while it does not have the enemy\'s attention, Warcry. /NIN: Utsusemi.' .. STOCK_NOTE,
         rules = {
@@ -3791,12 +3862,12 @@ do
         -- (0.4.24, the owner) how soon a fallen pet comes back is the Call rule's own wait (120 s, as the squad's hidden
         -- wait was); Reward and Repair already had theirs (90 s)
         BST = function() return {
-            pet('CALL', { cond = 'NOT_HAS_PET', retry = '120' }),
+            pet('CALL', { cond = 'NOT_HAS_PET', ooc = true, retry = '120' }),
             pet('FIGHT', { cond = 'NOT_PET_FIGHTS_ENEMY' }),
             pet('REWARD', { cond = 'HPP_LT', arg = '50', of1 = 'PET', retry = '90' }),
         } end,
         DRG = function() return {
-            pet('CALL', { cond = 'NOT_HAS_PET', retry = '120' }),
+            pet('CALL', { cond = 'NOT_HAS_PET', ooc = true, retry = '120' }),
             { on = true, target = 'SELF', cond = 'HPP_LT', arg = '40', of1 = 'PET', cond2 = 'HPP_GTE', arg2 = '60', kind = 'ja',
               name = 'SPIRIT_LINK', retry = '5' },
         } end,
@@ -3810,7 +3881,7 @@ do
     local WS_CHAIN_TEXT = 'Weapon skills: closes an open skillchain from 1000 TP, opens one when a partner is ready to close it, '
         .. 'and goes at 1500 TP anyway. '
     local WS_PLAIN_TEXT = 'Weapon skill at 1000 TP. '
-    local PET_TEXT = { DRG = 'The wyvern is called when it is not out; Spirit Link (25) when it is below 40 % HP and the DRG has 60 %. ' }
+    local PET_TEXT = { DRG = 'The wyvern is called when it is not out (between fights too); Spirit Link (25) when it is below 40 % HP and the DRG has 60 %. ' }
     -- (0.4.22, owner 2026-12-07: weapon skills only by rules) the usual weapon skill rules of a job, as the Stock set has
     -- them: what "Add weapon skill rules" puts into a set that has none
     function M.stock_ws_rows(job)
@@ -3982,8 +4053,11 @@ end
 --   left the tank no lead to build. Only a member in the party role Tank (a Paladin or a Ninja by its job, or one the player
 --   made a tank): a Warrior with /NIN beside a Paladin provoked on every recast before the tank had engaged (soak S); and the
 --   engine holds an off tank's hate rows while the main tank fights the same monster (HateLeftToTank).
+-- (0.4.61, the owner: no hidden block) the main tank's monster is left to it by this condition, on every hate row of the Stock
+-- Alliance sets, where the player sees it and can take it out
+M.NOT_MAIN_TANKS = 'MAIN_TANK_NOT_ON'
 local function hateOnRecast(name)
-    return { on = true, target = 'TARGET', tacticsIn = 'alliance', cond = 'IN_ROLE_TANK', of1 = 'SELF', kind = 'ja', name = name }
+    return { on = true, target = 'TARGET', tacticsIn = 'alliance', cond = 'IN_ROLE_TANK', of1 = 'SELF', cond2 = M.NOT_MAIN_TANKS, kind = 'ja', name = name }
 end
 local ALLY_NOTE = ' In an alliance (each such row has the Game state condition "In an alliance", so in one party it is not used; the sleep rows on adds are used in a party too): '
 -- (2026-12-14, alliances fix 5) a party buff out of combat: in an alliance not while the healer itself is weakened (raised after
@@ -4008,13 +4082,15 @@ local RERAISE_NOTE = ' Reraise on itself when it has none, also out of combat, n
 --   { after = key, add = { rows } }    the rows right below the last Stock row with that key
 --   { change = key, set = { fields }, twin = { fields } }   the one Stock row with that key gets the fields of set; twin
 --                                      (optional): a copy of that Stock row as shipped, with the fields of twin, right below it
+--   { also = key, cond = name }        every Stock row with that key gets one more condition, in its first free place
 -- set and twin may only add fields the Stock row does not have. A step whose Stock row is gone (upstream removed it, or
 -- changed its target or action), a change whose key names two Stock rows, or a field the Stock row has now, stops
 -- make_squad_default_sets.lua and fails test_gambits_alliance.lua with the job, the step and the row named. about: the
 -- text for the set's description (after ALLY_NOTE). A job not listed runs its Stock rows in an alliance too.
 M.ALLIANCE_DELTA = {
-    WAR = { about = 'Provoke on every recast when it is in the party role Tank.',
+    WAR = { about = 'Provoke on every recast when it is in the party role Tank, and no Provoke on the main tank\'s monster.',
         { before = 'TARGET ja:PROVOKE', add = { hateOnRecast('PROVOKE') } },
+        { also = 'TARGET ja:PROVOKE', cond = M.NOT_MAIN_TANKS },
     },
     MNK = { about = 'no Counterstance (the tank is to have the enemy).',
         -- (2026-12-14, hate round) not in an alliance: there the tank is to have the monster, and a Monk that stanced up
@@ -4023,7 +4099,7 @@ M.ALLIANCE_DELTA = {
     },
     WHM = { about = 'best Cure on the main tank below 50 % in any party (after its own party); Raise in turn, healers '
             .. 'first, in a fight too, for anyone of the alliance, a fallen healer before the others, after the fight whenever it '
-            .. 'has the MP; Protectra and Shellra not while the WHM is weakened; Repose on an add nobody fights (48) while the adds are kept asleep; '
+            .. 'has the MP; Protectra and Shellra not while the WHM is weakened; Repose on an add nobody fights (48), also when the member stands back from the fight; '
             .. 'the -na spells and Erase also for the other parties;' .. RERAISE_NOTE .. ' (25).',
         { after = 'PARTY family:CURE', add = { cureMainTank('50') } },
         -- (0.4.38, the owner; 0.4.42 the alliance row; fix 5 a healer first, after the fight)
@@ -4042,12 +4118,12 @@ M.ALLIANCE_DELTA = {
         { change = 'PARTY spell:ERASE', set = { scope = 'A' } },
     },
     BLM = { about = 'Stun (45) in turn when the enemy readies an area move or casts an area spell; Sleepga (31) on an add nobody '
-            .. 'fights with another add near it, else Sleep (20), while the adds are kept asleep; /WHM:' .. RERAISE_NOTE .. ' (from level 50).',
+            .. 'fights with another add near it, else Sleep (20), also when the member stands back from the fight; /WHM:' .. RERAISE_NOTE .. ' (from level 50).',
         { before = 'SELF ja:ELEMENTAL_SEAL', add = { stunArea('spell', 'STUN'), sleepAdds('SLEEPGA', 'DARK_SLEEP'), sleepAdd('SLEEP', 'DARK_SLEEP') } },
         { before = 'SELF ja:ELEMENTAL_SEAL', add = { reraiseSelf() } },
     },
     RDM = { about = 'Cure on the main tank below 40 % in any party (after its own party); Raise in turn, healers first, in a fight too, for anyone of the '
-            .. 'alliance, a fallen healer before the others, after the fight whenever it has the MP; Sleep (25) on an add nobody fights while the adds are kept asleep; '
+            .. 'alliance, a fallen healer before the others, after the fight whenever it has the MP; Sleep (25) on an add nobody fights, also when the member stands back from the fight; '
             .. '/WHM:' .. RERAISE_NOTE .. ' (from level 50).',
         { after = 'PARTY family:CURE', add = { cureMainTank('40') } },
         { before = 'PARTY_FALLEN family:RAISE', add = { raiseRows() } },
@@ -4056,17 +4132,20 @@ M.ALLIANCE_DELTA = {
         { before = 'TARGET burst', add = { reraiseSelf() } },
     },
     PLD = { about = 'Shield Bash on every recast (its own hate tool without a /WAR Provoke); /WAR: Provoke on every recast; Cure on the '
-            .. 'main tank below 40 % in any party (after its own party).',
+            .. 'main tank below 40 % in any party (after its own party); none of its hate tools on the main tank\'s monster.',
         { before = 'TARGET ja:PROVOKE', add = { hateOnRecast('PROVOKE') } },
         { after = 'TARGET spell:FLASH', add = { hateOnRecast('SHIELD_BASH') } },
+        { also = 'TARGET ja:PROVOKE', cond = M.NOT_MAIN_TANKS },
+        { also = 'TARGET spell:FLASH', cond = M.NOT_MAIN_TANKS },
         { after = 'PARTY family:CURE', add = { cureMainTank('40') } },
     },
     DRK = { about = 'Stun (37), else Weapon Bash (20), in turn when the enemy readies an area move or casts an area spell; Sleep (30) '
-            .. 'on an add nobody fights while the adds are kept asleep (the mages sleep first).',
+            .. 'on an add nobody fights (the mages sleep first), also when the member stands back from the fight.',
         { after = 'SELF ja:SOULEATER', add = { stunArea('spell', 'STUN'), stunArea('ja', 'WEAPON_BASH'), sleepAdd('SLEEP', 'DARK_SLEEP') } },
+        { change = 'TARGET spell:STUN', set = { tacticsNot = 'alliance' } },
     },
-    BRD = { about = 'Horde Lullaby (27) on an add nobody fights with another add near it, else Foe Lullaby (16), while the adds are '
-            .. 'kept asleep; /WHM: Cure on the main tank below 40 % in any party (after its own party);' .. RERAISE_NOTE .. ' (from level 50).',
+    BRD = { about = 'Horde Lullaby (27) on an add nobody fights with another add near it, else Foe Lullaby (16), also when the member stands back from the fight; '
+            .. '/WHM: Cure on the main tank below 40 % in any party (after its own party);' .. RERAISE_NOTE .. ' (from level 50).',
         { before = 'MELEE family:VALOR_MINUET', add = { sleepAdds('HORDE_LULLABY', 'LIGHT_SLEEP'), sleepAdd('FOE_LULLABY', 'LIGHT_SLEEP') } },
         { after = 'PARTY family:CURE', add = { cureMainTank('40') } },
         { before = 'SELF family:UTSUSEMI', add = { reraiseSelf() } },
@@ -4074,8 +4153,9 @@ M.ALLIANCE_DELTA = {
     SMN = { about = '/WHM:' .. RERAISE_NOTE .. ' (from level 50).',
         { after = 'PARTY family:CURE', add = { reraiseSelf() } },
     },
-    NIN = { about = '/WAR: Provoke on every recast (a Ninja is in the party role Tank).',
+    NIN = { about = '/WAR: Provoke on every recast (a member with the party role Tank), not on the main tank\'s monster.',
         { before = 'TARGET ja:PROVOKE', add = { hateOnRecast('PROVOKE') } },
+        { also = 'TARGET ja:PROVOKE', cond = M.NOT_MAIN_TANKS },
     },
     BLU = { about = 'Head Butt (12) in turn when the enemy readies an area move or casts an area spell.',
         { after = 'SELF spell:METALLIC_BODY', add = { stunArea('spell', 'HEAD_BUTT', { level = '12' }) } },
@@ -4128,7 +4208,7 @@ function M.stock_alliance(job)
     -- every step that does not apply is named, not only the first one (a rebase sees them all at once)
     local problems = {}
     for n, step in ipairs(delta) do
-        local key = step.before or step.after or step.change
+        local key = step.before or step.after or step.change or step.also
         local found = {}
         for i, e in ipairs(list) do
             if e.stock ~= nil and M.stock_row_key(e.stock) == key then
@@ -4144,7 +4224,7 @@ function M.stock_alliance(job)
 
         local why = nil
         if key == nil then
-            why = 'the step names no Stock row (before, after or change)'
+            why = 'the step names no Stock row (before, after, change or also)'
         elseif #found == 0 then
             why = string.format('the Stock %s set has no row "%s" any more (upstream removed it, or changed its target or action): '
                 .. 'see what became of that row and change or drop the step', job, key)
@@ -4158,7 +4238,16 @@ function M.stock_alliance(job)
 
         if why ~= nil then
             problems[#problems + 1] = string.format('Stock Alliance %s (M.ALLIANCE_DELTA.%s, step %d: %s "%s"): %s', job, job, n,
-                step.before and 'before' or step.after and 'after' or 'change', tostring(key), why)
+                step.before and 'before' or step.after and 'after' or step.also and 'also' or 'change', tostring(key), why)
+        elseif step.also ~= nil then
+            for _, i in ipairs(found) do
+                for _, keys in ipairs(M.COND_SLOTS) do
+                    if list[i].row[keys[1]] == nil then
+                        list[i].row[keys[1]] = step.cond
+                        break
+                    end
+                end
+            end
         elseif step.change ~= nil then
             list[found[1]].row = changed
             if step.twin ~= nil then
@@ -4277,6 +4366,12 @@ function M.new_from_template(job, index, cat, asStock)
             end
 
             copy.target = 'PARTY'
+        end
+
+        -- (0.4.62) a server without "The main tank is not on this monster" (cap maintank1) holds those rules back by itself: the
+        -- rule stays, only that condition goes
+        if cat and cat.conds and cat.conds[M.NOT_MAIN_TANKS] == nil then
+            M.drop_cond(copy, M.NOT_MAIN_TANKS)
         end
 
         for _, p in ipairs(M.cond_pairs(copy)) do -- (F22: every condition)
@@ -5984,7 +6079,7 @@ M.RULE_STATES = {
     [13] = { 'off by tactic or state', 'The rule\'s tactics or game state keep it out of play now: a tactic it is in is off, '
         .. 'one it is not in is on, or its Game state (In an alliance) does not hold.' },
     [14] = { 'held', 'A hold call stops this kind of rule now: hold, hold melee, hold magic, hold 2hr or kite.' },
-    [15] = { 'another member\'s turn', 'Another member takes this one: the rule is "In turn", or the mate is an off tank and the main tank stands.' },
+    [15] = { 'another member\'s turn', 'Another member takes this one: the rule is "In turn".' },
     [16] = { 'target asleep', 'It would wake a sleeping monster that is not the kill target.' },
     [20] = { 'cannot be used now', 'Left out when the mate got its rules: its level, sub job or weapon does not allow it. Check says why.' },
     [21] = { 'waits', 'Used a short time ago: the rule waits the seconds its "Then wait" says.' },
@@ -6002,6 +6097,17 @@ function M.rule_status_text(r, e, cat)
     end
 
     local short, long, tone = words[1], words[2], 'note'
+    -- (0.4.60, the audit of 2026-12-17) the engine has one number for two cases each: a hate rule left to the main tank is not a
+    -- rule "In turn" (gambits_container.cpp HateLeftToTank, MyTurn), and a cure whose target fits has "nothing to use" when
+    -- another member is casting one on them already (HealComing; only the spells the server picks can have nothing to do)
+    if e.state == 15 and not r.turn then
+        short, long = 'main tank holds it', 'The main tank holds this monster: rules that take its attention are left to the main tank.'
+    elseif e.state == 8 and (r.kind == 'spell' or r.kind == 'family') then
+        short, long = 'someone is casting it', 'Another member is casting it on them already, so this one saves the MP.'
+    elseif e.state == 8 and (r.kind == 'curefit' or r.kind == 'cleanse') then
+        long = long .. ' Or another member is casting a cure on them already.'
+    end
+
     if (e.state == 9 or e.state == 10) and M.RULE_DETAILS[e.arg] then
         short, long = M.RULE_DETAILS[e.arg][1], M.RULE_DETAILS[e.arg][2]
     elseif e.state == 7 then
@@ -6150,7 +6256,8 @@ M.WS_MODE_HELP = {
 }
 M.WS_TPS = { 1000, 1500, 2000, 3000 }
 M.WS_BEST_HELP = 'Best available: when a skillchain is open, the weapon skill that forms the best chain; otherwise the last '
-    .. 'one of the mate\'s list (the server\'s order). It is not a damage calculation.'
+    .. 'one of its list: for a New squadmate or a bot player the one that does the most damage now, for your own character the '
+    .. 'one that needs the highest skill.'
 M.WS_3000_HELP = 'At 3000 TP the mate always uses a weapon skill (in every mode), so TP is never held for ever.'
 
 function M.ws_supported()
@@ -6606,12 +6713,12 @@ M.TARGET_HELP = {
         .. 'only after the fight (the Stock White Mage and Red Mage do), or "This mate: MP at least 30%" to save MP.',
     SELF = 'The squad mate itself.',
     PARTY = 'The first party member, in party order, that matches the conditions.',
-    PARTY_LOWEST_HPP = 'The party member with the lowest HP % that matches the conditions (alive, within 15 yalms; '
+    PARTY_LOWEST_HPP = 'The party member with the lowest HP % that matches the conditions (alive, within reach of the rule\'s spell; '
         .. 'equal HP % keeps party order). Good for healing.',
     TANK = 'A party member whose main job is PLD or RUN, or one given the role tank in Party roles (below).',
-    CASTER = 'A party member whose main job is WHM, BLM, RDM, BRD, SMN, BLU, SCH, GEO or RUN, or one given the role mage '
+    CASTER = 'A party member whose main job is WHM, BLM, RDM, BRD, SMN, BLU, SCH or GEO, or one given the role mage '
         .. 'in Party roles (below).',
-    MELEE = 'A party member whose main job is a melee job (WAR MNK THF PLD DRK BST SAM NIN DRG BLU PUP DNC RUN), or one '
+    MELEE = 'A party member whose main job is a melee job (WAR MNK THF DRK BST SAM NIN DRG PUP DNC; not PLD or RUN, they are Tanks), or one '
         .. 'given the role melee in Party roles (below).',
     RANGED = 'A party member whose main job is RNG or COR, or one given the role ranged in Party roles (below).',
     TOP_ENMITY = 'The party member the enemy is attacking (highest enmity).',
@@ -6709,7 +6816,8 @@ M.KIND_HELP     = {
         .. 'the usual ones). A Summoner: Call brings the avatar of its Summoner settings; with a pet command in its set the '
         .. 'settings no longer call, send or release the avatar by themselves (a Blood Pact still calls the avatar it needs).',
     ws = 'A weapon skill on the mate\'s enemy: "Best" closes the best skillchain it can when one is open and otherwise uses '
-        .. 'its opening weapon skill; or pick one by name (the mate must be out to list them). The conditions say when: "TP at '
+        .. 'the one that does the most damage (your own character: the one that needs the highest skill); or pick one by name '
+        .. '(the mate must be out to list them). The conditions say when: "TP at '
         .. 'least 1000" with "Its enemy: a skillchain is open" closes, with "a partner is ready to close" opens. A partner is another '
         .. 'member with 1000 TP whose own rules close (a weapon skill rule with "a skillchain is open"); a member that only uses its '
         .. 'weapon skill at a TP value is not one (you and bot players without rules count by their TP). Only these '
@@ -6750,7 +6858,8 @@ M.KIND_HELP     = {
         .. 'allows (an Anima: target Enemy). World levels 1-2: unlock it for your squad (trade one to a squad mate, or '
         .. '!squad unlock <item>; it is used up); with the Supplies perk the body gets one free when the rule fires (a Rare '
         .. 'one: once, then again after a town). World level 3: nothing is unlocked; the body uses what its own bag holds '
-        .. '(trade it, or move it with the Bag window or Trove). Gear, spell scrolls, food and warp / teleport items do not count.',
+        .. '(trade it, or move it with the Bag window or Trove). Gear, spell scrolls, food and warp / teleport items do not count. '
+        .. 'A New squadmate uses no medicine, potion or juice by itself: it needs a rule like this.',
     gaweak = 'The strongest -ga nuke (Firaga, Blizzaga ...) of the element the enemy is weakest to; if the mate has no -ga of '
         .. 'that element, its strongest -ga of any element. Nothing when it knows no -ga, so a single nuke rule below can act. '
         .. 'Hits every monster near the target: pair it with "Enemies: count".',
@@ -6872,6 +6981,8 @@ M.SUBJECTS = {
     -- (0.4.56: ally = only with Show alliance fields, M.ally_fields)
     { key = 'WATCH', label = 'Watchlist', ops = { { 'the enemy starts something on', 'ENEMY_WATCH' } }, default = 'STUN', ally = true },
     { key = 'EFFECTS', label = 'Enemy effects', ops = { { 'the enemy has one of', 'ENEMY_EFFECTS' } }, default = 'CHAINSPELL.MANAFONT', ally = true },
+    -- (0.4.61, 2026-12-17; server cap maintank1) the hate rows of the Stock Alliance sets use it
+    { key = 'MAINTANK', label = 'Main tank', ops = { { 'is not on this monster', 'MAIN_TANK_NOT_ON' } }, ally = true },
     { key = 'KILLORDER', label = 'Kill order', ops = { { 'the enemy is the kill target', 'ENEMY_KILL_NEXT' } }, ally = true },
     -- (0.4.42, alliances; server cap ally2) what a sleep on an add waits for: nobody fights that monster
     { key = 'FOUGHT', label = 'Fought by', ops = { { 'nobody of your party or alliance (and not the kill target)', 'NOT_FOUGHT' } }, ally = true },
@@ -6911,6 +7022,9 @@ M.SUBJECT_HELP = {
         .. 'ability it uses, matched by name. Type the watchlist\'s name (stun). The lists themselves belong to the plan '
         .. '(!squad watchlist stun add Absolute Terror), so one Rule Set serves every fight.',
     EFFECTS    = 'The enemy has one of up to three status effects, e.g. Chainspell or Manafont: stun the instant casts that follow.',
+    MAINTANK   = 'True while no main tank fights your enemy, or when this member is the main tank. On a hate rule (Provoke, Flash) it leaves '
+        .. 'the main tank\'s monster to the main tank.',
+    MAINTANK_YOU = ' You count when your role is Tank.', -- (0.4.64; server cap tankyou1)
     KILLORDER  = 'The enemy is the first of the kill order (/p kill <t>). False while there is no kill order.',
     FOUGHT     = 'Nobody of your party or alliance fights this monster now (nobody is engaged on it, no damage spell or weapon '
         .. 'skill is on its way to it) and it is not the kill target. The Stock sleep rows use it on "Enemy add": an add that '
@@ -6950,7 +7064,8 @@ M.SUBJECT_HELP = {
     ENEMY      = 'What the enemy is doing now (target Enemy only): casting a spell, or readying a weapon skill, special move '
         .. 'or job ability. (Alliances) "an area special move" is one that hits an area or a cone, "an area spell" one that '
         .. 'hits an area: what the Stock Stun waits for.',
-    COOLDOWN   = 'True while the squad mate cannot use the job ability yet because of its recast, whatever the rule\'s target is.',
+    COOLDOWN   = 'Looks at the recast of a job ability of the squad mate, whatever the rule\'s target is. It is also "ready" for an '
+        .. 'ability the mate does not have.',
     SHADOWS    = 'How many Utsusemi shadows or Blink images the target has left.',
     FAMILY     = 'The kind of monster the squad mate is fighting (Goblin, Orc, Bat ...). It looks at the enemy whatever the rule\'s '
         .. 'target is, so "Self" or "Party" rules can use it: Enemy family is Goblin -> Barfira.',
@@ -6960,7 +7075,7 @@ M.SUBJECT_HELP = {
         .. 'standing nearby do not count. E.g. at least 3 above 30% -> Stonega, otherwise -> Stone.',
     ECOSYS     = 'The enemy the mate fights is of this ecosystem (Undead, Arcana, Aquan ...), whatever the rule\'s target. '
         .. 'E.g. Undead -> Banish, or for the party: Aquan -> Barthundra.',
-    OOC        = 'Nobody is fighting: not the mate, not you. The rule also runs between fights, when the squad gathers, '
+    OOC        = 'Nobody of the party is fighting, you are not in a town, and you have stood still for 3 seconds. The rule also runs between fights, when the squad gathers, '
         .. 'and never in a fight. E.g. Protect missing -> Protectra, so everyone is in reach when it lands.',
     SKILLCHAIN = 'The enemy\'s skillchain state: an open skillchain, or a magic burst window now. It is always about the enemy: '
         .. 'with another target (Self: a magic burst is possible -> Elemental Seal) the condition is set to Enemy for you.',
@@ -7018,8 +7133,8 @@ end
 M.IMMUNITIES = { 'SLOW', 'PARALYZE', 'BLIND', 'SILENCE', 'POISON', 'GRAVITY', 'BIND', 'STUN', 'LIGHT_SLEEP', 'DARK_SLEEP',
                  'PETRIFY', 'ELEGY', 'REQUIEM', 'ADDLE', 'ASPIR', 'TERROR', 'DISPEL', 'PLAGUE', 'CURSE' }
 M.IMMUNITY_LABEL = { SLOW = 'Slow', PARALYZE = 'Paralyze', BLIND = 'Blind', SILENCE = 'Silence', POISON = 'Poison',
-                     GRAVITY = 'Gravity', BIND = 'Bind', STUN = 'Stun', LIGHT_SLEEP = 'Sleep (light: Sleep, Lullaby)',
-                     DARK_SLEEP = 'Sleep (dark: Sleep II, Repose)', PETRIFY = 'Petrify', ELEGY = 'Elegy', REQUIEM = 'Requiem',
+                     GRAVITY = 'Gravity', BIND = 'Bind', STUN = 'Stun', LIGHT_SLEEP = 'Sleep (light: Lullaby, Repose)',
+                     DARK_SLEEP = 'Sleep (dark: Sleep, Sleep II)', PETRIFY = 'Petrify', ELEGY = 'Elegy', REQUIEM = 'Requiem',
                      ADDLE = 'Addle', ASPIR = 'Aspir', TERROR = 'Terror', DISPEL = 'Dispel', PLAGUE = 'Plague', CURSE = 'Curse' }
 
 -- Status effects offered first in the picker (any other effect can be typed; the server checks the name)
@@ -7110,6 +7225,7 @@ M.COND_LABELS = {
     ENEMY_WATCH        = { 'Enemy starts something on the watchlist', 'watchlist' }, -- (0.4.41, alliances)
     ENEMY_EFFECTS      = { 'Enemy has one of', 'effects' },
     ENEMY_KILL_NEXT    = { 'Enemy is the kill target' },
+    MAIN_TANK_NOT_ON   = { 'The main tank is not on this monster' }, -- (0.4.61)
     IN_MELEE_REACH     = { 'The enemy is within my melee reach' },
     MAGIC_TAKES        = { 'Takes magic damage' },
     WEAK_TO            = { 'Weak to', 'dmgtype' },             -- (0.4.30)
@@ -7301,6 +7417,7 @@ M.COND_SHORT = {
     HAS_PET = 'Pet out', NOT_HAS_PET = 'No pet', PET_FIGHTS_ENEMY = 'Pet on enemy', NOT_PET_FIGHTS_ENEMY = 'Pet not on enemy',
     SC_PARTNER_READY = 'Partner can close', -- (0.4.21)
     NOT_IN_MELEE_REACH = 'Out of my reach', IN_MELEE_REACH = 'Within my reach', -- (0.4.22)
+    MAIN_TANK_NOT_ON = 'Main tank not on it', -- (0.4.61)
     ENEMY_KILL_NEXT = 'Kill target', -- (0.4.41, alliances)
     NOT_FOUGHT = 'Not fought', READYING_MS_AOE = 'Readying area move', CASTING_MA_AOE = 'Casting area spell', -- (0.4.42, alliances)
     ALWAYS = 'Always', HAS_TOP_ENMITY = 'Top enmity', NOT_HAS_TOP_ENMITY = 'Not top enmity', PT_HAS_TANK = 'Tank in party',
@@ -8612,6 +8729,12 @@ function M.subjects_for(slot, target, cat, advanced, of, keepMisfits)
     return out
 end
 
+-- the help of a condition type; (0.4.64) what only a newer server does is said only with it
+function M.subject_help(key)
+    local help = M.SUBJECT_HELP[key or '']
+    return help ~= nil and key == 'MAINTANK' and M.cap('tankyou1') and (help .. M.SUBJECT_HELP.MAINTANK_YOU) or help
+end
+
 -- (0.4.58b, plans; server cap savenow1) the condition list of the plans window: every condition, always (no Advanced tick),
 -- in these groups; one that can never be true for the member's job or the rule's target is listed greyed, with why.
 M.PLAN_SUBJECT_GROUPS = {
@@ -8620,7 +8743,7 @@ M.PLAN_SUBJECT_GROUPS = {
     { 'Job', { 'COOLDOWN', 'SHADOWS', 'ROLL', 'PET', 'TWOHOUR', 'ROLE' } },
     { 'Counts and enemy', { 'PCOUNT', 'ECOUNT', 'FAMILY', 'ECOSYS', 'ENAME', 'IMMUNE', 'DMGIMMUNE', 'WEAKNESS' } },
     { 'Other', { 'LEVEL', 'TIMER', 'RANDOM' } },
-    { 'With others', { 'WATCH', 'EFFECTS', 'KILLORDER', 'FOUGHT' } },
+    { 'With others', { 'WATCH', 'EFFECTS', 'MAINTANK', 'KILLORDER', 'FOUGHT' } },
 }
 
 -- why a subject can never be true here (nil: it can): not the member's job, or not about this target
@@ -8973,7 +9096,7 @@ local function condition_editor(r, slot, cat, labelW)
                 return 'Never true here: ' .. greyed[v] .. '\n\n' .. (M.SUBJECT_HELP[v] or '')
             end
 
-            return M.SUBJECT_HELP[v or '']
+            return M.subject_help(v)
         end, function(v) return (M.is_group_header(v) and M.theme.secondary) or (greyed[v or ''] and v ~= current and M.theme.muted) or nil end)
     end
     if curWhy then
@@ -8981,7 +9104,7 @@ local function condition_editor(r, slot, cat, labelW)
         tooltip('Never true here: ' .. curWhy .. ' It is kept as saved; choose another condition, or another target / who.')
     else
         subjectCombo()
-        tooltip(M.SUBJECT_HELP[current or ''] or 'What the rule checks.')
+        tooltip(M.subject_help(current) or 'What the rule checks.')
     end
     if M.is_group_header(picked) or (greyed[picked or ''] and picked ~= current) then
         picked = current -- (a header is not a choice; 0.4.58b: nor a condition that is never true here)
@@ -9134,7 +9257,7 @@ local function condition_editor(r, slot, cat, labelW)
         -- (0.4.13, 2026-12-03, catm "jmfsoh") IMMUNE_TO / NOT_IMMUNE_TO: one immunity
         local names = {}
         for _, n in ipairs(M.IMMUNITIES) do names[#names + 1] = n end
-        local immW = math.max(s(150), text_w('Sleep (dark: Sleep II, Repose)') + s(34))
+        local immW = math.max(s(150), text_w(M.IMMUNITY_LABEL.LIGHT_SLEEP) + s(34))
         same_if_fits(immW, labelW)
         width(immW)
         r[ak] = combo('##gsq-imm' .. slot, r[ak], names, function(v) return v and (M.IMMUNITY_LABEL[v] or M.pretty(v)) or '(choose)' end) or r[ak]
@@ -10470,7 +10593,7 @@ local function name_picker(r, cat, labelW)
         same_if_fits(s(260), s(100))
         width(fill_w(s(260), s(110)))
         r.name = combo('##gsq-ws', r.name or 'BEST', names, function(v) return labels[v or ''] or (v and M.pretty(v) or '(choose)') end)
-        tooltip('Best: closes with the weapon skill that makes the best skillchain when one is open, else uses the mate\'s usual one, which can open a skillchain. '
+        tooltip('Best: closes with the weapon skill that makes the best skillchain when one is open, else uses the one that does the most damage, which can open a skillchain. Your own character uses the one that needs the highest skill. '
             .. 'Named weapon skills are listed while the mate is out (they depend on its weapon).')
         return
     end
@@ -10606,7 +10729,7 @@ local function rf_roles(r, cat, labelW, label)
 
         colored(M.theme.secondary, 'Roles')
         tooltip('For each other role: ignore it, Include it (its members also count) or Exclude it (its members never count, '
-            .. 'even with an included role). E.g. Melee, Tank: Exclude = melee members, but not a Paladin on Auto (Tank and Melee).')
+            .. 'even with an included role). E.g. Melee, Tank: Exclude = melee members, but nobody who is also a Tank (you can tick both).')
         local states = { 'none', 'in', 'out' }
         local stateLabel = { none = '-', ['in'] = 'Include', out = 'Exclude' }
         for _, role in ipairs(M.ROLE_ORDER) do
@@ -10873,7 +10996,7 @@ local function rf_tactics(r, cat, labelW, label)
         label('Tactics')
         tooltip('A tactic is a label you invent for a phase of a fight (air, cleave, burn) and switch on with a call: /p tactic air, '
             .. '/p tactic air off. A rule "in" a tactic is in play only while it is on; "not" keeps it out while it is on. Whether '
-            .. 'the member is in an alliance, or keeps adds asleep, is the game\'s state: see Game state above.')
+            .. 'the member is in an alliance is the game\'s state: see Game state above.')
         local names = M.tactic_names(S.draft and S.draft.rules or { r })
         for _, name in ipairs(M.tactic_names({ r })) do
             local known = false
@@ -11040,7 +11163,7 @@ local function rf_wait(r, cat, labelW, label)
         r.retry = hasRetry[1] and '30' or nil
     end
 
-    tooltip('After the action, this rule is skipped for this many seconds.')
+    tooltip('After the action, this rule is skipped for this many seconds, for every target: not for each monster or party member.')
     if r.retry ~= nil and r.retry ~= '' then
         same()
         width(s(110))
@@ -13831,11 +13954,13 @@ M.SMN_HELP = {
         .. 'another for a pact (a moment after that pact, unless the next rule wants the same avatar). Auto: the avatar the '
         .. 'enemy is weakest to. A switch waits for the switch hold and your own orders ("Lina Garuda", "release"); a pact that '
         .. 'has not gone off in 30 s is dropped.',
-    engage = 'Whether the avatar fights the mate\'s target with normal attacks. Rage, its timer and MP never stop them.',
+    engage = 'Whether the avatar fights the mate\'s target with normal attacks. Rage, its timer and MP never stop them. Not used '
+        .. 'when the Rule Set has a pet command (Call, Fight, Heel, Release): then those rules decide.',
     rage = 'Auto: the strongest Rage for the level whenever it is ready (with the MP left over after protected rules). '
         .. 'Rules only: only your Rage rules. A kind of pact you have rules for never uses the job default.',
     ward = 'Auto: the job default wards (heals first, then debuffs, then buffs you lack). Rules only: only your Ward rules.',
-    between = 'What happens to the avatar a few seconds after a fight. It is always released before the mate rests.',
+    between = 'What happens to the avatar a few seconds after a fight. It is always released before the mate rests. Not used when '
+        .. 'the Rule Set has a pet command (Call, Fight, Heel, Release): then a Release rule decides.',
     idle = 'Out-of-combat support: rules set to Out of combat or Both may call an avatar and use its pact between fights.',
     switch = 'Whether a pact rule may switch to the avatar it needs (only when the summon, the pact and the upkeep while it '
         .. 'waits are affordable).',

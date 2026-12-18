@@ -2,6 +2,54 @@
 
 Newest first. The launcher shows this file on SYSTEM > Patch notes; the same notes go to #patch-notes on Discord.
 
+## v0.5.0 · 18 December 2026
+
+### New
+• December 2026 game update: the server and the launcher are on the December game. PLAY downloads the December game files by itself when your game is older, and says so when the game and the server do not match.
+• Era mode by Zadagast: a new character mode beside Iron, Steel and Silver, played in a locked 75-era world. It has its own hourglass shield, a bronze card and the title Keeper of the Bygone Age. Era characters party with Era characters only, and their squads come as characters, never as Trusts.
+• CO-OP in the crystal look by Zadagast: worlds reached over Tailscale with no port to open, the host's share link rides in the invite code, kept places, and switches for which kinds of characters may visit your world.
+• New squad mates are now the default, and Classic is a choice in the launcher under RULES > Squad. No two squad mates can have the same name. By SprinklesAK.
+• Alliances and plans (test) by SprinklesAK: off by default, switched on with the launcher option Alliances (test). The Squads menu gets Squad, Friends and Plan tabs, an orders bar, marks and plans; Gambits gets Reach, alliance conditions and the Stock Alliance Rule Sets.
+• Squads menu 1.89 and Gambits 0.4.64 by SprinklesAK: Rest between fights and Rest in fights are Off or below a % you type, rows for Join fights, Engage distance, Weakness, Wait for Raise and where tanks, melee and ranged stand, the condition The main tank is not on this monster, and five more basic ready-made Rule Sets.
+• Bot-only parties by DelicateCode: era camps, safe pulls and travel, party roles and the Gambit Library.
+• The Squads bar shows a small picture over each name (Squads, Gambits, Trove). Right-click > Names only brings the old bar back.
+• Launcher: PLAY and the game files update show a percentage, a crystal beside PLAY fills with the world's start-up and with updates, and a purple chocobo rides to Jeuno while the world loads, in every theme.
+• Launcher: a new update asks Start the update? Yes or No, and the launcher checks again every 6 hours while it is open. Thanks Kupo Nut and Lexo.
+• Launcher by DelicateCode: every slider value can be picked (- / + steps and typed values), the GM options are back on SYSTEM, SQUADS shows each mate's job, and SYSTEM > Logs can bundle your logs into one zip for the devs.
+• Launcher: character and mode cards are animated, and the mode shields are redrawn in the launcher, on name plates and in game.
+• VanaCore as an optional game client: its own entry under Downloads and a switch, off by default, and it falls back to Ashita. Set-up by redhairss.
+• New comforts, both off by default: Level caps off and Signet never runs out. Thanks Ricc and blitz. The Castle Oztroja door stays open twice as long. Thanks Hasuko.
+• Linkshell Concierge: no 45 day wait, and every bot linkshell has a pearl there. Thanks Quaiton.
+• Events: the Egg Hunt has every year's additions from 2006 to 2019, the Starlight Celebration has the later years' prizes (Leafkin Bopper, wreaths, Starlight Harp, Frosty Cap and more), and the Doll Festival has its 2008 gifts.
+• Randomized with permadeath: a fifth job once all four have reached 75.
+• Short quest waits covers 18 more quests that waited for Japanese midnight (an hour now), and Missionary Man and The Missing Piece. Thanks Meli.
+• Crystal Boy: Seasons of Vana'diel takes Forever Folk's place as Part IV of the Gobbiebag. Every character has the tablet or is sent one.
+• VanaSync 0.15.0 by JØ: media keys and Windows Now Playing work in Playlist, Podcasts and Radio, podcasts remember your place, and the first six tracks of Gilded Empire by CANDESCENCE are in.
+• XITrove 0.6.4 by wildcabbagepatch: sizes by nation rank and several stacks per request.
+• Stinkshell 2.4: an ignore list. Thanks Tetsu.
+• Graphics settings are kept per device, so a Steam Deck and a PC each keep their own. Thanks Kiltnodi.
+• Auto RA 1.1 (no 6-second stall between shots) and autobox 2.2.211 (other add-ons' commands no longer pause it). By Zadagast.
+• Contributor mode signs in on Linux and Steam Deck. Dexee joins the team.
+
+### Fixes
+• Controllers: Ashita's Sandbox is no longer switched on after any early close of the game, and the old switch is taken back once. Thanks thecursedcometh, Chuba Kabrah, cwick734, Mike and Alatar.
+• New installs and the Downloads check take the newest full server release, never a test build.
+• Co-op guests arrive in their own Mog House, with their own Moogle. Thanks Yurial.
+• Cosmetic pieces have the stats their text promises (Poroggo Coat +1). Thanks Josh.
+• Pankration: every Pit menu fits its window, so the experience rings list whole and can be bought. Thanks Hexblood.
+• Auction house: with Out of era items off, gear the era never stocks leaves the menus too (Circe's Hat). Thanks FlairBot. Scroll of Inundation counts as out of era.
+• Squad mates say "You already have", and a Puppetmaster always has the Harlequin head and frame. Thanks Hasuko and Manatee.
+• Squad fixes from Discord by wildcabbagepatch: camp targets, pulls, loot, merits and more. New mates show their lockstyle whatever their job.
+• Squad by SprinklesAK: a New squad mate's job change takes effect at once, mages and healers find a free spot at their range in tight places, and the rule timers count from when a spell finishes.
+• The Starlight theme song plays on PCs without an MP3 decoder, and the Starlight boot camp gives Flee again.
+• Randomized starting set: nothing from an expansion the world has switched off. Thanks Debahocho.
+• PLAY on a new account opens the character cards. By Zadagast.
+• Conquest off: only you and the bot players are counted. By DelicateCode.
+• PLAY reads the server's files on several threads, so a first start is about 90 seconds faster. By SprinklesAK.
+• XIFO app: saves on the hub no longer time out. Thanks Hasuko.
+• Dynamis entry lockout is 71 hours, and the Ranguemont Pass Goblin Pathfinders are back. From Kipling's fork.
+• Phoenix's December fixes are in: logging out aboard ships, status effects under Level Sync, Monarch Linn entry and rewards, the Under the Sea quest line and many more.
+
 ## v0.4.29 · 16 December 2026
 
 ### New

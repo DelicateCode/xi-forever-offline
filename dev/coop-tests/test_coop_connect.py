@@ -83,6 +83,33 @@ class TailscaleReach(unittest.TestCase):
 
     def test_own_address(self):
         self.assertIn("own address", co.tailscale_reach("100.70.0.9", status()))
+        # (2026-12-16) hosting with a port on the router: the address the internet sees, and what to forward
+        self.assertEqual(co.public_address(lambda url: b"203.0.113.9\n" if "ipify" in url else b""), "")         # (not a global one)
+        self.assertEqual(co.public_address(lambda url: b"93.184.216.34\n"), "93.184.216.34")
+        self.assertEqual(co.public_address(lambda url: (_ for _ in ()).throw(OSError("offline"))), "")
+        self.assertFalse(co.share_link_ok("https://evil.com\\.tailscale.com/x"))        # (a browser reads \\ as /)
+        self.assertFalse(co.share_link_ok("https://login.tailscale.com/admin/%2e%2e/x"))
+        self.assertTrue(co.share_link_ok("https://login.tailscale.com/admin/invite/AbC123"))
+        for bad in ("1.2", "1.2.x", "300.1.1.1", "8.8.8.8.8", "192.168.1.5", "100.101.102.103", ""):
+            self.assertFalse(co.internet_address_ok(bad), bad)
+        self.assertTrue(co.internet_address_ok("93.184.216.34"))
+        one = co.make_invite("100.101.102.103", 54100, "ab" * 16, "W", share="https://login.tailscale.com/admin/invite/A1")
+        self.assertTrue(co.same_world_code(one, co.make_invite("100.101.102.103", 54100, "ab" * 16, "W")))
+        self.assertFalse(co.same_world_code(one, co.make_invite("100.101.102.103", 54100, "cd" * 16, "W")))
+        self.assertFalse(co.same_world_code("", one))
+        forwarded = co.ports_to_forward(54100)
+        self.assertIn(("UDP", 54230, "the game world"), forwarded)
+        self.assertIn(("TCP", 54100, "the launcher's co-op door"), forwarded)
+        self.assertEqual([(proto, number) for proto, number, _what in forwarded],
+                         [("TCP", 54230), ("TCP", 54231), ("TCP", 54001), ("TCP", 54002), ("TCP", 51220), ("TCP", 54100),
+                          ("TCP", 51240), ("UDP", 54230)])
+        self.assertEqual({p for _w, p in co.GAME_PORTS}, {n for proto, n, _w in forwarded if proto == "TCP"} - {54100})
+        # (2026-12-16) a share link in the code: the visitor is told to open it, and the launcher offers it
+        link = "https://login.tailscale.com/admin/invite/AbCd1234"
+        self.assertIn("has their share link", co.tailscale_reach("100.80.1.2", status(), share=link))
+        self.assertTrue(co.tailscale_unshared("100.80.1.2", status()))
+        self.assertFalse(co.tailscale_unshared("100.80.1.2", status("missing")))
+        self.assertFalse(co.tailscale_unshared("192.168.1.20", status()))
 
     def test_status_parsing(self):
         import json

@@ -1,5 +1,5 @@
 --[[
-stinkshell 2.0  (XI: Forever Offline, 2026-12-07)
+stinkshell 2.4  (XI: Forever Offline, 2026-12-17)
 One linkshell for every XI: Forever Offline world. Your screen name is your character's name (the first player to use a
 name keeps it; anyone else gets Name2). Off by default; it needs the internet and the launcher running, which carries
 the lines to chat.xiforever.com and back (launcher_stinkshell.py).
@@ -24,6 +24,10 @@ in its own pearl colour, and the 1999 chat-room window is now a small shell pane
   /cm sl              (2.3, Frost) Stinkshell chat mode, like /cm l for a linkshell: every line you type without a
                       slash goes to the Stinkshell until you pick another mode (/cm s, /cm p, /cm l ...) or /cm sl
                       again. /stink mode on|off does the same. Your /commands still work as normal.
+  /stink ignore Name  (2.4, Tetsu) your own ignore list, like the game's /blist: that player's lines (and their joins
+                      and leaves) no longer reach your chat log or the panel. /stink unignore Name takes them off,
+                      /stink ignore alone lists them. /stink blist add|delete Name does the same. The list is yours
+                      only (kept in settings.txt); nobody is told.
 Moderators: /sl /mute Name [minutes], /sl /unmute, /sl /kick, /sl /ban, /sl /unban; /sl /login CODE once.
 
 It talks to the launcher through three files in config/addons/stinkshell: out.txt (what you say), in.txt (what the shell
@@ -33,7 +37,7 @@ command.
 
 addon.name    = 'stinkshell';
 addon.author  = 'XI: Forever Offline';
-addon.version = '2.3';
+addon.version = '2.4';
 addon.desc    = 'One linkshell for every XI: Forever Offline world, in your chat log. Needs the internet.';
 addon.link    = 'https://xiforever.com';
 
@@ -119,7 +123,11 @@ local function loadSettings()
         local k, v = line:match('^(%a+)=(%S*)');
         if k == 'color' then S.settings.color = v;
         elseif k == 'key' then S.settings.key = v;
-        elseif k == 'log' or k == 'joins' or k == 'members' then S.settings[k] = (v == '1'); end
+        elseif k == 'log' or k == 'joins' or k == 'members' then S.settings[k] = (v == '1');
+        elseif k == 'ignore' then
+            S.ignore = {};
+            for name in v:gmatch('[^,]+') do S.ignore[name:lower()] = name; end
+        end
     end
     f:close();
 end
@@ -133,7 +141,25 @@ local function saveSettings()
     local b = function(x) return x and '1' or '0'; end
     f:write('color=' .. pearl().name .. '\nlog=' .. b(S.settings.log) .. '\njoins=' .. b(S.settings.joins) ..
             '\nmembers=' .. b(S.settings.members) .. '\nkey=' .. (S.settings.key or '') .. '\n');
+    local names = {};
+    for _, name in pairs(S.ignore or {}) do table.insert(names, name); end
+    table.sort(names);
+    f:write('ignore=' .. table.concat(names, ',') .. '\n');
     f:close();
+end
+
+-- ---------------------------------------------------------------- the ignore list (2.4)
+-- Yours only: a name on it is skipped when the shell's lines are read, so nothing of theirs reaches the chat log or the
+-- panel. Names are letters only, as character names are (Name2 for a second player of the same name).
+local function ignored(screen)
+    return type(screen) == 'string' and S.ignore ~= nil and S.ignore[screen:lower()] ~= nil;
+end
+
+local function ignoreNames()
+    local names = {};
+    for _, name in pairs(S.ignore or {}) do table.insert(names, name); end
+    table.sort(names);
+    return names;
 end
 
 -- ---------------------------------------------------------------- the chat log
@@ -207,8 +233,10 @@ local function readIn()
                 for row in chunk:sub(1, last):gmatch('[^\n]+') do
                     local _, kind, screen, text = row:match('^(%d*)|([^|]*)|([^|]*)|([^|]*)');
                     if kind then
-                        table.insert(fresh, addLine(kind, screen, text));
                         S.waiting = false;
+                        if not ((kind == 'say' or kind == 'enter' or kind == 'leave') and ignored(screen)) then
+                            table.insert(fresh, addLine(kind, screen, text));
+                        end
                     end
                 end
                 -- To the chat log, newest last; a big batch (the room's history at login) only shows its end
@@ -659,6 +687,37 @@ ashita.events.register('command', 'stinkshell_command', function (e)
                 tell(want == 'off' and 'Quick talk key: none.' or ('Quick talk key: ' .. want .. '.'));
             else
                 tell('That is not a key Ashita knows. Try !l (Alt+L) or ^k (Ctrl+K).');
+            end
+        elseif sub == 'ignore' or sub == 'unignore' or sub == 'blist' then
+            -- (2.4, Tetsu: "a way to blist add players or some type of ignore list")
+            local name = args[3];
+            local add = (sub == 'ignore');
+            if sub == 'blist' then
+                local what = (args[3] or ''):lower();
+                add = (what == 'add');
+                name = (what == 'add' or what == 'delete' or what == 'del' or what == 'remove') and args[4] or nil;
+            end
+            S.ignore = S.ignore or {};
+            if name == nil or name == '' then
+                local names = ignoreNames();
+                tell(#names > 0 and ('Ignored on the shell: ' .. table.concat(names, ', ') .. '. /stink unignore Name takes one off.')
+                    or 'Nobody is on your ignore list. /stink ignore Name puts a player on it.');
+            elseif not name:match('^%a[%a%d]*$') then
+                tell('That is not a shell name. Use the name as it shows between < >.');
+            elseif add then
+                if S.me ~= nil and name:lower() == tostring(S.me):lower() then
+                    tell('That is you.');
+                else
+                    S.ignore[name:lower()] = name;
+                    saveSettings();
+                    tell(name .. ' is on your ignore list: their lines no longer reach you. /stink unignore ' .. name .. ' takes them off.');
+                end
+            elseif S.ignore[name:lower()] ~= nil then
+                S.ignore[name:lower()] = nil;
+                saveSettings();
+                tell(name .. ' is off your ignore list.');
+            else
+                tell(name .. ' is not on your ignore list.');
             end
         elseif sub == 'log' or sub == 'joins' then
             local v = onOff(args[3]);

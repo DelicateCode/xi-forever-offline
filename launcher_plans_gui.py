@@ -228,7 +228,7 @@ class PlansDialog(tk.Toplevel):
             self.member_labels[(n, place)].configure(text=(slot or {}).get("name", "") + (" [%s]" % rs if rs else ""))
         for role, box in self.role_boxes.items():
             self.set_box(box, lp.names_text(plan["roles"].get(role, [])))
-        # (2026-12-15) a tactic's description is edited here; what it calls is shown below, and set in the game (the Plan view's Tactics)
+        # (2026-12-15) a tactic's description is edited here; what it calls is shown below, and set in the game (Plan > Tactics)
         fill = {"tactics": lp.keyed_text({name: t["about"] for name, t in plan["tactics"].items()}), "watchlists": lp.keyed_text(plan["watchlists"]),
                 "macros": "\n".join(plan["macros"])}
         for key, box in self.text_boxes.items():
@@ -241,10 +241,10 @@ class PlansDialog(tk.Toplevel):
             zones = ["zone %d: %d marks, %d layouts" % (z, len(v["marks"]), len(v["layouts"])) for z, v in sorted(plan["zones"].items())]
         self.zones.configure(text="Marks: " + ("; ".join(zones) if zones else "none yet"))
         self.defaults_calls.configure(text="Defaults, how the alliance stands when no tactic is on (set in the game: Squads menu, "
-                                           "Alliance tab, Plan view, Defaults):\n" + lp.defaults_text(plan))
+                                           "Plan > Defaults):\n" + lp.defaults_text(plan))
         calls = ["%s  %s" % (name, lp.tactic_text(t)) for name, t in sorted(plan["tactics"].items()) if lp.tactic_text(t)]
         self.tactic_calls.configure(text=("What the tactics call when turned on; turning one off returns what it changed to the Defaults "
-                                          "(set in the game: Squads menu, Alliance tab, Plan view, Tactics):\n" + "\n".join(calls))
+                                          "(set in the game: Squads menu, Plan > Tactics):\n" + "\n".join(calls))
                                     if calls else "")
         self.about.configure(text=lp.summary(plan) if entry else "")
         if entry and entry["name"] == self.in_use and self.running():

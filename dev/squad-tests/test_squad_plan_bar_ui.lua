@@ -95,6 +95,11 @@ do
     W.openCombos['##k2plan'] = true
     W.click('##k2presetplan3', 1); srv.frames(1)
     check(said(W, '/say !squad plan preset 3') == 1, 'Make it a plan: !squad plan preset 3')
+    W.openCombos['##k2plan'] = true
+    W.click('##k2presetdel3', 0); W.frame()
+    check(said(W, 'preset delete') == 0, '(1.83p) a preset\'s Delete asks first')
+    W.click('##k2presetdel3', 1); srv.frames(2)
+    check(said(W, '/say !squad preset delete 3') == 1, 'and deletes at the second click: !squad preset delete 3')
     W.close()
 end
 
@@ -196,6 +201,19 @@ do
     W.click('##k2checkjump2', 1)
     check(plan.part() == 'Camp', 'the second line opens Camp')
     W.close()
+    -- (1.85a) a line the server cut into parts is one entry: one mark, one button, the count as the server says it
+    W, srv, plan = open('formed')
+    srv.handle('^!squad plan check ui$', function() return { 'squadpanel:alck|Tarn has Provoke but is not in the|members|Tarn', 'squadpanel:alck|... Tanks, and so has|members|Tarn',
+        'squadpanel:alck|... Paku|members|Tarn', 'squadpanel:alck|The camp has no puller|camp|-', 'squadpanel:alckend|2' } end)
+    W.command('/menu plan tactics'); srv.frames(6)
+    local function marks() local n = 0 for _, t in ipairs(W.texts or {}) do if (type(t) == 'table' and t.text or t) == '!' then n = n + 1 end end return n end
+    local before = marks()
+    W.click('##k2check', 1); srv.frames(2)
+    check(W.text('Tanks, and so has') and W.text('Paku') and not W.text('... Tanks'), 'the further parts are shown, without the dots')
+    check(W.button('Members##k2checkjump1') and not W.button('##k2checkjump2') and not W.button('##k2checkjump3') and W.button('Camp##k2checkjump4'), 'one button for the entry, one for the next')
+    check(marks() - before == 2, 'two marks for two entries: ' .. (marks() - before))
+    check(plan.data.check.count == 2, 'the count is the server\'s')
+    W.close()
 end
 
 section('the orders bar with one party: one row')
@@ -210,7 +228,7 @@ do
     check(W.button('##k2camphere') ~= nil, '(1.83h) a plan that never chose: the Camp row is on')
     local order = {}
     for _, b in ipairs(W.buttons) do local l = b:match('^(.-)##k2row%d+$'); if l then order[#order + 1] = l end end
-    check(table.concat(order, ',') == 'Attack my target,Stop,Hold here,Follow', '(1.83h) the start row of a new character: ' .. table.concat(order, ','))
+    check(table.concat(order, ',') == 'Attack my target,Stop,Position here,Follow', '(1.83h) the start row of a new character: ' .. table.concat(order, ','))
     -- the rest of this section with the longer row a player made
     plan.orders.setRow({ 'attack', 'stop', 'here', 'follow', 'tomarks', 'holdmelee', 'holdmagic', 'swap' }); W.frame()
     local n = #W.sent
@@ -227,6 +245,24 @@ do
     end
     check(ok, 'each button sends its order as !p, for everyone, and types no /p line')
     check(echoed, 'and its party chat words are written into the log')
+    W.close()
+end
+
+section('the orders bar: the tactic buttons keep their places when a tactic is heard again (2026-12-17)')
+do
+    local W, srv, plan = open('party')
+    plan.setBarOpen(true); srv.frames(6)
+    local function order()
+        local got = {}
+        for _, b in ipairs(W.buttons) do got[#got + 1] = b:match('##k2tac(%a+)') end
+        return table.concat(got, ' ')
+    end
+    W.line('squadpanel:alt|fallback|0|Step back|1'); W.line('squadpanel:alt|nomagic|0|No magic|1'); W.frame()
+    check(order() == 'burn fallback nomagic', 'as the server lists them: ' .. order())
+    W.line('squadpanel:alt|burn|0|Burn it down: two-hours and nukes|1'); W.frame()
+    check(order() == 'burn fallback nomagic', 'in the middle of a refresh: ' .. order())
+    W.line('squadpanel:alt|fallback|0|Step back|1'); W.frame()
+    check(order() == 'burn fallback nomagic', 'one tactic heard again alone: ' .. order())
     W.close()
 end
 
@@ -258,14 +294,43 @@ do
     local W, srv, plan = open('formed')
     plan.setBarOpen(true); srv.frames(6)
     local chip = nil
-    for _, b in ipairs(W.buttons) do local id = b:match('^pt2 hold magic x(##k2chip%d+)$'); if id then chip = id end end
+    for _, b in ipairs(W.buttons) do local id = b:match('^Party 2: Hold, magic x(##k2chip%d+)$'); if id then chip = id end end
     check(chip ~= nil and W.button('tactic air x##k2chiptair'), 'a chip for an order by hand (and one for the tactic that is on)')
     W.hover = true; W.frame(); W.hover = false
     check(tipHas(W, '/p pt2 hold magic'), 'its tooltip: the chat line that made it')
     W.click(chip, 0); W.frame()
-    check(not W.button('pt2 hold magic x##k2chip'), 'it goes at once')
+    check(not W.button('Party 2: Hold, magic x##k2chip'), 'it goes at once')
     srv.frames(6)
     check(saidExactly(W, '/say !squad plan inforce off pt2 hold') == 1, 'removed by who and kind: plan inforce off pt2 hold')
+    -- (1.83s) who is stopped: shown with its members, its x ends it
+    local function stopChip(who)
+        W.line('squadpanel:alin|-|Stopped: until you attack or engage again|' .. who .. '|stop'); W.line('squadpanel:alend|0'); W.frame()
+        for _, b in ipairs(W.buttons) do local l, id = b:match('^(.*[Ss]topped.*) x(##k2chip%d+)$'); if id then return l, id end end
+    end
+    check(stopChip('pt2') == 'PT2 stopped: until you attack or engage again' and stopChip('pt2_and_mira') == 'PT2, Mira stopped: until you attack or engage again'
+          and stopChip('mira_wabu_koten_paku') == 'Some stopped: until you attack or engage again', 'stopped: a part of them is named')
+    local said1, stopId = stopChip('all')
+    check(said1 == 'Stopped: until you attack or engage again', 'stopped: everyone')
+    W.hover = true; W.frame(); W.hover = false
+    check(tipHas(W, 'Everyone was told to stop.') and not tipHas(W, '/p until you attack'), 'stopped: its tooltip')
+    W.click(stopId, 0); W.frame()
+    check(not W.button('Stopped: until you attack or engage again x##k2chip'), 'stopped: gone at once')
+    srv.frames(6)
+    check(saidExactly(W, '/say !squad plan inforce off all stop') == 1, 'stopped: its x: plan inforce off all stop')
+    -- (1.83t) holds an attack lifts
+    local function liftChip(who)
+        W.line('squadpanel:alin|-|Holds lifted for the attack on Ouryu|' .. who .. '|lift'); W.line('squadpanel:alend|0'); W.frame()
+        for _, b in ipairs(W.buttons) do local l, id = b:match('^(.*olds lifted.*) x(##k2chip%d+)$'); if id then return l, id end end
+    end
+    check(liftChip('pt2') == 'PT2: holds lifted for Ouryu' and liftChip('mira_wabu_koten_paku') == 'Some: holds lifted for Ouryu', 'holds lifted: a part of them is named')
+    W.hover = true; W.frame(); W.hover = false
+    check(tipHas(W, 'Attacking in spite of a hold: Mira, Wabu, Koten, Paku.'), 'holds lifted: the tooltip names them all')
+    local lifted, liftId = liftChip('all')
+    check(lifted == 'Holds lifted for the attack on Ouryu', 'holds lifted: everyone')
+    W.click(liftId, 0); W.frame()
+    check(not W.button('Holds lifted for the attack on Ouryu x##k2chip'), 'holds lifted: gone at once')
+    srv.frames(6)
+    check(saidExactly(W, '/say !squad plan inforce off all lift') == 1, 'holds lifted: its x: plan inforce off all lift')
     W.line('squadpanel:alin|stop|attack on|-|-'); W.line('squadpanel:alend|0')
     W.frame()
     for _, b in ipairs(W.buttons) do local id = b:match('^attack on x(##k2chip%d+)$'); if id then chip = id end end
@@ -295,33 +360,59 @@ do
     local W, srv, plan = open('formed')
     plan.setBarOpen(true); srv.frames(6)
     local O = plan.orders
-    check(W.button('Camp here##k2camphere') and W.button('Camp: off##k2campon') and W.text('No camp'), 'the plan has a camp spot: the row, no camp on')
+    check(W.text('Camp') and W.button('Camp here##k2camphere') and W.button('Camp: off##k2campon') and not W.text('No camp') and W.button('Pull target##k2pulltarget'), 'the plan has a camp spot: the row, no camp on (1.83p: "Camp: off" says it)')
     W.click('##k2camphere', 0); W.click('##k2campon', 0); W.click('##k2pull', 0); srv.frames(4)
     check(said(W, '/say !squad camp here') == 1 and said(W, '/say !squad camp on') == 1 and said(W, 'camp start') == 0,
-          'Camp here: camp here; Camp: off: camp on; Pulling is grey without a camp')
+          'Camp here: camp here; Camp: off: camp on; Pulls is grey without a camp')
     plan.K.S.camp = { on = true, paused = true, pulls = 0, puller = 0, state = 'idle' }
     for _, m in ipairs(plan.K.S.mates) do m.out = m.name == 'Oriel' end
     W.frame()
-    check(W.text('Waiting at camp') and W.button('Camp: on##k2campon'), 'a new camp: Camp: on, Waiting at camp')
+    check(W.button('Pulls: off##k2pull') and W.button('Camp: on##k2campon') and O.campShort(plan.K.S.camp) == '', 'a new camp: Camp: on, Pulls: off, and nothing that says it again')
     W.click('##k2camphere', 0); W.click('##k2pull', 0); W.click('##k2campon', 0); srv.frames(4)
     check(said(W, '/say !squad camp move') == 1 and said(W, '/say !squad camp start') == 1 and said(W, '/say !squad camp off') == 1,
           'with a camp: camp move, camp start, camp off')
     plan.K.S.camp = { on = true, paused = false, pulls = 3, puller = 0, state = 'idle' }
     W.frame()
-    check(W.text('Ready, 3 pulls') and W.button('Pulling: on##k2pull'), 'pulling: Ready, 3 pulls')
+    check(W.text('Camp') and not W.text('Ready') and W.button('Pulls: on##k2pull'), 'pulling: Pulls: on, the row keeps its name')
+    W.hover = true; W.frame(); W.hover = false
+    check(tipHas(W, 'Ready for the next pull. 3 pulls so far.'), 'the state in the Pulls button\'s tooltip')
+    plan.K.X.campWait = 'waiting for pops: no Exoray up'; W.hover = true; W.frame(); W.hover = false
+    check(W.button('Pulls: wait##k2pull') and tipHas(W, 'Waiting for pops: no Exoray up. The puller goes on by itself when this changes. 3 pulls so far.'), 'what the puller waits for: Pulls: wait, the reason in its tooltip')
+    plan.K.X.campWait = nil
+    -- the bar keeps its width as the state changes, and a long name does not widen it
+    local function barWidth() W.frame(); local at, w = nil, 0
+        for i, e in ipairs(W.at) do if e.label:find('##k2camphere', 1, true) then at = i elseif at and e.x == 0 then at = nil end if at then w = math.max(w, e.x + e.w) end end return w end
+    local widths, words = {}, {}
+    for _, c in ipairs({ { state = 'idle', pulls = 3 }, { state = 'pulling', pulls = 3 }, { state = 'fighting', pulls = 4 }, { state = 'idle', pulls = 1, paused = true }, { state = 'idle', pulls = 0, paused = true } }) do
+        plan.K.S.camp = { on = true, paused = c.paused or false, pulls = c.pulls, puller = 0, state = c.state }
+        widths[barWidth()] = true; words[#words + 1] = (O.campShort(plan.K.S.camp))
+    end
+    local n, width = 0, nil
+    for w in pairs(widths) do n, width = n + 1, w end
+    check(n == 1 and table.concat(words, ',') == 'Ready,Pulling,Fighting,1 pull,', 'one width for every state (' .. tostring(width) .. '): ' .. table.concat(words, ','))
+    local was = plan.K.S.mates[1].name
+    plan.K.S.mates[1].out, plan.K.S.mates[1].name = true, 'Maximilianusxxx'
+    plan.K.S.camp = { on = true, paused = false, pulls = 3, puller = plan.K.S.mates[1].slot, state = 'idle' }
+    check(barWidth() == width and W.combos['##k2puller'] == 'Maximilianusxxx', 'a puller of 15 letters: the same width')
+    W.hover = true; W.frame(); W.hover = false
+    check(tipHas(W, 'Maximilianusxxx pulls. Pick who pulls.'), 'its whole name in the tooltip')
+    plan.K.S.mates[1].name = was
+    plan.K.S.camp = { on = true, paused = false, pulls = 3, puller = 0, state = 'idle' }; W.frame()
     W.click('##k2pull', 0); srv.frames(2)
     check(said(W, '/say !squad camp pause') == 1 and said(W, 'pull off') == 0, 'Pulling: on -> camp pause (never "pull off")')
     W.click('##k2pulltarget', 0); srv.frames(2)
     check(said(W, '!squad camp pull') == 0 and tipHas(W, 'You are the puller: set a puller first') or said(W, '!squad camp pull') == 0,
-          'Pull my target: grey while you are the puller, sends nothing')
+          'Pull target: grey while you are the puller, sends nothing')
     W.openCombo, W.pick = '##k2puller', 'Oriel'; W.frame(); W.openCombo, W.pick = nil, nil; srv.frames(2)
     check(said(W, '/say !squad pull 1') == 1, 'the Puller: pull <slot>')
     plan.K.S.camp.puller = 1; W.frame()
     W.click('##k2pulltarget', 0); srv.frames(2)
-    check(saidExactly(W, '/say !squad camp pull') == 1, 'Pull my target with a puller: !squad camp pull')
+    check(saidExactly(W, '/say !squad camp pull') == 1, 'Pull target with a puller: !squad camp pull')
     plan.K.S.camp = { on = true, paused = true, pulls = 3, puller = 1, state = 'idle' }; W.frame()   -- (the panel answer replaced it)
     W.click('##k2pulltarget', 0); srv.frames(2)
     check(saidExactly(W, '/say !squad camp pull') == 2, 'and with Pulling off')
+    check(O.chipText('mira rest 80') == 'mira rest below 80%' and O.chipText('pt2 restfight 40; mages rest off') == 'pt2 rest in fights below 40%; mages rest off' and O.chipText('hold melee') == 'hold melee',
+          '(1.83q) the rest commands in force are in words: ' .. O.chipText('mira rest 80') .. ', ' .. O.chipText('pt2 restfight 40; mages rest off'))
     check(O.campText({ on = false }) == 'No camp' and O.campText({ on = true, paused = true, pulls = 2 }) == 'Paused'
           and O.campText({ on = true, state = 'pulling' }) == 'Pulling' and O.campText({ on = true, state = 'fighting' }) == 'Fighting',
           'the state words')
@@ -441,7 +532,7 @@ do
     check(n > 20 and #bad == 0, 'each of ' .. n .. ' orders pins and unpins, and the bar follows: ' .. table.concat(bad, ', '))
     W.click('##k6oattackpin', 0); W.frame()
     check(not onBar(W, 'Attack my target'), 'a default (Attack my target) unpinned: off the bar')
-    -- moving: Stop before Hold here's place ... and after a reload of the settings
+    -- moving: Stop before Position here's place ... and after a reload of the settings
     local row = O.rowKeys()
     check(row[1] == 'stop', 'Stop is first now: ' .. tostring(row[1]))
     W.click('##k6ostopdn', 0); W.frame()
@@ -484,7 +575,7 @@ do
     pick('##k6who', 'PT2')
     pick('##k6value', 'magic')
     W.click('##k6add', 0); srv.frames(3); W.frame()
-    check(onBar(W, 'pt2 hold magic'), 'the button is on the bar: ' .. table.concat(barRow(W), ','))
+    check(onBar(W, 'Party 2: Hold, magic'), 'the button is on the bar: ' .. table.concat(barRow(W), ','))
     local c = O.store().custom[1]
     check(O.customChip(c) ~= nil and W.look['pt2 hold magic##k2row9'] ~= W.look['Stop##k2row2'], 'lit: its chip (pt2, hold) is in force')
     local before = #W.sent
@@ -749,11 +840,11 @@ do
     check(table.concat(O.rowKeys(), ',') == 'attack,holdmagic,swap', 'no file, a shared row the player made: taken as it is')
     plan.K.setCfg('orders_row', '')
     as('Charh', 8)
-    check(table.concat(O.rowKeys(), ',') == 'attack,stop,here,follow', 'a brand-new character: Attack my target, Stop, Hold here, Follow')
+    check(table.concat(O.rowKeys(), ',') == 'attack,stop,here,follow', 'a brand-new character: Attack my target, Stop, Position here, Follow')
     W.frame()
     if plan.data.plan == nil then plan.ask('/say !squad plan ui'); srv.frames(4) end   -- (1.83j: no Camp row before the plan is known)
     local order = barRow(W)
-    check(table.concat(order, ',') == 'Attack my target,Stop,Hold here,Follow' and W.button('##k2camphere') ~= nil,
+    check(table.concat(order, ',') == 'Attack my target,Stop,Position here,Follow' and W.button('##k2camphere') ~= nil,
           'the bar of a brand-new character: the four buttons and the Camp row: ' .. table.concat(order, ','))
     -- Restore gives the four
     as('Chard', 4)

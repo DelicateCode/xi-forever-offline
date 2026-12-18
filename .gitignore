@@ -28,6 +28,8 @@
 !/launcher_plans_gui.py
 # (2026-12-15) gear changes from the XIFO app's Me tab: the files it shares with the server (app_gear.lua)
 !/launcher_app_gear.py
+# (2026-12-18) Gambits in the XIFO app: the launcher's part (the game's is app_gambits.lua)
+!/launcher_app_gambits.py
 # (2026-12-03) the Squad tab's Cipher look: a mate drawn as a story character of its own race (the list is the server's squad_ciphers.lua)
 !/launcher_cipher.py
 !/launcher_era_shift.py
@@ -59,10 +61,12 @@
 !/launcher_dlss5.py
 !/launcher_dlss5_linux.py
 !/launcher_mods.py
+!/launcher_vanacore.py
 !/launcher_crystalboy_sync.py
 !/mod_runner.py
 # (2026-12-12) the crystal WORLD, RULES and OPTIONS pages
 !/launcher_crystal.py
+!/launcher_crystal_coop.py
 !/launcher_crystal_options.py
 !/launcher_crystal_squad.py
 !/launcher_crystal_system.py
@@ -94,6 +98,7 @@
 !/contributors.json
 !/launcher_game.py
 !/launcher_gamefiles.py
+!/launcher_percent.py
 !/launcher_client.py
 # co-op (experimental): the CO-OP page, the service two launchers talk through, and character passports
 !/launcher_coop_gui.py

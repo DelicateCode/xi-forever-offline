@@ -164,6 +164,8 @@ function M.memberMenuBody(m, plan)
         if P.confirm('Recruit...', 'k3recruit' .. name, 0, 'Sure? It becomes your squadmate') then P.say('/say !recruit add ' .. name); closePopup(); end
         K.tooltip(string.format('Recruiting makes %s your squadmate. Click twice.\nChat: !recruit add %s', name, name));
     end
+    -- (1.83p) its Gambits, as on its row
+    P.gambitsButton('k3memgambits' .. name, name, m.gid, (m.kind == 'b' and m.where ~= nil and m.where ~= 'out') and P.GAMBITS_AWAY or nil);
     K.colorText(C.gold, 'Role');
     M.tankEntries(m, plan);
     for _, role in ipairs({ 'healers', 'sleepers', 'stunners' }) do
@@ -215,7 +217,7 @@ function M.memberMenuBody(m, plan)
     local getupNow = P.value('member', name, 'getup', P.word('getup', m.getup) or 'default') or 'default';
     local g = P.combo('k3getup' .. name, getupNow, M.GETUP_ITEMS, 130, { labels = M.GETUP_LABELS });
     if g then P.member(name, 'getup', g); end
-    K.tooltip(string.format('%s\'s own exception to the Defaults row "After a Raise" ("as the Defaults": none).\nChat: !squad plan member %s getup <default | safe | now | call>', name, name));
+    K.tooltip(string.format('%s\'s own After a Raise. It wins over the row "After a Raise" of the Defaults; an order or a tactic wins over both. "as the Defaults": no exception.\nChat: !squad plan member %s getup <default | safe | now | call>', name, name));
     -- another party, take out
     K.colorText(C.gold, 'Party');
     local parties = P.data and P.data.plan and P.data.plan.state ~= 'o';
@@ -240,6 +242,6 @@ function M.memberMenuBody(m, plan)
 end
 
 -- (1.83b, F4) the party heading's click menu went: its Send this party home is the header's Dismiss party, its Empty this party
--- is in Remove from plan, and its For is the header's Orders button (squadplan_members.lua)
+-- is in Remove party, and its For is the header's Orders button (squadplan_members.lua)
 
 return M;

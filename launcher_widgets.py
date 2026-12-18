@@ -507,32 +507,293 @@ class _WaveLoader(tk.Canvas):
                 self.itemconfigure(shine, fill=BG)
 
 
+class WorldCrystal(tk.Canvas):
+    """The Play row's progress. The light rises with the reading, even if the scene beside it loops."""
+
+    def __init__(self, parent):
+        super().__init__(parent, width=286, height=96, bg=BG, bd=0, highlightthickness=0)
+        self.job, self.readout, self.phase = None, None, 0
+        self.bind("<Map>", lambda _: self._animate())
+        self.bind("<Unmap>", lambda _: self._cancel())
+        self.bind("<Configure>", lambda _: self._draw())
+        self.tip = Tip(self, self._hint)
+
+    def _hint(self):
+        if not self.readout:
+            return ""
+        label, number = self.readout
+        if number == 100:
+            return label + "  •  100%"
+        if label in ("Loading world", "Starting game"):
+            return "Estimated from startup steps and the last launch on this PC."
+        if label == "Retail sync":
+            return "Checking the retail folders, then copying changed files."
+        return "Checking, downloading and installing files. Finishes after the last step succeeds."
+
+    def _cancel(self):
+        if self.job:
+            self.after_cancel(self.job)
+            self.job = None
+        self.tip.hide()
+
+    def show(self, reading, before):
+        if reading == self.readout:
+            return
+        self.readout = reading
+        if not reading:
+            self._cancel()
+            self.pack_forget()
+            return
+        if not self.winfo_manager():
+            self.pack(side="right", before=before)
+        self._draw()
+        self._animate()
+
+    def _animate(self):
+        if self.job or not self.readout or self.readout[1] == 100 or not self.winfo_ismapped():
+            return
+        self.job = self.after(90, self._step)
+
+    def _step(self):
+        self.job = None
+        if self.winfo_ismapped() and self.readout:
+            self.phase = (self.phase + 1) % 48
+            self._draw()
+            self._animate()
+
+    def _draw(self):
+        if not self.readout or self.winfo_width() < 10:
+            return
+        label, number = self.readout
+        self.delete("all")
+        end = self.winfo_width() - 12
+        start = 98 if end >= 240 else 88
+        full = number == 100
+        angle = 0 if full else math.tau * self.phase / 48
+        light = "#87ffdf" if full else "#83eaff"
+        try:
+            from PIL import ImageTk
+            self.gem = ImageTk.PhotoImage(self._jewel(number, angle), master=self)
+            self.create_image(start - 50, 48, image=self.gem)
+        except (ImportError, OSError, AttributeError):
+            # Minimal installs keep the value, track and crystal without Pillow.
+            x = start - 48
+            self.create_polygon(x, 10, x + 18, 40, x, 86, x - 18, 40, fill=PANEL2, outline=GOLD)
+            self.create_polygon(x, 10, x + 18, 40, x, 86, fill=light)
+
+        # Pixel sizes keep the type in the same proportions as the launcher's painted buttons.
+        title = self.create_text(start, 22, text=label.upper(), anchor="w", fill=GOLD,
+                                 font=(UI_FONT, -13, "bold"))
+        if self.bbox(title)[2] > end:
+            self.itemconfigure(title, font=(UI_FONT, -11, "bold"))
+        if self.bbox(title)[2] > end:
+            self.itemconfigure(title, text=label.split()[-1].upper())
+        self.create_text(start, 48, text=f"{number}%", anchor="w", fill=FG, font=("Georgia", -31, "bold"))
+        # A thin double bezel, with a travelling star at the actual leading edge.
+        x, y = start + 3, 76
+        edge = round(x + (end - x) * number / 100)
+        self.create_polygon(x - 6, y, x, y - 5, end, y - 5, end + 6, y, end, y + 5, x, y + 5,
+                            fill="#09172f", outline=GOLD_DIM)
+        self.create_line(x, y - 5, end, y - 5, fill=GOLD)
+        self.create_line(x, y, edge, y, width=6, fill="#159d87" if full else "#266dda")
+        self.create_line(x, y - 1, edge, y - 1, width=3, fill=light)
+        self.create_line(x, y - 2, edge, y - 2, fill="#edffff")
+        for i in range(1, 5):
+            tick = round(x + (end - x) * i / 5)
+            self.create_line(tick, y + 5, tick, y + 7, fill=GOLD)
+        self.create_polygon(end, y - 4, end + 4, y, end, y + 4, end - 4, y, fill=GOLD_LIT)
+        h = 7 + round(2 * math.sin(2 * angle))
+        self.create_polygon(edge - 5, y, edge - 1, y - 1, edge, y - h, edge + 1, y - 1,
+                            edge + 5, y, edge + 1, y + 1, edge, y + h, edge - 1, y + 1, fill="white")
+
+    @staticmethod
+    def _jewel(number, angle):
+        """A cut crystal inside a brass astrolabe. Draw at 3x to smooth the facets and fine rings."""
+        from PIL import Image, ImageDraw
+        scale = 3
+        image = Image.new("RGB", (96 * scale, 96 * scale), BG)
+        pen = ImageDraw.Draw(image)
+        full = number == 100
+        ink = "#39e3be" if full else "#3287f8"
+        mix = _WaveLoader._mix
+        pulse = 0.5 + 0.5 * math.sin(angle * 2)
+
+        def points(*coords):
+            return [round(scale * p) for p in coords]
+
+        def star(x, y, size, colour):
+            s = size / 4
+            pen.polygon(points(x - size, y, x - s, y - s, x, y - size * 1.45, x + s, y - s,
+                               x + size, y, x + s, y + s, x, y + size * 1.45, x - s, y + s), colour)
+
+        for r in range(47, 0, -1):
+            shade = mix(BG, ink, (1 - r / 47) ** 2 * (0.74 + pulse * 0.24))
+            pen.ellipse(points(48 - r, 48 - r, 48 + r, 48 + r), fill=shade)
+        for r, colour in ((34, GOLD_DIM), (30, mix(BG, GOLD, 0.4))):
+            for a in (16, 108, 196, 288):
+                pen.arc(points(48 - r, 48 - r, 48 + r, 48 + r), a, a + 56, colour, 2)
+        for i in range(16):
+            t = math.tau * i / 16
+            dx, dy = math.cos(t), math.sin(t)
+            r = 38 if i % 4 else 43
+            pen.line(points(48 + dx * 33, 48 + dy * 33, 48 + dx * r, 48 + dy * r), GOLD, 2)
+        for side in (-1, 1):
+            star(48 + side * 34, 48, 4, GOLD_LIT)
+            # Flanking splinters sit behind the main stone.
+            pen.polygon(points(48 + side * 11, 65, 48 + side * 28, 39, 48 + side * 24, 58),
+                        mix(ink, BG, 0.4), outline=ink)
+            pen.polygon(points(48 + side * 11, 65, 48 + side * 28, 39, 48 + side * 20, 54), "#99e5ff")
+        lift = 2 * math.sin(angle)
+        a, b, c, d, e, f = (49, 6), (68, 34), (64, 57), (46, 88), (29, 58), (28, 35)
+        g, h, j, k = (43, 28), (57, 37), (50, 63), (39, 52)
+        facets = [(a, f, g), (a, g, h), (a, h, b), (f, k, g), (g, k, h), (h, k, j),
+                  (h, j, c), (b, h, c), (f, e, k), (e, d, k), (k, d, j), (c, j, d)]
+        colours = ("#6ce5ff", "#f3ffff", "#8fbaff", "#179edc", "#4fe6ff", "#defdff",
+                   "#439aff", "#354cd1", "#216bda", "#80ccff", "#3ce6ff", "#4081ff")
+        if full:
+            colours = ("#81ffe2", "#ffffff", "#a1fdea", "#18bca5", "#54f6dc", "#f4ffff",
+                       "#3eefbd", "#1e99a1", "#15899e", "#76f6da", "#8ffff0", "#41ceb6")
+        bright = image.copy()
+        face = ImageDraw.Draw(bright)
+        for triangle, colour in zip(facets, colours):
+            vertices = points(*(p for x, y in triangle for p in (x, y + lift)))
+            pen.polygon(vertices, mix("#0a1c47", colour, 0.32), outline="#6486bd")
+            face.polygon(vertices, colour, outline=mix(colour, "#faffff", 0.45))
+        level = round((88 + lift - 82 * number / 100) * scale)
+        image.paste(bright.crop((0, level, image.width, image.height)), (0, level))
+        pen.line(points(*(p for x, y in (e, f, a, b, c, d, e) for p in (x, y + lift))), "#c2f7ff", 3)
+        star(43, 28 + lift, 3 + pulse * 3, "white")
+        for i, x in enumerate((18, 71, 33, 76, 60, 22)):
+            t = (angle / math.tau + i * 0.37) % 1
+            star(x + math.sin(angle + i) * 3, 84 - 72 * t, 0.5 + 2 * math.sin(math.pi * t),
+                 mix(BG, "#c2fdff", math.sin(math.pi * t)))
+        return image.resize((96, 96), Image.LANCZOS)
+
+
+class Journey:
+    """The Home route. Startup selects the view. The clock only animates the ride within it.
+
+    See art-src/scripts/journey_art.py for the atlas layout. Only the selected
+    theme and a single shared sheet of courier poses are needed in memory.
+    """
+    SIZE = (450, 150)
+
+    def __init__(self, folder, key):
+        from pathlib import Path
+        from PIL import Image
+        root = Path(folder) / "journey"
+
+        def sheet(name, size):
+            with Image.open(root / (name + ".png")) as image:
+                if image.size != size:
+                    raise ValueError("Unexpected journey sheet size")
+                return image.convert("RGBA")
+
+        atlas = sheet(Path(key).name, (896, 702))
+        courier = sheet("courier", (512, 480))
+        self.poses = [courier.crop((x, y, x+128, y+120)) for y in range(0, 480, 120)
+                      for x in range(0, 512, 128)][:13]
+        self.sky = atlas.crop((0, 0, 896, 504)).convert("RGB")
+        self.ground = atlas.crop((0, 504, 896, 552))
+        self.border = atlas.crop((0, 552, 450, 702))
+        self.names = [atlas.crop((450, y, 670, y+30)) for y in range(552, 702, 30)]
+        self.gates = [atlas.crop((x, 552, x+100, 676)) for x in (670, 770)]
+        self.mote = atlas.crop((670, 680, 683, 693))
+        self.glint = atlas.crop((690, 680, 703, 693))
+        self.winter = key == "starlight"
+        self.view = None
+
+    @staticmethod
+    def stage(percent):
+        """Four legs and an arrival. 99% must never show an open gate."""
+        return min(4, max(0, int(percent) // 25))
+
+    def render(self, percent, tick):
+        from PIL import Image, ImageDraw
+        stage = self.stage(percent)
+        arrived = stage == 4
+        zone = min(3, stage)
+        distance = min(24, max(0, percent - 25 * zone)) / 24
+        # Ease the distant panorama into place as progress advances in whole
+        # percentages. A long wait can never carry it into the next zone.
+        target = 446 * distance
+        if not self.view or self.view[0] != zone or tick == 0 or arrived:
+            offset = target
+        else:
+            previous = self.view[1]
+            offset = previous + (target - previous) * .15
+        self.view = (zone, offset)
+        x, y = round(offset), 126 * zone
+        image = Image.new("RGB", self.SIZE)
+        image.paste(self.sky.crop((x, y, x+450, y+126)))
+        pen = ImageDraw.Draw(image, "RGBA")
+
+        def stamp(sprite, left, top):
+            image.paste(sprite, (left, top), sprite)
+
+        for i in range(24 if self.winter else 8):
+            u = (107*i - (i%3+1)*tick//2) % 480 - 15
+            v = (i*47 + (i%2+1)*tick//2) % 144 - 12
+            if self.winter and i%4:
+                pen.rectangle((u, v, u+1, v+1), (248, 252, 255, 195))
+            else:
+                stamp(self.mote, u, v)
+
+        # Road speed matches the planted feet. At the gate the camera stops.
+        road = 0 if arrived else (tick * 12) % self.ground.width
+        stamp(self.ground, -road, 102)
+        if road + 450 > self.ground.width:
+            stamp(self.ground, self.ground.width-road, 102)
+        if zone == 3:
+            stamp(self.gates[int(arrived)], 345 + min(125, 446-x), 5)
+        rider = 146 + round(1.25 * min(percent, 99))
+        if arrived:
+            rider += min(30, tick * 5)
+        pen.ellipse((rider-35, 127, rider+32, 136), (21, 9, 44, 90))
+        pen.ellipse((rider-26, 129, rider+23, 134), (19, 6, 37, 110))
+        if not arrived:
+            for i in range(5):
+                age = (tick + i*3) % 15
+                left, top = rider - 29 - 5*age, 131 - (age*i % 17)
+                pen.rectangle((left, top, left+4, top+2), (255, 239, 204, 205 - 12*age))
+        stamp(self.poses[12 if arrived and tick >= 6 else tick % 12], rider-64, 14)
+        if arrived:
+            for i in range(12):
+                angle = i * math.pi / 6
+                radius = min(1, tick / 16) * (46 + 13 * (i%2))
+                stamp(self.glint, 388 + round(math.cos(angle)*radius),
+                      69 + round(math.sin(angle)*radius) - min(5, tick//4))
+        stamp(self.names[stage], 9, 8)
+        stamp(self.border, 0, 0)
+        return image
+
+
 class SceneLoader(tk.Label):
-    """(2026-12-04, the user: "where the crystals appear to load i created some loading images for all the themes to fit
-    in") Each theme's own loading picture in the crystals' place: assets\\loading\\<file>.gif, picked by the worn
-    theme's key in assets\\loading\\loading.json ({"themes": {key: {"file", "finished"}}}; "finished" is the first
-    "World Finished!" frame). While the world starts, the frames before it loop; success() (the game is really up)
-    plays the finished ones; stop() goes back to the first frame. The bar drawn in the art is not real progress, so
-    "World Finished!" never shows before the game has started. A theme without one keeps the crystals."""
+    """One clock for the journey or a theme's legacy GIF. Only a confirmed start shows the arrival."""
 
     BOX = (600, 150)                    # the most it is drawn: as large as fits in this, never larger than made
+    FRAME_MS, ARRIVAL_END = 60, 23
 
     @classmethod
     def load(cls, parent):
-        """[(PhotoImage, ms)], index of the first finished frame; or None (no Pillow, no picture for this theme)."""
+        """Try the journey, then the matching theme GIF. None keeps the crystal fallback."""
         try:
             import json
             import os
             from PIL import Image, ImageTk
-            here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "loading")
-            with open(os.path.join(here, "loading.json"), encoding="utf-8-sig") as handle:
-                table = json.load(handle).get("themes", {})
+            here = os.path.join(core.KIT_DIR, "assets", "loading")
             key = "default"
             try:
                 import launcher_theme
                 key = launcher_theme.worn() or "default"
             except Exception:
                 pass
+            try:
+                return Journey(here, key)
+            except (OSError, ValueError, KeyError):
+                pass
+            with open(os.path.join(here, "loading.json"), encoding="utf-8-sig") as handle:
+                table = json.load(handle).get("themes", {})
             entry = table.get(key) or table.get(key.split("_")[0] + "_*")
             if not isinstance(entry, dict):
                 return None
@@ -556,13 +817,63 @@ class SceneLoader(tk.Label):
 
     def __init__(self, parent, scene, bg=None, **_kw):
         bg = BG if bg is None else bg                 # (live themes)
-        self.frames, self.finished = scene
-        super().__init__(parent, image=self.frames[0][0], bg=bg, bd=0, highlightthickness=0, anchor="w")
-        self.index, self.done, self.job = 0, False, None
+        super().__init__(parent, bg=bg, bd=0, highlightthickness=0, anchor="w")
+        self.journey = None if isinstance(scene, tuple) else scene
+        if self.journey is None:
+            self.frames, self.finished = scene
+            self.originals = self.frames
+            self.natural_width = self.frames[0][0].width()
+        else:
+            self.natural_width = self.journey.SIZE[0]
+        self.display_width = self.natural_width
+        self.active, self.done, self.job = False, False, None
+        self.percent, self.photo = 1, None
+        self._show(0)
+        self.bind("<Map>", lambda _: self._schedule())
+        self.bind("<Unmap>", lambda _: self._cancel())
+        self.bind("<Destroy>", lambda _: self._cancel())
+
+    def set_progress(self, number):
+        if self.journey is None or not self.active or self.done or number == self.percent:
+            return
+        if number == 100:
+            self.success()
+        else:
+            self.percent = number
+            if self.winfo_ismapped():
+                self._show(self.index)
+
+    def fit(self, room):
+        """Keep the entire themed picture visible beside the meter in a narrow window."""
+        from PIL import Image, ImageTk
+        width = min(self.natural_width, max(80, room))
+        if self.display_width == width:
+            return
+        self.display_width = width
+        if self.journey is None:
+            self.frames = self.originals
+            if width < self.natural_width:
+                first = self.originals[0][0]
+                size = (width, round(first.height() * width / first.width()))
+                self.frames = [(ImageTk.PhotoImage(ImageTk.getimage(pic).resize(size, Image.LANCZOS), master=self), ms)
+                               for pic, ms in self.originals]
+        self._show(self.index)
 
     def _show(self, index):
         self.index = index
-        self.configure(image=self.frames[index][0])
+        if self.journey is None:
+            self.photo = self.frames[index][0]
+        else:
+            from PIL import Image, ImageTk
+            frame = self.journey.render(self.percent, index)
+            width = self.display_width
+            if width != frame.width:
+                frame = frame.resize((width, round(frame.height * width / frame.width)), Image.BILINEAR)
+            if self.photo is not None and self.photo.width() == width:
+                self.photo.paste(frame)
+                return
+            self.photo = ImageTk.PhotoImage(frame, master=self)
+        self.configure(image=self.photo)
 
     def _cancel(self):
         if self.job is not None:
@@ -572,35 +883,48 @@ class SceneLoader(tk.Label):
                 pass
         self.job = None
 
-    def _tick(self):
-        if self.done:
-            ending = list(range(self.finished, len(self.frames)))
-            if len(ending) < 2:
-                self.job = None                     # one finished frame: it stays
+    def _schedule(self):
+        if not self.active or self.job is not None or not self.winfo_ismapped():
+            return
+        if self.journey is not None:
+            if self.done and self.index >= self.ARRIVAL_END:
                 return
-            nxt = ending[(ending.index(self.index) + 1) % len(ending)] if self.index in ending else ending[0]
+            delay = self.FRAME_MS
+        else:
+            if self.done and self.finished == len(self.frames) - 1:
+                return
+            delay = self.frames[self.index][1]
+        self.job = self.after(delay, self._tick)
+
+    def _tick(self):
+        self.job = None
+        if self.journey is not None:
+            nxt = self.index + 1
+        elif self.done:
+            nxt = self.index + 1 if self.index + 1 < len(self.frames) else self.finished
         else:
             nxt = (self.index + 1) % self.finished
         self._show(nxt)
-        self.job = self.after(self.frames[nxt][1], self._tick)
+        self._schedule()
 
     def start(self, ms=40):
-        if self.job is None:
-            self.done = False
-            self._show(0)
-            self.job = self.after(self.frames[0][1], self._tick)
+        if self.active and not self.done:
+            return
+        self._cancel()
+        self.active, self.done, self.percent = True, False, 1
+        self._show(0)
+        self._schedule()
 
     def success(self):
-        """The game has started: "World Finished!"."""
         if not self.done:
             self._cancel()
-            self.done = True
-            self._show(self.finished)
-            self.job = self.after(self.frames[self.finished][1], self._tick)
+            self.active, self.done, self.percent = True, True, 100
+            self._show(0 if self.journey is not None else self.finished)
+            self._schedule()
 
     def stop(self):
         self._cancel()
-        self.done = False
+        self.active, self.done, self.percent = False, False, 1
         self._show(0)
 
 

@@ -6,6 +6,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 KIT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, KIT)
@@ -128,6 +129,40 @@ class CacheAndAddon(unittest.TestCase):
     def test_face_files(self):
         self.assertTrue(cc.face_path({"race": 6, "face": 4}).endswith(os.path.join("faces", "Tf3a.jpg")))
         self.assertTrue(cc.face_path({"race": 8, "face": 15}).endswith(os.path.join("faces", "G8b.jpg")))
+
+
+class Artwork(unittest.TestCase):
+    def test_every_look_has_a_complete_palette_and_a_readable_card_size(self):
+        for look in cc.METALS:
+            with self.subTest(look=look):
+                self.assertEqual(set(cc.METALS[look]), set(cc.KINDS))
+                card = cc.render_card({"name": "Wwwwwwwwwwwwwww", "zone_name": "X" * 50}, look=look)
+                self.assertEqual(card.size, cc.CARD)
+                self.assertEqual(card.mode, "RGBA")
+                self.assertEqual(cc.render_screen_card(look=look).size, cc.CARD)
+
+    def test_hover_keeps_the_emblem_and_the_shine_stays_inside_it(self):
+        for kind, mark in [("regular", "create"), ("steel", "hardcore"), ("silver", "skull"),
+                           ("era", None), ("random", None), ("dualbox", "window")]:
+            with self.subTest(kind=kind, mark=mark):
+                args = ("Test", ["First", "Second"], kind)
+                normal, seal = cc.render_choice_card(*args, False, "classic", mark, layers=True)
+                lit, hover_seal = cc.render_choice_card(*args, True, "classic", mark, layers=True)
+                self.assertNotEqual(normal.tobytes(), lit.tobytes())
+                self.assertEqual(seal.tobytes(), hover_seal.tobytes())
+                shine = cc.gleam(seal, .5)
+                self.assertEqual(shine.getchannel("A").tobytes(), seal.getchannel("A").tobytes())
+                self.assertNotEqual(shine.tobytes(), seal.tobytes())
+                normal.alpha_composite(seal, (cc.CROWN[0]-seal.width//2, cc.CROWN[1]-seal.height//2))
+                self.assertEqual(normal.tobytes(), cc.render_choice_card(*args, False, "classic", mark).tobytes())
+
+    def test_missing_portrait_shows_initial_and_fallen_banner(self):
+        with patch.object(cc, "face_path", return_value="missing-face.jpg"):
+            char = {"name": "Aye", "hc": 4, "perma": True}
+            live = cc.render_card(char, look="starlight")
+            fallen = cc.render_card(dict(char, dead=True), look="starlight")
+            self.assertNotEqual(live.crop((40, 90, 192, 140)).tobytes(), fallen.crop((40, 90, 192, 140)).tobytes())
+            self.assertEqual(live.crop((0, 221, *cc.CARD)).tobytes(), fallen.crop((0, 221, *cc.CARD)).tobytes())
 
 
 if __name__ == "__main__":

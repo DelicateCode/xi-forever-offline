@@ -44,7 +44,8 @@ for _, e in ipairs({ 'effect', 'mod', 'job', 'merit', 'skill', 'inv', 'element',
     if chunk then pcall(chunk) end
 end
 pcall(dofile, SERVER .. '/scripts/enum/magic.lua')
-dofile(SERVER .. '/scripts/enum/job_ability.lua')
+-- (2026-12-17) from v0.4.30 on the ability ids are generated
+dofile(SERVER .. (exists(SERVER .. '/scripts/enum/job_ability.codegen.lua') and '/scripts/enum/job_ability.codegen.lua' or '/scripts/enum/job_ability.lua'))
 xi.msg = xi.msg or {}
 xi.msg.channel = xi.msg.channel or { SYSTEM_3 = 121 }
 xi.module = xi.module or { registerCommand = function() end }
@@ -475,6 +476,36 @@ do
         note(string.format('strict watcher: %d frames of the editor, %d ImGui calls watched', drawn, st.calls or 0))
         api.imgui = nil
         M.init(api)
+    end
+end
+
+-- (0.4.62) the hate rules of the Stock Alliance sets carry "The main tank is not on this monster": a server without it gets the
+-- same rules without that condition, never a set without its Provoke, Flash or Shield Bash
+if M.NOT_MAIN_TANKS ~= nil then
+    section('2c. the hate rules of the Stock Alliance sets')
+    local knows = S.cat ~= nil and S.cat.conds ~= nil and S.cat.conds[M.NOT_MAIN_TANKS] ~= nil
+    note('the server ' .. (knows and 'knows' or 'does not know') .. ' "The main tank is not on this monster"')
+    for _, job in ipairs({ 'WAR', 'NIN', 'PLD' }) do
+        local want, got, with, carry = 0, 0, 0, 0
+        local t = M.ALLIANCE_TEMPLATES[job]
+        local function isHate(r) return r.kind == 'ja' and (r.name == 'PROVOKE' or r.name == 'SHIELD_BASH') or (r.kind == 'spell' and r.name == 'FLASH') end
+        for _, r in ipairs(t and t.rules or {}) do
+            if isHate(r) and r.target == 'TARGET' and (r.tacticsIn == nil or (M.cap('ally1') and M.cap('ally2'))) then
+                want = want + 1
+                for _, p in ipairs(M.cond_pairs(r)) do carry = carry + (p[1] == M.NOT_MAIN_TANKS and 1 or 0) end
+            end
+        end
+        local okT, dT, whyT = pcall(M.new_from_template, job, t, S.cat, true)
+        for _, r in ipairs(okT and dT and dT.rules or {}) do
+            if isHate(r) and r.target == 'TARGET' then
+                got = got + 1
+                for n, p in ipairs(M.cond_pairs(r)) do with = with + (p[1] == M.NOT_MAIN_TANKS and 1 or 0) end
+                check(r.cond ~= nil, job .. ': ' .. r.name .. ' keeps a first condition')
+            end
+        end
+        S.draft = nil
+        check(want > 0 and got == want, string.format('%s: %d hate rules of %d%s', job, got, want, okT and dT and '' or ': ' .. tostring(dT) .. ' ' .. tostring(whyT)))
+        check(with == (knows and carry or 0) and carry > 0, string.format('%s: the condition on %d of them', job, with))
     end
 end
 

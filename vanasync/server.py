@@ -38,6 +38,7 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "text/javascript; charset=utf-8"),
           "/core.js": ("core.js", "text/javascript; charset=utf-8"),
           "/audio.js": ("audio.js", "text/javascript; charset=utf-8"),
+          "/media.js": ("media.js", "text/javascript; charset=utf-8"),         # (0.15.0) media keys, Windows Now Playing
           "/loudness.js": ("loudness.js", "text/javascript; charset=utf-8"),   # (0.6.0) loudness levelling
           "/style.css": ("style.css", "text/css; charset=utf-8"),
           "/shell.js": ("shell.js", "text/javascript; charset=utf-8")}   # (0.11.0) the themed window

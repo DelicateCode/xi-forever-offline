@@ -8,7 +8,7 @@ An offline, single-player take on classic-era FINAL FANTASY XI. Each player runs
 a 75-era server based on [Phoenix](https://github.com/phoenixffxi/Phoenix) (a fork of LandSandBoat), a launcher,
 and Ashita addons.
 
-> **Status: early release.** Expect rough edges; please report bugs in the Discord's #bug-reports forum.
+> **Status: early release.** Expect rough edges; please report bugs in the Discord's BUG REPORTS forums.
 
 ## What it adds
 - **Squad**: up to six persistent party members with their own jobs, levels, gear and roles, controlled by their own AI.

@@ -8,13 +8,13 @@ a row per member (you first in party 1, with no controls), the Add a member butt
                parties", Fill by job... (!squad alliance fill [yes]), Remove parties 2 and 3 (!squad alliance parties 1);
                formed: "Alliance formed: you and N", Ready check (/p readycheck), Break up (!squad alliance breakup)
   a heading    (1.83b, F4) a party header line with its own buttons: "Party 2 [Orders]" | "6 of 6" | where it stands | whether it
-               joins fights | Add a member | Dismiss party (!squad alliance home pt<n>) | Remove from plan (parties 2 and 3:
+               joins fights | Add a member | Dismiss party (!squad alliance home pt<n>) | Remove party (parties 2 and 3:
                home pt<n>, then clear pt<n>; not while formed). Orders: the orders bar's For (what a click on the header did)
   a row        name (tag "bot" for a bot player that is not yours, "down" when fallen) | Job "WHM75 / BLM37" (Main job /
                Sub job pickers: !squad plan member <Name> job <JOB> / sub <JOB>; a bot player is asked: !botjob <Name>
                <JOB>/<SUB>) | Gambit (!squad plan member <Name> gambit auto|alliance|<num>) + Edit (/gambits show <gid>) |
-               Range | Attack | Position (!squad plan member <Name> range|attack|pos <word>; Range and Attack name the job's
-               own value: "Melee (job default)") | Call, Remove (!squad alliance kick <Name>, two clicks); a click on the
+               Range | Attack | Position (!squad plan member <Name> range|attack|pos <word>; Range and Attack show
+               what is in effect; the job's own value is stored as auto) | Call, Remove (!squad alliance kick <Name>, two clicks); a click on the
                name: squadally.lua M.memberMenuBody. (1.83b) Rest in fights is a row of Plan > Defaults (base row 7)
   add          !squad alliance add <Name> pt<n> (squadmates who can come: alav; friends: the Friends list)
 A changed value shows at once and goes merged (plan.member); a refusal (alno) puts the server's value back and its reason
@@ -25,13 +25,15 @@ local M = {
     -- the mockup's widths (about 760 px with the cell spacing; the menu opens at 800 on this path)
     -- (fix round 2) Call and take out before Rest in fights, the least needed column: what a narrow window cuts is never them
     -- (1.83b, F4) Rest in fights went to the Defaults (base row 7): its width went to Range and Attack, which show the job's own
-    -- value ("15 yalms (job default)"), Position ("For my Trick Attack") and the party header's buttons
-    COLUMNS = { { 'Member', 112 }, { 'Job', 104 }, { 'Gambit', 150 }, { 'Range', 150 }, { 'Attack', 120 }, { 'Position', 140 },
-                { '', 120 } },
+    -- value, Position ("For my Trick Attack") and the party header's buttons
+    -- (1.83p) see M.fitColumns: every width is measured; GAMBIT_COMBO / POS_MIN = what the Gambit and Position dropdowns keep in a
+    -- narrow window
+    COLUMNS = { { 'Member', 112 }, { 'Job', 104 }, { 'Gambit', 90 }, { 'Range', 0 }, { 'Attack', 0 }, { 'Position', 0 }, { '', 0 } },
+    GAMBIT_COMBO = 72, POS_MIN = 76,
     PLACES = { 5, 6, 6 },   -- places besides you: party 1 holds you and 5
     TIPS = {
         range = 'How far from the enemy it stands.',
-        attack = 'Normal attacks: its job\'s own, on, or off.',
+        attack = 'What it attacks with besides its rules.',
         pos = 'Where it stands in a fight.',
     },
     ROW_TIP = 'Click for more commands and options for this member.',
@@ -43,32 +45,59 @@ local plan, K = nil, nil;
 M.CELL_PAD = { 6, 4 };   -- (1.83g, review) the Members table's cell padding
 M.PARTY_GAP = 8;         -- px of air above a party's header after the first
 M.cellW = {};            -- the combo widths of Range, Attack, Position this frame (M.fitColumns)
--- the columns with Range, Attack and Position as wide as their widest choice (labels for the members' jobs), and M.needW: the
--- window width the row needs (the columns, the cell padding, the window's padding and a scrollbar)
+-- (1.83p) the columns, measured with the font in use (P.columns): Job as wide as its widest text, Range and Attack as their widest
+-- choice, Position as the widest one chosen now, the name with its tags whole, Gambit its dropdown and the whole Gambits button, the party header's buttons whole in the cells they stand in. A narrow
+-- window takes from the Gambit dropdown, then from Position (the whole text is in the tooltip); then the table scrolls sideways.
+-- A wide one gives its room to Gambit. M.needW: what the whole row needs of the window, nothing shortened. Every width here and in
+-- M.cellW is at the usual size (px() is applied once, where it is drawn); no window limit is made of them
 function M.fitColumns(list)
     local Y = plan.style;
-    local need = { range = 0, attack = 0, pos = 0 };
+    local need = { range = 0, attack = 0 };
+    local jobs, pos = { 'WWW75 / WWW37' }, {};
+    local hasPos = not plan.round4();   -- (1.86: there it is a row of the Defaults, and the column goes)
+    -- (the first column: a party header's "Party 2 [Orders]", a name with its bot tag)
+    local X = K.X;
+    local scale = K.px(1000) / 1000;
+    local member = plan.buttonNeed('Party 2') + plan.buttonNeed('Orders');
     for _, r in ipairs(list) do
+        local w = X.textW(r.name) + X.sv(6);
+        if r.kind == 'b' then w = w + X.textW(' bot ') + X.sv(6); end
+        if r.state == 'd' then w = w + X.textW(' down ') + X.sv(6); end
+        member = math.max(member, math.ceil(w / scale));
+        local cur = plan.value('member', r.name, 'pos', plan.word('pos', r.pos)) or 'normal';
+        pos[#pos + 1] = plan.rows.MEMBER_LABELS.pos[cur] or tostring(cur);
+        jobs[#jobs + 1] = plan.jobText(r.job, r.lvl, r.sub, r.slvl) .. ((r.flags or ''):find('f', 1, true) and ' *' or '');
         if r.kind ~= 'y' then
             local job = (r.kind == 'b') and r.job or plan.value('member', r.name, 'job', r.job);
             for field in pairs(need) do
-                local labels = M.choices(field, job);
-                need[field] = math.max(need[field], Y.comboNeed(plan.ORDER[field], labels));
+                local labels, _, items = M.choices(field, job);
+                need[field] = math.max(need[field], Y.comboNeed(items, labels));
             end
         end
     end
-    local cols, total = {}, 0;
-    for i, c in ipairs(M.COLUMNS) do
-        local w = c[2];
-        local field = (c[1] == 'Range' and 'range') or (c[1] == 'Attack' and 'attack') or (c[1] == 'Position' and 'pos') or nil;
-        if field then
-            w = math.max(w, need[field] + 4);
-            M.cellW[field] = w - 4;
-        end
-        cols[i] = { c[1], w };
-        total = total + w + 2 * M.CELL_PAD[1];
+    local C = M.COLUMNS;
+    local btn = plan.buttonNeed(plan.GAMBITS) + 8;
+    local dismiss = math.max(plan.buttonNeed('Dismiss party'), plan.buttonNeed('Sure? Dismiss'));
+    local cols = {
+        { 'Member', math.max(C[1][2], member) },
+        { 'Job', math.max(C[2][2], Y.comboNeed(jobs) + 2) },
+        { 'Gambit', C[3][2] + btn, min = M.GAMBIT_COMBO + btn, grow = true },
+        { 'Range', need.range + 4, fit = { 'Add a member' } },
+        { 'Attack', need.attack + 4, fit = { 'Attack' } } };
+    if hasPos then
+        cols[6] = { 'Position', math.max(Y.comboNeed(pos) + 4, dismiss), fit = { 'Dismiss party' }, min = math.max(M.POS_MIN, dismiss) };
+    else
+        cols[5][2] = math.max(cols[5][2], dismiss);   -- (Dismiss party stands there)
     end
-    M.needW = math.ceil(K.px(total + 40));
+    cols[#cols + 1] = { '', 0, fit = { 'Call', 'Remove' } };
+    if M.state() ~= 'o' then
+        cols[#cols][2] = math.max(plan.buttonNeed('Remove party'), plan.buttonNeed('Sure? Remove'));
+    end
+    local total = 0;
+    for _, c in ipairs(cols) do total = total + math.max(c[2], c.fit and plan.lineNeed(c.fit) or 0) + 2 * M.CELL_PAD[1]; end
+    M.needW = total + 16 + plan.SCROLLBAR;
+    local w = plan.columns(cols, { cellPadding = M.CELL_PAD });
+    M.cellW = { job = w[2] - 2, gambit = w[3] - btn, range = w[4] - 4, attack = w[5] - 4, pos = hasPos and (w[6] - 4) or nil };
     return cols;
 end
 
@@ -160,7 +189,7 @@ function M.topBar()
         if fill then say(replaces and '/say !squad alliance fill yes' or '/say !squad alliance fill'); end
         K.tooltip('Proposes a line-up by job (a tank party, a melee party, a mage party, a healer in each). Nobody is called: change it here, then Form.'
             .. (replaces and '\nThe line-up has changes of your own: they are replaced. Click twice.\nChat: !squad alliance fill yes' or '\nChat: !squad alliance fill'));
-        imgui.SameLine(0, 6);
+        K.X.fit(plan.buttonNeed('Remove parties 2 and 3'));
         if plan.confirm('Remove parties 2 and 3', 'k3parties1', 0) then say('/say !squad alliance parties 1'); end
         K.tooltip('Back to one party: parties 2 and 3 and their line-up go (nobody is called or sent home). Click twice.\nChat: !squad alliance parties 1');
     else
@@ -191,7 +220,7 @@ function M.jobButton(r)
                      slot = (r.kind == 'm') and r.gid or nil, waits = flags:find('f', 1, true) ~= nil,
                      note = flags:find('x', 1, true) and 'Its jobs are not the ones this plan has for it.' or nil },
                    { button = 'k3job' .. r.name, popup = 'k3jobs' .. r.name, main = 'k3jobmain' .. r.name, sub = 'k3jobsub' .. r.name },
-                   { width = 102 });
+                   { width = M.cellW.job or 102 });
 end
 
 -- ---------------------------------------------------------------- the cells of a row
@@ -212,26 +241,36 @@ function M.gambitItems(r, job, cur)
     return items, labels;
 end
 
--- the labels and the help of a field's choices for this member: Range and Attack name the job's own value ("Melee (job
--- default)"; the stored value stays auto), Position "For my Trick Attack" (1.83b, F4: ORDER-TERMS.md for every choice)
+-- the choices of a field for this member, their labels and their help. (1.83p, the owner) Range and Attack show what is in effect:
+-- the job's own value (stored auto) is the word that does the same (On, Off, Melee ...), and picking that word stores auto, so a
+-- change of job still follows the job. Only where no word does what the job does (R.autoWord) auto is a choice of its own
 function M.choices(field, job)
     local rows = plan.rows;
-    local labels, help = {}, {};
-    for _, v in ipairs(plan.ORDER[field]) do
-        if v == 'auto' and (field == 'range' or field == 'attack') then labels[v] = rows.jobDefault(field, job);
-        else labels[v] = rows.MEMBER_LABELS[field][v] or v; end
-        local tip = rows.MEMBER_TIPS[field][v] or '';
-        if v == 'auto' then tip = string.format('%s: %s', rows.jobDefault(field, job), tip); end
-        if field == 'range' and v ~= 'melee' then tip = tip .. ' ' .. rows.R.RANGE_NOTE; end
-        help[v] = tip;
+    local own, ownLabel = nil, nil;
+    if field == 'range' or field == 'attack' then own, ownLabel = rows.autoWord(field, job); end
+    -- (1.86, round 4) Attack: "By job" is a choice of its own and says what it is for this member
+    if field == 'attack' and plan.round4() then own, ownLabel = nil, rows.jobDefault('attack', job); end
+    local items, labels, help = {}, {}, {};
+    for _, v in ipairs(plan.choicesOf(field)) do
+        if v ~= 'auto' or own == nil then
+            items[#items + 1] = v;
+            labels[v] = (v == 'auto' and ownLabel) or rows.R.memberLabel(field, v) or v;
+            local tip = v == 'auto' and rows.autoTip(field, job) or rows.R.memberTip(field, v) or '';
+            if field == 'range' and v ~= 'melee' and v ~= 'auto' then tip = tip .. ' ' .. rows.R.rangeNote(); end
+            tip = tip .. rows.R.jobNote(field, v, job);
+            if field == 'pos' then tip = labels[v] .. ': ' .. tip; end   -- (the cell may show it cut)
+            if v == own then tip = tip .. string.format('\nThe job\'s own value for %s.', tostring(job)); end
+            help[v] = tip;
+        end
     end
-    return labels, help;
+    return labels, help, items, own;
 end
 
 local function pickCell(r, field, width)
-    local cur = plan.value('member', r.name, field, plan.word(field, r[field])) or plan.ORDER[field][1];
+    local cur = plan.value('member', r.name, field, plan.word(field, r[field])) or plan.choicesOf(field)[1];
     local job = (r.kind == 'b') and r.job or plan.value('member', r.name, 'job', r.job);
-    local labels, help = M.choices(field, job);
+    local labels, help, items, own = M.choices(field, job);
+    if cur == 'auto' and own ~= nil then cur = own; end
     if labels[cur] == nil then
         -- (a stored value the list does not offer: Away n is the order Stand back now, D20)
         local away = tostring(cur):match('^away(%d+)$');
@@ -242,11 +281,11 @@ local function pickCell(r, field, width)
         if plan.hovered() then K.tooltip(M.AWAY_BOT); end
         return;
     end
-    local p = plan.combo('k3' .. field .. r.name, cur, plan.ORDER[field], width, { labels = labels, help = help });
+    local p = plan.combo('k3' .. field .. r.name, cur, items, width, { labels = labels, help = help, exact = true });
     if not help[cur] and plan.hovered() then
-        K.tooltip(string.format('%s\nChat: !squad plan member %s %s <%s>', M.TIPS[field], r.name, field, table.concat(plan.ORDER[field], ' | ')));
+        K.tooltip(string.format('%s\nChat: !squad plan member %s %s <%s>', M.TIPS[field], r.name, field, table.concat(plan.choicesOf(field), ' | ')));
     end
-    if p then plan.member(r.name, field, p); end
+    if p then plan.member(r.name, field, (own ~= nil and p == own) and 'auto' or p); end
 end
 
 local function memberRow(T, r)
@@ -261,7 +300,7 @@ local function memberRow(T, r)
     if refused then imgui.SameLine(0, 4); plan.tag('!', C.warn); K.tooltip(tostring(refused.why)); end
     if plan.sending('member', name) or plan.sending('role', name) then imgui.SameLine(0, 4); K.dimText('...'); K.tooltip('Sending.'); end
     local where = M.whereText(r.where);
-    if where then imgui.SameLine(0, 4); K.dimText(where); end
+    if where then imgui.SameLine(0, 4); K.dimText(where); K.tooltip(where); end
     plan.popup('k3mem' .. name, function() K.ally.memberMenuBody(r, plan); end);
     -- Job: the shared job button (squadplan.lua plan.jobButton)
     T.col();
@@ -272,26 +311,27 @@ local function memberRow(T, r)
     else
         M.jobButton(r);
     end
-    -- Gambit + Edit
+    -- Gambit, and the way to its rules
     T.col();
     local cur = plan.value('member', name, 'gambit', plan.word('gambit', r.gambit)) or 'auto';
     local items, labels = M.gambitItems(r, job, cur);
     local g = nil;
     if M.botAway(r) then
-        K.dimText(tostring(labels[cur] or cur));
-        if plan.hovered() then K.tooltip(M.AWAY_BOT); end
+        -- (a text, no dropdown: cut to the room the dropdown has, so the button beside it stays in the cell)
+        local text = tostring(labels[cur] or cur);
+        K.dimText(K.X.clip and K.X.clip(text, K.px(M.cellW.gambit or 108)) or text);
+        if plan.hovered() then K.tooltip(text .. '\n' .. M.AWAY_BOT); end
     else
-        g = plan.combo('k3gs' .. name, cur, items, 108, { labels = labels });
+        g = plan.combo('k3gs' .. name, cur, items, M.cellW.gambit or 108, { labels = labels, exact = true });
     end
-    if plan.hovered() and not M.botAway(r) then K.tooltip(string.format('The gambit (Rule Set) %s runs in this plan, for its job now.\nChat: !squad plan member %s gambit <auto | alliance | number>', name, name)); end
+    if plan.hovered() and not M.botAway(r) then K.tooltip(string.format('%s\nThe gambit (Rule Set) %s runs in this plan, for its job now.\nChat: !squad plan member %s gambit <auto | alliance | number>', tostring(labels[cur] or cur), name, name)); end
     if g then plan.member(name, 'gambit', g); end
     imgui.SameLine(0, 4);
-    if K.button('Edit', 'k3edit' .. name, 36, 0) then K.X.openGambits(r.gid); end
-    if plan.hovered() then K.tooltip(string.format('Opens the Gambits window on %s.\nChat: /gambits show %s', name, tostring(r.gid))); end
+    plan.gambitsButton('k3edit' .. name, name, r.gid, M.botAway(r) and plan.GAMBITS_AWAY or nil);
     -- Range, Attack, Position
-    for _, fw in ipairs({ { 'range', M.cellW.range or 146 }, { 'attack', M.cellW.attack or 116 }, { 'pos', M.cellW.pos or 136 } }) do
+    for _, field in ipairs(plan.round4() and { 'range', 'attack' } or { 'range', 'attack', 'pos' }) do
         T.col();
-        pickCell(r, fw[1], fw[2]);
+        pickCell(r, field, M.cellW[field]);
     end
     -- Call and Remove
     T.col();
@@ -314,6 +354,8 @@ local function youRow(T, r)
     K.tooltip('You: your own jobs. Nothing to set here.');
     T.col();
     K.dimText(plan.jobText(r.job, r.lvl, r.sub, r.slvl));
+    T.col();
+    plan.gambitsButton('k3edit' .. r.name, 'you', r.gid or 99);
 end
 
 -- who can be added to party n: the pop-out of the header's Add a member (squadmates and bot players from alav, then friends)
@@ -351,12 +393,12 @@ local function addPopup(n)
 end
 
 -- (1.83b, F4) a party's header line: "Party 2 [Orders] | 6 of 6 | at mark ledge | joins fights | Add a member | Dismiss party |
--- Remove from plan", on its own ground and taller than a member line (squadstyle.lua Y.partyHeader). Its buttons:
+-- Remove party", on its own ground and taller than a member line (squadstyle.lua Y.partyHeader). Its buttons:
 --   Orders            (with a second party) the orders bar gives its orders to this party (its For) and comes up: what a click
 --                     on the header did before 1.83b, now a control of its own
 --   Add a member      the pop-out of who can come (the free places: "6 of 6" is full)
 --   Dismiss party     !squad alliance home pt<n> (two clicks): its members go home; a party of the line-up keeps its places
---   Remove from plan  party 2 and 3: home pt<n>, then clear pt<n> (two clicks): also off the line-up; offered only while no
+--   Remove party  party 2 and 3: home pt<n>, then clear pt<n> (two clicks): also off the line-up; offered only while no
 --                     alliance is formed (in party 1 Dismiss party is the same: not shown)
 local function heading(T, n, count)
     local st = M.state();
@@ -382,9 +424,9 @@ local function heading(T, n, count)
     T.col();
     plan.style.headerText(string.format('%s%d of %d', n == 1 and 'you and ' or '', count, M.PLACES[n]));
     T.col();
-    plan.style.headerText(where);
-    T.col();
-    if joins then plan.style.headerText(joins); end
+    local stands = where .. (joins and (', ' .. joins) or '');
+    plan.style.headerText(stands);
+    K.tooltip(stands);
     -- Add a member
     T.col();
     local full = count >= M.PLACES[n];
@@ -394,6 +436,7 @@ local function heading(T, n, count)
     addPopup(n);
     -- Dismiss party (only with somebody of it out: the server refuses it for a party nobody of which is out)
     T.col();
+    if not plan.round4() then T.col(); end   -- (1.83p: not in the narrow Attack column; 1.86: it is wide enough for By job (Ranged))
     local out = 0;
     for _, r in ipairs(plan.data.members.list) do if r.party == n and r.kind ~= 'y' and isOut(r) then out = out + 1; end end
     if out == 0 then
@@ -404,15 +447,15 @@ local function heading(T, n, count)
         K.tooltip(string.format('Everyone of party %d goes home: squadmates are dismissed, bot players leave the party.%s Click twice.\nChat: !squad alliance home pt%d',
             n, n > 1 and ' The party keeps its places in the line-up.' or '', n));
     end
-    -- Remove from plan (parties 2 and 3)
+    -- Remove party (parties 2 and 3)
     if n > 1 then
         T.col();
         local formed = st == 'f';
         if formed then
-            K.button('Remove from plan', 'k3ptyclear' .. n, 0, 0, 'busy');
+            K.button('Remove party', 'k3ptyclear' .. n, 0, 0, 'busy');
             K.tooltip('Break up the alliance first.');
         else
-            if plan.confirm('Remove from plan', 'k3ptyclear' .. n, 0, 'Sure? Remove', n) then
+            if plan.confirm('Remove party', 'k3ptyclear' .. n, 0, 'Sure? Remove', n) then
                 if out > 0 then say(string.format('/say !squad alliance home pt%d', n)); end
                 say(string.format('/say !squad alliance clear pt%d', n));
             end

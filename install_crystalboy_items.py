@@ -115,10 +115,12 @@ ITEMS = [
         "icon": "cart_flappy.png",
     },
     {
-        "id": 8112, "key": "folk_recollection", "name": "Folk Recollection",
-        "log": "Recollection of the Folk", "plural": "Recollections of the Folk", "article": 0,
-        "desc": "A crystal tablet that remembers a\nfarm on an island of lanterns.\nUse it with a Crystal Boy.",
-        "icon": "cart_folk.png",
+        # (2026-12-17, Hurami) Seasons of Vana'diel: Echoes of the Crystal replaces Forever Folk; the same tablet, renamed
+        "id": 8112, "key": "seasons_recollection", "name": "Seasons Recollection",
+        "old_names": ("Folk Recollection",),
+        "log": "Recollection of the Seasons", "plural": "Recollections of the Seasons", "article": 0,
+        "desc": "A crystal tablet that remembers a\nfarm through Vana'diel's seasons.\nUse it with a Crystal Boy.",
+        "icon": "cart_seasons.png",
     },
     # (2026-12-15, Hurami) Hex Pop! / Shantotto's Spire (Gobbiebag Part V)
     {

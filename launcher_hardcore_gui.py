@@ -211,7 +211,7 @@ class HardcoreMenu(tk.Toplevel):
     # ----- the list of hardcore characters
     def show_list(self):
         body = self.clear()
-        self.header(body, "HARDCORE", "Iron, Steel and Silver characters (and Era). Their rates are locked, they earn everything "
+        self.header(body, "HARDCORE", "Iron, Steel, Silver and Era characters. Their rates are locked, they earn everything "
                                       "themselves, and the harder the mode, the more a fall costs.")
         top = tk.Frame(body, bg=w.BG)
         top.pack(fill="x")
@@ -316,17 +316,16 @@ class HardcoreMenu(tk.Toplevel):
         box = tk.Frame(body, bg=w.BG)
         box.pack(fill="x", side="bottom")
         s = hc.settings(HERE)
-        self.only = tk.BooleanVar(value=bool(s["hardcore_only"]))
+        # (2026-12-17) which kinds of characters may visit: on the CO-OP page, under Host my world (CoopTab.set_visitor_kind)
         self.share = tk.BooleanVar(value=bool(s["share"]))
-        for var, text in ((self.only, "My world takes hardcore visitors only (co-op and open worlds; the world list says so)"),
-                          (self.share, "Share my hardcore milestones and deaths on the hub and in Stinkshell")):
+        for var, text in ((self.share, "Share my hardcore milestones and deaths on the hub and in Stinkshell"),):
             tk.Checkbutton(box, text=text, variable=var, command=self.save_options, bg=w.BG, fg=w.FG, selectcolor=w.PANEL2,
                            activebackground=w.BG, activeforeground=w.GOLD, font=(w.UI_FONT, 10), anchor="w").pack(fill="x")
         tk.Label(box, text="Changes to these apply at your next PLAY.", bg=w.BG, fg=w.DIM, font=(w.UI_FONT, 8)).pack(anchor="w")
 
     def save_options(self):
         s = hc.settings(HERE)
-        s["hardcore_only"], s["share"] = bool(self.only.get()), bool(self.share.get())
+        s["share"] = bool(self.share.get())
         hc.save_settings(HERE, s)
 
     # ----- actions

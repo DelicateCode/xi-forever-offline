@@ -46,25 +46,101 @@ MAX_FILE = 20 * 1024 * 1024
 
 
 # ----- signing in -----
-def github_token(run=subprocess.run):
-    """The GitHub sign-in on this PC: Git's (Git Credential Manager opens a browser sign-in the first time), else the
-    GitHub CLI's."""
+# (2026-12-17, Dexee) On Linux and the Steam Deck there is usually no Git Credential Manager and no GitHub CLI, and a
+# plain "git credential fill" waits for a terminal the launcher does not have. So on any system the sign-in is looked for
+# in this order: GH_TOKEN / GITHUB_TOKEN, a token pasted into the launcher earlier (token_file()), Git's sign-in (only
+# when a credential helper is set up, and never asking on a terminal), the GitHub CLI. When none is found, NeedToken
+# tells the launcher to ask for a token (TOKEN_PAGE makes one with the right access in a few clicks).
+TOKEN_PAGE = ("https://github.com/settings/tokens/new?scopes=public_repo"
+              "&description=XI%20Forever%20Offline%20contributor%20mode")
+
+
+class NeedToken(RuntimeError):
+    """No GitHub sign-in on this computer: the launcher asks the contributor to paste a token."""
+
+
+def token_file():
+    """Where a pasted token is kept: the user's own settings folder, readable by that user only (not the launcher
+    folder, so it is never zipped, sent or replaced by an update)."""
+    if os.name == "nt":
+        base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, "xi-forever-offline", "github-token")
+
+
+def saved_token():
     try:
-        result = run(["git", "credential", "fill"], input="protocol=https\nhost=github.com\n\n", capture_output=True,
-                     text=True, errors="replace", creationflags=NO_WINDOW, timeout=180)
-        found = dict(line.split("=", 1) for line in (result.stdout or "").splitlines() if "=" in line)
-        if result.returncode == 0 and found.get("password"):
-            return found["password"]
-    except (OSError, subprocess.SubprocessError):
+        with open(token_file(), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def save_token(token):
+    path = token_file()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(token.strip())
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
         pass
+
+
+def forget_token():
+    try:
+        os.remove(token_file())
+    except OSError:
+        pass
+
+
+def _quiet_git_env():
+    env = dict(os.environ)
+    env["GIT_TERMINAL_PROMPT"] = "0"                 # never wait for a terminal the launcher does not have
+    env["GCM_INTERACTIVE"] = env.get("GCM_INTERACTIVE", "auto")
+    return env
+
+
+def _git_helper_set(run):
+    if os.name == "nt":                              # Git for Windows always has its Credential Manager
+        return True
+    try:
+        result = run(["git", "config", "--get-all", "credential.helper"], capture_output=True, text=True,
+                     errors="replace", timeout=15)
+        return result.returncode == 0 and bool((result.stdout or "").strip())
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def github_token(run=subprocess.run):
+    """The GitHub sign-in on this computer (see the order above). Raises NeedToken when there is none."""
+    for name in ("GH_TOKEN", "GITHUB_TOKEN"):
+        if (os.environ.get(name) or "").strip():
+            return os.environ[name].strip()
+    kept = saved_token()
+    if kept:
+        return kept
+    if _git_helper_set(run):
+        try:
+            result = run(["git", "credential", "fill"], input="protocol=https\nhost=github.com\n\n", capture_output=True,
+                         text=True, errors="replace", creationflags=NO_WINDOW, timeout=180, env=_quiet_git_env())
+            found = dict(line.split("=", 1) for line in (result.stdout or "").splitlines() if "=" in line)
+            if result.returncode == 0 and found.get("password"):
+                return found["password"]
+        except (OSError, subprocess.SubprocessError):
+            pass
     try:
         result = run(["gh", "auth", "token"], capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW, timeout=30)
         if result.returncode == 0 and (result.stdout or "").strip():
             return result.stdout.strip()
     except (OSError, subprocess.SubprocessError):
         pass
-    raise RuntimeError("No GitHub sign-in on this PC. Install Git for Windows (git-scm.com) and press Sign in again: "
-                       "it opens GitHub's sign-in page in your browser.")
+    if os.name == "nt":
+        raise NeedToken("No GitHub sign-in on this PC. Install Git for Windows (git-scm.com) and press Sign in again "
+                        "(it opens GitHub's sign-in page in your browser), or paste a GitHub token.")
+    raise NeedToken("No GitHub sign-in on this computer: paste a GitHub token to sign in.")
 
 
 def api(method, url, token, data=None):
@@ -114,10 +190,17 @@ def areas_for(people, login):
     return []
 
 
-def sign_in(run=subprocess.run, opener=api):
-    """(token, login, areas). areas is [] when this user is not a contributor."""
-    token = github_token(run)
-    login = whoami(token, opener)
+def sign_in(run=subprocess.run, opener=api, token=None):
+    """(token, login, areas). areas is [] when this user is not a contributor. token: one just pasted (checked here)."""
+    given = (token or "").strip()
+    token = given or github_token(run)
+    try:
+        login = whoami(token, opener)
+    except RuntimeError as e:
+        if not given and token == saved_token() and "401" in str(e):
+            forget_token()                           # a pasted token that was revoked or ran out: ask for a new one
+            raise NeedToken("The GitHub token kept for contributor mode no longer works: paste a new one.") from None
+        raise
     return token, login, areas_for(load_list(token, opener), login)
 
 

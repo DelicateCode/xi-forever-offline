@@ -1369,6 +1369,7 @@ class SquadTab(tk.Frame):
                 return
             if not (name.isalpha() and 3 <= len(name) <= 15):
                 raise ValueError("The name must be 3-15 letters, no spaces or numbers.")
+            sq.require_free_name(self.conn, charid, name)      # (2026-12-17: said before the job and the level are asked)
             job = simpledialog.askstring("New squad mate", f"Job for {name} (e.g. WAR, WHM, BLM):", initialvalue="WAR", parent=self)
             if job is None:
                 return
@@ -1488,6 +1489,8 @@ class SquadTab(tk.Frame):
                 pass
             self.load_squad()
             self.say(f"Squad restored: {', '.join(names) or 'no mates'}. They come out like this the next time you call them.")
+            for line in report.get("renamed", []):
+                self.say(line)
             # (2026-12-03, Hasuko) say where a Randomized squad's fated jobs and looks came from, and who has none
             got = report.get("fate_from_character", []) + report.get("fate_from_same_name", [])
             if got:
@@ -2977,6 +2980,7 @@ class UpdatesTab(tk.Frame):
             self.build_contributor()
         box = tk.Frame(self, bg=BG)
         box.pack(fill="both", expand=True, padx=14, pady=10)
+        self.update_status = tk.Label(box, bg=BG, fg=GOLD, font=(UI_FONT, 11, "bold"), anchor="w")
         self.output = tk.Text(box, bg=PANEL, fg=FG, font=(MONO_FONT, 9), state="disabled", relief="flat", wrap="word", bd=0, highlightthickness=0)
         scroll = ttk.Scrollbar(box, command=self.output.yview)
         self.output.configure(yscrollcommand=scroll.set)
@@ -2986,6 +2990,7 @@ class UpdatesTab(tk.Frame):
                    "Press 'Check for updates' to see whether Phoenix has released anything new. The GM buttons above print their results here too.")
         if self.player:
             self.after(1500, lambda: self.player_check(True))       # quietly, on start: only speaks up when there is an update
+            self.after(self.RECHECK_MS, self.player_recheck)        # and again while the launcher stays open
         self.after(200, self.pump)
 
     # ----- Linux / Steam Deck: the menu entry and Steam -----
@@ -3142,21 +3147,50 @@ class UpdatesTab(tk.Frame):
         tk.Button(bar, text="My sent updates", command=self.contrib_mine, bg=PANEL2, fg=FG, relief="flat", padx=12, pady=5).pack(side="left", padx=(0, 8))
         tk.Button(bar, text="Sign out", command=self.contrib_sign_out, bg=PANEL2, fg=FG, relief="flat", padx=12, pady=5).pack(side="left")
 
-    def contrib_sign_in(self):
+    def contrib_sign_in(self, token=None):
         self.write("Signing in to GitHub (a browser page may open the first time)...")
 
         def work():
+            import launcher_contrib as lc
             try:
-                import launcher_contrib as lc
-                token, login, areas = lc.sign_in()
+                token_found, login, areas = lc.sign_in(token=token)
+            except lc.NeedToken as e:
+                self.after(0, lambda m=str(e): self.contrib_ask_token(m))
+                return
             except Exception as e:
                 self.lines.put(("line", f"Sign-in stopped: {e}"))
                 return
+            if token:                            # a pasted token that GitHub accepted: kept for the next sign-in
+                try:
+                    lc.save_token(token)
+                except Exception as e:
+                    self.lines.put(("line", f"Could not keep the token: {e}"))
             if not areas:
                 self.lines.put(("line", f"Signed in as {login}, but {login} is not on the contributor list. Ask Hurami to add you."))
                 return
             self.after(0, lambda: self.contrib_signed_in(login, areas))
         threading.Thread(target=work, daemon=True).start()
+
+    def contrib_ask_token(self, why):
+        """(2026-12-17, Dexee) Linux and Steam Deck: no Git sign-in to borrow, so the contributor pastes a GitHub token
+        (classic, public_repo). The page that makes one opens first; the token is checked with GitHub before it is kept."""
+        import launcher_contrib as lc
+        if not messagebox.askyesno("Contributor sign-in", why + "\n\nOpen GitHub's page to make a token now?\n\n"
+                                   "Keep the ticks it opens with (public_repo), press Generate token at the bottom and "
+                                   "copy the token. Then paste it in the next box.", parent=self):
+            self.write("Sign-in stopped: no GitHub token.")
+            return
+        try:
+            import webbrowser
+            webbrowser.open(lc.TOKEN_PAGE)
+        except Exception:
+            pass
+        typed = simpledialog.askstring("Contributor sign-in", "Paste your GitHub token (it starts with ghp_):",
+                                       show="*", parent=self)
+        if not (typed or "").strip():
+            self.write("Sign-in stopped: no GitHub token.")
+            return
+        self.contrib_sign_in(token=typed.strip())
 
     def contrib_signed_in(self, login, areas):
         self.contributor = login
@@ -3171,6 +3205,11 @@ class UpdatesTab(tk.Frame):
 
     def contrib_sign_out(self):
         self.contributor = None
+        try:
+            import launcher_contrib as lc
+            lc.forget_token()                    # a token pasted for contributor mode goes with the sign-in
+        except Exception:
+            pass
         for key in ("contributor", "contributor_areas", "contributor_mode"):
             self.app.cfg.pop(key, None)
             try:
@@ -3295,6 +3334,31 @@ class UpdatesTab(tk.Frame):
         except (OSError, ValueError) as e:
             self.write(f"Could not save the setting: {e}")
 
+    # (2026-12-17, Kupo Nut: "auto-update the game when starting the launcher"; Lexo: "auto check and patch ... if there is
+    # a server running being able to gracefully shut down, patch"; the user: "make sure there a prompt that says start
+    # update yes or no") the launcher looks again every few hours while it stays open, so a world left running hears of
+    # an update too. It always asks first, in the crystal box. With the servers running, Yes stops them the way the Stop
+    # button does, then installs the update. A version answered No is not asked about again until the next start.
+    RECHECK_MS = 6 * 60 * 60 * 1000
+
+    def player_recheck(self):
+        try:
+            if not self.busy:
+                self.player_check(True)
+            self.after(self.RECHECK_MS, self.player_recheck)
+        except tk.TclError:
+            pass                                       # (the window is gone)
+
+    def update_after_stop(self, tries=0):
+        """Waits for the servers to finish stopping (the Stop button's own way), then installs the update."""
+        if self.app.running:
+            if tries >= 120:                           # (four minutes)
+                self.write("The servers are still stopping. Press Update now once they have stopped.")
+                return
+            self.after(2000, lambda: self.update_after_stop(tries + 1))
+            return
+        self.player_update()
+
     def player_check(self, silent):
         """Looks for a newer version. silent: on start, only speaks up when there is one."""
         def work():
@@ -3327,27 +3391,51 @@ class UpdatesTab(tk.Frame):
             size = lu.size_text(lu.download_size(info))
         except Exception:
             size = ""
-        text = (f"XI: Forever Offline {newest} is out." + (f" Download: {size}." if size else "") + f"\n\n{notes[:900]}\n\nUpdate now? "
+        text = (f"XI: Forever Offline {newest} is out." + (f" Download: {size}." if size else "") + f"\n\n{notes[:900]}\n\nStart the update? "
                 "Your settings, characters and squad mates are kept, and your database is saved first.")
+        if getattr(self, "update_declined", None) == newest:     # (answered No already: not asked again until the next start)
+            return
+        running = bool(self.app.running)
+        if running:        # (2026-12-17, Lexo) a world that is up: Yes stops it first
+            closing = ("\n\nThe servers are running. Yes closes the game and stops the servers first, then installs the "
+                       "update. Anyone playing in your world is disconnected. Press PLAY again when it is done.")
+            text += closing
+        else:
+            closing = ""
+
+        def go():
+            if running and self.app.running:
+                self.write("Stopping the servers for the update...")
+                self.app.stop()
+                self.update_after_stop()
+            else:
+                self.player_update()
         game_mode = linux is not None and linux.in_game_mode()
         if dialogs is not None:   # (2026-12-15) the version as the heading, the size on its own, all of the notes (they scroll)
             try:
-                yes = dialogs.ask("Update available", f"{notes}\n\nYour settings, characters and squad mates are kept, and "
-                                  "your database is saved first.", [("Not now", False), ("Update now", True)],
+                yes = dialogs.ask("Start the update?", f"{notes}\n\nYour settings, characters and squad mates are kept, and "
+                                  "your database is saved first." + closing + "\n\nStart the update?",
+                                  [("No", False), ("Yes", True)],
                                   kind="question", cancel=False, parent=self, heading=f"XI: Forever Offline {newest} is out",
                                   note=f"Download: {size}" if size else None, inside=game_mode)
             except Exception:
                 yes = None                         # (the box could not be drawn: asked the usual way below)
             if yes is not None:
                 if yes:
-                    self.player_update()
+                    go()
+                else:
+                    self.update_declined = newest
                 return
         if game_mode:      # (2026-12-04, mark devlin) Game Mode: asked in the launcher's window
-            if linux.ask_in_window(self.winfo_toplevel(), "Update available", text[:700]):
-                self.player_update()
+            if linux.ask_in_window(self.winfo_toplevel(), "Start the update?", text[:700]):
+                go()
+            else:
+                self.update_declined = newest
             return
-        if messagebox.askyesno("Update available", text, parent=self):
-            self.player_update()
+        if messagebox.askyesno("Start the update?", text, parent=self):
+            go()
+        else:
+            self.update_declined = newest
 
     def player_repair(self):
         """(2026-11-23, Reika, Ryan: an update stopped halfway, then the server stopped at PLAY, or "you have ?" and
@@ -3480,6 +3568,9 @@ class UpdatesTab(tk.Frame):
                 self.write("Update postponed for your mods.")
                 return
             set_aside = [m for m, _n in behind]
+        from launcher_percent import FileProgress
+        meter = self.app.release_progress = FileProgress("Preparing update")
+        packages = [key for key in ("server", "kit") if info[key]["newer"]]
         self.busy = True
         for button in self.buttons:
             button.configure(state="disabled")
@@ -3509,20 +3600,26 @@ class UpdatesTab(tk.Frame):
                     if started is not None:
                         self.app.db_proc = started
                     try:
-                        lu.update_server(HERE, cfg, info["server"]["release"], tp._get, log=log)
+                        lu.update_server(HERE, cfg, info["server"]["release"], tp._get, log=log,
+                                         progress=meter.release("server", 0, len(packages)))
                     except Exception as problem:
                         server_stopped = problem
                         log(f"The server update stopped: {problem}")
                 if info["kit"]["newer"]:
-                    restart = lu.update_kit(HERE, info["kit"]["release"], tp._get, log=log)
+                    restart = lu.update_kit(HERE, info["kit"]["release"], tp._get, log=log,
+                                            progress=meter.release("launcher", packages.index("kit"), len(packages)))
                 if server_stopped is not None:
                     if not restart:
                         raise server_stopped
+                    meter.finish(False)
                     log("The launcher itself was updated. It restarts now: press UPDATE again to finish the server.")
                 else:
+                    meter.report(0.99, "Finishing update")
                     lu.refresh_pinned(HERE, cfg, tp._get, log=log)
+                    meter.finish(True)
                     log("Update finished." + (" The launcher restarts now." if restart else ""))
             except Exception as e:
+                meter.finish(False)
                 self.lines.put(("line", f"Update stopped: {e}"))
             self.lines.put(("done", 0))
             if restart:
@@ -3532,6 +3629,9 @@ class UpdatesTab(tk.Frame):
     def restart_launcher(self):
         try:
             extra = {} if IS_WINDOWS else {"start_new_session": True}
+            # (2026-12-17, krazy: "The launcher is already open" after an update) the new launcher is told it is a
+            # restart, so it waits longer for this one to finish closing (one_launcher_only)
+            extra["env"] = dict(os.environ, XIFO_RESTARTED="1")
             if getattr(sys, "frozen", False):
                 subprocess.Popen([sys.executable], cwd=HERE, **extra)
             else:
@@ -3637,6 +3737,17 @@ class UpdatesTab(tk.Frame):
                         button.configure(state="normal")
         except queue.Empty:
             pass
+        # Update now opens System. Mirror the Home reading here without filling the log with percentages.
+        from launcher_percent import file_reading
+        current = file_reading(self.app)
+        if current:
+            label, number = current
+            self.update_status.configure(text=f"{label}    {number}%")
+            if not self.update_status.winfo_manager():
+                self.update_status.pack(fill="x", before=self.output.master.pack_slaves()[0], pady=(0, 6))
+        elif self.update_status.winfo_manager():
+            self.update_status.pack_forget()
+            self.update_status.configure(text="")
         self.after(200, self.pump)
 
 
@@ -4517,6 +4628,11 @@ class App(tk.Tk):
                 tk.Button(self.dl_rows, text=("On - turn off" if on else "Off - turn on"), relief="flat",
                           bg=PANEL, fg=GREEN if on else FG, padx=10,
                           command=lambda i=item, v=not on: self.toggle_polplugin(i, v)).grid(row=row * 2 + 1, column=2, sticky="w")
+            if item["id"] == "vanacore" and installed and IS_WINDOWS:      # (2026-12-17) the game client switch; off = Ashita
+                on = str(self.cfg.get("game_client") or "").lower() == "vanacore"
+                tk.Button(self.dl_rows, text=("On - turn off" if on else "Off - turn on"), relief="flat",
+                          bg=PANEL, fg=GREEN if on else FG, padx=10,
+                          command=lambda v=not on: self.toggle_vanacore(v)).grid(row=row * 2 + 1, column=2, sticky="w")
             if item.get("patch") and installed:
                 tk.Button(self.dl_rows, text="Apply era edits", relief="flat", bg=PANEL, fg=FG, padx=10,
                           command=lambda i=item: self.apply_download_patch(i)).grid(row=row * 2 + 1, column=2, sticky="w")
@@ -4831,10 +4947,13 @@ class App(tk.Tk):
             while True:
                 kind, val = self.q.get_nowait()
                 if kind == "status":
-                    self.status.set(val)
+                    self.status.set(self.with_percent(val))
                 elif kind == "log":
-                    self.status.set(val)
-                    if str(val).startswith("Game is running") and hasattr(self.progress, "success"):
+                    launch_pct = getattr(self, "launch_pct", None)
+                    if launch_pct is not None:            # (2026-12-17) the line moves the start's percentage on
+                        launch_pct.note(val)
+                    self.status.set(self.with_percent(val))
+                    if str(val).startswith(("Game is running", "The world is running without the game")) and hasattr(self.progress, "success"):
                         self.progress.success()          # (2026-11-21) the loading crystals turn green
                     self.log.configure(state="normal")
                     self.log.insert("end", time.strftime("%H:%M:%S  ") + val + "\n")
@@ -4857,13 +4976,43 @@ class App(tk.Tk):
                 elif kind == "error":
                     messagebox.showerror("Launcher", val)
                 elif kind == "done":
+                    if getattr(self, "launch_pct", None) is not None:
+                        self.launch_pct.stop()
                     self.progress.stop()
                     self.play_btn.configure(state="normal")
                     self.stop_btn.configure(state="disabled")
                     self.refresh_stage()
         except queue.Empty:
             pass
+        try:                                      # (2026-12-17) the percentage keeps moving between two lines
+            launch_pct = getattr(self, "launch_pct", None)
+            files = getattr(self, "file_progress", None)
+            waiting = (launch_pct and launch_pct.active) or (files and files.finished is None)
+            # Classic layout has no PlayPage tick to advance the courier.
+            if (launch_pct and launch_pct.active and self.running and not getattr(self, "play_page", None)
+                    and not self.stop_requested and hasattr(self.progress, "set_progress")):
+                self.progress.set_progress(launch_pct.percent())
+            if waiting and getattr(self, "status_plain", None) is not None:
+                shown = self.with_percent(self.status_plain)
+                if shown != self.status.get():
+                    self.status.set(shown)
+        except Exception:
+            pass
         self.after(200, self.pump)
+
+    def with_percent(self, line):
+        """(2026-12-17, Hurami: "a load percentage ... they need to see it's still running") The status line with a
+        percentage in front while PLAY starts the world (launcher_percent.LaunchPercent) or while the game files
+        update runs. The line itself is kept in status_plain."""
+        self.status_plain = line
+        try:
+            files = getattr(self, "file_progress", None)
+            if files and files.finished is None and not self.running:
+                return f"{files.number}%  {line}"
+            launch_pct = getattr(self, "launch_pct", None)
+            return launch_pct.text(line) if launch_pct is not None else line
+        except Exception:
+            return line
 
     def lights(self):
         up = 0
@@ -5061,11 +5210,18 @@ class App(tk.Tk):
         except Exception:
             pass
         self.running, self.stop_requested = True, False
+        self.file_progress = None
         self.pending_visit = visit
         self.play_btn.configure(state="disabled")
         self.stop_btn.configure(state="normal")
         self.progress.start(14)
         self.refresh_stage()
+        try:                                      # (2026-12-17) 1-100% in front of the status line while the world starts
+            import launcher_percent
+            self.launch_pct = launcher_percent.LaunchPercent(os.path.join(LOGS, "launch-times.json"))
+            self.launch_pct.start()
+        except Exception:
+            self.launch_pct = None
         threading.Thread(target=self.worker, daemon=True).start()
 
     def game_too_old(self):
@@ -5082,7 +5238,7 @@ class App(tk.Tk):
         have, need = lg.build_text(info["build"]), lg.MONTHS[lg.MIN_GAME_BUILD[1] - 1] + f" {lg.MIN_GAME_BUILD[0]}"
         where = "XI: Forever Offline's copy of FINAL FANTASY XI" if info.get("copy") else "Your FINAL FANTASY XI"
         if self.offer_game_files(f"{where} is the {have} version, older than the {need} update the server needs (older "
-                                 "games crash opening Equipment and can freeze at some NPCs).", ask=False):
+                                 "games crash opening Equipment and can freeze at some NPCs).", ask=False, info=info):
             return True
         if linux is not None:                 # Linux: the game is updated on the Windows PC, then copied over again
             if not info.get("copy"):
@@ -5192,7 +5348,23 @@ class App(tk.Tk):
         self.say("The game is registered with Windows.")
         return True
 
-    def offer_game_files(self, why, ask=True):
+    def client_mismatch(self, build, held):
+        """(2026-12-17) The published game files are older than this server needs, so the launcher cannot put the game right:
+        say so, with what a report needs (Ctrl+C copies the box; the log has it too). PLAY checked every game file again at
+        each press and never started, with "The game is up to date" in the log."""
+        import launcher_game as lg
+        import launcher_update
+        day = "%04d-%02d-%02d"
+        text = ("Error: Client version does not match server version.\n\n"
+                f"Client: {lg.build_text(build)} ({day % tuple(build)})\n"
+                f"Server needs: {lg.build_text(lg.MIN_GAME_BUILD)} ({day % lg.MIN_GAME_BUILD}) or newer\n"
+                f"Newest published game files: {lg.build_text(held)} ({day % tuple(held)})\n"
+                f"XI: Forever Offline: {launcher_update.installed_version(HERE) or 'self-built'}")
+        self.say(text.replace("\n\n", " ").replace("\n", "; "))
+        messagebox.showerror("Client version does not match server version", text + "\n\nThe game was not started. Please "
+                             "report this in #crashes-and-launcher on Discord. Ctrl+C copies this message.", parent=self)
+
+    def offer_game_files(self, why, ask=True, info=None):
         """(2026-11-23) Offers to bring the game up to date from XI: Forever Offline's own release of the game files
         (launcher_gamefiles.py). True when the update was started (PLAY waits for it); False when the release can't be
         reached or the player said no, so the PlayOnline ways are offered as before."""
@@ -5205,6 +5377,13 @@ class App(tk.Tk):
             manifest = gf.fetch_manifest(context=tp.ssl_context(), timeout=10)
         except Exception:
             return False
+        held = manifest.get("game_build")
+        if info and held and lg.too_old(held) and tuple(info["build"]) >= tuple(held):
+            if info.get("retail_ok"):
+                return False                  # the player's regular FFXI is new enough: that question comes next
+            self.client_mismatch(info["build"], held)
+            self.age_checked = False          # (the next PLAY looks again: the files may be out by then)
+            return True
         most = sum(b["size"] for b in manifest["bundles"]) / 2**30
         if not ask:                           # (2026-12-17, Hurami) a game older than the server needs updates itself
             self.say(f"{why}  Updating it now from XI: Forever Offline's game files (only changed files, at most "
@@ -5217,13 +5396,18 @@ class App(tk.Tk):
         self.play_btn.configure(state="disabled")
         self.progress.start(14)
 
+        from launcher_percent import FileProgress
+        meter = self.file_progress = FileProgress("Game update")
+
         def work():
             done = False
             try:
-                gf.update(HERE, ffxi, viewer, log=self.say, context=tp.ssl_context(), manifest=manifest)
+                gf.update(HERE, ffxi, viewer, log=self.say, context=tp.ssl_context(), manifest=manifest, progress=meter.report)
                 done = True
+                meter.finish(True)
                 self.say("The game is up to date. Press PLAY.")
             except Exception as e:
+                meter.finish(False)
                 self.say(f"Could not update the game: {e}  Press PLAY to try again (finished parts are kept).")
 
             def finish():
@@ -5243,14 +5427,18 @@ class App(tk.Tk):
 
     def refresh_game_copy(self, retail):
         import launcher_game as lg
+        from launcher_percent import FileProgress
+        meter = self.file_progress = FileProgress("Retail sync")
         self.play_btn.configure(state="disabled")
         self.progress.start(14)
 
         def work():
             try:
-                lg.refresh_copy(HERE, self.cfg, retail[0], retail[1], log=self.say)
+                lg.refresh_copy(HERE, self.cfg, retail[0], retail[1], log=self.say, progress=meter.report)
+                meter.finish(True)
                 self.say("Game copy updated. Press PLAY.")
             except Exception as e:
+                meter.finish(False)
                 self.say(f"Could not update the game copy: {e}")
             self.after(0, lambda: (self.progress.stop(), self.play_btn.configure(state="normal")))
 
@@ -5387,6 +5575,9 @@ class App(tk.Tk):
 
     def launch(self):
         cfg = self.cfg
+        # (2026-12-18) the server's files are read on several threads while the steps below run, so Windows Defender scans
+        # them before the map server needs them (launcher_core.prewarm); waited for just before the servers start
+        prewarming = core.prewarm_start(cfg.get("server_dir", ""))
         self.say("Cleaning up old processes...")
         for n in core.SERVERS + ["xiloader"]:
             core.kill(n)
@@ -5556,6 +5747,12 @@ class App(tk.Tk):
             try:
                 import launcher_game as lg
                 boot = os.path.join(self.ashita, "config", "boot", cfg.get("ashita_boot", core.DEFAULT_BOOT))
+                if lg.stale_sandbox_switch(HERE, cfg):    # (2026-12-17, controllers) set by the old 75-second rule:
+                    cfg.pop("windows_sandbox", None)      # taken back once (launcher_game.SANDBOX_RULE)
+                    save_config_value("windows_sandbox", None)
+                if cfg.get("windows_sandbox_rule") != lg.SANDBOX_RULE:
+                    cfg["windows_sandbox_rule"] = lg.SANDBOX_RULE
+                    save_config_value("windows_sandbox_rule", lg.SANDBOX_RULE)
                 if os.path.exists(boot) and lg.windows_sandbox_wanted(HERE, cfg) and not core.polplugin_on(boot, "sandbox"):
                     lg.set_windows_sandbox(boot, cfg)
                     self.say("Turned on Ashita's Sandbox, so the game finds its own files and settings.")
@@ -5672,6 +5869,12 @@ class App(tk.Tk):
                 self.say(said)
         except Exception as e:
             self.say(f"World monitor: {e}")
+
+        if not prewarming.get("result") and not prewarming.get("error"):
+            self.say("Preparing the server's files...")
+        warmed = core.prewarm_join(prewarming)
+        if warmed:
+            self.say(f"Server files ready: {warmed[0]} read in {warmed[1]:.1f} s.")
 
         self.procs.clear()
         for n in core.SERVERS:
@@ -5810,7 +6013,6 @@ class App(tk.Tk):
                 self.say(f"Could not apply the graphics settings ({e}) - starting with the boot file as it is.")
         self.apply_gamepad()
         self.apply_revamped()
-        self.say("Starting the game through Ashita...")
         alog = open(os.path.join(LOGS, "ashita.log"), "wb")
         self.logfiles.append(alog)
         boot = getattr(self, "launch_boot", None) or cfg.get("ashita_boot", core.DEFAULT_BOOT)      # the GM game starts with its own boot file
@@ -5820,16 +6022,20 @@ class App(tk.Tk):
             import launcher_game as lg
             if lg.start_switch(HERE, cfg, run_elevated, is_running=lambda: core.is_running("xiloader")):
                 self.say("Pointed PlayOnline at XI: Forever Offline's copy of the game (put back when the game closes).")
-        subprocess.Popen([cli, boot], cwd=self.ashita, stdout=alog,
-                         stderr=subprocess.STDOUT, creationflags=core.NO_WINDOW)
-        for _ in range(60):
-            self.check()
-            if core.is_running("xiloader"):
-                break
-            time.sleep(1)
-        else:
-            raise RuntimeError("The game loader never started.\n\nAshita said:\n"
-                               + core.tail(os.path.join(LOGS, "ashita.log")))
+        # (2026-12-17, redhairss) the VanaCore switch (launcher_vanacore.py): off or not installed, and this is False
+        vana = self.start_vanacore(boot)
+        if vana and not self.loader_started():
+            self.say("VanaCore did not get the game started within a minute (logs\\vanacore.log says why) - starting it "
+                     "through Ashita instead.")
+            core.kill("VanaCore")
+            vana = False
+        if not vana:
+            self.say("Starting the game through Ashita...")
+            subprocess.Popen([cli, boot], cwd=self.ashita, stdout=alog,
+                             stderr=subprocess.STDOUT, creationflags=core.NO_WINDOW)
+            if not self.loader_started():
+                raise RuntimeError("The game loader never started.\n\nAshita said:\n"
+                                   + core.tail(os.path.join(LOGS, "ashita.log")))
         self.say("Game is running in your friend's world." if getattr(self, "visit_mode", False)
                  else "Game is running. Closing it will stop the servers.")
         began = time.time()
@@ -5837,7 +6043,65 @@ class App(tk.Tk):
             self.check()
             time.sleep(2)
         self.say("Game closed.")
-        self.explain_quick_close(began)
+        if vana:                # Ashita's Sandbox is no answer to a VanaCore start that closed early
+            if time.time() - began <= 75 and not self.stop_requested:
+                self.say("The game closed within about a minute of starting through VanaCore. logs\\vanacore.log and "
+                         "VanaCore\\logs say why; OPTIONS > Downloads > VanaCore switches back to Ashita.")
+        else:
+            self.explain_quick_close(began)
+
+    def loader_started(self, seconds=60):
+        """Waits for the game loader (xiloader) to show up after a start; False when it never did."""
+        for _ in range(seconds):
+            self.check()
+            if core.is_running("xiloader"):
+                return True
+            time.sleep(1)
+        return False
+
+    def start_vanacore(self, boot):
+        """(2026-12-17, redhairss: "VanaCore support for the XI Forever launcher") With VanaCore installed and switched on
+        (OPTIONS > Downloads), the main game starts through it in place of Ashita. False = start Ashita: the switch is off
+        (the default), VanaCore isn't installed, this is the GM game or a visit, or it could not be made ready."""
+        try:
+            import launcher_vanacore as vc
+        except ImportError:                     # a build without the module: Ashita, and nothing said
+            return False
+        try:
+            main = boot == self.cfg.get("ashita_boot", core.DEFAULT_BOOT) and not getattr(self, "visit_mode", False)
+            if not vc.use(HERE, self.cfg, main):
+                return False
+            for line in vc.prepare(HERE, self.ashita, boot, self.cfg):
+                self.say("VanaCore: " + line)
+            vlog = open(os.path.join(LOGS, "vanacore.log"), "wb")
+            self.logfiles.append(vlog)
+            self.say("Starting the game through VanaCore (experimental; OPTIONS > Downloads switches back to Ashita)...")
+            vc.start(HERE, vlog, flags=core.NO_WINDOW)
+            return True
+        except Exception as e:
+            self.say(f"VanaCore could not be started ({e}) - starting the game through Ashita instead.")
+            return False
+
+    def toggle_vanacore(self, on):
+        """(2026-12-17) The game client switch on the VanaCore download's row: config.json "game_client". Off = Ashita."""
+        if on and not messagebox.askyesno(
+                "VanaCore", "Start the game with VanaCore in place of Ashita from the next PLAY?\n\nVanaCore is another team's "
+                "game client and still in testing. Some add-ons and plugins may not work with it, and the launcher's "
+                "Shaders, DLSS 5, HD packs and a character card's automatic log in are Ashita's and don't apply. If "
+                "VanaCore can't start the game, Ashita starts as usual. The second window, the GM game and visits to a "
+                "friend's world always use Ashita.\n\nYou can switch back here at any time."):
+            return
+        try:
+            save_config_value("game_client", "vanacore" if on else None)
+            if on:
+                self.cfg["game_client"] = "vanacore"
+            else:
+                self.cfg.pop("game_client", None)
+            self.say("VanaCore is now on: the next PLAY starts the game through it." if on
+                     else "VanaCore is now off: PLAY starts the game through Ashita.")
+        except Exception as e:
+            self.say(f"Could not change the game client ({e}).")
+        self.show_downloads()
 
     def apply_revamped(self):
         """Before every game start: the start scripts follow the saved Revamped choice (launcher_revamped.py)."""
@@ -5902,7 +6166,10 @@ class App(tk.Tk):
                 self.say("Linux: this game version needs Ashita's Sandbox to pass its own version check. It is "
                          "switched on now: press PLAY again.")
             # (2026-12-10, Volkaru: Windows 11, the game closed six seconds in until he turned the Sandbox on by hand)
-            elif linux is None and core.game_gave_up(text) and not self.cfg.get("windows_sandbox"):
+            # (2026-12-17, controllers) only a game gone within its first seconds: a game the player closed after a minute
+            # switched the Sandbox on too, and controllers stopped working under it (launcher_game.sandbox_gave_up)
+            elif (linux is None and not self.cfg.get("windows_sandbox")
+                  and __import__("launcher_game").sandbox_gave_up(seconds, core.game_gave_up(text))):
                 self.cfg["windows_sandbox"] = True
                 save_config_value("windows_sandbox", True)
                 self.say("The game stopped right after it loaded. That's usually Windows not finding the game's own "
@@ -5972,8 +6239,12 @@ class App(tk.Tk):
         self.say("Starting the game...")
         p = subprocess.Popen([loader, "--server", "127.0.0.1", "--user", cfg["game_user"], "--pass", cfg["game_pass"]],
                              cwd=cfg["ffxi_client_dir"])
+        announced = False
         while p.poll() is None:
             self.check()
+            if not announced:
+                self.say("Game is running. Closing it will stop the servers.")
+                announced = True
             time.sleep(2)
         self.say("Game closed.")
 
@@ -6275,9 +6546,13 @@ class App(tk.Tk):
 
     def run_conquest(self, mode):
         # The conquest simulator (conquest_sim.py) edits the conquest table. "tick" runs before the servers start, "stamp" after they stop.
+        # (2026-12-17, the user) Conquest off: no imaginary players, but a weekly tally that passed while the server was
+        # closed still runs once ("tally"); the session's end is noted the same way ("stamp").
         script = os.path.join(HERE, "conquest_sim.py")
-        if not self.rates.get("conquest_sim", True) or not os.path.exists(script):
+        if not os.path.exists(script):
             return False
+        if mode == "tick" and not self.rates.get("conquest_sim", True):
+            mode = "tally"
         try:
             done = subprocess.run(core.py_cmd(script, mode), cwd=HERE, capture_output=True, text=True, errors="replace", timeout=90,
                                   creationflags=core.NO_WINDOW)
@@ -6995,7 +7270,9 @@ def one_launcher_only():
     try:
         import ctypes
         k32 = ctypes.windll.kernel32
-        for _ in range(15):                # (a launcher that restarts itself after an update: the old one is still closing)
+        # (2026-12-17, krazy) after an update the old launcher also stops the database, which had just been updated and
+        # can take well over 15 seconds: a restarted launcher waits up to 90 before it asks
+        for _ in range(90 if os.environ.pop("XIFO_RESTARTED", None) else 15):   # (the old one is still closing)
             _LAUNCHER_MUTEX = k32.CreateMutexW(None, False, "XIForeverOfflineLauncher")
             if k32.GetLastError() != 183:  # ERROR_ALREADY_EXISTS
                 return True

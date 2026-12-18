@@ -480,11 +480,11 @@ class Defaults(unittest.TestCase):
         self.assertEqual(lp.base_kind("to off"), None)
         self.assertEqual(lp.base_kind("to wall"), 0)
 
-    def test_at_most_twelve_rows(self):
-        plan, left = lp.clean({"defaultCalls": ["m%d away %d" % (n, n) for n in range(5, 30)]}, True)
+    def test_at_most_thirty_rows(self):
+        plan, left = lp.clean({"defaultCalls": ["m%d away %d" % (n, n) for n in range(5, 45)]}, True)
         self.assertEqual(len(plan["defaultCalls"]), lp.DEFAULT_CALLS)
         self.assertEqual(plan["defaultCalls"][:4], ["follow", "assist on", "m5 away 5", "m6 away 6"])
-        self.assertEqual(len(left), 25 - (lp.DEFAULT_CALLS - 2), "(code review 2026-12-15) the rows past twelve are said")
+        self.assertEqual(len(left), 40 - (lp.DEFAULT_CALLS - 2), "(code review 2026-12-15) the rows past thirty are said")
 
     def test_row_key_as_the_game(self):
         """(code review 2026-12-15) alliance_calls.lua C.rowKey: one row per who and kind"""
@@ -606,7 +606,7 @@ class RowOrder(unittest.TestCase):
 
     def test_shown_as_the_menu_shows_them(self):
         plan, _ = lp.clean({"rowOrder": 1, "defaultCalls": list(self.NEW)}, True)
-        self.assertTrue(lp.defaults_text(plan).startswith("sleepers rest off; mages rest on; follow"))
+        self.assertTrue(lp.defaults_text(plan).startswith("sleepers rest off; mages rest 100; follow"))
 
     def test_an_old_sleep_adds_row_is_kept_for_the_game(self):
         # (F17) a plan saved with the row: read without error, left where it is (the game drops it at its next read), shown marked
@@ -622,7 +622,7 @@ class RowOrder(unittest.TestCase):
     def test_base_rows_are_counted_not_fixed(self):
         six = ["follow", "join engage", "defend on", "getup now", "rest on", "restfight off", "pt2 to ledge", "hold"]
         plan, _ = lp.clean({"rowOrder": 1, "defaultCalls": six}, True)
-        self.assertEqual(lp.defaults_text(plan), "pt2 to ledge; hold; follow; join engage; defend on; getup now; rest on; restfight off",
+        self.assertEqual(lp.defaults_text(plan), "pt2 to ledge; hold; follow; join engage; defend on; getup now; rest 100; restfight off",
                          "(F17) six base rows: counted from the list, not a fixed seven")
 
     def test_every_base_word_maps_to_its_row(self):
@@ -634,25 +634,71 @@ class RowOrder(unittest.TestCase):
                 text = f.read()
             block = text.split("plans.BASE_WORDS =", 1)[1].split("}", 1)[0]
             import re
-            words = {w: int(n) for w, n in re.findall(r"\['([^']+)'\] = (\d+)", block)}
+            words = dict(re.findall(r"\['([^']+)'\] = '(\w+)'", block))
+            order = re.findall(r"\bkind = '(\w+)'", text.split("plans.BASE =", 1)[1].split("plans.NOTHING_ELSE", 1)[0])
+            self.assertEqual(order, lp.BASE_KINDS, "the game's base rows, in their order")
             self.assertEqual(words, lp.BASE_WORDS, "the launcher's words are the game's")
-        for word, row in words.items():
-            self.assertEqual(lp.base_kind(word), row - 1, word)
+        for word, row in list(words.items()) + list(lp.OLD_WORDS.items()):
+            self.assertEqual(lp.BASE_KINDS[lp.base_kind(word)], row, word)
         plan, left = lp.clean({"defaultCalls": ["follow close", "join first"]}, True)
         self.assertEqual(plan["defaultCalls"][:2], ["follow close", "join first"], "follow close is kept as written")
         self.assertEqual(left, [])
         plan, left = lp.clean({"rowOrder": 1, "defaultCalls": ["follow far", "join engage", "defend on", "getup now", "rest on", "restfight off"]}, True)
         self.assertEqual(left, [], "no false left-out row for follow far")
 
-    def test_restfight_is_base_row_six(self):
-        # (F17) six base rows: getup 4, rest 5, restfight 6 (0-based 3, 4, 5); sleep adds is none
+    def test_round_three_rows(self):
+        # (2026-12-17) twelve base rows; the rows with a number take any whole one in their range
+        twelve = ["follow", "join me", "engagedist 20", "tankpos ledge", "meleepos side", "rangedpos any", "spacing 0", "raisewait 3", "getup now",
+                  "weakness act", "rest 100", "restfight off"]
+        self.assertEqual([lp.base_kind(c) for c in twelve], list(range(12)))
+        self.assertEqual([lp.base_kind(c) for c in ("meleepos withyou", "rangedpos", "spacing 21", "koten meleepos side", "position side", "stack", "side")], [None] * 7)
+        plan, left = lp.clean({"rowOrder": 1, "attackWords": 1, "defaultCalls": twelve + ["koten mira meleepos ta"]}, True)
+        self.assertEqual((plan["defaultCalls"], left), (twelve + ["koten mira meleepos ta"], []))
+        self.assertEqual(plan["more"]["attackWords"] if "more" in plan else plan.get("attackWords"), 1, "what the game marks stays")
+        self.assertEqual([lp.base_kind(c) for c in ("engagedist 4", "engagedist 61", "raisewait 0", "raisewait 1000", "pt2 engagedist 20", "away 20")], [None] * 6)
+        eight = ["follow", "join me", "engagedist 33", "raisewait 7", "getup now", "weakness act", "rest 100", "restfight off"]
+        own = ["pt%d away %d" % (n % 3 + 1, n) for n in range(3, 4)] + ["pt2 engagedist 10", "mira raisewait 30"]
+        plan, left = lp.clean({"rowOrder": 1, "defaultCalls": eight + own}, True)
+        self.assertEqual((plan["defaultCalls"], left), (eight + own, []))
+        self.assertEqual(lp.defaults_text(plan), "; ".join(own + eight))
+        # a plan from before keeps its two rows as they stand: the game joins them
+        plan, left = lp.clean({"defaultCalls": ["follow", "join order", "defend off", "getup now"]}, True)
+        self.assertEqual((plan["defaultCalls"], left), (["follow", "join order", "defend off", "getup now"], []))
+
+    def test_format_marks_and_names_in_a_share(self):
+        # (2026-12-17) the game's marks of a plan's format go with a shared plan, also one the launcher does not know; no name does
+        raw = {"name": "fafnir", "version": 2, "rowOrder": 1, "attackWords": 1, "standWords": 2, "general": True, "joinWas": {"lost": "koten"},
+               "lineup": {1: ["koten", "mira"]}, "roles": {"tanks": ["koten", "gone"]},
+               "slots": {1: {1: {"job": "PLD", "name": "koten"}, 2: {"job": "RNG", "name": "mira"}}},
+               "defaultCalls": ["follow", "join defend", "koten meleepos side", "koten mira spacing 4", "stranger tankpos ledge", "pt2 hold magic", "rng autoattack off", "koten tank swap"],
+               "tactics": {"air": {"about": "", "on": ["mira autoattack off", "mages hold magic", "to koten"]}}, "macros": ["/p koten hold", "/p hold"]}
+        plan, left = lp.clean(raw, True)
+        share = lp.to_share(plan)
+        back, _ = lp.parse(lp.share_code(share) if hasattr(lp, "share_code") else lp.encode(share))
+        for one in (share, back):
+            self.assertEqual((one["more"], one.get("rowOrder")), ({"attackWords": 1, "standWords": 2}, 1))
+            self.assertEqual(one["defaultCalls"], ["follow", "join defend", "slot11 meleepos side", "slot11 slot12 spacing 4", one["defaultCalls"][4], "pt2 hold magic",
+                                                   "rng autoattack off", "slot11 tank swap"])
+            self.assertRegex(one["defaultCalls"][4], r"^slot\d\d tankpos ledge$")
+            self.assertEqual(one["tactics"]["air"]["on"], ["slot12 autoattack off", "mages hold magic", "to koten"], "a mark keeps its name")
+            self.assertEqual(one["macros"], ["/p hold"])
+        self.assertEqual(lp.as_table(back).get("attackWords"), 1, "and is written with the plan that is kept")
+        self.assertEqual(lp.as_table(lp.empty_plan()).get("attackWords"), 1)
+        self.assertNotIn("attackWords", lp.as_table(lp.clean({"defaultCalls": ["follow"]}, False)[0]), "a plan from before stays one")
+
+    def test_rest_rows(self):
+        # sleep adds is no base row
         self.assertEqual(lp.base_kind("restfight off"), lp.RESTFIGHT_ROW)
-        self.assertEqual(lp.base_kind("restfight 40"), 5)
-        self.assertEqual(lp.base_kind("getup safe"), 3)
-        self.assertEqual(lp.base_kind("rest off"), 4)
+        self.assertEqual(lp.base_kind("restfight 40"), 11)
+        self.assertEqual(lp.base_kind("getup safe"), 8)
+        self.assertEqual(lp.base_kind("rest off"), 10)
         self.assertEqual(lp.base_kind("join first"), 1)
         self.assertEqual(lp.base_kind("sleep adds"), None)
         self.assertEqual(lp.base_kind("restfight 5"), None)
+        # (2026-12-17) Rest between fights reads alike, both up to 100; "rest on" of a plan from before is the same row
+        self.assertEqual([lp.base_kind(c) for c in ("rest off", "rest 10", "rest 85", "rest 100", "rest on")], [lp.REST_ROW] * 5)
+        self.assertEqual([lp.base_kind(c) for c in ("rest 9", "rest 101", "restfight 101", "mages rest 80")], [None] * 4)
+        self.assertEqual(lp.base_kind("restfight 100"), lp.RESTFIGHT_ROW)
         self.assertEqual(lp.base_kind("mira restfight 40"), None)
         plan, left = lp.clean({"defaultCalls": ["follow", "assist on", "sleep adds", "restfight 30"]}, True)
         self.assertEqual(plan["defaultCalls"][-1], "restfight 30")

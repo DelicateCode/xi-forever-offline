@@ -1,0 +1,13 @@
+{
+  "name": "xifo-gambits-page",
+  "private": true,
+  "type": "module",
+  "description": "The Gambits add-on's window as a page for the XIFO app: sources, build and tests (dev only; nothing here ships to players)",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node t_bridge.mjs && node t3.mjs",
+    "web": "node web.mjs desk"
+  },
+  "dependencies": { "wasmoon-lua5.1": "1.18.13" },
+  "devDependencies": { "@napi-rs/canvas": "*", "esbuild": "*", "puppeteer-core": "*" }
+}

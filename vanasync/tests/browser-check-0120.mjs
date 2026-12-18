@@ -1,6 +1,6 @@
 // (0.12.0) A headless Chrome run of the real player page against the real host: Resume battle music, the complete
 // Straight Outta Vana'diel album, Podcasts, and music chosen by hand playing on through cutscenes and conversations
-// (39 checks; about 2.5 minutes).
+// (40 checks; about 2.5 minutes).
 // Needs Node with the "playwright" package and Google Chrome. Start a host with an EMPTY data folder first:
 //   python server.py --port 8765 --no-open --game-port 0 --data <an empty folder>
 // then:  node tests/browser-check-0120.mjs        (VANASYNC_URL, VANASYNC_CHROME and VANASYNC_SHOTS change the defaults)
@@ -186,6 +186,9 @@ await wait(600); await page.click("#podcast-pause"); await wait(400); await page
 await page.reload(); await wait(1500);
 if (await page.isVisible("#enable")) await page.click("#enable");
 await wait(2000);
+// (0.15.0, J's Windows Media Controls handoff) opening the player never starts a podcast by itself: Play is pressed
+check("Podcasts: after a restart it waits for Play", (await playing()).length === 0);
+await page.click("#podcast-pause"); await wait(2000);
 let re = await playing();
 check("Podcasts: after a restart it is still chosen and the episode continues from its place", re.length === 1 && re[0].id === epId && re[0].t > 95 && re[0].t < 115
   && await page.evaluate(() => !document.getElementById("panel-podcast").hidden), JSON.stringify(re));

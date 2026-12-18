@@ -229,10 +229,10 @@ local watchCode = SC.encode({ job = 'BLM', name = 'Stun', rules = { M.decode_rul
 check(watchCode ~= nil and watchCode:sub(1, 3) == 'GSC', 'so does a watchlist condition')
 local back = SC.decode(watchCode or '')
 check(back ~= nil and M.encode_rule(back.rules[1]) == '1,TARGET,ENEMY_WATCH,STUN,,,s,STUN,', 'and it comes back the same')
--- (0.4.50) format 13 (GSD) is read, as format 12 (only My hate below N% of the tank's writes it); GSE is the next
+-- (0.4.50) format 13 (GSD) is read, as format 12 (only My hate below N% of the tank's writes it), 14 (GSE) too; GSF is the next
 check(SC.decode((wideCode:gsub('^GSC', 'GSD'))) ~= nil, 'GSD (format 13) is read')
-check(tostring(select(2, SC.decode((wideCode:gsub('^GSC', 'GSE'))))):find('update Gambits', 1, true) ~= nil, 'a code of the format after this one (GSE) asks for an update')
-check(SC.VERSION == 13 and SC.wire(9) == '9' and SC.wire(10) == 'A' and SC.wire(11) == 'B' and SC.wire(12) == 'C' and SC.wire(13) == 'D', 'formats past 9 are one letter (upstream: 10 = A, 11 = B)')
+check(tostring(select(2, SC.decode((wideCode:gsub('^GSC', 'GSF'))))):find('update Gambits', 1, true) ~= nil, 'a code of the format after this one (GSF) asks for an update')
+check(SC.VERSION == 14 and SC.wire(14) == 'E' and SC.wire(9) == '9' and SC.wire(10) == 'A' and SC.wire(11) == 'B' and SC.wire(12) == 'C' and SC.wire(13) == 'D', 'formats past 9 are one letter (upstream: 10 = A, 11 = B)')
 check(tostring(select(2, SC.decode('GS01' .. wideCode:sub(4)))):find('before v0.4.27', 1, true) ~= nil, 'a GS01 code of the test build before v0.4.27 is named as such')
 -- (v0.4.27) a set with gear sets and the wide fields: format 12, both come back
 do
@@ -558,7 +558,7 @@ do
             for j = at, #ally do
                 local o = ally[j]
                 if found == nil and o.kind == r.kind and o.name == r.name and o.target == r.target and o.cond == r.cond and o.arg == r.arg
-                    and o.cond2 == r.cond2 and o.arg2 == r.arg2 and o.retry == r.retry and o.tacticsIn == nil then
+                    and (o.cond2 == r.cond2 or (r.cond2 == nil and o.cond2 == M.NOT_MAIN_TANKS)) and o.arg2 == r.arg2 and o.retry == r.retry and o.tacticsIn == nil then
                     found = j
                 end
             end
@@ -764,6 +764,19 @@ do
     end
     check(M.RULE_STATES[13][1] == 'off by tactic or state' and M.RULE_STATES[14][1] == 'held' and M.RULE_STATES[15][1] == 'another member\'s turn'
           and M.RULE_STATES[16][1] == 'target asleep', 'their short words')
+    -- (0.4.60) one number, two cases: told apart by the rule
+    local function said(r, state) local a, _, c = M.rule_status_text(r, { state = state, arg = 0 }) return a, c end
+    local hate = { on = true, target = 'TARGET', cond = 'ALWAYS', kind = 'ja', name = 'PROVOKE' }
+    local short, long = said(hate, 15)
+    check(short == 'main tank holds it' and long:find('The main tank holds this monster', 1, true) ~= nil, 'a hate rule held back names the main tank: ' .. tostring(short))
+    hate.turn = true
+    check(said(hate, 15) == 'another member\'s turn', 'a rule In turn keeps its words')
+    check(said({ on = true, target = 'PARTY', cond = 'HPP_LT', arg = '70', kind = 'family', name = 'CURE' }, 8) == 'someone is casting it', 'a Cure left out: another member is casting it')
+    local cs, cl = said({ on = true, target = 'PARTY', cond = 'HPP_LT', arg = '70', kind = 'curefit' }, 8)
+    check(cs == 'nothing to use' and cl:find('Or another member is casting a cure', 1, true) ~= nil, 'Cure to fit: either')
+    -- (0.4.60) the help names the jobs the server counts (squad_party_role.h ByJob)
+    check(not M.TARGET_HELP.CASTER:find('RUN', 1, true) and not M.TARGET_HELP.MELEE:find('BLU', 1, true) and M.TARGET_HELP.MELEE:find('not PLD or RUN', 1, true) ~= nil
+          and not M.TARGET_HELP.PARTY_LOWEST_HPP:find('15 yalms', 1, true) and M.SUBJECT_HELP.OOC:find('3 seconds', 1, true) ~= nil, 'targets and Out of combat say what the server does')
     check(text == '' or text:match('Careful%s*=') == nil, '(0.4.44) the engine has no careful state any more')
     check(M.RULE_STATES[17] == nil and M.rule_status_text({ on = true, target = 'TARGET', cond = 'ALWAYS', kind = 'nuke' }, { state = 17, arg = 0 }) == nil,
           '(0.4.44) an older server\'s careful state 17 shows no status (quiet)')

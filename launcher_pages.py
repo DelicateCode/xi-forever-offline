@@ -15,6 +15,7 @@ import launcher_core as core
 import launcher_presets as core_presets
 import launcher_settings as st
 import launcher_widgets as w
+import launcher_percent
 from launcher_widgets import BG, BORDER, DIM, FG, GOLD, GOLD_LIT, PANEL, PANEL2, UI_FONT
 from launcher_widgets import LINE as LINE_COLOUR
 
@@ -159,6 +160,8 @@ def variable_of(tab, entry):
         return squad_gear_var(tab)
     if entry["kind"] in (st.RATE, st.PERCENT, st.NUMBER, st.FLAG):
         return tab.vars[entry["key"]]
+    if entry["kind"] == st.CHOICE and entry["key"] in getattr(tab, "vars", {}):
+        return tab.vars[entry["key"]]                    # (2026-12-16: a RATE_FIELDS number shown as named choices, Squadmates)
     return getattr(tab, entry["attr"])
 
 
@@ -630,6 +633,9 @@ class PlayPage:
             app.dual_btn.pack_forget()
         self.strip.pack(in_=row, side="left", fill="x", expand=True)
         self.strip.lift()
+        self.meter = w.WorldCrystal(row)
+        self.file_note = tk.Label(self.strip, bg=BG, fg=FG, font=(UI_FONT, 11), anchor="w", justify="left")
+        self.made.append(self.file_note)
         self.status_label.pack_forget()
         app.progress.pack_forget()
         app.log.configure(height=11)        # the picture frame is lower than the classic one
@@ -721,6 +727,37 @@ class PlayPage:
         w.link(inner, "What's new", self.whats_new, bg=PANEL2).pack(side="right", padx=10)
 
     # ----- what the page shows, looked at a few times a second -----
+    def show_progress(self, running, busy):
+        app = self.app
+        current = launcher_percent.reading(app)
+        self.meter.show(current, self.strip)
+        # File work has its own meter. Only the world startup reading advances the journey.
+        updating = self.tucked and not running and current and current[1] < 100
+        scene = busy and not updating
+        if updating:
+            label, number = current
+            if label == "Retail sync":
+                note = "Checking your retail files…" if number < 10 else "Copying changed files from your retail install…"
+            elif label in ("Game update", "Game check"):
+                note = "Checking your game files…" if number < 10 else "Downloading and installing changed game files…"
+            else:
+                note = "See System → Updates for details."
+            self.file_note.configure(text=note, wraplength=max(160, self.strip.winfo_width() - 8))
+            if not self.file_note.winfo_manager():
+                self.file_note.pack(fill="x")
+        elif self.file_note.winfo_manager():
+            self.file_note.pack_forget()
+        if scene and isinstance(app.progress, w.SceneLoader):
+            if running and current:
+                app.progress.set_progress(current[1])
+            room = self.meter.master.winfo_width() - self.buttons.winfo_reqwidth()
+            if room > 300:
+                width = max(230, min(286, room - app.progress.natural_width - 6)) if current else 0
+                if current and self.meter.winfo_reqwidth() != width:
+                    self.meter.configure(width=width)
+                app.progress.fit(room - width - 6)
+        return bool(updating)
+
     def tick(self):
         app = self.app
         try:
@@ -734,6 +771,15 @@ class PlayPage:
                 else:
                     app.stop_btn.pack_forget()
                     app.play_btn.pack(side="left", padx=(0, 18), before=self.dual_spot())
+            try:
+                updating = self.show_progress(running, busy)
+            except Exception:
+                # An optional picture must never disable STOP or the next UI tick.
+                updating = False
+                if not getattr(self, "meter_failed", False):
+                    self.meter_failed = True
+                    log_problem("The progress crystal could not be drawn")
+            scene = busy and not updating
             if self.tucked:
                 # the status line: while the world starts, runs or stops, and for any line that is not one of a
                 # sleeping world's two (a problem, a notice). It is always on SYSTEM > Logs.
@@ -741,7 +787,7 @@ class PlayPage:
                 # (2026-12-04, the user: "lets take away this text it can be shown under logs just the image please")
                 # while the world starts or runs, the theme's loading picture says it all; the words are on SYSTEM > Logs.
                 # A problem after it stopped is still told here, and the crystals (a theme without a picture) keep them.
-                if busy and type(app.progress).__name__ == "SceneLoader":
+                if updating or (busy and type(app.progress).__name__ == "SceneLoader"):
                     telling = False
                 if telling != self.status_shown:
                     self.status_shown = telling
@@ -749,9 +795,9 @@ class PlayPage:
                         self.status_label.pack(side="top", fill="x")
                     else:
                         self.status_label.pack_forget()
-            if busy != self.busy_shown:
-                self.busy_shown = busy
-                if busy:
+            if scene != self.busy_shown:
+                self.busy_shown = scene
+                if scene:
                     self.hint.pack_forget()
                     app.progress.pack(side="top", fill="x", pady=(8, 0))
                 else:

@@ -22,7 +22,9 @@ M.list = {
     -- Legend of Jueno (8101-8104) and Dragonland (8105-8109) no longer ship; their items stay, with no game to play.
     [8110] = { name = 'Duel Recollection', titles = { 'FOREVER XI DUEL', }, },
     [8111] = { name = 'Moogle Recollection', titles = { 'FLAPPY MOOGLE', }, },
-    [8112] = { name = 'Folk Recollection', titles = { 'FOREVERFOLKN GB', }, },
+    -- (2026-12-17, Hurami: "replace foreverfolk with this one") Part IV is Seasons of Vana'diel: Echoes of the Crystal.
+    -- Forever Folk no longer ships; the same tablet (8112) plays the new game, under a new name.
+    [8112] = { name = 'Seasons Recollection', titles = { 'VANA SEASONS', }, },
     -- (2026-12-15, Hurami) Hex Pop! / Shantotto's Spire, the fourth game (Gobbiebag Part V)
     [8113] = { name = 'Spire Recollection', titles = { 'SHANTOTTO POP', }, },
 }

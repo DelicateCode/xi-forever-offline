@@ -36,7 +36,7 @@ function M.jobButton(mate)
 end
 
 -- the recruit record of a card (cap3 recrow: rec / recslot lines), or nil
-local function recruitOf(slot)
+function M.recruitOf(slot)
     local X = K.X;
     if not (X.recrowOn and X.recrowOn()) then return nil, nil; end
     local r = X.recruits;
@@ -49,7 +49,7 @@ end
 -- Merits (where the release shows it) and Release (a recruited bot player only: rule 8, decision "Friends")
 local function recruitButtons(mate, slot)
     local X = K.X;
-    local rec, at = recruitOf(slot);
+    local rec, at = M.recruitOf(slot);
     if not rec then return; end
     local home = X.recHome and X.recHome(rec);
     -- (1.83a: in the table's last cell, Merits then Release on one line)
@@ -77,8 +77,26 @@ local function recruitButtons(mate, slot)
 end
 
 -- the table's columns (widths at the usual size; the menu opens 860 wide on this path)
-M.COLUMNS = { { 'Squadmate', 118 }, { 'Job', 124 }, { 'State', 116 }, { '', 72 }, { 'Gear', 46 }, { 'Bag', 42 }, { 'Food', 46 },
-              { 'Profile', 58 }, { 'Recruit', 140 } };
+-- (1.83p) each button column as wide as its button with the font in use; Bag only in a world with squad bags, Recruit only with a
+-- recruit in the list, so the row stays short
+M.COLUMNS = { { 'Squadmate', 118, min = 100 }, { 'Job', 124 }, { 'State', 116, min = 84 }, { '', 70, fit = { 'Dismiss' } }, { 'Gear', 44, fit = { 'Gear' } },
+              { 'Bag', 40, fit = { 'Bag' }, when = function() return K.X.caps and K.X.caps.bags3; end }, { 'Food', 44, fit = { 'Food' } },
+              { 'Profile', 56, fit = { 'Profile' } }, { 'Gambits', 56, fit = { 'Gambits' } },
+              { 'Recruit', 60, fit = { 'Merits', 'Release' }, when = function() return M.anyRecruit; end } };
+function M.columns(list)
+    M.anyRecruit = false;
+    local jobs = { 'WWW75 / WWW37' };
+    for _, mate in ipairs(list) do
+        local sub = (mate.sub and mate.sub ~= '-') and mate.sub or nil;
+        jobs[#jobs + 1] = plan.jobText(mate.main, mate.mainLevel, sub, mate.subLevel);
+        if M.recruitOf(mate.slot) then M.anyRecruit = true; end
+    end
+    local cols = {};
+    for _, c in ipairs(M.COLUMNS) do if c.when == nil or c.when() then cols[#cols + 1] = c; end end
+    cols[2] = { 'Job', math.max(100, plan.style.comboNeed(jobs) + 4) };
+    M.JOB_W = cols[2][2] - 2;
+    return cols;
+end
 M.JOB_W = 122;
 
 -- Out / Calling... / Away (and the timers) in the State cell; Call / Dismiss in the next, as the release card has them
@@ -131,7 +149,7 @@ function M.row(T, mate)
     T.row(); T.col();
     local top = X.imNumber('GetCursorScreenPos', 2);
     -- the name: a press and a drag moves it in your order (X.drag, as the release's cards)
-    local name = X.clip and X.clip(mate.name, K.px(M.COLUMNS[1][2] - 6)) or mate.name;
+    local name = X.clip and X.clip(mate.name, K.px(T.widths[1] - 6)) or mate.name;
     plan.rowSelect(name, 'sqname' .. slot, false);
     if X.canDrag() and X.drag == nil and X.imYes('IsItemClicked', 0) then
         X.drag = { slot = slot, name = mate.name, x = X.imNumber('GetMousePos', 1) or 0, y = X.imNumber('GetMousePos', 2) or 0, at = K.now(), need = 5 };
@@ -150,8 +168,8 @@ function M.row(T, mate)
     T.col();
     if K.button('Gear', 'sqgear' .. slot, 42, 0) then K.openSheet(slot, 'gear'); end
     K.tooltip('Its profile window on Gear: what it wears, change a piece, lockstyle.');
-    T.col();
     if X.caps and X.caps.bags3 then
+        T.col();
         if K.button('Bag', 'sqbag' .. slot, 38, 0) then
             local chat = K.chatManager();
             if chat then pcall(function() chat:QueueCommand(1, string.format('/trove bag %d', slot)); end); end
@@ -169,8 +187,13 @@ function M.row(T, mate)
     T.col();
     if K.button('Profile', 'sqprofile' .. slot, 54, 0) then K.openSheet(slot, 'stats'); end
     K.tooltip('Its profile window: stats, skills, jobs and size.');
+    -- (1.83p) the release card's Gambits button
     T.col();
-    recruitButtons(mate, slot);
+    plan.gambitsButton('sqgambits' .. slot, mate.name, slot);
+    if M.anyRecruit then
+        T.col();
+        recruitButtons(mate, slot);
+    end
     return top;
 end
 
@@ -221,7 +244,7 @@ function M.bar()
     X.fit(124);
     -- (1.83a) a dropdown field (the framework's combo); its list is the pop-out of the four two-way choices
     plan.style.dropdown('sqoptions', 'Squad options', 124, M.options,
-        { title = 'Squad options', popW = 380, tip = 'Idle emotes, towns, mounts and squad chatter.' });
+        { title = 'Squad options', popW = 380, tip = 'New or Classic squadmates, idle emotes, towns, mounts and squad chatter.' });
 end
 
 -- one row of the options pop-out: a label and two choices; lit = the choice the server said (nil: not told, none lit)
@@ -240,7 +263,19 @@ end
 
 -- the settings that are not for the bar (squad.lua: !squad idle, town, mount, chat); their states come with the panel answer
 function M.options()
-    local S = K.S;
+    local S, X = K.S, K.X;
+    -- (1.83m) New or Classic (!recruit body): the release's Bodies row is not drawn with plans, so the way back is here. The
+    -- server refuses while a squadmate is out and says why. With bodies1 the launcher decides for everyone: one line says where
+    if X.caps and X.caps.bodymode and X.body then
+        if X.caps.bodies1 then
+            K.wrapped(X.bodySetLine(), K.C.dim);
+        else
+            local function again() K.ask(3); end
+            choiceRow('Squadmates', 'sqbody', { 'New', '!recruit body new', 'new', again },
+                { 'Classic', '!recruit body classic', 'classic', again }, X.body.mode,
+                'New: each squadmate is a character of its own. Classic: each comes as a Trust and cannot join an alliance, and there is no Plan or Friends tab.\nDismiss your squad first.');
+        end
+    end
     if S.idle ~= nil then
         choiceRow('Idle emotes', 'sqidle', { 'On', '!squad idle on', true, function() S.idle = true; K.ask(1.5); end },
             { 'Off', '!squad idle off', false, function() S.idle = false; K.ask(1.5); end }, S.idle == true,
@@ -295,6 +330,7 @@ function M.draw()
     if #S.mates == 0 then
         K.gap(20);
         K.dimText(K.now() < (S.waitUntil or 0) and '   Loading...' or '   No squadmates yet (or no answer yet). Press Refresh.');
+        K.dimText('   Make one in chat:  !squad new Bob WAR');
     elseif S.arrange and #S.mates > 1 then
         X.arrangeList();
     else
@@ -306,7 +342,7 @@ function M.draw()
         local want = rowH * (#list + 1) + X.sv(8);
         local h = left and left > 0 and math.min(want, (meritsOpen and left / 2 or left) - K.px(24)) or want;
         local rows = {};
-        plan.table('sqmates', M.COLUMNS, { height = math.max(rowH * 3, h), freeze = 1 }, function(T)
+        plan.table('sqmates', M.columns(list), { height = math.max(rowH * 3, h), freeze = 1 }, function(T)
             for _, mate in ipairs(list) do
                 local top = M.row(T, mate);
                 if top then rows[#rows + 1] = { mate.slot, top, top + rowH }; end
@@ -315,7 +351,7 @@ function M.draw()
         if #rows > 0 and X.drag then X.dragCards(rows, 1); end
         meritsPages(list);
     end
-    K.dimText(M.UNLOCK_HINT);
+    K.wrapped(M.UNLOCK_HINT, K.C.dim);
 end
 
 function M.init(p)

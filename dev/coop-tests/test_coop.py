@@ -80,6 +80,20 @@ class Plain(unittest.TestCase):
             with self.assertRaises(co.CoopError):
                 co.read_invite(bad)
 
+    def test_a_share_link_rides_in_the_invite_code(self):
+        # (2026-12-16) only a Tailscale page goes in; older codes (and launchers) are unchanged
+        secret, link = "ab" * 16, "https://login.tailscale.com/admin/invite/AbCd1234"
+        self.assertEqual(co.read_invite(co.make_invite("100.80.1.2", 54100, secret, "W", share=link))["share"], link)
+        self.assertNotIn("share", co.read_invite(co.make_invite("100.80.1.2", 54100, secret, "W")))
+        for bad in ("http://login.tailscale.com/admin/invite/x", "https://evil.example/invite/x", "https://login.tailscale.com.evil.example/x",
+                    "https://login.tailscale.com/", "https://me@login.tailscale.com/admin/invite/x", 'https://login.tailscale.com/x"<b>'):
+            self.assertFalse(co.share_link_ok(bad), bad)
+            self.assertNotIn("share", co.read_invite(co.make_invite("100.80.1.2", 54100, secret, "W", share=bad)))
+        now = 1_000_000_000
+        self.assertEqual(co.share_days_left({"share_link": link, "share_at": now - 3 * 86400}, now=now), co.SHARE_DAYS - 3)
+        self.assertEqual(co.share_days_left({"share_link": link, "share_at": now - 31 * 86400}, now=now), 0)
+        self.assertEqual(co.share_days_left({"share_link": "", "share_at": now}, now=now), 0)
+
     def test_logins_come_from_the_invite(self):
         gkey = co.guest_key("ab" * 16, "0123456789abcdef01234567")
         self.assertEqual(gkey, co.guest_key("ab" * 16, "0123456789abcdef01234567"))
@@ -622,6 +636,20 @@ class TwoLaunchers(unittest.TestCase):
         self.settings["max_guests"] = 2
         co.start_visit(self.cfg, self.kit_home, self.invite, CHAR + 5, **self.kw())
         self.assertEqual(sorted(g["name"] for g in self.host.guests()), ["Second", "Visitor"])
+
+    def test_a_world_takes_only_the_kinds_of_characters_it_switched_on(self):
+        """(2026-12-17) one switch for each kind of visitor: a character the world does not take never leaves home."""
+        import launcher_hardcore as hc
+        hc.save_settings(self.kit_host, hc.set_visitors(hc.settings(self.kit_host), {mode: mode == hc.ERA for mode in hc.VISITOR_KINDS}))
+        self.assertEqual(co.hello(self.invite, post=self.post)["rules"]["visitors"], [hc.ERA])
+        with self.assertRaises(co.Refused) as stop:
+            self.go()
+        self.assertEqual(stop.exception.code, "kind")
+        self.assertIn("Era characters only", str(stop.exception))
+        self.assertEqual(co.away(self.cfg, self.home_conn), [], "not packed: it is still home")
+        ct.run(self.home, "INSERT INTO char_vars (charid, varname, value) VALUES (?, '[HC]Mode', ?)", (CHAR, hc.ERA))
+        self.home.commit()
+        self.assertTrue(self.go()["arrived"], "an Era character goes")
 
     # --- over a real socket ---
     def test_real_http(self):

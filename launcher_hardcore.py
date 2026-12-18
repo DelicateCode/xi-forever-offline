@@ -11,7 +11,7 @@ parties). This file is the launcher's part:
   * hardcore_pending.lua: a name and a mode; the character with that name becomes hardcore the first time it logs in,
     if it has not gained a level yet
   * the Hardcore menu (the HARDCORE button beside DUALBOX): a card per hardcore character, the mode pick screen,
-    step down, the host's "hardcore visitors only" switch, sharing milestones online
+    step down, the host's switches for which kinds of characters may visit, sharing milestones online
   * a fallen Silver character is deleted 7 days after its death (the same way the game deletes one: accid 0)
   * the announcer: the server's hardcore_out.txt lines go to the relay on the hub server (chat.xiforever.com, the same
     one Stinkshell uses, as kind "hardcore"); an open world (the hub) shows the other worlds' lines from hardcore_in.txt
@@ -35,10 +35,10 @@ MODES = {1: "Iron", 2: "Steel", 3: "Silver", 4: "Randomized", 6: "Era"}
 KEYS = {1: "iron", 2: "steel", 3: "silver", 4: "random", 6: "era"}
 # (2026-12-14, Era mode step P1) Era = 6: 5 is taken, it is the rates row of a Randomized permadeath character in
 # hardcore_profiles.lua. An Era character plays by the era's rules (level cap 75, 1x rates, no Trusts, no auction house,
-# bazaars, trades or delivery box, nothing from bot players). At this step the rules are only kept on the player's own
-# PC and nobody checks them, so every label must say so: ERA_LABEL, never "verified".
+# bazaars, trades or delivery box, nothing from bot players, parties only with Era characters and bot players).
+# (2026-12-17, the team) a mode like Iron, Steel and Silver: its own shield and title.
 ERA = 6
-ERA_LABEL = "Era rules (self-reported)"
+ERA_LABEL = "Era rules"   # (2026-12-17, the team) a mode like the others: no "(self-reported)"
 # (2026-12-01, the user: "i have rates ready for permadeath random") a Randomized character made with permadeath plays at
 # its own build (rate-profiles\\random mode permadeath.txt, kept in hardcore_profiles.json as "random_perma"); without
 # it, the Randomized one
@@ -111,6 +111,7 @@ ERA_PROFILE = {
     "main.SNEAK_INVIS_DURATION_MULTIPLIER": 1.0,
     # no later comforts
     "full_bags": False, "modern_stacks": False, "short_quest_waits": False, "main.CASKET_SHOW_CODE": 0,
+    "main.LEVEL_CAPS_OFF": 0, "main.SIGNET_NEVER_EXPIRES": 0,
     "main.TRADEABLE_DROPS": 0, "main.GUILD_SHOPS_ALWAYS_OPEN": 0, "main.GUILD_SHOPS_ALWAYS_STOCKED": 0,
     "map.FULL_MERITS": 0, "map.MAX_MERIT_POINTS": 30, "map.AH_ANYWHERE": 0, "main.CONQUEST_OWN_FIRST": 0,
     "main.ANCESTRY_MOOGLES": 0, "main.EPHEMERAL_MOOGLES": 0, "main.TREASURE_WAIT_MULTIPLIER": 1.0,
@@ -158,17 +159,20 @@ RULES = {
         "Job quests still unlock jobs for your squad mates", "Drops, chests, caskets and battlefield crates are random but fit",
         "Its own auction house (stock rotates, prices swing 20% more); trading, any party",
         "Normal deaths, or permadeath if you choose it when you make the character (it falls like Silver)",
+        "With permadeath: a fifth job once all four have reached 75",
         "Squad spells of level 18 and up come from scrolls (always on, whatever the Rates switch says)"],
-    ERA: [ERA_LABEL + ": kept on your own PC, nobody checks them yet", "Level cap 75 and every rate at 1x, in every world",
+    ERA: [ERA_LABEL + ": level cap 75 and every rate at 1x, in every world",
           "The 75 era's world: no mounts, Home Point warps, full bags or modern stacks",
-          "No Trusts: your party is bot players and squad mates that come as characters",
-          "No auction house, bazaars, trades or delivery box", "Bot players hand you no items or gil", "Normal deaths"],
+          "No Trusts: your squad mates come as characters, and bot players fill the party",
+          "Parties only with other Era characters and bot players, in every world",
+          "No auction house, bazaars, trades or delivery box", "Bot players hand you no items or gil", "Normal deaths",
+          "Its own shield and the title Keeper of the Bygone Age (lost if the character is edited or played with mods, as in the other modes)"],
 }
 
 
 # ---------------------------------------------------------------- profiles and settings
 def label(mode):
-    """The mode's name as it is shown: an Era character's always says its rules are self-reported."""
+    """The mode's name as it is shown ("Era rules" for an Era character)."""
     return ERA_LABEL if mode == ERA else MODES.get(mode, "?")
 
 
@@ -199,6 +203,49 @@ def profiles(kit):
         rates.update(FIXED.get(mode, {}))
         out[mode] = rates
     return out
+
+
+# (2026-12-17, the user: "switches for all these options") which kinds of characters may visit this world, one switch
+# each. In hardcore.json as "visitors": {"regular": true, "iron": true, ...}; the server reads them as [mode] = true.
+VISITOR_KINDS = {0: "regular", **KEYS}
+VISITOR_NAMES = {0: "Regular", **MODES}
+
+
+def visitors(value):
+    """{mode: allowed} for every kind of character, from the settings (an older hardcore.json: from hardcore_only)."""
+    chosen = value.get("visitors") if isinstance(value.get("visitors"), dict) else {}
+    out = {}
+    for mode, key in VISITOR_KINDS.items():
+        default = not (mode == 0 and value.get("hardcore_only"))
+        got = chosen.get(key, default)
+        out[mode] = got.strip().lower() not in ("false", "no", "off", "0", "") if isinstance(got, str) else bool(got)
+    return out
+
+
+def set_visitors(value, allowed):
+    """Saves the switches ({mode: bool}) into the settings; hardcore_only follows for older servers (it only turns
+    regular characters away)."""
+    value["visitors"] = {key: bool(allowed.get(mode, True)) for mode, key in VISITOR_KINDS.items()}
+    value["hardcore_only"] = not value["visitors"]["regular"]
+    return value
+
+
+def describe_visitors(allowed):
+    """A few words on who may visit: "everyone", "Era characters only", "regular, Iron and Era characters",
+    "everyone but Era characters", "nobody"."""
+    def name(mode):
+        return "regular" if mode == 0 else VISITOR_NAMES[mode]       # (capitalised only on its checkbox)
+    names = [name(mode) for mode in VISITOR_KINDS if allowed.get(mode, True)]
+    if len(names) == len(VISITOR_KINDS):
+        return "everyone"
+    if not names:
+        return "nobody"
+    if len(names) == len(VISITOR_KINDS) - 1:
+        left_out = [name(mode) for mode in VISITOR_KINDS if not allowed.get(mode, True)][0]
+        return f"everyone but {left_out} characters"
+    if len(names) == 1:
+        return f"{names[0]} characters only"
+    return ", ".join(names[:-1]) + f" and {names[-1]} characters"
 
 
 def settings(kit):
@@ -288,6 +335,7 @@ def world_lua(kit, is_open=False, world_name="", session=0):
     return ("-- Written by the XI: Forever Offline launcher (HARDCORE menu) at every PLAY. Do not edit.\n"
             f"return {{ session = {int(session) if session in MODES else 0}, "
             f"hardcore_only = {_lua_value(bool(s['hardcore_only']))}, hub = {_lua_value(bool(is_open))}, "
+            "visitors = { " + ", ".join(f"[{mode}] = {_lua_value(on)}" for mode, on in visitors(s).items()) + " }, "
             f"share = {_lua_value(bool(s['share']))}, visitor_rates = {_lua_value(bool(s['visitor_rates']) and bool(is_open))}, "
             f"world = {_lua_string(world_name)} }}\n")
 

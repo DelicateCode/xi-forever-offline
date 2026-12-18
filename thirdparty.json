@@ -44,8 +44,7 @@
         "repo": "Hurami89/xi-forever-offline-server",
         "tag": "latest",
         "asset": "^xi-forever-offline-server-.+-win64\\.zip$",
-        "sha256sums": "SHA256SUMS.txt",
-        "prereleases": true
+        "sha256sums": "SHA256SUMS.txt"
       },
       "files": [
         [
@@ -637,6 +636,33 @@
         ]
       ],
       "check": "XIForeverCharEditor/XIForeverCharEditor.exe"
+    },
+    {
+      "id": "vanacore",
+      "name": "VanaCore (another game client, experimental)",
+      "author": "Vekien and Carver (CatsAndBoats)",
+      "license": "GPL-3.0-or-later (its DLSS and FSR files keep NVIDIA's and AMD's own licenses)",
+      "homepage": "https://github.com/CatsAndBoats/VanaCore",
+      "into": "kit",
+      "platforms": [
+        "windows"
+      ],
+      "note": "A newer game client that can start the game in place of Ashita: Direct3D 12 drawing with DLSS (NVIDIA) or FSR (AMD), and its own settings window in game (/vana). Experimental, and off unless you switch it on: after installing, press 'Off - turn on' on this row and the next PLAY starts the game through VanaCore; switched off, Ashita starts as always. Your add-ons and their settings are shared with Ashita. Not everything works with it yet: some add-ons and plugins, the launcher's Shaders, DLSS 5 and HD packs, and a character card's automatic log in are Ashita's. If VanaCore can't start the game, Ashita starts instead. The second window, the GM game and visits always use Ashita. About 100 MB to download, 200 MB on disk; installs to the VanaCore folder. Set up for this launcher by redhairss.",
+      "confirm": "VanaCore is about 100 MB to download (from its authors' GitHub page) and takes about 200 MB of disk space. It is experimental, and it stays switched off until you turn it on. Download it now?",
+      "source": {
+        "type": "github_release",
+        "repo": "CatsAndBoats/VanaCore",
+        "tag": "v0.9.67",
+        "asset": "^VanaCore-[0-9.]+\\.zip$",
+        "sha256": "1169d11dea2600119a82639ceb67441b7b56d1ea64a425bf798fb721371f62d1"
+      },
+      "files": [
+        [
+          "VanaCore/",
+          "VanaCore/"
+        ]
+      ],
+      "check": "VanaCore/VanaCore.exe"
     },
     {
       "id": "xiloader",

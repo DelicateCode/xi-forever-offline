@@ -714,11 +714,12 @@ def game_check(kit, cfg, reg=None):
     return info
 
 
-def refresh_copy(kit, cfg, retail_ffxi, retail_viewer=None, log=print):
+def refresh_copy(kit, cfg, retail_ffxi, retail_viewer=None, log=print, progress=None):
     """Brings the copy up to date with the (updated) regular install: copies every file that is new, a different size
     or newer. Game files the Era-DATs replaced keep the era version in the game; the updated original goes into
     dat-backup instead (what restore-original-dats.ps1 puts back). Files the Era-DATs added are left alone. Returns
-    the number of files copied."""
+    the number of files copied. Optional progress(fraction) reserves the first tenth for checking files,
+    then reports the fraction of changed files copied. Both phases count files across both folders."""
     copy_ffxi, copy_viewer = cfg.get("ffxi_client_dir", ""), cfg.get("pol_dir", "")
     backup = os.path.join(kit, "dat-backup")
     added = set()
@@ -737,26 +738,53 @@ def refresh_copy(kit, cfg, retail_ffxi, retail_viewer=None, log=print):
     jobs = [(retail_ffxi, copy_ffxi, True)]
     if retail_viewer and copy_viewer:
         jobs.insert(0, (retail_viewer, copy_viewer, False))
+
+    def folders():
+        for src_root, dst_root, is_game in jobs:
+            for root, dirs, files in os.walk(src_root):
+                dirs[:] = [d for d in dirs if d.lower() != "patchfiles"]
+                if files:
+                    yield src_root, dst_root, is_game, root, files
+
+    def tell(fraction):
+        try:
+            progress(fraction)
+        except Exception:
+            pass  # A closed display should not interrupt the update.
+
+    listing = folders()
+    if progress is not None:
+        tell(0.0)
+        # Count the names from the same walk. Without a display, keep streaming one folder at a time.
+        listing = list(listing)
+        total = sum(len(files) for *_, files in listing)
+        checked, check_step = 0, max(1, (total + 99) // 100)
     todo = []
-    for src_root, dst_root, is_game in jobs:
-        for root, dirs, files in os.walk(src_root):
-            dirs[:] = [d for d in dirs if d.lower() != "patchfiles"]
-            for name in files:
-                src = os.path.join(root, name)
-                rel = os.path.relpath(src, src_root)
-                if is_game and os.path.normcase(os.path.normpath(rel)) in added:
-                    continue
+    for src_root, dst_root, is_game, root, files in listing:
+        for name in files:
+            src = os.path.join(root, name)
+            rel = os.path.relpath(src, src_root)
+            if not (is_game and os.path.normcase(os.path.normpath(rel)) in added):
                 target = os.path.join(dst_root, rel)
                 if is_game and os.path.isfile(os.path.join(backup, rel)):
                     target = os.path.join(backup, rel)        # an era file is in the game: refresh its saved original
                 if stale(src, target):
                     todo.append((src, target))
+            if progress is not None:
+                checked += 1
+                if checked % check_step == 0 or checked == total:
+                    tell(0.1 * (checked / total))
     log(f"Updating the game copy: {len(todo)} files to copy...")
+    copy_step = max(1, (len(todo) + 99) // 100)
     for index, (src, target) in enumerate(todo, 1):
         os.makedirs(os.path.dirname(target), exist_ok=True)
         shutil.copy2(src, target)
+        if progress is not None and index % copy_step == 0 and index < len(todo):
+            tell(0.1 + 0.9 * (index / len(todo)))
         if index % 200 == 0:
             log(f"   {index}/{len(todo)}")
+    if progress is not None:
+        tell(1.0)
     log(f"The game copy is up to date ({len(todo)} files copied).")
     return len(todo)
 
@@ -957,6 +985,29 @@ def windows_sandbox_wanted(kit, cfg):
     """The launcher turns the Sandbox on for the copy it downloaded, and for anyone whose game gave up once
     (config.json "windows_sandbox", set by the launcher). It never turns off a Sandbox the player turned on."""
     return bool(cfg.get("windows_sandbox")) or kit_game(kit, cfg)
+
+
+# (2026-12-17, the controller reports: thecursedcometh, Chuba Kabrah, cwick734, Mike, Alatar) Until v0.4.30 the launcher
+# switched the Sandbox on for good after ANY game that closed within 75 seconds of a clean start, one the player closed
+# himself included. With the Sandbox the game reads Ashita's copy of the registry, not Windows': the controller stopped
+# answering in the main window (a second window, started without the Sandbox, was fine) until the pad was plugged in
+# again. Now only a game that is gone within SANDBOX_GAVE_UP_SECONDS counts (Volkaru's closed after six), and a switch
+# set by the old rule is taken back once (config.json "windows_sandbox_rule").
+SANDBOX_GAVE_UP_SECONDS = 20
+SANDBOX_RULE = 2
+
+
+def sandbox_gave_up(seconds, gave_up):
+    """True when a quick close counts as "this game needs the Sandbox": the loader finished cleanly (gave_up, from
+    launcher_core.game_gave_up) and the game was gone within its first seconds."""
+    return bool(gave_up) and seconds <= SANDBOX_GAVE_UP_SECONDS
+
+
+def stale_sandbox_switch(kit, cfg):
+    """True when "windows_sandbox" was set by the old rule and is to be taken back. Never for the game the launcher
+    downloaded itself: that one needs the Sandbox (kit_game)."""
+    return (bool(cfg.get("windows_sandbox")) and cfg.get("windows_sandbox_rule") != SANDBOX_RULE
+            and not kit_game(kit, cfg))
 
 
 def set_windows_sandbox(boot_ini, cfg):

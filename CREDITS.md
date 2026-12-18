@@ -47,6 +47,7 @@ Each comes from its official release page and keeps its own license.
 | [tCrossBar](https://github.com/ThornyFFXI/tCrossBar) (add-on download, unchanged) | Thorny | MIT |
 | [Auctioneer](https://github.com/loonsies/auctioneer) (add-on download, unchanged) | loonsies | see its release page |
 | [XI Forever Character Editor](https://github.com/NaturalGhast/xif-char-editor) (app download, unchanged; its in-game /xifedit add-on installs from the app) | NaturalGhast | MIT |
+| [VanaCore](https://github.com/CatsAndBoats/VanaCore) (Downloads page, unchanged, Windows; an optional game client the launcher can start in place of Ashita, off unless the player switches it on; `launcher_vanacore.py` sets it up from the Ashita install) | Vekien and Carver (CatsAndBoats) | GPL-3.0-or-later; its DLSS and FSR files keep NVIDIA's and AMD's licenses |
 | [FFXIPort](https://github.com/wildcabbagepatch/FFXIPort) (add-on download; its server module ships with the server, one change: follows the Fast travel switch) | wildthing | GPL v3 |
 | [VanaFish](https://github.com/VanaDreams/vanadreams-launcher/tree/main/addons/vanafish) (add-on download, unchanged) | VanaDreams | used with the authors' permission |
 | [VanaCam](https://github.com/VanaDreams/vanadreams-launcher/tree/main/addons/vanacam) (add-on download, unchanged; its camera core is XICamera's, BSD) | VanaDreams | used with the authors' permission |
@@ -118,6 +119,8 @@ song that plays and who made it.
   [xifo-world-monitor](https://github.com/kenny-wong/xifo-world-monitor), GNU GPL v3): the local page of your world (bot
   players, NMs and timers, the server, the local AI, the commands), carried in the kit as his project; shown in the app's
   Wiki > World and in game by our `worldmonitor` add-on.
+- **redhairss**: running the game through VanaCore from the launcher's own PLAY button: the set-up the optional
+  VanaCore client switch is made from (`launcher_vanacore.py`), with a guide for Windows and Linux.
 - **[Zadagast](https://github.com/Zadagast)**: the `discordpresence` add-on (Discord Rich Presence, `/drp`). On Linux
   it reaches the Discord app through the Wine Discord RPC Bridge that GE-Proton puts in the game's prefix.
 - **Records of Vana'diel** (a pack of FINAL FANTASY XI characters drawn as 8 / 16-bit sprites): the characters on the

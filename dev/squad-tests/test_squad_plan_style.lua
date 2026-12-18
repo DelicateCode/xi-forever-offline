@@ -148,8 +148,9 @@ do
     check(W.sizes['Orders bar##ordersbar'] and W.sizes['Orders bar##ordersbar'][2] == 0 and W.sizes['Options##options'][2] == 0,
           'the two buttons take the frame\'s height (the tabs\' padding), not a taller fixed one')
     local n = #W.sent
+    local wasOpen = plan.barOpen()
     W.click('##ordersbar', 0); W.frame()
-    check(plan.tab() == 'Plan' and plan.part() == 'Orders bar', '(1.83c, F14) the Orders bar button opens Plan > Orders bar')
+    check(plan.barOpen() ~= wasOpen, '(2026-12-18) the Orders bar button shows or hides the bar')
     W.click('##options', 0); W.frame()
     check(plan.K.S.showOptions == true, 'Options still opens its row')
     W.close()
@@ -283,7 +284,7 @@ do
         io.write('  click ', i, ': ', s[1], '=', s[2], ', shows ', tostring(shown), ', queued: ')
         for _, q in ipairs(plan.K.S.queue) do if has(q.command, 'Mira') then io.write('[', q.command:sub(26), '] ') end end
         io.write('\n')
-        if shown ~= s[2] then shownOk = false end
+        if shown ~= ((s[1] == 'attack' and s[2] == 'on') and 'auto' or s[2]) then shownOk = false end   -- (1.83p: a WHM's own Attack is On: stored as auto)
     end
     check(shownOk, 'ten quick clicks on three controls: each shows its latest value at once')
     local queued = 0

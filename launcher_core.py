@@ -271,6 +271,77 @@ def roll_server_logs(server_dir, limit=SERVER_LOG_LIMIT):
     return rolled
 
 
+# (2026-12-18, the startup measurements in the owner's notes) the first start after a while spends 95-100 s of about 180 s in
+# Windows Defender: the map server opens some 20,600 files (scripts, modules, navmeshes) one at a time, and each is scanned
+# the first time. Read once on several threads while PLAY does its other steps, they are scanned in parallel (about 5 s for
+# all of them, a cold start ready in 35 s in the test). Read-only, and nothing depends on it: any error is skipped.
+PREWARM_FOLDERS = ("scripts", "modules", "navmeshes", "data", "settings", "sql", "res")
+PREWARM_CHUNK = 1 << 20
+
+
+def _prewarm_read(path):
+    try:
+        with open(path, "rb") as fh:
+            while fh.read(PREWARM_CHUNK):
+                pass
+        return 1
+    except OSError:
+        return 0
+
+
+def prewarm_files(server_dir, folders=PREWARM_FOLDERS):
+    """Every file under the server's folders that the map server reads at its start, and the programs beside them."""
+    out = []
+    if not server_dir or not os.path.isdir(server_dir):
+        return out
+    for name in os.listdir(server_dir):
+        full = os.path.join(server_dir, name)
+        if os.path.isfile(full) and name.lower().endswith((".exe", ".dll")):
+            out.append(full)
+    for folder in folders:
+        root = os.path.join(server_dir, folder)
+        for here, _, files in os.walk(root):
+            out.extend(os.path.join(here, f) for f in files)
+    return out
+
+
+def prewarm(server_dir, threads=None):
+    """Reads the server's files on several threads (at most 16). -> (files read, seconds)."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    started = time.time()
+    files = prewarm_files(server_dir)
+    workers = max(1, min(16, threads or (os.cpu_count() or 4)))
+    with ThreadPoolExecutor(workers) as pool:
+        done = sum(pool.map(_prewarm_read, files, chunksize=64))
+    return done, time.time() - started
+
+
+def prewarm_start(server_dir):
+    """prewarm() in a background thread; prewarm_join() waits for it. Never raises."""
+    import threading
+    box = {}
+
+    def run():
+        try:
+            box["result"] = prewarm(server_dir)
+        except Exception as e:                   # (a file the walk could not list: the servers start as before)
+            box["error"] = e
+
+    thread = threading.Thread(target=run, name="prewarm", daemon=True)
+    thread.start()
+    box["thread"] = thread
+    return box
+
+
+def prewarm_join(box, timeout=90):
+    """Waits for prewarm_start() (at most timeout seconds). -> (files read, seconds) or None."""
+    if not box or "thread" not in box:
+        return None
+    box["thread"].join(timeout)
+    return box.get("result")
+
+
 def start_server(cfg, name, logs_dir):
     exe = os.path.join(cfg["server_dir"], exe_name(name))
     if not os.path.exists(exe):
@@ -989,6 +1060,9 @@ RATE_FIELDS = [
     # (2026-11-22, suggestions: Dugahst, delukard, PTgamerguy, Ricc) comforts, off = the era (server: custom/late/comforts.lua,
     # merit.cpp)
     ("main.CASKET_SHOW_CODE",           "main.lua", "CASKET_SHOW_CODE",            "Caskets tell you their combination (1 = on)", 0, 0, 1, "int"),
+    # (2026-12-17, suggestions: Ricc, blitz; the owner) two more comforts, off = the era (server: custom/late/comforts.lua)
+    ("main.LEVEL_CAPS_OFF",             "main.lua", "LEVEL_CAPS_OFF",              "Level caps off (1 = on)", 0, 0, 1, "int"),
+    ("main.SIGNET_NEVER_EXPIRES",       "main.lua", "SIGNET_NEVER_EXPIRES",        "Signet, Sanction and Sigil never run out (1 = on)", 0, 0, 1, "int"),
     # (2026-12-01, the user: a comfort switch, off = as it is today) server: custom/late/comforts.lua + mob_entity.cpp
     ("main.TRADEABLE_DROPS",            "main.lua", "TRADEABLE_DROPS",             "Drops made Rare/Ex later come tradeable (1 = on)", 0, 0, 1, "int"),
     ("main.GUILD_SHOPS_ALWAYS_STOCKED", "main.lua", "GUILD_SHOPS_ALWAYS_STOCKED",  "Guild shops never run out (1 = on)",  1,   0,   1,     "int"),
@@ -1019,6 +1093,10 @@ RATE_FIELDS = [
     # (2026-12-11, Tetsu) server: squad.lua xi.squad.quiet (squad lines) and xi.squad.quietBots (BotChat, BotEmote)
     ("main.QUIET_CHATTER",              "main.lua", "QUIET_CHATTER",               "No squad or bot chatter (1 = on)", 0, 0, 1, "int"),
     ("main.SQUAD_MATES_RAISABLE",       "main.lua", "SQUAD_MATES_RAISABLE",        "Fallen squad mates can be Raised (1 = on)", 1, 0, 1, "int"),
+    # (2026-12-16, the owner and Hurami: New squadmates are the default, Classic a choice) one rule for every character of
+    # the world: 2 = New (a character's body), 1 = Classic (a Trust); 0 = each character's own choice, as before this
+    # setting (BODIES_FOR_EXISTING_INSTALLS). Server: modules/custom/lua/squad_recruits.lua R.bodyMode
+    ("main.SQUAD_BODIES",               "main.lua", "SQUAD_BODIES",                "Squadmates (2 = New, 1 = Classic, 0 = each character's own choice)", 2, 0, 2, "int"),
     # (2026-12-14) the master switch of alliances, a test feature (server: squad.lua xi.squad.alliancesOn); off = the squad as
     # before them. An older server without the key ignores it
     ("main.SQUAD_ALLIANCES",            "main.lua", "SQUAD_ALLIANCES",             "Alliances (test): up to three parties (1 = on)", 0, 0, 1, "int"),
@@ -1239,7 +1317,13 @@ PLAYER_HIDDEN_RATES = {"map.CAPACITY_RATE", "main.SPARKS_RATE", "main.MAX_LEVEL"
 import launcher_presets as _presets   # noqa: E402
 V4_DEFAULTS = {k: RATE_DEFAULTS[k] for k in _presets.preset("Era+") if k in RATE_DEFAULTS and RATE_DEFAULTS[k] != _presets.ERA_PLUS[k]}
 RATE_DEFAULTS.update(_presets.preset("Era+"))
-RATE_DEFAULTS["defaults_version"] = 5
+RATE_DEFAULTS["defaults_version"] = 6
+# (2026-12-16, v6) "Squadmates: New | Classic" (main.SQUAD_BODIES). THE ONE SWITCH for an install that was already there
+# before the option (its rates.json is older than v6 and has no main.SQUAD_BODIES; load_rates):
+#   "new"  = every world comes as New at the update; the player picks Classic afterwards to go back (the default above);
+#   "keep" = an existing world keeps what each character had (0: the per-character rule and the Squads menu's Bodies
+#            toggle, as before), and only a new install starts on New.
+BODIES_FOR_EXISTING_INSTALLS = "new"
 for _name in _presets.NAMES:
     RATE_PRESETS[_name] = _presets.preset(_name)
 RATE_PRESETS["Era default"] = {}                       # (the old name: the defaults, which are Era+ now)
@@ -1444,6 +1528,8 @@ def load_rates(here):
             for key, value in V4_DEFAULTS.items():
                 if key not in saved:
                     rates[key] = value
+        if int(saved.get("defaults_version", 1) or 1) < 6 and "main.SQUAD_BODIES" not in saved and BODIES_FOR_EXISTING_INSTALLS == "keep":
+            rates["main.SQUAD_BODIES"] = 0   # (2026-12-16: an existing world keeps each character's own choice)
         if int(saved.get("defaults_version", 1) or 1) < 2:
             # launcher 1.3.1: era exp tables and the conquest simulator are on by default; switch them on once for older settings
             rates["era_exp"], rates["conquest_sim"] = True, True
@@ -1541,6 +1627,8 @@ def save_rates(here, rates):
 # --- Rate profiles (2026-11-18): save the Rates tab under a name, load it later, share it as a .txt file -----------
 PROFILE_DIR = "rate-profiles"
 PROFILE_SKIP = {"bots_head_start", "bots_head_start_done", "defaults_version", "training_dummies_explicit",   # (this PC's own one-time state)
+                "main.SQUAD_BODIES",                                                          # (2026-12-16: how this world's squadmates come is not a rate)
+                "main.SQUAD_ALLIANCES",                                                       # (2026-12-17: nor is whether it has alliances)
                 "xitrove", "xitrove_ok", "xitrove_squad_bags"}                    # (XITrove is switched on per PC, never by a shared profile)
 
 
@@ -1626,7 +1714,7 @@ def apply_preset(rates, name):
     for key, default in (("crowds_chat", True), ("crowds_chat_amount", "normal"), ("crowds_chat_ai", True),
                          ("crowds_field", True), ("crowds_field_parties", 1),
                          ("bots", True), ("bots_roster", 300), ("bots_online", 180), ("bots_growth", "realistic"), ("buff_range", "retail"),
-                         ("squad_aggro", False), ("squad_chat_written", False), ("squad_chat", True), ("bots_head_start", False), ("bots_head_start_done", False),
+                         ("squad_aggro", False), ("main.SQUAD_BODIES", 2), ("main.SQUAD_ALLIANCES", 0), ("squad_chat_written", False), ("squad_chat", True), ("bots_head_start", False), ("bots_head_start_done", False),
                          ("squad_call_cooldown", 5), ("full_bags", True), ("modern_stacks", True), ("spell_scrolls", False), ("squad_keep_gear", False), ("training_dummies", False), ("training_dummies_explicit", False), ("bots_pass_loot", True), ("squad_all_gear", False),
                          ("xitrove", False),      # (a preset never switches XITrove on or off: it keeps what this PC has)
                          ("xitrove_squad_bags", False),
@@ -1658,6 +1746,7 @@ LOGIN_EXPANSION_KEYS = {
 LOGIN_OPTIONAL_KEYS = {"TREASURES_OF_AHT_URGHAN", "TREASURES_OF_AHT_URHGAN"}   # two spellings: whichever the file has is used, no complaint about the other
 
 MAP_OPTIONAL_KEYS = {"TRUST_AOE_RANGE"}   # only in newer servers' settings/default/map.lua: skipped without a message when missing
+MAIN_OPTIONAL_KEYS = {"SQUAD_BODIES"}   # (2026-12-16) only in servers from Squadmates: New | Classic on: skipped without a message
 
 RATES_MARKER = "-- Generated by the XI: Forever Offline launcher (Rates tab) from settings/default/"
 OLD_RATES_MARKER = ("-- Generated by the FFXI Solo launcher (Rates tab) from settings/default/",
@@ -1910,7 +1999,8 @@ def apply_rates(server_dir, rates):
         for key, value, kind in entries:
             pattern = re.compile(r"(?m)^(\s*" + re.escape(key) + r"\s*=\s*)(-?\d[\d.]*|true|false|'[^'\n]*'|\"[^\"\n]*\")")
             text, count = pattern.subn(lambda m: m.group(1) + _format_number(value, kind), text, count=1)
-            if count == 0 and not (filename == "login.lua" and key in LOGIN_OPTIONAL_KEYS) and not (filename == "map.lua" and key in MAP_OPTIONAL_KEYS):
+            if count == 0 and not (filename == "login.lua" and key in LOGIN_OPTIONAL_KEYS) and not (filename == "map.lua" and key in MAP_OPTIONAL_KEYS) \
+                    and not (filename == "main.lua" and key in MAIN_OPTIONAL_KEYS):
                 messages.append(f"{filename}: setting {key} not found - left at the default")
         target = os.path.join(settings_dir, filename)
         base = os.path.join(settings_dir, ".launcher-base", filename)
@@ -2190,8 +2280,50 @@ def graphics_path(here):
     return os.path.join(here, "graphics.json")
 
 
+# (2026-12-17, Kiltnodi: one install on an SD card, moved between a Steam Machine and a Steam Deck, "without having to
+# manually change graphics settings each time") the graphics choices are kept per device as well: graphics-devices.json
+# holds one set for every PC this folder has been used on. A PC that has a set gets it back; a PC seen for the first
+# time starts from the last choices made (graphics.json, as before) and has its own from its first save on.
+def graphics_devices_path(here):
+    return os.path.join(here, "graphics-devices.json")
+
+
+def device_id():
+    """A name for the PC this runs on: its model and board (Linux: 'Jupiter' and 'Galileo' are the Steam Decks) and its
+    network name. Only used to tell this folder's PCs apart."""
+    parts = []
+    for path in ("/sys/class/dmi/id/product_name", "/sys/class/dmi/id/board_name"):
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as f:
+                text = f.read().strip()
+        except OSError:
+            text = ""
+        if text and text not in parts:
+            parts.append(text)
+    try:
+        import platform
+        host = platform.node().strip()
+    except Exception:
+        host = ""
+    if host and host not in parts:
+        parts.append(host)
+    return " / ".join(parts)[:120] or "this PC"
+
+
+def _load_graphics_devices(here):
+    try:
+        with open(graphics_devices_path(here), "r", encoding="utf-8-sig") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def load_graphics(here, ini_path=None):
-    """Saved choices if there are any, otherwise whatever the boot file says now."""
+    """This PC's saved choices if it has any, otherwise the last saved ones, otherwise whatever the boot file says now."""
+    mine = _load_graphics_devices(here).get(device_id())
+    if isinstance(mine, dict):
+        return clean_graphics(mine)
     try:
         with open(graphics_path(here), "r", encoding="utf-8-sig") as f:
             return clean_graphics(json.load(f))
@@ -2200,8 +2332,16 @@ def load_graphics(here, ini_path=None):
 
 
 def save_graphics(here, values):
+    values = clean_graphics(values)
     with open(graphics_path(here), "w", encoding="utf-8") as f:
-        json.dump(clean_graphics(values), f, indent=2)
+        json.dump(values, f, indent=2)
+    try:                                    # (this PC's own set; never worth losing the save above over)
+        devices = _load_graphics_devices(here)
+        devices[device_id()] = values
+        with open(graphics_devices_path(here), "w", encoding="utf-8") as f:
+            json.dump(devices, f, indent=2, sort_keys=True)
+    except OSError:
+        pass
 
 
 # ---------- graphics mod: dgVoodoo + ReShade, installed next to pol.exe ----------

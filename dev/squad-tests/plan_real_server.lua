@@ -412,6 +412,8 @@ function RS.world(root, scenario, opts)
         end
         local mate = mateBy(a1)
         if mate == nil then say(player, 'No squad mate in that slot.'); return end
+        -- (1.86, round 4) as squad.lua does with plans: the server's own function takes Attack
+        if action == 'autoattack' and type(S.attack) == 'function' then say(player, S.attack(player, mate, string.lower(a2 or ''))); return end
         if action == 'call' then
             if mate.bot then say(player, 'not a squadmate'); return end
             call(mate); say(player, string.format('%s is called.', mate.name))
@@ -755,7 +757,7 @@ function RS.attach(W, root, scenario, opts)
     function srv.step()
         while srv.seen < #W.sent do
             srv.seen = srv.seen + 1
-            local cmd = tostring(W.sent[srv.seen]):gsub('^/say ', '')
+            local cmd = tostring((W.sentRaw or W.sent)[srv.seen]):gsub('^/say ', '')   -- (2026-12-18: as it left, "ui same <n>" too)
             srv.got[#srv.got + 1] = cmd
             local done, lines = false, nil
             for _, h in ipairs(srv.handlers) do

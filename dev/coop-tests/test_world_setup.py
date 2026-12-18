@@ -11,6 +11,7 @@ import launcher_setup as setup
 import launcher_thirdparty as tp
 import launcher_update as lu
 import launcher_world_keep as keep
+import launcher_hardcore as hc  # noqa: E402
 import launcher_world_setup as ws
 
 NETWORK = "xi.settings.network =\n{\n    SQL_HOST     = '127.0.0.1',\n    SQL_PORT     = 3306,\n    SQL_LOGIN    = 'root',\n    SQL_PASSWORD = 'root',\n    SQL_DATABASE = 'xidb',\n}\n"
@@ -122,6 +123,18 @@ class Answers(unittest.TestCase):
         self.assertEqual(ws.clean_answers(dict(good, max_guests=co.MAX_OPEN_GUESTS))["max_guests"], co.MAX_OPEN_GUESTS)
         self.assertEqual(ws.clean_answers(dict(good, open=False, max_guests=co.MAX_GUESTS))["max_guests"], co.MAX_GUESTS)
         self.assertEqual(ws.clean_answers(dict(good, bots=9999))["bots"], 550)
+
+    def test_a_world_reached_over_tailscale(self):
+        # (2026-12-16) --network tailscale: its own 100.x address, friends by default, and a note on who can reach it
+        got = ws.clean_answers({"address": "100.101.102.103", "mode": "tailscale"})
+        self.assertEqual((got["mode"], got["address"], got["open"], got["max_guests"]), ("tailscale", "100.101.102.103", False, ws.FRIEND_GUESTS))
+        self.assertIn("only people in your Tailscale network", got["note"])
+        self.assertTrue(ws.clean_answers({"address": "100.101.102.103", "mode": "tailscale", "open": True})["open"])
+        self.assertEqual(ws.clean_answers({"address": "8.8.8.8"})["mode"], "direct")
+        for bad in ({"address": "8.8.8.8", "mode": "tailscale"}, {"address": "192.168.1.20", "mode": "tailscale"},
+                    {"address": "8.8.8.8", "mode": "lan"}):
+            with self.assertRaises(ws.SetupError, msg=str(bad)):
+                ws.clean_answers(bad)
 
     def test_the_rules_of_a_world(self):
         answers = lambda **more: ws.clean_answers(dict({"address": "8.8.8.8"}, **more))
@@ -292,9 +305,9 @@ class WholeSetup(unittest.TestCase):
         self.assertIn("still being built", str(caught.exception))
 
     # --- the command ---
-    def command(self, *argv, terminal=None, net=None):
+    def command(self, *argv, terminal=None, net=None, tailscale=lambda: None):
         return ws.main(list(argv), kit=self.kit, log=self.lines.append, fetch=net or self.net, terminal=terminal,
-                       run=self.maria.run, connect=lambda cfg: ct.connect(ct.HOST_DB))
+                       tailscale=tailscale, run=self.maria.run, connect=lambda cfg: ct.connect(ct.HOST_DB))
 
     def test_the_command_without_questions(self):
         self.assertEqual(self.command("--yes", "--name", "Cloud"), 0)
@@ -369,6 +382,68 @@ class WholeSetup(unittest.TestCase):
         self.assertFalse(any(site in net.asked for site in ws.ADDRESS_SITES), "an address that was given is not looked up")
         self.assertTrue(any(line.startswith("Invite code for your friends: XIFO1-") for line in self.lines))
 
+    def test_a_world_over_tailscale(self):
+        # (2026-12-16) its address is this server's Tailscale address; nothing is looked up on the internet
+        self.assertEqual(self.command("--yes", "--network", "tailscale"), 1)
+        self.assertTrue(any("Tailscale is not running on this server" in line for line in self.lines))
+        self.assertFalse(os.path.exists(os.path.join(self.kit, "config.json")))
+        net, here = Net(), lambda: "100.101.102.103"
+        self.assertEqual(self.command("--yes", "--network", "tailscale", net=net, tailscale=here), 0)
+        settings = co.load_settings(self.kit)
+        self.assertEqual((settings["mode"], settings["address"], settings["open"], settings["max_guests"]),
+                         ("tailscale", "100.101.102.103", False, ws.FRIEND_GUESTS))
+        self.assertFalse(any(site in net.asked for site in ws.ADDRESS_SITES), "a Tailscale world does not look up an internet address")
+        self.assertTrue(any("over Tailscale, port" in line for line in self.lines))
+        self.assertTrue(any(line.startswith("Invite code for your friends: XIFO1-") for line in self.lines))
+        self.maria = FakeMaria(tables="accounts\n")
+        self.assertEqual(self.command("--yes", "--max-guests", "4", tailscale=here), 0)    # a second run keeps the network and address
+        settings = co.load_settings(self.kit)
+        self.assertEqual((settings["mode"], settings["address"], settings["max_guests"]), ("tailscale", "100.101.102.103", 4))
+        self.lines.clear()
+        self.assertEqual(self.command("--yes", tailscale=lambda: "100.101.102.200"), 0)    # it joined Tailscale again: a new address
+        self.assertEqual(co.load_settings(self.kit)["address"], "100.101.102.200")
+        self.assertTrue(any("Tailscale address is now 100.101.102.200 (it was 100.101.102.103)" in line for line in self.lines))
+        self.assertTrue(any(line.startswith("Invite code for your friends: XIFO1-") for line in self.lines), "with the new invite code")
+        self.lines.clear()
+        self.assertEqual(self.command("--yes"), 0)                               # Tailscale down while it is set up again: kept
+        self.assertEqual(co.load_settings(self.kit)["address"], "100.101.102.200")
+        self.assertTrue(any("could not be checked: the world keeps 100.101.102.200" in line for line in self.lines))
+        self.lines.clear()
+        self.assertEqual(self.command("--yes", "--address", "100.101.102.9", tailscale=lambda: "100.101.102.200"), 1)
+        self.assertTrue(any("100.101.102.9 is not this server's Tailscale address (100.101.102.200)" in line for line in self.lines))
+        self.assertEqual(co.load_settings(self.kit)["address"], "100.101.102.200")
+        self.assertEqual(self.command("--yes", "--network", "direct"), 0)       # back to the internet: its address is found again
+        settings = co.load_settings(self.kit)
+        self.assertEqual((settings["mode"], settings["address"]), ("direct", "93.184.216.34"))
+        self.assertEqual(ws.stored_answers(self.kit)["mode"], "direct")
+
+    def test_a_share_link_for_a_world_over_tailscale(self):
+        # (2026-12-16) --tailscale-share: the link goes in the invite code and is kept by later runs
+        here, link = (lambda: "100.101.102.103"), "https://login.tailscale.com/admin/invite/AbCd1234"
+        self.assertEqual(self.command("--yes", "--network", "tailscale", tailscale=here), 0)
+        self.assertTrue(any("Friends can't get in until this server is shared with them" in line for line in self.lines))
+        self.assertEqual(self.command("--yes", "--tailscale-share", "https://example.com/invite/x", tailscale=here), 1)
+        self.assertTrue(any("not a Tailscale share link" in line for line in self.lines))
+        self.lines.clear()
+        self.maria = FakeMaria(tables="accounts\n")
+        self.assertEqual(self.command("--yes", "--tailscale-share", link, tailscale=here), 0)
+        code = [line for line in self.lines if line.startswith("Invite code for your friends: ")][-1].split(": ", 1)[1]
+        self.assertEqual(co.read_invite(code)["share"], link)
+        self.assertTrue(any("Your share link is in the code" in line for line in self.lines))
+        self.lines.clear()
+        self.assertEqual(self.command("--yes", tailscale=here), 0)                      # kept by a later run
+        code = [line for line in self.lines if line.startswith("Invite code for your friends: ")][-1].split(": ", 1)[1]
+        self.assertEqual(co.read_invite(code)["share"], link)
+        self.assertEqual(self.command("--yes", "--network", "direct", "--tailscale-share", link), 1)
+        self.assertTrue(any("only for a world for friends over Tailscale" in line for line in self.lines))
+
+    def test_a_world_set_up_before_the_network_choice_stays_direct(self):
+        self.assertEqual(self.command("--yes"), 0)
+        settings = co.load_settings(self.kit)
+        settings.pop("mode")
+        co.save_settings(self.kit, settings)                                    # (coop.json reads "lan" for a missing mode)
+        self.assertEqual(ws.stored_answers(self.kit)["mode"], "direct")
+
     def test_the_password_comes_from_a_file_never_from_the_command_line(self):
         secret = os.path.join(self.tmp, "pw.txt")
         with open(secret, "w") as handle:
@@ -391,18 +466,72 @@ class WholeSetup(unittest.TestCase):
                 return answer if answer else default
 
             choose = ws.Terminal.choose
-        terminal = Asked(["", "", "9", "2", "6", "2"])
+        terminal = Asked(["", "", "", "9", "2", "6", "2", "2"])
         self.assertEqual(self.command("--rates", "relaxed", terminal=terminal), 0)
         asked = [q[0] for q in terminal.questions]
-        self.assertEqual(asked, ["The world's name", "This server's address on the internet", "Who can come in", "Who can come in",
-                                 "Visitors at most", "The world"])
+        self.assertEqual(asked, ["The world's name", "How visitors reach this world", "This server's address on the internet",
+                                 "Who can come in", "Who can come in", "Visitors at most", "The world", "Which characters may visit"])
         self.assertEqual(terminal.answers, [], "friends only: no password is asked for; a quiet world: no population")
-        self.assertEqual(terminal.questions[1][1], "93.184.216.34", "the address that was found is offered")
+        self.assertEqual(terminal.questions[2][1], "93.184.216.34", "the address that was found is offered")
         self.assertNotIn("The rates", asked, "what an option said is not asked")
         self.assertIn("Please answer with one of the numbers.", terminal.handle.getvalue())
         settings = co.load_settings(self.kit)
         self.assertEqual((settings["open"], settings["max_guests"], settings["password"]), (False, 6, ""))
         self.assertEqual((self.json("rates.json")["bots"], self.json("rates.json")["map.EXP_RATE"]), (False, 2.0))
+        self.assertEqual(hc.visitors(hc.settings(self.kit)), {0: False, 1: False, 2: False, 3: False, 4: False, 6: True},
+                         "the second answer: Era characters only")
+
+    def test_which_characters_may_visit(self):
+        """(2026-12-17) --visitors: a switch for each kind of character; left out, a second run keeps the switches."""
+        self.assertEqual(self.command("--yes", "--visitors", "era"), 0)
+        self.assertEqual(hc.visitors(hc.settings(self.kit)), {0: False, 1: False, 2: False, 3: False, 4: False, 6: True})
+        self.assertIn("Visitors it takes: Era characters only.", self.lines)
+        self.assertIn("visitors = { [0] = false, [1] = false, [2] = false, [3] = false, [4] = false, [6] = true }",
+                      hc.world_lua(self.kit))
+        self.assertEqual(self.command("--yes", "--name", "Again"), 0)
+        self.assertEqual(hc.visitors(hc.settings(self.kit))[6], True, "not said again: kept")
+        self.assertEqual(self.command("--yes", "--visitors", "regular, era"), 0)
+        self.assertEqual(hc.describe_visitors(hc.visitors(hc.settings(self.kit))), "regular and Era characters")
+        self.assertEqual(self.command("--yes", "--visitors", "all"), 0)
+        self.assertEqual(hc.describe_visitors(hc.visitors(hc.settings(self.kit))), "everyone")
+        self.assertEqual(self.command("--yes", "--visitors", "era,elves"), 1)
+        self.assertTrue(any("--visitors era" in line for line in self.lines), "a wrong word says what is right")
+
+    def test_questions_for_a_world_over_tailscale(self):
+        # (2026-12-16) Tailscale chosen: its address is read, not asked, and friends are offered first
+        class Asked:
+            def __init__(self, answers):
+                self.answers, self.questions, self.handle = list(answers), [], io.StringIO()
+            usable = lambda self: True
+            close = lambda self: None
+
+            def ask(self, question, default="", secret=False):
+                self.questions.append((question.split(" (")[0], default, secret))
+                answer = self.answers.pop(0)
+                return answer if answer else default
+
+            choose = ws.Terminal.choose
+        looks = [None]                                                          # not logged in yet, then it is
+        here = lambda: looks.pop(0) if looks else "100.101.102.103"
+        link = "https://login.tailscale.com/admin/invite/AbCd1234"
+        terminal = Asked(["Tailscale World", "tailscale", "", "", "not a link", link, "", "quiet", "era", ""])
+        self.assertEqual(self.command(terminal=terminal, tailscale=here), 0)
+        asked = [q[0] for q in terminal.questions]
+        self.assertEqual(asked, ["The world's name", "How visitors reach this world", "Press Enter to look again, or type q to stop",
+                                 "Who can come in", "The share link", "The share link", "Visitors at most", "The world", "The rates",
+                                 "Which characters may visit"])
+        self.assertIn("Tailscale is not running on this server", terminal.handle.getvalue())
+        self.assertEqual(terminal.questions[3][1], "2", "friends are the default over Tailscale")
+        settings = co.load_settings(self.kit)
+        self.assertEqual((settings["mode"], settings["address"], settings["open"]), ("tailscale", "100.101.102.103", False))
+        self.assertEqual(settings["share_link"], link)
+        self.assertIn("That is not a Tailscale share link", terminal.handle.getvalue())
+        stop = Asked(["", "2", "q"])
+        self.lines.clear()
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.command(terminal=stop), 1)
+        self.assertTrue(any("Tailscale is not running on this server" in line for line in self.lines))
 
 
 if __name__ == "__main__":

@@ -86,9 +86,11 @@ try {
     @{ n = 'held alliance rows with the switch off 0.4.55 (test_gambits_held_rows.lua)'; a = @('test_gambits_held_rows.lua', $lua, $gl, $ja, $add, $Work) },
     @{ n = 'Show alliance fields, Export with held rows 0.4.56 (test_gambits_ally_fields.lua)'; a = @('test_gambits_ally_fields.lua', $lua, $gl, $ja, $add, $Work) },
     @{ n = 'the plans window, server cap savenow1 0.4.58b (test_gambits_plan_window.lua)'; a = @('test_gambits_plan_window.lua', $lua, $gl, $ja, $add, $Work) },
+    @{ n = 'the window on the member asked for 0.4.59 (test_gambits_show_member.lua)'; a = @('test_gambits_show_member.lua', $lua, $gl, $ja, $add, $Work) },
     @{ n = 'a set loaded and saved unedited comes out the same 0.4.58c (test_gambits_round_trip.lua)'; a = @('test_gambits_round_trip.lua', $lua, $gl, $ja, $add, $Work) },
     @{ n = 'the plans window: lines and seconds for a member change and a Save 0.4.58e (test_gambits_timing.lua)'; a = @('test_gambits_timing.lua', $lua, $gl, $ja, $add, $Work) },
     @{ n = 'the plans window: lines sent per situation over 5 minutes 0.4.58j (test_gambits_traffic.lua)'; a = @('test_gambits_traffic.lua', $lua, $gl, $ja, $add, $Work) },
+    @{ n = 'immunity names (test_gambits_window_texts.lua)'; a = @('test_gambits_window_texts.lua', $add, $Server) },
     @{ n = 'squad ability checks and merits (test_squad_ability_checks.lua)'; a = @('test_squad_ability_checks.lua', $Server) },
     @{ n = 'Stock sets as the default, pets and weapon skills as rows (server test_squad_stock_sets.lua)'; a = @((Join-Path $Server 'modules\custom\tests\test_squad_stock_sets.lua'), $Server) }
         )

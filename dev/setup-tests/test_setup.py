@@ -232,7 +232,7 @@ class SetupTests(unittest.TestCase):
                                                 {"name": "SHA256SUMS.txt", "browser_download_url": "u/sums"}]}
 
         def fetch(url, timeout=60):
-            if url.startswith(tp.API):           # the server item lists releases (pre-releases count)
+            if url.startswith(tp.API):           # the server item asks for the newest full release (2026-12-17)
                 return json.dumps([dict(release, draft=False, prerelease=True)] if "/releases?" in url else release).encode()
             return {"u/zip": data, "u/sums": (hashlib.sha256(data).hexdigest() + "  " + name + "\n").encode()}[url]
         items = {i["id"]: i for i in tp.load_manifest(self.kit)}

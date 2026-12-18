@@ -13,7 +13,7 @@ M.list = {
     -- Jueno and Dragonland no longer ship; their items (8101-8109) stay, with no game.
     [8110] = { name = 'Duel Recollection', titles = { 'FOREVER XI DUEL' } },
     [8111] = { name = 'Moogle Recollection', titles = { 'FLAPPY MOOGLE' } },
-    [8112] = { name = 'Folk Recollection', titles = { 'FOREVERFOLKN GB' } },
+    [8112] = { name = 'Seasons Recollection', titles = { 'VANA SEASONS' } },   -- (2026-12-17) Seasons of Vana'diel replaces Forever Folk
     [8113] = { name = 'Spire Recollection', titles = { 'SHANTOTTO POP' } },   -- (2026-12-15) Hex Pop, Part V
 }
 

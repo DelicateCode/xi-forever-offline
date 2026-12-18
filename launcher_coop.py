@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import http.client
 import json
+import math
 import ntpath
 import os
 import re
@@ -104,7 +105,8 @@ def load_settings(kit):
         pass
     out = {"enabled": False, "hosting": False, "mode": "lan", "address": "", "port": PORT, "secret": "",
            "max_guests": 3, "zoneip_set": "", "backup_done": False, "open": False, "password": "",
-           "about": "", "listed": True, "short": "", "short_for": "", "short_drop": "", "short_at": 0}
+           "about": "", "listed": True, "short": "", "short_for": "", "short_drop": "", "short_at": 0,
+           "share_link": "", "share_at": 0}
     if isinstance(data, dict):
         out.update({k: v for k, v in data.items() if k in out})
     if out["mode"] not in MODES:
@@ -119,6 +121,8 @@ def load_settings(kit):
         out["max_guests"] = max(1, min(MAX_OPEN_GUESTS if out["open"] else MAX_GUESTS, int(out["max_guests"])))
     except (TypeError, ValueError):
         out["port"], out["max_guests"] = PORT, 3
+    if not share_link_ok(out["share_link"]):
+        out["share_link"], out["share_at"] = "", 0
     if not re.fullmatch(r"[0-9a-f]{32}", str(out["secret"])):
         out["secret"] = secrets.token_hex(16)
     return out
@@ -247,8 +251,36 @@ def valid_address(address):
     return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.\-]{0,252}", str(address or "")))
 
 
-def make_invite(address, port, secret, world_name):
-    data = json.dumps({"a": address, "p": int(port), "s": secret, "w": world_name}, separators=(",", ":")).encode("utf-8")
+# (2026-12-16) A host reached over Tailscale can put its Tailscale share link in the invite code ("t"), so a friend
+# accepts the host's PC from the code instead of waiting for a second link. Launchers from before only read a, p, s and
+# w, so the same code still works there (they just don't offer the link).
+SHARE_DAYS = 30                          # how long Tailscale keeps a share link
+SHARE_WARN_DAYS = 3                      # the host is told this many days before it runs out
+
+
+def share_link_ok(url):
+    """A Tailscale share link: an https page at tailscale.com (Tailscale does not publish the exact form, so any page of
+    its own site will do: opening one can only take a friend to Tailscale). Nothing else goes in a code."""
+    url = str(url or "").strip()
+    parts = urllib.parse.urlparse(url)
+    return (len(url) <= 300 and _tailscale_site(url) and len(parts.path) > 1 and not parts.username
+            and re.fullmatch(r"[a-z0-9.-]+", (parts.hostname or "")) is not None     # (no "evil.com\.tailscale.com")
+            and not any(c in url for c in " \t\r\n\"'<>\\%"))
+
+
+def share_days_left(settings, now=None):
+    """Days until the host's share link runs out (0 when it has, or when there is none)."""
+    if not share_link_ok(settings.get("share_link")):
+        return 0
+    left = float(settings.get("share_at") or 0) + SHARE_DAYS * 86400 - (now or time.time())
+    return max(0, int(math.ceil(left / 86400)))
+
+
+def make_invite(address, port, secret, world_name, share=""):
+    fields = {"a": address, "p": int(port), "s": secret, "w": world_name}
+    if share and share_link_ok(share):
+        fields["t"] = str(share).strip()
+    data = json.dumps(fields, separators=(",", ":")).encode("utf-8")
     return PREFIX + base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
 
 
@@ -260,6 +292,8 @@ def read_invite(text):
         raw = text[len(PREFIX):]
         data = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)).decode("utf-8"))
         invite = {"address": str(data["a"]), "port": int(data["p"]), "secret": str(data["s"]), "world": pp.clean_world_name(data.get("w", ""))}
+        if share_link_ok(data.get("t")):                 # (2026-12-16) the host's Tailscale share link, in newer codes
+            invite["share"] = str(data["t"]).strip()
     except Exception:
         raise CoopError("That invite code is damaged. Ask your friend to copy it again.")
     if not valid_address(invite["address"]) or not 1 <= invite["port"] <= 65535 or not re.fullmatch(r"[0-9a-f]{32}", invite["secret"]):
@@ -967,9 +1001,11 @@ def world_rules(kit):
             return default
     out = {"exp": number("map.EXP_RATE"), "drops": number("map.DROP_RATE_MULTIPLIER"), "skill": number("map.SKILLUP_CHANCE_MULTIPLIER"),
            "bots": bool(rates.get("bots", False)), "bots_online": int(number("bots_online", 0))}
-    try:                                        # (2026-11-23) HARDCORE menu: this world takes hardcore visitors only
+    try:                                        # (2026-11-23; 2026-12-17 one switch per kind) who may visit
         import launcher_hardcore
         out["hardcore_only"] = bool(launcher_hardcore.settings(kit).get("hardcore_only"))
+        # (2026-12-17) which kinds of characters may come: [modes] (0 regular, 1 Iron ... 6 Era)
+        out["visitors"] = [mode for mode, on in launcher_hardcore.visitors(launcher_hardcore.settings(kit)).items() if on]
         out["visitor_rates"] = bool(launcher_hardcore.settings(kit).get("visitor_rates"))   # (The Hub, 2026-11-25)
     except Exception:
         pass
@@ -993,11 +1029,53 @@ def describe_rules(rules):
     if rules.get("visitor_rates"):            # (2026-11-25) The Hub: you keep your own rates there
         parts = ["your own rates (exp, drops, skill-ups and the rest come with you from home)"]
     parts.append("bot players on" if rules.get("bots") else "no bot players")
-    if rules.get("hardcore_only"):
-        parts.insert(0, "HARDCORE: Iron, Steel, Silver and Randomized characters only")
+    kinds = visitor_kinds(rules)
+    if kinds is not None:
+        import launcher_hardcore
+        allowed = {mode: mode in kinds for mode in launcher_hardcore.VISITOR_KINDS}
+        if not all(allowed.values()):
+            who = launcher_hardcore.describe_visitors(allowed)
+            parts.insert(0, who[:1].upper() + who[1:] if who.endswith(" only") else "visitors: " + who)
     if rules.get("ai_chat") == "google":
         parts.append("bot chat by Google's Gemma AI")
     return ", ".join(parts)
+
+
+def visitor_kinds(rules):
+    """The kinds of characters a world takes ([modes]), or None when it takes everyone. A world from before the switches
+    says only hardcore_only (no regular characters)."""
+    rules = rules or {}
+    if isinstance(rules.get("visitors"), list):
+        try:
+            return [int(mode) for mode in rules["visitors"]]
+        except (TypeError, ValueError):
+            return None
+    if rules.get("hardcore_only"):
+        return [1, 2, 3, 4, 6]
+    return None
+
+
+def character_mode(conn, charid, kit=None):
+    """The character's kind: 0 regular, 1 Iron, 2 Steel, 3 Silver, 4 Randomized, 6 Era ([HC]Mode). None when the database
+    can't say: the visit then goes ahead and the host's server decides (never a wrong "regular" refusal)."""
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT value FROM char_vars WHERE charid = ? AND varname = '[HC]Mode'", (int(charid),))
+        row = cur.fetchone()
+        if row:
+            return int(row[0])
+        if kit:                                   # not played yet: the mode it takes at its first log in (if any)
+            cur.execute("SELECT charname FROM chars WHERE charid = ?", (int(charid),))
+            named = cur.fetchone()
+            import launcher_hardcore
+            for entry in launcher_hardcore.settings(kit).get("pending", []):
+                if named and isinstance(entry, dict) and str(entry.get("name", "")).lower() == str(named[0]).lower():
+                    return int(entry.get("mode", 0))
+        return 0
+    except Exception:
+        return None
+    finally:
+        cur.close()
 
 
 # ----- talking to a host (the visitor's side) -----
@@ -1168,6 +1246,12 @@ def start_visit(cfg, kit, invite, charid, log=print, post=None, connect=None, pa
                               "up to date, start your own world once (PLAY), close it, and visit again.", "version")
         if greeting["world"]["id"] == pp.world_identity(conn)["id"]:
             raise Refused("That invite is for your own world.", "self")
+        kinds = visitor_kinds(greeting.get("rules"))     # (2026-12-17) before packing: does that world take this kind?
+        mine = character_mode(conn, charid, kit) if kinds is not None else None
+        if mine is not None and mine not in kinds:
+            import launcher_hardcore
+            allowed = {mode: mode in kinds for mode in launcher_hardcore.VISITOR_KINDS}
+            raise Refused(f"That world takes {launcher_hardcore.describe_visitors(allowed)}. Pick another character.", "kind")
         guest_id = secrets.token_hex(12)
         if invite.get("open"):               # this launcher's own id and key for that world; the world remembers them
             vid, vkey = world_keys(identity(kit), invite["pin"])
@@ -1771,7 +1855,31 @@ def world_card(kit, world, post=None, timeout=6):
     guests, most = int(greeting.get("guests", 0)), int(greeting.get("max_guests", 0))
     state = f"{guests} of {most} here" if greeting.get("open") else "not taking visitors right now"
     return {"state": state, "up": bool(greeting.get("open")), "name": name, "about": about, "banner": banner,
-            "password": bool(greeting.get("password"))}
+            "password": bool(greeting.get("password")), "rules": short_rules(greeting.get("rules"))}
+
+
+def short_rules(rules):
+    """(2026-12-17, the user: show a world's rules before you visit) a card's one line: "Era characters only · exp 1x,
+    drops 1x" or "Your own rates". "" when the world sent none (an older launcher)."""
+    if not isinstance(rules, dict) or not rules:
+        return ""
+    def times(value):
+        try:
+            return ("%g" % float(value)) + "x"
+        except (TypeError, ValueError):
+            return "?"
+    parts = []
+    kinds = visitor_kinds(rules)
+    if kinds is not None:
+        import launcher_hardcore
+        who = launcher_hardcore.describe_visitors({mode: mode in kinds for mode in launcher_hardcore.VISITOR_KINDS})
+        parts.append(who[:1].upper() + who[1:] if who.endswith(" only") else "Takes " + who)
+    if rules.get("visitor_rates"):
+        parts.append("your own rates")
+    else:
+        parts.append(f"exp {times(rules.get('exp', 1))}, drops {times(rules.get('drops', 1))}")
+    text = " \u00b7 ".join(parts)
+    return text[:1].upper() + text[1:]
 
 
 FRIENDS_FILE = "friends.json"        # coop/: the friends' worlds this launcher went to with an invite code (newest first)
@@ -2025,8 +2133,18 @@ def tailscale_status(run=subprocess.run):
     return {"state": state, "self": four(me.get("TailscaleIPs")), "name": str(me.get("HostName") or ""), "peers": peers}
 
 
-def tailscale_reach(address, status=None):
-    """For a visitor: None when this PC can see `address` in Tailscale (or Tailscale cannot say), else what is missing."""
+def tailscale_unshared(address, status=None):
+    """(2026-12-16) True when Tailscale runs on this PC but the friend's PC at `address` is not in it yet: the case a
+    share link in the invite code solves."""
+    if address_kind(address) != "tailscale":
+        return False
+    st = status if status is not None else tailscale_status()
+    return st["state"] == "running" and address != st.get("self") and address not in st["peers"]
+
+
+def tailscale_reach(address, status=None, share=""):
+    """For a visitor: None when this PC can see `address` in Tailscale (or Tailscale cannot say), else what is missing.
+    share: the friend's share link from the invite code, when it has one."""
     if address_kind(address) != "tailscale":
         return None
     st = status if status is not None else tailscale_status()
@@ -2042,6 +2160,9 @@ def tailscale_reach(address, status=None):
     if address == st.get("self"):
         return "That invite is this PC's own address: paste your friend's invite code, not yours."
     peer = st["peers"].get(address)
+    if peer is None and share:
+        return (f"Your friend's PC ({address}) is not in your Tailscale yet. Their invite code has their share link: "
+                "open it, accept it (logged in to your Tailscale), then press PLAY again.")
     if peer is None:
         return (f"Your friend's PC ({address}) is not in your Tailscale yet. Your friend presses SHARE MY PC on their "
                 "CO-OP page and sends you the share link; you open it and accept it (logged in to your Tailscale). Then try "
@@ -2236,13 +2357,61 @@ def set_zone_address(cfg, address, connect=None):
         conn.close()
 
 
+PUBLIC_SITES = ("https://api.ipify.org", "https://checkip.amazonaws.com", "https://ipv4.icanhazip.com")
+
+
+def public_address(opener=None):
+    """(2026-12-16) This PC's address as the internet sees it (its router's), or "" when it could not be found out."""
+    import ipaddress
+    opener = opener or (lambda url: urllib.request.urlopen(url, timeout=8).read())
+    for site in PUBLIC_SITES:
+        try:
+            text = opener(site).decode("ascii", "replace").strip()
+            if ipaddress.IPv4Address(text).is_global:
+                return text
+        except Exception:
+            continue
+    return ""
+
+
+def internet_address_ok(address):
+    """(2026-12-16) A whole address of the open internet (four numbers, not a home or Tailscale one): what Direct needs."""
+    import ipaddress
+    try:
+        return ipaddress.IPv4Address(str(address or "").strip()).is_global
+    except ValueError:
+        return False
+
+
+def same_world_code(one, other):
+    """(2026-12-16) Two invite codes for the same world that differ at most in the share link: the short code friends
+    already have can then stay the same (it is filled with the new long code)."""
+    try:
+        a, b = read_invite(one), read_invite(other)
+    except CoopError:
+        return False
+    a.pop("share", None)
+    b.pop("share", None)
+    return a == b
+
+
+def ports_to_forward(port):
+    """(2026-12-16) What a host opening ports on their router forwards to this PC: [(protocol, port, what)]. The order of
+    Hurami's list for headless worlds (TCP 54230, 54231, 54001, 54002, 51220, 54100 and UDP 54230), with 51240 too: the
+    game loader passes PlayOnline's chat on to it, and without it the game stops right after logging in."""
+    names = {p: what for what, p in GAME_PORTS}
+    tcp = [("TCP", p, names[p]) for p in (54230, 54231, 54001, 54002, 51220)]
+    return tcp + [("TCP", int(port), "the launcher's co-op door"), ("TCP", 51240, names[51240]), ("UDP", 54230, "the game world")]
+
+
 def prepare_world(cfg, kit, settings, log=print, connect=None, is_local=None):
     """Before the servers start: point the world at the hosting address, or back at this PC when hosting was switched
     off (only if this launcher was the one that changed it). Returns True when hosting is set up.
     The hosting address must still be this PC's: if the PC got another one on the same kind of network that one is used
     (friends then need the new invite code); if it is on no such network now, the world stays private this time,
     because the game cannot even be reached by its owner on an address the PC does not have."""
-    is_local = is_local or is_local_address
+    # (2026-12-16) a world opened with a port on the router is reached at the router's address, which this PC does not own
+    is_local = is_local or ((lambda _address: True) if settings.get("mode") == "direct" else is_local_address)
     hosting = bool(settings.get("enabled") and settings.get("hosting") and settings.get("address"))
     if hosting and not is_local(settings["address"]):
         other = suggest_address(settings.get("mode", "lan"))

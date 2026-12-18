@@ -590,6 +590,8 @@ class Downloads(unittest.TestCase):
             {"name": "SHA256SUMS-linux.txt", "browser_download_url": "https://d/sums"}]}
 
         def fetch(url, timeout=60):
+            if url.endswith("/releases/latest"):      # (2026-12-17) the server item takes the newest full release
+                return json.dumps(release).encode()
             return {"https://d/l.tar.gz": data, "https://d/sums": sums}.get(url) or json.dumps([release]).encode()
 
         item = [i for i in tp.load_manifest(KIT, "linux") if i["id"] == "server"][0]

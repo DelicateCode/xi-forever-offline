@@ -283,10 +283,17 @@ MERIT_SPELLS = {"protectra_v", "shellra_v", "flare_ii", "freeze_ii", "tornado_ii
                 "dia_iii", "slow_ii", "paralyze_ii", "phalanx_ii", "bio_iii", "blind_ii", "foe_sirvente",
                 "adventurers_dirge", "katon_san", "hyoton_san", "huton_san", "doton_san", "raiton_san", "suiton_san"}
 
+# (2026-12-17, tealeah_: a Scroll of Inundation on the auction house with "Out of era items" off) spells the server's
+# data gives no expansion tag and a level under 76, although they came long after the era (Inundation: November 2015).
+# Their scrolls are not stocked either. Add more here as they turn up.
+LATER_UNTAGGED_SPELLS = {"inundation"}
+
 
 def spell_in_era(jobs, tag, era, name=None):
     """jobs: spell_list.jobs, one byte per job (byte 0 = WAR); 0 = that job never learns it."""
     if name is not None and str(name) in set(era.get("merit_spells", MERIT_SPELLS)):
+        return False
+    if name is not None and str(name) in LATER_UNTAGGED_SPELLS:
         return False
     if (tag or "") not in era.get("spell_tags", ["", "ROTZ", "COP", "TOAU"]):
         return False
@@ -912,6 +919,13 @@ def items_to_hide(conn, settings):
         listed = {i for i, _ in out}
         out += [(int(i), int(ah)) for i, ah in query(conn, "SELECT itemid, aH FROM item_basic WHERE aH > 0")
                 if (int(i) in LATER_AUTOMATON_IDS or int(i) in LATER_GEAR_IDS) and int(i) not in listed]
+        # (2026-12-18, FlairBot: Circe's Hat, a Wings of the Goddess drop, "the AH had the drop listed"; the third report
+        # of its kind after the Ancient Torque and the Scroll of Inundation) gear the era's rule never stocks stood in
+        # the menus all the same, with nothing for sale: every weapon and piece of armor whose number is outside the
+        # era's ranges (10000-11999, most of 18200 and up). What is never stocked is not in the menus either.
+        listed = {i for i, _ in out}
+        out += [(int(i), int(ah)) for i, ah, level, ilevel, su_level in rows if int(i) not in listed
+                and not in_era(int(i), True, int(level or 0), int(ilevel or 0), int(su_level or 0), era)]
     if era["deny_ids"]:                                                                          # items you named in era.deny_ids
         denied = set(int(i) for i in era["deny_ids"])
         listed = {i for i, _ in out}
@@ -944,9 +958,22 @@ def remove_ineligible_listings(conn, items):
     return len(gone)
 
 
-def show_later_automaton(conn):
-    """With "Out of era items" on, the later automaton attachments hidden while it was off go back into the menus."""
-    rows = [(int(i), int(ah)) for i, ah in query(conn, "SELECT itemid, ah FROM ah_sim_hidden") if int(i) in LATER_AUTOMATON_IDS]
+def show_later_automaton(conn, era=None):
+    """With "Out of era items" on, what was hidden only because the switch was off goes back into the menus: the later
+    automaton attachments, and (2026-12-18) the later gear, which until now stayed hidden after switching it on. Gear
+    above the level cap, item-level gear, the newer scrolls and era.deny_ids stay hidden: they are hidden either way."""
+    era = era or {}
+    cap = era.get("equipment_max_level", 75)
+    denied = set(int(i) for i in era.get("deny_ids", ()))
+    rows = []
+    for itemid, ah, level, ilevel, su_level in query(conn, "SELECT h.itemid, h.ah, e.level, e.ilevel, e.su_level FROM ah_sim_hidden h "
+                                                           "LEFT JOIN item_equipment e ON e.itemId = h.itemid"):
+        itemid = int(itemid)
+        if itemid in denied:
+            continue
+        gear = level is not None and int(level or 0) <= cap and not int(ilevel or 0) and not int(su_level or 0)
+        if itemid in LATER_AUTOMATON_IDS or itemid in LATER_GEAR_IDS or gear:
+            rows.append((itemid, int(ah)))
     if not rows:
         return 0
     cur = conn.cursor()
@@ -963,7 +990,7 @@ def hide_above_level(conn, settings):
         return 0
     ensure_hidden_table(conn)
     if settings["era"].get("stock_all_visible", True):
-        show_later_automaton(conn)
+        show_later_automaton(conn, settings["era"])
     rows = items_to_hide(conn, settings)
     if not rows:
         return 0

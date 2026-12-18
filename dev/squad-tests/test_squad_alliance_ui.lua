@@ -144,7 +144,7 @@ end
 
 section('(1.94) no alliance word (switched off, or an older server): the release\'s text, settings keys and help line')
 do
-    -- the release's keys: servermenu's own defaults (S.cfg), the same table as in v0.4.28; squadally adds six more
+    -- the release's keys: servermenu's own defaults (S.cfg), the same table as in v0.4.30; squadally adds six more
     local src = assert(io.open(HERE .. '/../../addons-src/servermenu/servermenu.lua', 'rb')):read('*a')
     local release = {}
     for key in assert(src:match('\n    cfg = (%b{})')):gmatch('([%w_]+) = \'') do release[#release + 1] = key end
@@ -156,7 +156,7 @@ do
         table.sort(out)
         return table.concat(out, ',')
     end
-    check(#release == 16, string.format('the release\'s settings has 16 keys: %d', #release))
+    check(#release == 17, string.format('the release\'s settings has 17 keys (v0.4.30): %d', #release))
     local RELEASE_HELP = '/menu  open or close  |  /menu squad|dualbox  |  /menu gambits (dualbox)  |  /menu button  |  /menu resetbutton  |  /menu scale <0.75-3>  |  /menu opacity <10-100>  |  /menu theme classic|squad|crimson  |  /sq  |  /sq gear [slot]'
     local function help(W)
         local lines, real = {}, print
@@ -206,7 +206,7 @@ do
             local out = assert(io.open(dir .. name, 'wb')); out:write(text); out:close()
         end
         addon.path = dir
-        W.selfcheckPath = dir .. 'selfcheck.txt'
+        W.selfcheckPath = dir .. 'selfcheck-100.txt'
         return W
     end
     local function written(W)
@@ -249,7 +249,7 @@ do
     local lines = said(W, '/menu selfcheck')
     check(lines[1] ~= nil and lines[1]:find('self-check', 1, true) ~= nil, 'with plans1, /menu selfcheck starts: ' .. tostring(lines[1]))
     for _ = 1, 150 do W.frame(0.02) end
-    check(written(W), 'and writes selfcheck.txt')
+    check(written(W), 'and writes selfcheck-100.txt (one file per Size)')
     W.close()
     for _, m in ipairs({ 'squadally' }) do package.loaded[m] = nil end
 end

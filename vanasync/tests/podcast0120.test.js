@@ -46,13 +46,13 @@ test("the shipped series: Out of Sync podcast, one Episode 01, the supplied file
 
 test("Podcasts is a Listen-to choice with its own place, kept across restarts", () => {
   assert.ok(LISTEN.includes("podcast"));
-  assert.deepEqual(settings().podcast, { set: "", cursor: 0, position: 0, paused: false });
+  assert.deepEqual(settings().podcast, { set: "", cursor: 0, position: 0, paused: false, marks: {} });   // (0.15.0) marks
   const kept = settings(JSON.parse(JSON.stringify(settings({ listen: "podcast",
     podcast: { set: "P001", cursor: 2, position: 61.5, paused: true } }))));
   assert.equal(kept.listen, "podcast");
-  assert.deepEqual(kept.podcast, { set: "P001", cursor: 2, position: 61.5, paused: true });
+  assert.deepEqual(kept.podcast, { set: "P001", cursor: 2, position: 61.5, paused: true, marks: {} });
   assert.deepEqual(settings({ podcast: { set: "A001", cursor: -4, position: "x" } }).podcast,
-    { set: "", cursor: 0, position: 0, paused: false });
+    { set: "", cursor: 0, position: 0, paused: false, marks: {} });
 });
 
 test("episodes come in episode order (10 after 2), only the playable ones", () => {

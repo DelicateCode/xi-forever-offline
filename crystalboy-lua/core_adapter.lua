@@ -123,7 +123,7 @@ local PACKAGED_ROMS = {
     -- (2026-12-14, Hurami: keep Forever XI Duel, take out the rest) Legend of Jueno and Dragonland no longer ship.
     duel = 'Forever XI Duel.gbc',
     flappy = 'Flappy Moogle.gbc',       -- Gobbiebag Part III
-    folk = 'Forever Folk.gbc',          -- Gobbiebag Part IV
+    seasons = 'Seasons of Vanadiel.gbc', -- Gobbiebag Part IV (2026-12-17: Seasons of Vana'diel replaces Forever Folk)
     hexpop = 'Hex Pop.gbc',             -- (2026-12-15) Gobbiebag Part V: Hex Pop! / Shantotto's Spire
 };
 

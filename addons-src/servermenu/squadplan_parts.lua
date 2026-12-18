@@ -8,7 +8,7 @@ Tactics: the list with ON / off on the left; the selected tactic on the right: i
 in typing, or on Enter), Turn on / off, the tick "On the orders bar", Delete; the orders it gives when it is turned on (the
 rows editor of squadplan_rows.lua, with the happens-once orders); the chat words; the rules in play while it is on.
 Marks: the marks of this area, where each is, who holds it (with Stop holding) or whose mark it is; Rename, Delete; a named
-mark where you stand or at your target; the camp as "camp". (1.83b, F7) Hold here is on the orders bar only.
+mark where you stand or at your target; the camp as "camp". (1.83b, F7) Position here is on the orders bar only.
 Camp: (1.83b, F8) the camp words as buttons (Set camp here, Move camp here, Camp on / off, Start / Pause pulling, the puller,
 Pull my target: the orders bar's Camp row's commands), the tick for the orders bar's camp row (kept in the plan), then the
 pulling settings, drawn by the release's own controls (servermenu X.campSettings, X.restAtCamp, X.pullLevels).
@@ -241,6 +241,7 @@ local function tacticsRight(t)
     -- the orders it gives
     X.group();
     K.colorText(C.gold, 'When it is turned on, it gives these orders:');
+    K.tooltip('They win over the Defaults while the tactic is on. When two tactics that are on say different things to the same member, the one turned on later wins.');
     plan.rows.editor({ id = 'k4tac' .. t.name, what = 'tactic', key = 'tactic:' .. t.name,
         prefix = string.format('/say !squad plan tactic %s ', t.name), once = true, max = K.ally.TAC_CALLS, rows = orders(t),
         source = function() local now = plan.data.tactics.byName[t.name]; return now and orders(now) or {}; end,
@@ -263,7 +264,7 @@ local function tacticsRight(t)
     else
         K.dimText('not known now (read while members are out)');
     end
-    imgui.SameLine(0, 10);
+    X.fitAt(K.px(120), nil, 10);
     if K.button('Open in Gambits', 'k4tacgambits', 120, 0) then X.openGambits(nil); end
     K.tooltip('Opens the Gambits window. A rule is labelled with this tactic there (rule > With others > Tactics).');
 end
@@ -424,8 +425,8 @@ end
 local function marks()
     local imgui, X, C = K.imgui, K.X, K.C;
     watchMarks(K.now());
-    -- (1.83b, F7) Hold here is on the orders bar, with Follow next to it: not repeated here
-    K.wrapped('Marks of this area. A mark is a spot a party can hold: Hold here on the orders bar makes one where you stand. '
+    -- (1.83b, F7) Position here is on the orders bar, with Follow next to it: not repeated here
+    K.wrapped('Marks of this area. A mark is a spot a party can hold: Position here on the orders bar makes one where you stand. '
         .. 'Marks of other areas are saved with the plan and show when you are there.', C.dim);
     K.wrapped(M.RECOVERY_HINT, C.dim);
     K.dimText('A mark named');
@@ -441,9 +442,11 @@ local function marks()
     K.tooltip((why and ('Not now: ' .. why .. '.\n') or '') .. 'Where your target stands.\nSends:  !squad mark ' .. (name ~= '' and name or '<name>') .. ' <t>');
     if M.markNote and K.now() - M.markNote.at < M.NOTE_SHOWN then K.colorText(C.warn or C.gold, M.markNote.text); end
     K.gap(X.sv(3));
+    local function whoText(who) return (plan.rows and plan.rows.R.whoLabel(who)) or tostring(who); end
     local list = markList();
     if #list == 0 then K.dimText('No marks here yet.'); return; end
-    plan.table('k4marks', { { 'Mark', 90 }, { 'Where', 110 }, { 'Who is there', 250 }, { '', 270 } }, { height = 0, scrollX = false }, function(T)
+    plan.table('k4marks', { { 'Mark', 90 }, { 'Where', 110, min = 92 }, { 'Who is there', 250, min = 110, grow = true },
+        { '', plan.style.comboNeed({ 'Send here' }) + 12 + plan.lineNeed({ 'Rename', 'Delete' }) } }, { height = 0 }, function(T)
         for _, m in ipairs(list) do
             T.row();
             T.col();
@@ -456,6 +459,7 @@ local function marks()
                 K.dimText('the camp spot (pulling is set in Camp)');
             elseif m.name == 'recovery' then
                 K.dimText('the recovery spot (raised members rest here)');
+                K.tooltip('Raised members rest here.');
             else
                 local who = M.holders(m.was or m.name);
                 local hand = M.handTo(m.was or m.name);
@@ -469,11 +473,11 @@ local function marks()
                 if #who == 0 and #hand == 0 and #sentList == 0 then K.dimText('nobody'); end
                 local any = false;
                 for _, h in ipairs(hand) do
-                    if any then imgui.SameLine(0, 8); end
+                    if any then X.fitAt(X.textW(whoText(h.chip.who)) + K.px(plan.buttonNeed('End')) + X.sv(4), nil, 8); end
                     any = true;
                     local c = h.chip;
                     local key = string.format('%s:%s', c.who, c.kind);
-                    K.colorText(C.text, (plan.rows and plan.rows.R.whoLabel(c.who)) or tostring(c.who));
+                    K.colorText(C.text, whoText(c.who));
                     imgui.SameLine(0, 4);
                     if K.button('End', 'k4markend' .. h.i .. m.name, 0, 0) then
                         plan.edit('inforce', key, 'inforce:' .. key, string.format('/say !squad plan inforce off %s %s', c.who, c.kind), { gone = true });
@@ -488,11 +492,12 @@ local function marks()
                     K.dimText('sending');
                 end
                 for i, h in ipairs(who) do
-                    if any and i == 1 then imgui.SameLine(0, 8); end
-                    if i > 1 then imgui.SameLine(0, 8); end
+                    if any or i > 1 then
+                        X.fitAt(X.textW('Party ' .. h.n) + X.sv(4) + (h.held and K.px(plan.buttonNeed('Stop holding')) or X.textW('\'s mark')), nil, 8);
+                    end
                     if h.held then
                         K.colorText(C.text, 'Party ' .. h.n);
-                        imgui.SameLine(0, 4);
+                        X.fitAt(K.px(plan.buttonNeed('Stop holding')), nil, 4);
                         if K.button('Stop holding', 'k4markstop' .. h.n .. m.name, 0, 0) then stopHolding(h.n); end
                         K.tooltip(string.format('Party %d follows you again; the mark stays its mark (To marks sends it back).\nIn chat:  %s', h.n,
                             select(2, plan.orderLine('follow', 'pt' .. h.n))));
@@ -515,7 +520,7 @@ local function marks()
                         K.tooltip(string.format('%s go to %s.\nIn chat:  %s', w[2], m.name, select(2, plan.orderLine('to ' .. m.name, w[1] ~= 'all' and w[1] or nil))));
                     end
                 end, { title = 'Send to ' .. m.name, sub = 'who goes there', popW = 240,
-                       tip = 'They go to that mark and fight from there: melee members attack what comes within 8 yalms of it, members who stay back cast on what the group fights within 21 yalms.' });
+                       tip = 'They go to that mark and hold it: ' .. plan.rows.R.markTip() });
                 imgui.SameLine(0, 4);
             end
             if m.sending or m.was then
@@ -534,11 +539,11 @@ local function marks()
                 K.tooltip('Sends:  !squad mark rename ' .. m.name .. ' ' .. (new ~= '' and new or '<new>'));
             else
                 local fixed = m.name == 'recovery';
-                if K.button('Rename', 'k4markren' .. m.name, 64, 0, fixed and 'busy' or nil) and not fixed then renaming, renameBuf[1] = m.name, ''; end
+                if K.button('Rename', 'k4markren' .. m.name, 0, 0, fixed and 'busy' or nil) and not fixed then renaming, renameBuf[1] = m.name, ''; end
                 K.tooltip(fixed and 'Not now: its name is what makes it the recovery spot. Delete it, or mark another spot "recovery".'
                     or 'Gives it a name of yours. A party holding it keeps it.');
                 imgui.SameLine(0, 4);
-                if plan.confirm('Delete', 'k4markdel' .. m.name, 60, nil, m.name) then markCommand('mark delete ' .. m.name, 'delete', m.name); end
+                if plan.confirm('Delete', 'k4markdel' .. m.name, 0, nil, m.name) then markCommand('mark delete ' .. m.name, 'delete', m.name); end
                 K.tooltip('Deletes the mark. A party holding it comes back to you. Click twice.\nSends:  !squad mark delete ' .. m.name);
             end
         end
@@ -553,7 +558,7 @@ M.CAMP_HELP = 'Hunt from one spot: someone pulls, the rest wait at the camp. Sav
 M.CAMP_WAIT_LABEL = { off = 'No wait', on = 'Wait while I rest or am low on MP' };
 M.CAMP_WAIT_HELP = { off = 'The puller keeps pulling while you rest; it waits only while you are on your feet and hurt, or a mate needs HP or MP (the default).',
                      on = 'The puller waits while you rest or are low on HP or MP.' };
-M.CAMP_ROW_HAS = 'Camp here, Camp on / off, Pulling on / off, Puller';
+M.CAMP_ROW_HAS = 'Camp here, Camp on / off, Pulls on / off, Pull target, Puller';
 
 -- (1.83b, F8) the camp words in the Camp part too, as buttons: the same commands as the orders bar's Camp row (its row stays
 -- an option). A click shows at once: the camp shown on or off, pulling or paused, until the squad panel says so or CAMP_SHOWN s
@@ -668,14 +673,29 @@ end
 -- a number line: label, - [value] +, '%', and zeroText beside it at 0. The step, typing and clamping are the release's
 -- (X.pctStepValue, X.pctClamp; a choice is sent X.PCT_SETTLE s after the last click, at once on Enter: X.pctPick / X.pctFlush)
 function M.pctLine(id, label, spec, cur, curWord, zeroText, tip, commit)
-    local imgui, X = K.imgui, K.X;
     M.label(label, M.PCT_LABELS);
+    local shown = M.pctBox(id, spec, cur, curWord, tip, commit);
+    K.imgui.SameLine(0, 4);
+    K.X.plainText(K.C.dim, (shown == 0 and zeroText) and ('%  ' .. zeroText) or '%');
+    K.tooltip(tip);
+end
+-- the box itself, - [value] + (1.83q: also the rest rows of the Defaults and the tactics, squadplan_rows.lua) -> the value shown
+function M.pctBox(id, spec, cur, curWord, tip, commit)
+    local imgui, X = K.imgui, K.X;
     local st = X.pct[id];
     if st == nil then st = { buf = { cur } }; X.pct[id] = st; end
     st.seenAt = K.now();
     local shown = st.pending and st.pending.v or cur;
     if not st.editing then st.buf[1] = shown; if st.text then st.text[1] = tostring(shown); end end
-    if K.button('-', id .. 'dn', 18, 0) then X.pctPick(id, spec, { v = X.pctStepValue(spec, shown, -1) }, X.PCT_SETTLE, curWord, commit); end
+    local function step(dir)
+        if spec.steps == nil then return X.pctStepValue(spec, shown, dir); end
+        local to = shown;
+        for i = (dir > 0 and 1 or #spec.steps), (dir > 0 and #spec.steps or 1), dir do
+            if (spec.steps[i] - shown) * dir > 0 then to = spec.steps[i]; break; end
+        end
+        return to;
+    end
+    if K.button('-', id .. 'dn', 18, 0) then X.pctPick(id, spec, { v = step(-1) }, X.PCT_SETTLE, curWord, commit); end
     K.tooltip(tip);
     imgui.SameLine(0, 2);
     if K.has('PushItemWidth') then imgui.PushItemWidth(K.px(34)); end
@@ -701,11 +721,9 @@ function M.pctLine(id, label, spec, cur, curWord, zeroText, tip, commit)
         st.editing = active;
     end
     imgui.SameLine(0, 2);
-    if K.button('+', id .. 'up', 18, 0) then X.pctPick(id, spec, { v = X.pctStepValue(spec, shown, 1) }, X.PCT_SETTLE, curWord, commit); end
+    if K.button('+', id .. 'up', 18, 0) then X.pctPick(id, spec, { v = step(1) }, X.PCT_SETTLE, curWord, commit); end
     K.tooltip(tip);
-    imgui.SameLine(0, 4);
-    K.dimText((shown == 0 and zeroText) and ('%  ' .. zeroText) or '%');
-    K.tooltip(tip);
+    return st.pending and st.pending.v or cur;
 end
 
 -- (1.83g, review) one label column on Plan > Camp: each control starts the same distance from its label's start (the longest
@@ -798,9 +816,18 @@ function M.campSettings(camp, someonePulls)
         M.label('Pull range');
         local pickR = plan.combo('camprange', cur, list, 96, { labels = labels, help = X.PULL_RANGE_HELP });
         if pickR and pickR ~= cur then campSay('camp range ' .. pickR); camp.range = tonumber(pickR); end
-        K.tooltip('How far from the camp the puller looks for a monster to pull (flat from the camp). The squad still fights only what comes within the fight radius. 60 is the default.');
+        K.tooltip('How far from the camp the puller looks for a monster to pull (flat from the camp). The squad still fights only what comes within ' .. (plan.rows.R.round3() and 'the Engage distance' or 'the fight radius') .. '. 60 is the default.');
     end
-    if X.campFight ~= nil then
+    if X.campFight ~= nil and plan.rows.R.round3() then
+        -- (1.84) the number is a row of the Defaults, for everyone: shown here, changed there
+        local tip = plan.rows.R.kindTipOf('engagedist');
+        M.label('Engage dist.');
+        K.colorText(K.C.text or K.C.gold, string.format('%s yalms', tostring(X.campFight)));
+        K.tooltip(tip);
+        K.imgui.SameLine(0, 8);
+        if K.button('Change in Defaults', 'k4campengage', 0, 0) then plan.setPart('Defaults'); end
+        K.tooltip('Opens Plan > Defaults: the row Engage distance.');
+    elseif X.campFight ~= nil then
         local cur = tostring(X.campFight);
         local labels = {};
         for k, l in pairs(X.FIGHT_RADIUS_LABEL) do labels[k] = l; end
@@ -812,7 +839,7 @@ function M.campSettings(camp, someonePulls)
         M.label('Fight radius');
         local pickF = plan.combo('campfight', cur, list, 140, { labels = labels, help = X.FIGHT_RADIUS_HELP });
         if pickF and pickF ~= cur then campSay('camp fight ' .. pickF); X.campFight = tonumber(pickF); end
-        K.tooltip('How far from the camp spot your squadmates fight a monster. A small radius keeps the fight on the spot. 20 is the default.\nA monster that stops farther out than this (one that casts or shoots from a distance) is not fought until it comes closer.');
+        K.tooltip('Monsters this close to the camp are fought. One that attacks a member is fought up to twice this far, and a pulled one that stops short up to 20 yalms. 20 is the default.');
     end
     if someonePulls and caps.avoidlinks and X.campLinks ~= nil then
         local cur = tostring(X.campLinks);
@@ -846,6 +873,11 @@ local function campPart()
     else
         local someonePulls = (camp.puller or 0) ~= 0 or camp.botPuller ~= nil;
         if not someonePulls then K.dimText('Nobody pulls yet: pick the Puller above.'); end
+        -- (1.83p) what the puller waits for, as the release's Camp row says it under its state
+        if someonePulls and X.campWait and not camp.paused and camp.state ~= 'pulling' and camp.state ~= 'fighting' then
+            K.wrapped((tostring(X.campWait):gsub('^%l', string.upper)), C.warn or C.gold);
+            K.tooltip('The puller starts again by itself when this changes.');
+        end
         M.campSettings(camp, someonePulls);
         if someonePulls then
             -- (Pull when) the fourth choice, about you: the release's !squad camp wait on | off. The server says it as campprio's
@@ -877,6 +909,7 @@ function M.init(p)
     plan = p;
     K = p.K;
     p.registerPart('Tactics', tactics);
+    p.pctBox = M.pctBox;
     -- (once a frame, after the menu is drawn: the Tactics part was not drawn this frame, so a text typed there goes now)
     p.registerBar(function()
         if not M.tacticsDrawn then M.flushAbout(); end
