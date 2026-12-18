@@ -136,6 +136,18 @@ check(R.kindText('stop') == 'They stop and take no monster by themselves, until 
           and R.valueTip(R.entry('position'), 'behind', 'THF'):find('Sneak or Trick', 1, true), 'what a White Mage and a Thief add')
     check(R.kindText('attack'):find('Lifts their holds for it, not Hold two-hours', 1, true) and #R.kindText('attack') <= 165 and R.KIND_TIPS.hold:find('An attack order lifts it for that monster', 1, true)
           and R.KIND_TIPS.kill:find('lifts no hold', 1, true), '(1.83t) an attack lifts holds, a primary target does not; Attack my target stays short: ' .. #R.kindText('attack'))
+    -- (1.85) full: + Add an order is greyed and says why (16 rows on this server of before round 3)
+    do
+        local D = plan.data.defaults
+        local keep, list = D.list, {}
+        for i = 1, 16 do list[i] = D.list[i] or { n = i, call = 'mira hold', who = 'mira', kind = 'hold', id = 'hold', value = 'all', base = i > 10 } end
+        for i, r in ipairs(list) do r.n = i end
+        D.list = list
+        W.hover = true; W.frame(); W.hover = false
+        local why = false; for _, t in ipairs(W.tips) do why = why or t:find('16 rows at most', 1, true) ~= nil end
+        check(why, 'the Defaults are full: the button says so')
+        D.list = keep; for i, r in ipairs(keep) do r.n = i end; W.frame()
+    end
     -- a row that does nothing (aldf's last field): grey, why, Remove
     local D = plan.data.defaults
     local row1 = D.byN[1]; row1.dead = true
@@ -152,11 +164,11 @@ check(R.kindText('stop') == 'They stop and take no monster by themselves, until 
     check(W.button('Back to a new plan\'s defaults##k4defreset') ~= nil, 'Back to a new plan\'s defaults')
     -- the place row offers every value of its kind
     W.openCombo = '##k4def3val'; W.frame()
-    check(offered(W, 'Follow me: far') and offered(W, 'Hold here') and offered(W, 'Back to marks') and offered(W, 'Go to mark: ledge')
-          and not offered(W, 'Join fights'), 'the place row offers Follow me, Hold here, Back to marks, Go to mark')
+    check(offered(W, 'Follow me: far') and offered(W, 'Position here') and offered(W, 'Back to marks') and offered(W, 'Go to mark: ledge')
+          and not offered(W, 'Join fights'), 'the place row offers Follow me, Position here, Back to marks, Go to mark')
     W.openCombo = '##k4def2what'; W.frame()
     check(offered(W, 'Hold##') and offered(W, 'Stand back') and not offered(W, 'Two-hour now') and not offered(W, 'Attack my target')
-          and not offered(W, 'Position') and not offered(W, 'Range') and offered(W, 'Rest in fights'),
+          and not offered(W, 'Position##') and not offered(W, 'Range') and offered(W, 'Rest in fights'),
           'an own row offers the catalogue without happens-once orders and without Position, Range, Attack (not Defaults rows)')
     W.openCombo = nil
     -- every kind and every value has a tooltip, on the selected value and on each choice of the open list
@@ -272,8 +284,8 @@ do
     plan.rows.after(nil, function() for _, q in ipairs(plan.K.S.queue) do if q.command:find('restfight_10', 1, true) then queued = true end end queued = queued or said(W, 'restfight_10') > 0 end)
     srv.frames(4)
     check(queued and said(W, 'default set 8 restfight_10') == 1, 'a step just made is sent before the next thing')
-    pick(W, srv, '##k4def3val', 'Hold here')
-    check(said(W, 'default set 3 stay') == 1, 'the place row: Hold here: set 3 stay')
+    pick(W, srv, '##k4def3val', 'Position here')
+    check(said(W, 'default set 3 stay') == 1, 'the place row: Position here: set 3 stay')
     pick(W, srv, '##k4def1what', 'Stand back')
     check(said(W, 'default set 1 pt2 stand_back_10') == 1, 'a new order takes its first value: set 1 pt2 stand_back_10')
     pick(W, srv, '##k4def1val', 'wall')
@@ -427,7 +439,7 @@ do
     W.close()
 end
 
-section('Marks: the marks of the area, who holds them, rename, delete, Hold here, the camp')
+section('Marks: the marks of the area, who holds them, rename, delete, Position here, the camp')
 do
     local W, srv, plan = open('formed')
     W.command('/menu plan marks'); srv.frames(6)
@@ -435,7 +447,7 @@ do
     check(W.text('wall') and W.text('nobody'), 'wall: nobody holds it')
     check(W.text('the camp spot (pulling is set in Camp)') and W.button('##k4markcamp') and not W.button('##k4markrencamp'),
           'the camp as the mark camp, no rename or delete')
-    check(not W.button('##k4markhold') and not W.button('Hold here'), '(F7) no Hold here on Marks (it is on the orders bar)')
+    check(not W.button('##k4markhold') and not W.button('Position here'), '(F7) no Position here on Marks (it is on the orders bar)')
     W.click('##k4markrenwall', 1)
     W.inputs['##k4markrename'] = 'pillar'; W.frame()
     W.click('##k4markrenokwall', 1)
@@ -491,6 +503,25 @@ do
     W.clicks['Show the camp row on the orders bar##k4camprow'] = true; W.frame(); srv.frames(2)
     check(plan.campRowShown() == true and said(W, '!squad plan camprow on') == 1, 'ticked again: !squad plan camprow on')
     check(W.button('##campset') == nil, 'no release camp bar on Camp')
+    W.close()
+    -- (1.85a) the Puller list: campbots, then campbotsmore for the names that did not fit; an older server sends only campbots
+    local function panel(...)
+        local l = { 'squadpanel:1|Oriel|PLD|75|WAR|37|auto|balanced|1|15', 'squadpanel:camp|1|0|0|3' }
+        for _, x in ipairs({ ... }) do l[#l + 1] = 'squadpanel:' .. x end
+        for _, x in ipairs({ 'campst|1|0|idle|3|40|0', 'cap|reapply1,campmove', 'cap3|perjob,panelpage,presets1', 'cap4|' .. srv.caps, 'end' }) do l[#l + 1] = 'squadpanel:' .. x end
+        return l
+    end
+    W, srv, plan = open('formed')
+    local answer = panel('campbots|Hana,Quill|Vey', 'campbotsmore|Vey,Dorn', 'campbotsmore|Elke')
+    srv.handle('^!squad panel', function() return answer end)
+    W.command('/menu plan camp'); plan.K.ask(0); srv.frames(6)
+    local camp = plan.K.S.camp
+    check(table.concat(camp.bots, ',') == 'Hana,Quill,Vey,Dorn,Elke' and camp.botPuller == 'Vey', 'campbots and two campbotsmore lines make one list: ' .. table.concat(camp.bots or {}, ','))
+    check(W.combos['##k4camppuller'] == 'Vey', 'the puller of a later line shows as chosen: ' .. tostring(W.combos['##k4camppuller']))
+    plan.setBarOpen(true); srv.frames(3)
+    check(W.combos['##k2puller'] == 'Vey', 'on the orders bar too: ' .. tostring(W.combos['##k2puller']))
+    answer = panel('campbots|Hana|-'); plan.K.ask(0); srv.frames(6)
+    check(table.concat(plan.K.S.camp.bots, ',') == 'Hana' and plan.K.S.camp.botPuller == nil, 'the next campbots starts a new list')
     W.close()
     W, srv, plan = open('formed')
     srv.handle('^!squad panel', function()

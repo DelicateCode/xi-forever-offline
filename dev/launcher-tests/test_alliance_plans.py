@@ -480,11 +480,11 @@ class Defaults(unittest.TestCase):
         self.assertEqual(lp.base_kind("to off"), None)
         self.assertEqual(lp.base_kind("to wall"), 0)
 
-    def test_at_most_twelve_rows(self):
+    def test_at_most_eighteen_rows(self):
         plan, left = lp.clean({"defaultCalls": ["m%d away %d" % (n, n) for n in range(5, 30)]}, True)
         self.assertEqual(len(plan["defaultCalls"]), lp.DEFAULT_CALLS)
         self.assertEqual(plan["defaultCalls"][:4], ["follow", "assist on", "m5 away 5", "m6 away 6"])
-        self.assertEqual(len(left), 25 - (lp.DEFAULT_CALLS - 2), "(code review 2026-12-15) the rows past twelve are said")
+        self.assertEqual(len(left), 25 - (lp.DEFAULT_CALLS - 2), "(code review 2026-12-15) the rows past eighteen are said")
 
     def test_row_key_as_the_game(self):
         """(code review 2026-12-15) alliance_calls.lua C.rowKey: one row per who and kind"""
@@ -636,7 +636,7 @@ class RowOrder(unittest.TestCase):
             import re
             words = {w: int(n) for w, n in re.findall(r"\['([^']+)'\] = (\d+)", block)}
             self.assertEqual(words, lp.BASE_WORDS, "the launcher's words are the game's")
-        for word, row in words.items():
+        for word, row in list(words.items()) + list(lp.OLD_WORDS.items()):
             self.assertEqual(lp.base_kind(word), row - 1, word)
         plan, left = lp.clean({"defaultCalls": ["follow close", "join first"]}, True)
         self.assertEqual(plan["defaultCalls"][:2], ["follow close", "join first"], "follow close is kept as written")
@@ -644,12 +644,26 @@ class RowOrder(unittest.TestCase):
         plan, left = lp.clean({"rowOrder": 1, "defaultCalls": ["follow far", "join engage", "defend on", "getup now", "rest on", "restfight off"]}, True)
         self.assertEqual(left, [], "no false left-out row for follow far")
 
-    def test_restfight_is_base_row_six(self):
-        # (F17) six base rows: getup 4, rest 5, restfight 6 (0-based 3, 4, 5); sleep adds is none
+    def test_round_three_rows(self):
+        # (2026-12-17) eight base rows; the rows with a number take any whole one in their range
+        self.assertEqual([lp.base_kind(c) for c in ("follow", "join me", "engagedist 20", "raisewait 3", "getup now", "weakness act", "rest 100", "restfight off")],
+                         list(range(8)))
+        self.assertEqual([lp.base_kind(c) for c in ("engagedist 4", "engagedist 61", "raisewait 0", "raisewait 1000", "pt2 engagedist 20", "away 20")], [None] * 6)
+        eight = ["follow", "join me", "engagedist 33", "raisewait 7", "getup now", "weakness act", "rest 100", "restfight off"]
+        own = ["pt%d away %d" % (n % 3 + 1, n) for n in range(3, 4)] + ["pt2 engagedist 10", "mira raisewait 30"]
+        plan, left = lp.clean({"rowOrder": 1, "defaultCalls": eight + own}, True)
+        self.assertEqual((plan["defaultCalls"], left), (eight + own, []))
+        self.assertEqual(lp.defaults_text(plan), "; ".join(own + eight))
+        # a plan from before keeps its two rows as they stand: the game joins them
+        plan, left = lp.clean({"defaultCalls": ["follow", "join order", "defend off", "getup now"]}, True)
+        self.assertEqual((plan["defaultCalls"], left), (["follow", "join order", "defend off", "getup now"], []))
+
+    def test_rest_rows(self):
+        # sleep adds is no base row
         self.assertEqual(lp.base_kind("restfight off"), lp.RESTFIGHT_ROW)
-        self.assertEqual(lp.base_kind("restfight 40"), 5)
-        self.assertEqual(lp.base_kind("getup safe"), 3)
-        self.assertEqual(lp.base_kind("rest off"), 4)
+        self.assertEqual(lp.base_kind("restfight 40"), 7)
+        self.assertEqual(lp.base_kind("getup safe"), 4)
+        self.assertEqual(lp.base_kind("rest off"), 6)
         self.assertEqual(lp.base_kind("join first"), 1)
         self.assertEqual(lp.base_kind("sleep adds"), None)
         self.assertEqual(lp.base_kind("restfight 5"), None)

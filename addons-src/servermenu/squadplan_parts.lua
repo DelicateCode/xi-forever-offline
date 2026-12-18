@@ -8,7 +8,7 @@ Tactics: the list with ON / off on the left; the selected tactic on the right: i
 in typing, or on Enter), Turn on / off, the tick "On the orders bar", Delete; the orders it gives when it is turned on (the
 rows editor of squadplan_rows.lua, with the happens-once orders); the chat words; the rules in play while it is on.
 Marks: the marks of this area, where each is, who holds it (with Stop holding) or whose mark it is; Rename, Delete; a named
-mark where you stand or at your target; the camp as "camp". (1.83b, F7) Hold here is on the orders bar only.
+mark where you stand or at your target; the camp as "camp". (1.83b, F7) Position here is on the orders bar only.
 Camp: (1.83b, F8) the camp words as buttons (Set camp here, Move camp here, Camp on / off, Start / Pause pulling, the puller,
 Pull my target: the orders bar's Camp row's commands), the tick for the orders bar's camp row (kept in the plan), then the
 pulling settings, drawn by the release's own controls (servermenu X.campSettings, X.restAtCamp, X.pullLevels).
@@ -425,8 +425,8 @@ end
 local function marks()
     local imgui, X, C = K.imgui, K.X, K.C;
     watchMarks(K.now());
-    -- (1.83b, F7) Hold here is on the orders bar, with Follow next to it: not repeated here
-    K.wrapped('Marks of this area. A mark is a spot a party can hold: Hold here on the orders bar makes one where you stand. '
+    -- (1.83b, F7) Position here is on the orders bar, with Follow next to it: not repeated here
+    K.wrapped('Marks of this area. A mark is a spot a party can hold: Position here on the orders bar makes one where you stand. '
         .. 'Marks of other areas are saved with the plan and show when you are there.', C.dim);
     K.wrapped(M.RECOVERY_HINT, C.dim);
     K.dimText('A mark named');
@@ -520,7 +520,7 @@ local function marks()
                         K.tooltip(string.format('%s go to %s.\nIn chat:  %s', w[2], m.name, select(2, plan.orderLine('to ' .. m.name, w[1] ~= 'all' and w[1] or nil))));
                     end
                 end, { title = 'Send to ' .. m.name, sub = 'who goes there', popW = 240,
-                       tip = 'They go to that mark and hold it: ' .. plan.rows.R.MARK_TIP });
+                       tip = 'They go to that mark and hold it: ' .. plan.rows.R.markTip() });
                 imgui.SameLine(0, 4);
             end
             if m.sending or m.was then
@@ -687,7 +687,15 @@ function M.pctBox(id, spec, cur, curWord, tip, commit)
     st.seenAt = K.now();
     local shown = st.pending and st.pending.v or cur;
     if not st.editing then st.buf[1] = shown; if st.text then st.text[1] = tostring(shown); end end
-    if K.button('-', id .. 'dn', 18, 0) then X.pctPick(id, spec, { v = X.pctStepValue(spec, shown, -1) }, X.PCT_SETTLE, curWord, commit); end
+    local function step(dir)
+        if spec.steps == nil then return X.pctStepValue(spec, shown, dir); end
+        local to = shown;
+        for i = (dir > 0 and 1 or #spec.steps), (dir > 0 and #spec.steps or 1), dir do
+            if (spec.steps[i] - shown) * dir > 0 then to = spec.steps[i]; break; end
+        end
+        return to;
+    end
+    if K.button('-', id .. 'dn', 18, 0) then X.pctPick(id, spec, { v = step(-1) }, X.PCT_SETTLE, curWord, commit); end
     K.tooltip(tip);
     imgui.SameLine(0, 2);
     if K.has('PushItemWidth') then imgui.PushItemWidth(K.px(34)); end
@@ -713,7 +721,7 @@ function M.pctBox(id, spec, cur, curWord, tip, commit)
         st.editing = active;
     end
     imgui.SameLine(0, 2);
-    if K.button('+', id .. 'up', 18, 0) then X.pctPick(id, spec, { v = X.pctStepValue(spec, shown, 1) }, X.PCT_SETTLE, curWord, commit); end
+    if K.button('+', id .. 'up', 18, 0) then X.pctPick(id, spec, { v = step(1) }, X.PCT_SETTLE, curWord, commit); end
     K.tooltip(tip);
     return st.pending and st.pending.v or cur;
 end
@@ -808,9 +816,18 @@ function M.campSettings(camp, someonePulls)
         M.label('Pull range');
         local pickR = plan.combo('camprange', cur, list, 96, { labels = labels, help = X.PULL_RANGE_HELP });
         if pickR and pickR ~= cur then campSay('camp range ' .. pickR); camp.range = tonumber(pickR); end
-        K.tooltip('How far from the camp the puller looks for a monster to pull (flat from the camp). The squad still fights only what comes within the fight radius. 60 is the default.');
+        K.tooltip('How far from the camp the puller looks for a monster to pull (flat from the camp). The squad still fights only what comes within ' .. (plan.rows.R.round3() and 'the Engage distance' or 'the fight radius') .. '. 60 is the default.');
     end
-    if X.campFight ~= nil then
+    if X.campFight ~= nil and plan.rows.R.round3() then
+        -- (1.84) the number is a row of the Defaults, for everyone: shown here, changed there
+        local tip = plan.rows.R.kindTipOf('engagedist');
+        M.label('Engage dist.');
+        K.colorText(K.C.text or K.C.gold, string.format('%s yalms', tostring(X.campFight)));
+        K.tooltip(tip);
+        K.imgui.SameLine(0, 8);
+        if K.button('Change in Defaults', 'k4campengage', 0, 0) then plan.setPart('Defaults'); end
+        K.tooltip('Opens Plan > Defaults: the row Engage distance.');
+    elseif X.campFight ~= nil then
         local cur = tostring(X.campFight);
         local labels = {};
         for k, l in pairs(X.FIGHT_RADIUS_LABEL) do labels[k] = l; end

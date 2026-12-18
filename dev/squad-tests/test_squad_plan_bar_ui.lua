@@ -201,6 +201,19 @@ do
     W.click('##k2checkjump2', 1)
     check(plan.part() == 'Camp', 'the second line opens Camp')
     W.close()
+    -- (1.85a) a line the server cut into parts is one entry: one mark, one button, the count as the server says it
+    W, srv, plan = open('formed')
+    srv.handle('^!squad plan check ui$', function() return { 'squadpanel:alck|Tarn has Provoke but is not in the|members|Tarn', 'squadpanel:alck|... Tanks, and so has|members|Tarn',
+        'squadpanel:alck|... Paku|members|Tarn', 'squadpanel:alck|The camp has no puller|camp|-', 'squadpanel:alckend|2' } end)
+    W.command('/menu plan tactics'); srv.frames(6)
+    local function marks() local n = 0 for _, t in ipairs(W.texts or {}) do if (type(t) == 'table' and t.text or t) == '!' then n = n + 1 end end return n end
+    local before = marks()
+    W.click('##k2check', 1); srv.frames(2)
+    check(W.text('Tanks, and so has') and W.text('Paku') and not W.text('... Tanks'), 'the further parts are shown, without the dots')
+    check(W.button('Members##k2checkjump1') and not W.button('##k2checkjump2') and not W.button('##k2checkjump3') and W.button('Camp##k2checkjump4'), 'one button for the entry, one for the next')
+    check(marks() - before == 2, 'two marks for two entries: ' .. (marks() - before))
+    check(plan.data.check.count == 2, 'the count is the server\'s')
+    W.close()
 end
 
 section('the orders bar with one party: one row')
@@ -215,7 +228,7 @@ do
     check(W.button('##k2camphere') ~= nil, '(1.83h) a plan that never chose: the Camp row is on')
     local order = {}
     for _, b in ipairs(W.buttons) do local l = b:match('^(.-)##k2row%d+$'); if l then order[#order + 1] = l end end
-    check(table.concat(order, ',') == 'Attack my target,Stop,Hold here,Follow', '(1.83h) the start row of a new character: ' .. table.concat(order, ','))
+    check(table.concat(order, ',') == 'Attack my target,Stop,Position here,Follow', '(1.83h) the start row of a new character: ' .. table.concat(order, ','))
     -- the rest of this section with the longer row a player made
     plan.orders.setRow({ 'attack', 'stop', 'here', 'follow', 'tomarks', 'holdmelee', 'holdmagic', 'swap' }); W.frame()
     local n = #W.sent
@@ -519,7 +532,7 @@ do
     check(n > 20 and #bad == 0, 'each of ' .. n .. ' orders pins and unpins, and the bar follows: ' .. table.concat(bad, ', '))
     W.click('##k6oattackpin', 0); W.frame()
     check(not onBar(W, 'Attack my target'), 'a default (Attack my target) unpinned: off the bar')
-    -- moving: Stop before Hold here's place ... and after a reload of the settings
+    -- moving: Stop before Position here's place ... and after a reload of the settings
     local row = O.rowKeys()
     check(row[1] == 'stop', 'Stop is first now: ' .. tostring(row[1]))
     W.click('##k6ostopdn', 0); W.frame()
@@ -827,11 +840,11 @@ do
     check(table.concat(O.rowKeys(), ',') == 'attack,holdmagic,swap', 'no file, a shared row the player made: taken as it is')
     plan.K.setCfg('orders_row', '')
     as('Charh', 8)
-    check(table.concat(O.rowKeys(), ',') == 'attack,stop,here,follow', 'a brand-new character: Attack my target, Stop, Hold here, Follow')
+    check(table.concat(O.rowKeys(), ',') == 'attack,stop,here,follow', 'a brand-new character: Attack my target, Stop, Position here, Follow')
     W.frame()
     if plan.data.plan == nil then plan.ask('/say !squad plan ui'); srv.frames(4) end   -- (1.83j: no Camp row before the plan is known)
     local order = barRow(W)
-    check(table.concat(order, ',') == 'Attack my target,Stop,Hold here,Follow' and W.button('##k2camphere') ~= nil,
+    check(table.concat(order, ',') == 'Attack my target,Stop,Position here,Follow' and W.button('##k2camphere') ~= nil,
           'the bar of a brand-new character: the four buttons and the Camp row: ' .. table.concat(order, ','))
     -- Restore gives the four
     as('Chard', 4)
