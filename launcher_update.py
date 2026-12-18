@@ -143,7 +143,8 @@ def prune_db_backups(kit, keep=3, log=print):
     return freed
 
 
-def _download(release, pattern, kit, fetch, log, what):
+def _download(release, pattern, kit, fetch, log, what, progress=None):
+    """Report (bytes received, release size or 0) per attempt, then (None, None) when ready to install."""
     assets = {a["name"]: a["browser_download_url"] for a in release.get("assets", [])}
     names = [n for n in assets if re.search(pattern, n)]
     if IS_MAC:
@@ -156,6 +157,16 @@ def _download(release, pattern, kit, fetch, log, what):
                                                     "release: try again later)."))
     name = names[0]
     log(f"Downloading {name}...")
+    total = max(0, asset_size(release, "^" + re.escape(name) + "$")) if progress is not None else 0
+
+    def report(received):
+        if progress is not None:
+            try:
+                progress(received, total if received is not None else None)
+            except Exception:
+                pass  # Display errors must not interrupt an update.
+
+    report(0)
     wanted = None
     sums_name = "SHA256SUMS.txt" if IS_WINDOWS else "SHA256SUMS-linux.txt"
     if IS_MAC:
@@ -169,13 +180,16 @@ def _download(release, pattern, kit, fetch, log, what):
     path = os.path.join(folder, name)
     import launcher_thirdparty as tp
     if fetch is tp._get:                  # the real thing: a release zip is hundreds of MB, so it goes straight to disk
+        options = {"progress": report} if progress is not None else {}
         # (2026-11-30, Unleashable: "HTTP Error 410: jwt:expired" twice, the third try worked) GitHub hands out a signed
         # link that lasts a few minutes; when something holds the download up (a virus scanner, a slow start), the
         # link has expired. Each try asks GitHub for a fresh one.
         for attempt in range(1, DOWNLOAD_TRIES + 1):
             try:
+                if attempt > 1:
+                    report(0)
                 tp.stream_to_file(assets[name], path, wanted, timeout=3600,
-                                  mismatch=f"{name} does not match its published checksum: nothing was changed.")
+                                  mismatch=f"{name} does not match its published checksum: nothing was changed.", **options)
                 break
             except Exception as problem:
                 if attempt == DOWNLOAD_TRIES or not _worth_retrying(problem):
@@ -184,11 +198,14 @@ def _download(release, pattern, kit, fetch, log, what):
                 time.sleep(3)
     else:                                 # a stand-in fetch (the tests) hands over the bytes
         data = fetch(assets[name], timeout=3600)
+        if progress is not None:
+            report(len(data))
         if wanted and hashlib.sha256(data).hexdigest() != wanted:
             raise RuntimeError(f"{name} does not match its published checksum: nothing was changed.")
         with open(path, "wb") as handle:
             handle.write(data)
     prune_updates(kit, keep=(path,), log=log)
+    report(None)
     return path
 
 
@@ -474,10 +491,11 @@ def cleanup_old_exes(kit):
     return removed
 
 
-def update_kit(kit, release, fetch, log=print):
+def update_kit(kit, release, fetch, log=print, progress=None):
     """Installs a kit release over the kit folder. Returns True: the launcher must restart."""
     cleanup_old_exes(kit)                         # leftovers from an update made while an old copy was still running
-    path = _download(release, KIT_ASSET, kit, fetch, log, "launcher")
+    options = {"progress": progress} if progress is not None else {}
+    path = _download(release, KIT_ASSET, kit, fetch, log, "launcher", **options)
     running = sys.executable if getattr(sys, "frozen", False) else None
     _unpack(path, kit, log=log, running_exe=running)
     return True
@@ -549,13 +567,14 @@ def update_database(cfg, server_dir, log=print, run=None, connect=None):
     log(f"Database up to date ({ran} migration(s) run).")
 
 
-def update_server(kit, cfg, release, fetch, log=print, run=None, connect=None):
+def update_server(kit, cfg, release, fetch, log=print, run=None, connect=None, progress=None):
     """Saves the database, installs a server release over the server folder, updates the database."""
     import subprocess
     import launcher_setup as setup
     run = run or subprocess.run
     server = cfg["server_dir"]
-    path = _download(release, SERVER_ASSET, kit, fetch, log, "server")
+    options = {"progress": progress} if progress is not None else {}
+    path = _download(release, SERVER_ASSET, kit, fetch, log, "server", **options)
     backups = os.path.join(kit, "backups")
     os.makedirs(backups, exist_ok=True)
     dump = os.path.join(backups, f"db-before-{release.get('tag_name')}-{time.strftime('%Y%m%d-%H%M%S')}.sql")

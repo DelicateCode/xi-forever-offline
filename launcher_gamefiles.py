@@ -308,11 +308,15 @@ def update(kit, ffxi_dir, viewer_dir, log=print, context=None, manifest=None, do
                         pass
 
         if progress:
-            threading.Thread(target=watch, daemon=True).start()
+            watcher = threading.Thread(target=watch, daemon=True)
+            watcher.start()
         try:
             download(bundle_url(manifest, bundle["name"]), path, log=log, context=context)
         finally:
             watching.set()
+            if progress:
+                # Finish sampling this file before counting it or moving to the next bundle.
+                watcher.join()
         state["down"] += bundle["size"]
         tell()
         if os.path.getsize(path) != bundle["size"] or sha256(path) != bundle["sha256"]:

@@ -6,10 +6,12 @@ The launcher cannot know how long a start will take, so the number is made from 
 - time: between two marks the number creeps toward the next mark, fast at first and ever slower, so it keeps moving and
   never passes a step that has not happened. How fast it creeps comes from how long that step took on this PC the last
   time (logs/launch-times.json, written after each good start), or a guess the first time.
-It never goes down, and it shows 100 only when the game is running. No tkinter in here: the launcher asks for text()."""
+It never goes down, and it shows 100 only when the game (or a world-only session) is running.
+File operations publish their own measured progress. Only the UI thread draws the current reading."""
 import json
 import math
 import os
+import threading
 import time
 
 # (how a line of the launcher starts, the percent the start has reached when it is said, seconds the step that follows
@@ -50,12 +52,17 @@ class LaunchPercent:
 
     def note(self, line):
         """One line the launcher said. Moves on to the step it names (never back)."""
+        text = str(line)
+        if text.startswith(("Servers stopped", "Stopping", "Game closed.")):
+            self.active = False
+            self.shown = 0
+            return
         if not self.active:
             return
-        text = str(line)
-        if text.startswith(("Servers stopped", "Stopping")):     # the start was called off
-            self.active = False
-            return
+        if text.startswith("The world is running without the game"):
+            text = STAGES[LAST][0]
+        elif text == "Starting the game...":
+            text = STAGES[LAST - 1][0]
         for index in range(LAST, self.stage, -1):
             if text.startswith(STAGES[index][0]):
                 now = self.clock()
@@ -107,3 +114,67 @@ def update_fraction(checked, downloaded, download_total, written, write_total):
     total = (download_total or 0) + (write_total or 0)
     work = 1.0 if total <= 0 else min(1.0, ((downloaded or 0) + (written or 0)) / total)
     return 0.1 * max(0.0, min(1.0, checked)) + 0.9 * (work if checked >= 1 else 0.0)
+
+
+class FileProgress:
+    """One operation. The download watcher and the install worker can report at the same time."""
+
+    def __init__(self, label, clock=time.perf_counter):
+        self.label, self.clock = label, clock
+        self.number, self.finished = 1, None
+        self.lock = threading.Lock()
+
+    def report(self, fraction, label=None):
+        with self.lock:
+            if self.finished is None:
+                self.number = max(self.number, min(99, int(100 * fraction)))
+                if label:
+                    self.label = label
+
+    def finish(self, success):
+        with self.lock:
+            self.finished = self.clock()
+            self.number = 100 if success else None
+            if self.label == "Finishing update" and success:
+                self.label = "Update complete"
+
+    def reading(self):
+        with self.lock:
+            if self.finished is not None and self.clock() - self.finished >= 4:
+                return None
+            return (self.label, self.number) if self.number else None
+
+    def release(self, name, index, count):
+        """Each selected package gets a slot. Reserve its last tenth for verification and installation."""
+        def report(received, total):
+            if received is None:
+                self.report((index + 0.9) / count, "Installing " + name)
+            elif total:
+                self.report((index + 0.9 * min(1, received / total)) / count, name.title() + " update")
+
+        self.report(index / count, name.title() + " update")
+        return report
+
+
+def file_reading(app):
+    jobs = [getattr(app, attr, None) for attr in ("file_progress", "release_progress")]
+    # A new job takes precedence over a previous completion glow.
+    for job in jobs:
+        if job and job.finished is None:
+            return job.reading()
+    latest = max((job for job in jobs if job), key=lambda job: job.finished or 0, default=None)
+    return latest.reading() if latest else None
+
+
+def reading(app):
+    """The Home crystal is empty at rest. A stopped launch can still remember its last 100%."""
+    if app.running:
+        start = getattr(app, "launch_pct", None)
+        if start is None or getattr(app, "stop_requested", False):
+            return None
+        number = start.percent()
+        if number is None:
+            return None
+        label = "World ready" if number == 100 else "Starting game" if number >= 96 else "Loading world"
+        return label, number
+    return file_reading(app)
