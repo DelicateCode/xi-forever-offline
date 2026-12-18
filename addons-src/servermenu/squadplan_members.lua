@@ -33,7 +33,7 @@ local M = {
     PLACES = { 5, 6, 6 },   -- places besides you: party 1 holds you and 5
     TIPS = {
         range = 'How far from the enemy it stands.',
-        attack = 'Normal attacks: on or off.',
+        attack = 'What it attacks with besides its rules.',
         pos = 'Where it stands in a fight.',
     },
     ROW_TIP = 'Click for more commands and options for this member.',
@@ -54,6 +54,7 @@ function M.fitColumns(list)
     local Y = plan.style;
     local need = { range = 0, attack = 0 };
     local jobs, pos = { 'WWW75 / WWW37' }, {};
+    local hasPos = not plan.round4();   -- (1.86: there it is a row of the Defaults, and the column goes)
     -- (the first column: a party header's "Party 2 [Orders]", a name with its bot tag)
     local X = K.X;
     local scale = K.px(1000) / 1000;
@@ -82,18 +83,21 @@ function M.fitColumns(list)
         { 'Job', math.max(C[2][2], Y.comboNeed(jobs) + 2) },
         { 'Gambit', C[3][2] + btn, min = M.GAMBIT_COMBO + btn, grow = true },
         { 'Range', need.range + 4, fit = { 'Add a member' } },
-        { 'Attack', need.attack + 4, fit = { 'Attack' } },
-        { 'Position', Y.comboNeed(pos) + 4, fit = { 'Dismiss party' }, min = math.max(M.POS_MIN, dismiss) },
-        { '', 0, fit = { 'Call', 'Remove' } } };
-    if M.state() ~= 'o' then
-        cols[7][2] = math.max(plan.buttonNeed('Remove party'), plan.buttonNeed('Sure? Remove'));
+        { 'Attack', need.attack + 4, fit = { 'Attack' } } };
+    if hasPos then
+        cols[6] = { 'Position', math.max(Y.comboNeed(pos) + 4, dismiss), fit = { 'Dismiss party' }, min = math.max(M.POS_MIN, dismiss) };
+    else
+        cols[5][2] = math.max(cols[5][2], dismiss);   -- (Dismiss party stands there)
     end
-    cols[6][2] = math.max(cols[6][2], dismiss);
+    cols[#cols + 1] = { '', 0, fit = { 'Call', 'Remove' } };
+    if M.state() ~= 'o' then
+        cols[#cols][2] = math.max(plan.buttonNeed('Remove party'), plan.buttonNeed('Sure? Remove'));
+    end
     local total = 0;
     for _, c in ipairs(cols) do total = total + math.max(c[2], c.fit and plan.lineNeed(c.fit) or 0) + 2 * M.CELL_PAD[1]; end
     M.needW = total + 16 + plan.SCROLLBAR;
     local w = plan.columns(cols, { cellPadding = M.CELL_PAD });
-    M.cellW = { job = w[2] - 2, gambit = w[3] - btn, range = w[4] - 4, attack = w[5] - 4, pos = w[6] - 4 };
+    M.cellW = { job = w[2] - 2, gambit = w[3] - btn, range = w[4] - 4, attack = w[5] - 4, pos = hasPos and (w[6] - 4) or nil };
     return cols;
 end
 
@@ -244,12 +248,14 @@ function M.choices(field, job)
     local rows = plan.rows;
     local own, ownLabel = nil, nil;
     if field == 'range' or field == 'attack' then own, ownLabel = rows.autoWord(field, job); end
+    -- (1.86, round 4) Attack: "By job" is a choice of its own and says what it is for this member
+    if field == 'attack' and plan.round4() then own, ownLabel = nil, rows.jobDefault('attack', job); end
     local items, labels, help = {}, {}, {};
-    for _, v in ipairs(plan.ORDER[field]) do
+    for _, v in ipairs(plan.choicesOf(field)) do
         if v ~= 'auto' or own == nil then
             items[#items + 1] = v;
-            labels[v] = (v == 'auto' and ownLabel) or rows.MEMBER_LABELS[field][v] or v;
-            local tip = v == 'auto' and rows.autoTip(field, job) or rows.MEMBER_TIPS[field][v] or '';
+            labels[v] = (v == 'auto' and ownLabel) or rows.R.memberLabel(field, v) or v;
+            local tip = v == 'auto' and rows.autoTip(field, job) or rows.R.memberTip(field, v) or '';
             if field == 'range' and v ~= 'melee' and v ~= 'auto' then tip = tip .. ' ' .. rows.R.rangeNote(); end
             tip = tip .. rows.R.jobNote(field, v, job);
             if field == 'pos' then tip = labels[v] .. ': ' .. tip; end   -- (the cell may show it cut)
@@ -261,7 +267,7 @@ function M.choices(field, job)
 end
 
 local function pickCell(r, field, width)
-    local cur = plan.value('member', r.name, field, plan.word(field, r[field])) or plan.ORDER[field][1];
+    local cur = plan.value('member', r.name, field, plan.word(field, r[field])) or plan.choicesOf(field)[1];
     local job = (r.kind == 'b') and r.job or plan.value('member', r.name, 'job', r.job);
     local labels, help, items, own = M.choices(field, job);
     if cur == 'auto' and own ~= nil then cur = own; end
@@ -277,7 +283,7 @@ local function pickCell(r, field, width)
     end
     local p = plan.combo('k3' .. field .. r.name, cur, items, width, { labels = labels, help = help, exact = true });
     if not help[cur] and plan.hovered() then
-        K.tooltip(string.format('%s\nChat: !squad plan member %s %s <%s>', M.TIPS[field], r.name, field, table.concat(plan.ORDER[field], ' | ')));
+        K.tooltip(string.format('%s\nChat: !squad plan member %s %s <%s>', M.TIPS[field], r.name, field, table.concat(plan.choicesOf(field), ' | ')));
     end
     if p then plan.member(r.name, field, (own ~= nil and p == own) and 'auto' or p); end
 end
@@ -323,9 +329,9 @@ local function memberRow(T, r)
     imgui.SameLine(0, 4);
     plan.gambitsButton('k3edit' .. name, name, r.gid, M.botAway(r) and plan.GAMBITS_AWAY or nil);
     -- Range, Attack, Position
-    for _, fw in ipairs({ { 'range', M.cellW.range }, { 'attack', M.cellW.attack }, { 'pos', M.cellW.pos } }) do
+    for _, field in ipairs(plan.round4() and { 'range', 'attack' } or { 'range', 'attack', 'pos' }) do
         T.col();
-        pickCell(r, fw[1], fw[2]);
+        pickCell(r, field, M.cellW[field]);
     end
     -- Call and Remove
     T.col();
@@ -429,7 +435,8 @@ local function heading(T, n, count)
         (n > 1 and st == 'l') and ' It comes when you form.' or ' It is called at once.', n));
     addPopup(n);
     -- Dismiss party (only with somebody of it out: the server refuses it for a party nobody of which is out)
-    T.col(); T.col();   -- (1.83p: not in the narrow Attack column)
+    T.col();
+    if not plan.round4() then T.col(); end   -- (1.83p: not in the narrow Attack column; 1.86: it is wide enough for By job (Ranged))
     local out = 0;
     for _, r in ipairs(plan.data.members.list) do if r.party == n and r.kind ~= 'y' and isOut(r) then out = out + 1; end end
     if out == 0 then

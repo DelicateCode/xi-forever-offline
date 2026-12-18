@@ -47,26 +47,32 @@ TACTIC_CALL = 100
 TACTIC_ABOUT = 80
 # (2026-12-15) the plan's Defaults (alliance_plans.lua plans.DEFAULT_CALLS): how the alliance stands when no tactic is on, as
 # calls. The first three rows are always there, for everyone: where everyone stands, Auto-assist, sleep adds (a new plan's
-# below); a plan read without one gets the new plan's row put in. Then the player's own (2026-12-17: 18 rows in all, as the game)
-DEFAULT_CALLS = 18
-# (2026-12-16, F17) "sleep adds" is no row any more: members sleep adds by their Gambits rules. (2026-12-17) The game's base rows are
-# eight: follow (where they are) 1, join 2, engagedist 3, raisewait 4, getup 5, weakness 6, rest 7, restfight 8 (alliance_plans.lua
-# plans.BASE, plans.baseOf); base_kind says them 0-based. A plan from before has six, with a row "defend" in the third place: the
-# game joins it with the join row at its next read, so it is kept as it stands. This file's own fallback rows for a plan with none are the first two
+# below); a plan read without one gets the new plan's row put in. Then the player's own (2026-12-17: 30 rows in all, as the game)
+DEFAULT_CALLS = 30
+# (2026-12-16, F17) "sleep adds" is no row any more: members sleep adds by their Gambits rules. The game's base rows, in their order
+# (alliance_plans.lua plans.BASE; 2026-12-17: twelve): base_kind says them 0-based. A plan from before has fewer, some in other words
+# (OLD_WORDS): the game writes it anew at its next read, so its rows are kept as they stand. This file's own fallback rows for a
+# plan with none are the first two
 NEW_DEFAULTS = ["follow", "assist on"]
-# the words of every base row, as the game's plans.BASE_WORDS (1-based rows; base_kind says them 0-based), plus "to <mark>" and
-# "layout <name>" (row 1), "engagedist <5-60>" (row 3), "raisewait <1-999>" (row 4), "rest <10-100>" (row 7) and "restfight <10-100>" (row 8). (2026-12-17) "rest on" of a plan from before is
-# "rest 100": the game writes it so at its next read, and it is read here as that row
+BASE_KINDS = ["place", "join", "engagedist", "tankpos", "meleepos", "rangedpos", "spacing", "raisewait", "getup", "weakness", "rest",
+              "restfight"]
+# the words of every base row and its kind, as the game's plans.BASE_WORDS, plus "to <mark>", "layout <name>", "tankpos front | <mark>",
+# "meleepos" and "rangedpos" with a direction, and the rows with a number (NUMBER_ROWS)
 BASE_WORDS = {
-    "follow": 1, "follow normal": 1, "follow close": 1, "follow far": 1, "stay": 1, "to marks": 1,
-    "join defend": 2, "join me": 2, "join order": 2,
-    "getup safe": 5, "getup now": 5, "getup call": 5,
-    "weakness rest": 6, "weakness act": 6,
-    "rest off": 7,
-    "restfight off": 8,
+    "follow": "place", "follow normal": "place", "follow close": "place", "follow far": "place", "stay": "place", "to marks": "place",
+    "join defend": "join", "join me": "join", "join order": "join",
+    "getup safe": "getup", "getup now": "getup", "getup call": "getup",
+    "weakness rest": "weakness", "weakness act": "weakness",
+    "rest off": "rest",
+    "restfight off": "restfight",
 }
-# (2026-12-17) the words of a plan from before, which the game writes anew at its next read
-OLD_WORDS = {"join engage": 2, "join first": 2, "assist on": 2, "assist off": 2, "defend on": 3, "defend off": 3, "rest on": 7}
+# (2026-12-17) the words of a plan from before. "defend on | off" was a row of its own in the third place: the game joins it with the
+# join row, so it must not count as a second join row here
+OLD_WORDS = {"join engage": "join", "join first": "join", "assist on": "join", "assist off": "join", "defend on": "engagedist",
+             "defend off": "engagedist", "rest on": "rest"}
+DIRECTIONS = ("any", "behind", "side", "front")
+# the base rows with a number: the lowest and the highest
+NUMBER_ROWS = {"rest": (10, 100), "restfight": (10, 100), "engagedist": (5, 60), "raisewait": (1, 999), "spacing": (0, 20)}
 # a row of a plan saved before F17: left where it is for the game, which drops it at its next read (and says so)
 GONE_ROW = r"^(\S+ )*sleep adds( off)?$"
 # (code review 2026-12-15) one row per who and kind in the Defaults (alliance_calls.lua C.rowKey, the same words): the kind
@@ -376,10 +382,27 @@ def _lines(raw, most, size, lower):
 ROW_ORDER = 1
 
 
+# (2026-12-17) the game's marks of a plan's format besides rowOrder, as a plan made here has them (attackWords: its Attack words are
+# the ones of now; without it the game reads a tactic's "off" in the old way). In a plan read from a file or a code every whole
+# number the launcher does not know is kept, also in a shared one: such a mark says nothing about a player
+FORMAT_MARKS = {"attackWords": 1}
+PLAN_KEYS = {"rowOrder", "version", "name", "lineup", "partyNames", "roles", "zones", "watchlists", "tactics", "defaultCalls", "cleanse",
+             "defaults", "macros", "cautions", "slots", "rulesets", "rsOn", "careful"}
+
+
+def format_marks(raw):
+    out = {}
+    for key, v in raw.items():
+        if isinstance(key, str) and re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", key) and len(key) <= 24 and len(out) < 12 \
+                and key not in PLAN_KEYS and _number(v) and v == int(v) and 0 <= v < 1000:
+            out[key] = int(v)
+    return out
+
+
 def empty_plan():
     return {"rowOrder": ROW_ORDER, "name": None, "lineup": {1: [], 2: [], 3: []}, "partyNames": {}, "roles": {}, "zones": {}, "watchlists": {},
             "tactics": {}, "defaultCalls": list(NEW_DEFAULTS), "cleanse": None, "defaults": {}, "macros": [], "cautions": [],
-            "slots": {1: {}, 2: {}, 3: {}}, "more": {}}
+            "slots": {1: {}, 2: {}, 3: {}}, "more": dict(FORMAT_MARKS)}
 
 
 def _plain(v, depth, budget):
@@ -526,15 +549,12 @@ def tactic_text(tactic):
 
 # (2026-12-16, F5) Rest in fights is a base row of the game's Defaults (alliance_plans.lua plans.BASE): restfight off,
 # or restfight 10 to 100 (below that MP %). (2026-12-17) Rest between fights reads alike: rest off, or rest 10 to 100 (HP or MP)
-RESTFIGHT_ROW = 7
-REST_ROW = 6
-# (2026-12-17) the base rows with a number: the row (0-based), the lowest and the highest number
-NUMBER_ROWS = {"rest": (REST_ROW, 10, 100), "restfight": (RESTFIGHT_ROW, 10, 100), "engagedist": (2, 5, 60), "raisewait": (3, 1, 999)}
+RESTFIGHT_ROW = BASE_KINDS.index("restfight")
+REST_ROW = BASE_KINDS.index("rest")
 
 
 def base_kind(call):
-    """Which base row of the Defaults a call can be (0-based: 0 where everyone stands, 1 join fights / Auto-assist, 2 the
-    Engage distance (and defend of a plan from before), 3 Wait for Raise, 4 getup, 5 Weakness, 6 rest, 7 Rest in fights), or None: a call with a who in front, or of another kind (alliance_plans.lua
+    """Which base row of the Defaults a call can be (its place in BASE_KINDS), or None: a call with a who in front, or of another kind (alliance_plans.lua
     plans.baseOf and plans.BASE_WORDS)."""
     if call in ("to off", "layout off"):
         return None
@@ -542,10 +562,15 @@ def base_kind(call):
         return 0
     m = re.match(r"^([a-z]+) (\d+)$", call or "")
     if m and m.group(1) in NUMBER_ROWS:
-        row, low, high = NUMBER_ROWS[m.group(1)]
-        return row if low <= int(m.group(2)) <= high else None
-    row = BASE_WORDS.get(call or "", OLD_WORDS.get(call or ""))
-    return row - 1 if row is not None else None
+        low, high = NUMBER_ROWS[m.group(1)]
+        return BASE_KINDS.index(m.group(1)) if low <= int(m.group(2)) <= high else None
+    if re.match(r"^tankpos [a-z0-9]+$", call or ""):
+        return BASE_KINDS.index("tankpos")
+    m = re.match(r"^(meleepos|rangedpos) ([a-z]+)$", call or "")
+    if m:
+        return BASE_KINDS.index(m.group(1)) if m.group(2) in DIRECTIONS else None
+    kind = BASE_WORDS.get(call or "", OLD_WORDS.get(call or ""))
+    return BASE_KINDS.index(kind) if kind is not None else None
 
 
 def row_key(call):
@@ -642,7 +667,7 @@ def clean_defaults(raw, legacy=None, left=None):
 # (2026-12-16) the game's base rows of a plan in the new read order lead its list (alliance_plans.lua plans.BASE): as many as
 # the game keeps (not a fixed number: the Sleep adds row is going, F17), each a call for everyone of a base kind
 GAME_BASE_WORDS = ("follow", "stay", "to", "layout", "join", "assist", "defend", "sleep", "getup", "rest", "restfight",
-                   "engagedist", "raisewait", "weakness")
+                   "engagedist", "raisewait", "weakness", "tankpos", "meleepos", "rangedpos", "spacing")
 
 
 def game_base_rows(calls):
@@ -678,6 +703,7 @@ def clean(raw, keep_more=False):
     plan, left = empty_plan(), []
     if not isinstance(raw, dict):
         return plan, ["everything (it is not a plan)"]
+    plan["more"] = {} if keep_more else format_marks(raw)
     # (a plan read without the mark stays without it: the game converts it at its next read)
     marked = _number(raw.get("rowOrder")) and raw.get("rowOrder") == ROW_ORDER
     if not marked:
@@ -899,10 +925,38 @@ def slot_of(plan, name):
     return None
 
 
+# (2026-12-17) the words a call can start with before its command: never a member's name
+WHO_WORDS = set(ROLE_ORDER) | ROW_SKIP | {"party", "pt1", "pt2", "pt3", "1", "2", "3"} | {j.lower() for j in JOBS}
+CALL_WORDS = set(ROW_WORDS) | {"join", "defend", "engage", "engagedist", "getup", "get", "raisewait", "weakness", "rest", "restfight", "tankpos",
+                               "meleepos", "rangedpos", "spacing", "position", "range", "autoattack", "attack", "stop", "keep", "sleep",
+                               "ready", "move", "2hr", "stand"}
+
+
+def unnamed_call(call, known, words, slot_word):
+    """A call without members' names: each is the place it stands for (slot12: party 1, place 2); None when there is none."""
+    out, who = [], True
+    toks = call.split()
+    for i, tok in enumerate(toks):
+        if who and tok in CALL_WORDS and not (tok in WHO_WORDS and i + 1 < len(toks)):
+            who = False
+        mark = i > 0 and toks[i - 1] in ("to", "layout", "tankpos")   # (a mark may have a member's name)
+        name = not mark and (tok in known or (who and tok not in WHO_WORDS and tok not in words and not re.match(r"^slot\d\d$", tok)))
+        if name:
+            at = slot_word(tok)
+            if at is None:
+                return None
+            tok = "slot" + re.sub(r"\D", "", at)
+        out.append(tok)
+    return " ".join(out)
+
+
 def to_share(plan):
     """The plan as it is shared: no line-up, no names; roles name places; every place says what it needs."""
     share, _ = clean(as_table(plan), False)
     sync_slots(share)
+    known = {w for party in (1, 2, 3) for w in plan["lineup"][party]}
+    known |= {slot["name"] for party in (1, 2, 3) for slot in plan["slots"][party].values() if slot.get("name")}
+    known |= {w for names in plan["roles"].values() for w in names if not w.startswith("#")}
 
     def slot_word(w):
         if w.startswith("#"):
@@ -922,6 +976,18 @@ def to_share(plan):
             share["roles"][role] = out
         else:
             del share["roles"][role]
+    # (2026-12-17) and so do the rows and the tactics' calls, as the game's own share: "koten meleepos side" leaves as "slot11 meleepos
+    # side"; a macro line that names a member stays here
+    words = set(share["partyNames"].values())
+
+    def rows_without_names(rows):
+        out = [unnamed_call(call, known, words, slot_word) for call in rows]
+        return [call for call in out if call]
+
+    share["defaultCalls"] = rows_without_names(share["defaultCalls"])
+    for tactic in share["tactics"].values():
+        tactic["on"] = rows_without_names(tactic["on"])
+    share["macros"] = [text for text in share["macros"] if not known & set(re.findall(r"[a-z0-9]+", text.lower()))]
     for party in (1, 2, 3):
         for slot in share["slots"][party].values():
             slot.pop("name", None)

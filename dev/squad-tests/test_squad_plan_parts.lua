@@ -215,8 +215,8 @@ do
                                 'koten and mira hold magic|koten_and_mira|hold|hold|magic' })
     W.command('/menu plan defaults'); srv.frames(6)
     check(W.combos['##k4def3who'] == 'PT1', 'a third row: PT1 hold 2hr')
-    check(W.combos['##k4def4who'] == 'koten and mira' and W.text('/p koten and mira hold magic') ~= nil,
-          'a who of several words (koten_and_mira) reads with blanks')
+    check(W.combos['##k4def4who'] == 'Koten, Mira' and W.text('/p koten and mira hold magic') ~= nil,
+          'a who of several words (koten_and_mira) reads as names')
     -- row 2 (Everyone, Hold two-hours): Follow me is set for everyone by the base row 5: greyed, with the reason
     local before = #W.sent
     W.hover = true; W.openCombo = '##k4def2what'; W.frame()

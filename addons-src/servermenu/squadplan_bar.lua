@@ -373,7 +373,7 @@ local function listBody()
             if K.button('Make it a plan', 'k2presetplan' .. tostring(pr.n), 0, 0) then
                 plan.say(string.format('/say !squad plan preset %d', pr.n));
             end
-            K.tooltip('Makes a plan with the preset\'s members, their main and sub jobs and each one\'s Rule Set. A member who is out on that job also brings its settings (Range, Attack, Position, Wait, roles, After a Raise). Food stays with the preset.\nSends:  !squad plan preset ' .. tostring(pr.n));
+            K.tooltip('Makes a plan with the preset\'s members, their main and sub jobs and each one\'s Rule Set. A member who is out on that job also brings its settings (Range, Attack, ' .. (plan.round4() and '' or 'Position, ') .. 'Wait, roles, After a Raise). Food stays with the preset.\nSends:  !squad plan preset ' .. tostring(pr.n));
         end
     end
     K.gap(K.X.sv(4));

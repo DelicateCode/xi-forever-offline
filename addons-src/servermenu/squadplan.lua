@@ -131,6 +131,8 @@ local P = {
     EVERY_UI = 9,        -- s between asks for the plan while it is shown (P 3)
     UI_SLOWER = 2,       -- (1.83e) up to this many times longer while the plan's answers come back the same (open; closed: 1)
     EVERY_MEMBERS = 30,  -- s between asks for the members while Members or Roles is shown
+    MEMBERS_AFTER_CLICK = 6, -- (1.89b, the owner's client test) one ask this long after a click: called members show Remove
+                         -- soon, not up to 30 s later (only once: every answer is many chat lines, which delay combat)
     AFTER_CLICK = 60,    -- s after a click the orders bar keeps the plan current with nothing formed and nothing in force
     REFUSED_SHOWN = 5,   -- s a refusal is shown under its row
     INFLIGHT_LOST = 15,  -- s after which an edit that got no answer stops showing "sending"
@@ -473,6 +475,8 @@ H.almb = function(f)
                 -- cannot:<why>; an older server: nil
                 where = dash(f[21]) };
     P.data.members.byName[name] = r;
+    -- (1.86, round 4) a member's Position is a row of the Defaults there: its field is always "-"
+    if r.attack ~= nil and r.kind ~= 'y' then P.data.noPos = r.pos == nil; end
     -- (fix round 3) a row of a FULL members answer (opened by almbs, or by the menu's own ask on a server without almbs) goes
     -- into it; a single pushed row only updates in place
     if incoming.members then incoming.members[name] = true; end
@@ -948,9 +952,73 @@ function P.ask(line)
     if line == '/say !squad plan ui plans' then incoming.plans, incoming.presets = {}, {}; end
     K.enqueue(line, 0);
     if line == '/say !squad plan ui' then
-        P.onLeave(nil, line, function() P.uiAsks[#P.uiAsks + 1] = K.now(); end);
+        -- (2026-12-18) asked as "ui same <n>": the parts that are the same as in the answer the menu holds come as one line
+        -- (P.expand); a server without it reads "same" as no word and gives the whole answer
+        P.onLeave(nil, line, function()
+            P.uiAsks[#P.uiAsks + 1] = K.now();
+            return string.format('/say !squad plan ui same %d', P.uiHeld.n);
+        end);
     end
     return true;
+end
+
+-- (2026-12-18) the plan's answer in parts (the server's alliance_plans.lua plans.UI.same). An 18-member alliance's answer was
+-- about 80 chat lines, and the game sends them one packet at a time: fights and moves waited seconds behind each answer.
+--   alseq|<n>               an answer in parts begins
+--   alpart|<part>           the part's lines follow (read as always, and kept)
+--   alsame|<part>,...       these parts as in the answer held: read again from it, in this order
+--   alsend|<n>|<lines>      complete; it is held only when every line is there
+-- P.expand(payload) -> nil: an ordinary line, read it as always; {...}: read these lines instead (none for a marker)
+P.uiHeld = { n = 0, parts = {} };
+local coming = nil;
+-- an answer that could not be rebuilt is asked again at once, at most once in 10 s (lines lost on a busy line: the next poll
+-- asks for everything anyway)
+function P.uiAgain()
+    if K.now() - (P.uiAgainAt or -1000) < 10 then return; end
+    P.uiAgainAt = K.now();
+    P.uiDue = true;
+end
+function P.expand(payload)
+    local n = payload:match('^alseq|(%d+)$');
+    if n then coming = { n = tonumber(n), parts = {}, count = 0 }; return {}; end
+    if coming == nil then
+        if not (payload:find('^alpart|') or payload:find('^alsame|') or payload:find('^alsend|')) then return nil; end
+        -- (review: the alseq line was lost) the answer cannot be rebuilt: nothing of it is read, and it is asked again whole
+        P.uiHeld = { n = 0, parts = {} };
+        P.uiAgain();
+        return {};
+    end
+    local part = payload:match('^alpart|(.+)$');
+    if part then coming.part = part; coming.parts[part] = {}; return {}; end
+    local same = payload:match('^alsame|(.+)$');
+    if same then
+        local out = {};
+        for name in same:gmatch('[^,]+') do
+            local lines = P.uiHeld.parts[name];
+            if lines == nil then coming.broken = true; else
+                coming.parts[name] = lines;
+                for _, l in ipairs(lines) do out[#out + 1] = l; end
+            end
+        end
+        coming.part = nil;
+        coming.count = coming.count + #out;
+        return out;
+    end
+    local id, total = payload:match('^alsend|(%d+)|(%d+)$');
+    if id then
+        local whole = not coming.broken and tonumber(id) == coming.n and tonumber(total) == coming.count;
+        P.uiHeld = whole and { n = coming.n, parts = coming.parts } or { n = 0, parts = {} };
+        coming = nil;
+        -- (a part was missing or a line lost: asked again, for everything)
+        if not whole then P.uiAgain(); end
+        return {};
+    end
+    if coming.part then
+        local lines = coming.parts[coming.part];
+        lines[#lines + 1] = payload;
+        coming.count = coming.count + 1;
+    end
+    return nil;
 end
 
 local asked = {};
@@ -1077,7 +1145,7 @@ end
 -- almb numbers and command words (P 4.2, 5.2)
 P.WORDS = {
     range = { ['0'] = 'auto', ['1'] = 'melee', ['4'] = 'close', ['5'] = 'near', ['2'] = 'mid', ['6'] = 'long', ['3'] = 'far' },
-    attack = { ['0'] = 'auto', ['1'] = 'on', ['2'] = 'off' },
+    attack = { ['0'] = 'auto', ['1'] = 'on', ['2'] = 'off', ['3'] = 'melee', ['4'] = 'ranged', ['5'] = 'off' },   -- (3 to 5: round 4)
     pos = { ['0'] = 'normal', ['1'] = 'behind', ['2'] = 'ta', ['3'] = 'withyou', ['4'] = 'tank', ['5'] = 'front', ['6'] = 'side' },
     gambit = { s = 'auto', a = 'alliance' },
     getup = { ['-'] = 'default' },
@@ -1089,6 +1157,12 @@ P.ORDER = {
     rest = { 'off', '20', '40', '60', '80', '100' },
     getup = { 'default', 'safe', 'now', 'call' },
 };
+-- (1.86, round 4) a server whose Defaults say where they stand in a fight (Tank, Melee and Ranged position, Ranged spacing) and
+-- whose Attack is By job, Melee, Ranged or Off: its catalogue has meleepos, and no member has a Position of its own
+function P.round4() return P.data.orders.byId.meleepos ~= nil or P.data.noPos == true; end
+P.ATTACK4 = { 'auto', 'melee', 'ranged', 'off' };
+function P.choicesOf(field) return (field == 'attack' and P.round4()) and P.ATTACK4 or P.ORDER[field]; end
+
 function P.word(field, stored)
     if stored == nil then return nil; end
     stored = tostring(stored);
@@ -1103,6 +1177,7 @@ function P.stored(field, word)
     word = tostring(word);
     if field == 'rest' then return (word == 'off' and '0') or word; end
     if field == 'wait' then return (word == 'job' and 'j') or word; end
+    if field == 'attack' and word == 'off' then return P.round4() and '5' or '2'; end
     for k, v in pairs(P.WORDS[field] or {}) do if v == word then return k; end end
     return word;
 end
@@ -1419,12 +1494,14 @@ function P.jobButton(who, ids, opts)
 end
 
 -- ---------------------------------------------------------------- the menu's pieces (servermenu calls these, plans1 only)
--- the tab row's Orders bar button: (1.83c, F14) opens Plan > Orders bar (show or hide the bar is there), lit while the bar is shown
-P.BAR_TIP = 'Opens Plan > Orders bar: what is on the bar and in which order, show or hide it, its options.';
+-- the tab row's Orders bar button: (2026-12-18, the owner) shows or hides the bar, lit while it is shown (1.83c, F14 opened Plan >
+-- Orders bar instead; that tab is still where what is on the bar is chosen)
+P.BAR_TIP = 'Shows or hides the orders bar. What is on it and in which order: Plan > Orders bar.';
 function P.openBarTab() P.open('Plan', 'Orders bar'); end
+function P.toggleBar() P.setBarOpen(not P.barOpen()); end
 function P.barButton()
     local open = P.barOpen();
-    if K.button('Orders bar', 'ordersbar', P.BAR_BUTTON_W, K.U.SIZE.tab, open and 'on' or nil) then P.openBarTab(); end
+    if K.button('Orders bar', 'ordersbar', P.BAR_BUTTON_W, K.U.SIZE.tab, open and 'on' or nil) then P.toggleBar(); end
     K.tooltip(P.BAR_TIP);
 end
 
@@ -1580,7 +1657,8 @@ function P.tick(t)
     local part = planShown and P.part() or nil;
     -- (after a line-up edit the server sends the members itself: they are not asked again)
     -- (1.83c) also Orders bar: its buttons' who list and the members of the plan in use
-    if (part == 'Members' or part == 'Roles' or part == 'Orders bar') and (part ~= lastPart or t - membersAsked >= P.EVERY_MEMBERS) then
+    local clickedSince = P.lastClick ~= nil and P.lastClick > membersAsked and t - P.lastClick >= P.MEMBERS_AFTER_CLICK
+    if (part == 'Members' or part == 'Roles' or part == 'Orders bar') and (part ~= lastPart or clickedSince or t - membersAsked >= P.EVERY_MEMBERS) then
         P.ask('/say !squad plan ui members');
         membersAsked = t;
         lastPart = part;

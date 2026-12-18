@@ -114,6 +114,7 @@ def main():
     # (servermenu 1.83a) the look of the mockup (tabs, dropdowns, pop-outs), the Squad table, and the shell fixes
     run('Menu: the plans menu look and shell (test_squad_plan_style.lua)', ['test_squad_plan_style.lua'], cwd=HERE)
     run('Menu: the plans menu\'s widths, cells and size limits (test_squad_plan_width.lua)', ['test_squad_plan_width.lua'], cwd=HERE)
+    run('Menu: the same widths with this server\'s own lines (test_squad_plan_width.lua <server>)', ['test_squad_plan_width.lua', server], cwd=HERE)
     # (first open) from entering the game to the Squad tab's rows: commands, packets, the held list
     run('Menu: the first open (test_squad_first_open.lua)', ['test_squad_first_open.lua'], cwd=HERE)
     # (servermenu 1.83e) every line the menu sends in five minutes of each situation, counted; without plans1 beside the release
