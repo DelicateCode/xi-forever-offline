@@ -93,6 +93,7 @@ S("event_starlight", "world", "Seasonal events", SWITCH, "Starlight Celebration"
 S("event_egg_hunt", "world", "Seasonal events", SWITCH, "Egg Hunt")
 S("event_horro", "world", "Seasonal events", SWITCH, "Horro's Visit")
 S("event_doll", "world", "Seasonal events", SWITCH, "Doll Festival")
+S("event_new_year", "world", "Seasonal events", SWITCH, "New Year")
 
 # (2026-12-04, D10) settings the server does not use with Squad bags (squad.lua). The Rules page greys
 # their switches while Squad bags is on; their saved values stay and count again without it.
@@ -115,7 +116,7 @@ SECTION_NOTES = {
     "Conquest": "On: imaginary players of the three nations and the beastmen keep fighting while you are away, on top "
                 "of you and the bot players. Off: only you and the bot players (with Bots get Signet) count, and "
                 "regions nobody fights in turn Neutral.",
-    "Seasonal events": "Harvest Festival, Starlight, Egg Hunt, Horro's Visit.",
+    "Seasonal events": "Harvest Festival, Starlight, Egg Hunt, Horro's Visit, Doll Festival, New Year.",
     "Battle": "Out of era. 1x and half are the era's values; the lines marked experimental have not been tried much.",
     "Damage": "Out of era and experimental. 1x is the era. Plain melee hits have no line of their own: to hit harder "
               "across the board, lower the monster HP under Battle (half the HP is double the damage).",
