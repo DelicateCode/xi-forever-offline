@@ -191,8 +191,12 @@ def play_native(kit, cfg, check, log, popen=subprocess.Popen):
         proc = popen(native_args(host, cfg["ffxi_client_dir"], data), cwd=Path(host).parent,
                      env=client_env(), stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT)
         try:
+            announced = False
             while proc.poll() is None:
                 check()
+                if not announced:
+                    log("Game is running in the native client.")
+                    announced = True
                 time.sleep(0.5)
             if proc.returncode:
                 raise RuntimeError(f"XI on Anything exited with code {proc.returncode}. See logs/native-client.log.")

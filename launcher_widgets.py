@@ -507,6 +507,169 @@ class _WaveLoader(tk.Canvas):
                 self.itemconfigure(shine, fill=BG)
 
 
+class WorldCrystal(tk.Canvas):
+    """The Play row's progress. The light rises with the reading, even if the scene beside it loops."""
+
+    def __init__(self, parent):
+        super().__init__(parent, width=286, height=96, bg=BG, bd=0, highlightthickness=0)
+        self.job, self.readout, self.phase = None, None, 0
+        self.bind("<Map>", lambda _: self._animate())
+        self.bind("<Unmap>", lambda _: self._cancel())
+        self.bind("<Configure>", lambda _: self._draw())
+        self.tip = Tip(self, self._hint)
+
+    def _hint(self):
+        if not self.readout:
+            return ""
+        label, number = self.readout
+        if number == 100:
+            return label + "  •  100%"
+        if label in ("Loading world", "Starting game"):
+            return "Estimated from startup steps and the last launch on this PC."
+        if label == "Retail sync":
+            return "Checking the retail folders, then copying changed files."
+        return "Checking, downloading and installing files. Finishes after the last step succeeds."
+
+    def _cancel(self):
+        if self.job:
+            self.after_cancel(self.job)
+            self.job = None
+        self.tip.hide()
+
+    def show(self, reading, before):
+        if reading == self.readout:
+            return
+        self.readout = reading
+        if not reading:
+            self._cancel()
+            self.pack_forget()
+            return
+        if not self.winfo_manager():
+            self.pack(side="right", before=before)
+        self._draw()
+        self._animate()
+
+    def _animate(self):
+        if self.job or not self.readout or self.readout[1] == 100 or not self.winfo_ismapped():
+            return
+        self.job = self.after(90, self._step)
+
+    def _step(self):
+        self.job = None
+        if self.winfo_ismapped() and self.readout:
+            self.phase = (self.phase + 1) % 48
+            self._draw()
+            self._animate()
+
+    def _draw(self):
+        if not self.readout or self.winfo_width() < 10:
+            return
+        label, number = self.readout
+        self.delete("all")
+        end = self.winfo_width() - 12
+        start = 98 if end >= 240 else 88
+        full = number == 100
+        angle = 0 if full else math.tau * self.phase / 48
+        light = "#87ffdf" if full else "#83eaff"
+        try:
+            from PIL import ImageTk
+            self.gem = ImageTk.PhotoImage(self._jewel(number, angle), master=self)
+            self.create_image(start - 50, 48, image=self.gem)
+        except (ImportError, OSError, AttributeError):
+            # Minimal installs keep the value, track and crystal without Pillow.
+            x = start - 48
+            self.create_polygon(x, 10, x + 18, 40, x, 86, x - 18, 40, fill=PANEL2, outline=GOLD)
+            self.create_polygon(x, 10, x + 18, 40, x, 86, fill=light)
+
+        # Pixel sizes keep the type in the same proportions as the launcher's painted buttons.
+        title = self.create_text(start, 22, text=label.upper(), anchor="w", fill=GOLD,
+                                 font=(UI_FONT, -13, "bold"))
+        if self.bbox(title)[2] > end:
+            self.itemconfigure(title, font=(UI_FONT, -11, "bold"))
+        if self.bbox(title)[2] > end:
+            self.itemconfigure(title, text=label.split()[-1].upper())
+        self.create_text(start, 48, text=f"{number}%", anchor="w", fill=FG, font=("Georgia", -31, "bold"))
+        # A thin double bezel, with a travelling star at the actual leading edge.
+        x, y = start + 3, 76
+        edge = round(x + (end - x) * number / 100)
+        self.create_polygon(x - 6, y, x, y - 5, end, y - 5, end + 6, y, end, y + 5, x, y + 5,
+                            fill="#09172f", outline=GOLD_DIM)
+        self.create_line(x, y - 5, end, y - 5, fill=GOLD)
+        self.create_line(x, y, edge, y, width=6, fill="#159d87" if full else "#266dda")
+        self.create_line(x, y - 1, edge, y - 1, width=3, fill=light)
+        self.create_line(x, y - 2, edge, y - 2, fill="#edffff")
+        for i in range(1, 5):
+            tick = round(x + (end - x) * i / 5)
+            self.create_line(tick, y + 5, tick, y + 7, fill=GOLD)
+        self.create_polygon(end, y - 4, end + 4, y, end, y + 4, end - 4, y, fill=GOLD_LIT)
+        h = 7 + round(2 * math.sin(2 * angle))
+        self.create_polygon(edge - 5, y, edge - 1, y - 1, edge, y - h, edge + 1, y - 1,
+                            edge + 5, y, edge + 1, y + 1, edge, y + h, edge - 1, y + 1, fill="white")
+
+    @staticmethod
+    def _jewel(number, angle):
+        """A cut crystal inside a brass astrolabe. Draw at 3x to smooth the facets and fine rings."""
+        from PIL import Image, ImageDraw
+        scale = 3
+        image = Image.new("RGB", (96 * scale, 96 * scale), BG)
+        pen = ImageDraw.Draw(image)
+        full = number == 100
+        ink = "#39e3be" if full else "#3287f8"
+        mix = _WaveLoader._mix
+        pulse = 0.5 + 0.5 * math.sin(angle * 2)
+
+        def points(*coords):
+            return [round(scale * p) for p in coords]
+
+        def star(x, y, size, colour):
+            s = size / 4
+            pen.polygon(points(x - size, y, x - s, y - s, x, y - size * 1.45, x + s, y - s,
+                               x + size, y, x + s, y + s, x, y + size * 1.45, x - s, y + s), colour)
+
+        for r in range(47, 0, -1):
+            shade = mix(BG, ink, (1 - r / 47) ** 2 * (0.74 + pulse * 0.24))
+            pen.ellipse(points(48 - r, 48 - r, 48 + r, 48 + r), fill=shade)
+        for r, colour in ((34, GOLD_DIM), (30, mix(BG, GOLD, 0.4))):
+            for a in (16, 108, 196, 288):
+                pen.arc(points(48 - r, 48 - r, 48 + r, 48 + r), a, a + 56, colour, 2)
+        for i in range(16):
+            t = math.tau * i / 16
+            dx, dy = math.cos(t), math.sin(t)
+            r = 38 if i % 4 else 43
+            pen.line(points(48 + dx * 33, 48 + dy * 33, 48 + dx * r, 48 + dy * r), GOLD, 2)
+        for side in (-1, 1):
+            star(48 + side * 34, 48, 4, GOLD_LIT)
+            # Flanking splinters sit behind the main stone.
+            pen.polygon(points(48 + side * 11, 65, 48 + side * 28, 39, 48 + side * 24, 58),
+                        mix(ink, BG, 0.4), outline=ink)
+            pen.polygon(points(48 + side * 11, 65, 48 + side * 28, 39, 48 + side * 20, 54), "#99e5ff")
+        lift = 2 * math.sin(angle)
+        a, b, c, d, e, f = (49, 6), (68, 34), (64, 57), (46, 88), (29, 58), (28, 35)
+        g, h, j, k = (43, 28), (57, 37), (50, 63), (39, 52)
+        facets = [(a, f, g), (a, g, h), (a, h, b), (f, k, g), (g, k, h), (h, k, j),
+                  (h, j, c), (b, h, c), (f, e, k), (e, d, k), (k, d, j), (c, j, d)]
+        colours = ("#6ce5ff", "#f3ffff", "#8fbaff", "#179edc", "#4fe6ff", "#defdff",
+                   "#439aff", "#354cd1", "#216bda", "#80ccff", "#3ce6ff", "#4081ff")
+        if full:
+            colours = ("#81ffe2", "#ffffff", "#a1fdea", "#18bca5", "#54f6dc", "#f4ffff",
+                       "#3eefbd", "#1e99a1", "#15899e", "#76f6da", "#8ffff0", "#41ceb6")
+        bright = image.copy()
+        face = ImageDraw.Draw(bright)
+        for triangle, colour in zip(facets, colours):
+            vertices = points(*(p for x, y in triangle for p in (x, y + lift)))
+            pen.polygon(vertices, mix("#0a1c47", colour, 0.32), outline="#6486bd")
+            face.polygon(vertices, colour, outline=mix(colour, "#faffff", 0.45))
+        level = round((88 + lift - 82 * number / 100) * scale)
+        image.paste(bright.crop((0, level, image.width, image.height)), (0, level))
+        pen.line(points(*(p for x, y in (e, f, a, b, c, d, e) for p in (x, y + lift))), "#c2f7ff", 3)
+        star(43, 28 + lift, 3 + pulse * 3, "white")
+        for i, x in enumerate((18, 71, 33, 76, 60, 22)):
+            t = (angle / math.tau + i * 0.37) % 1
+            star(x + math.sin(angle + i) * 3, 84 - 72 * t, 0.5 + 2 * math.sin(math.pi * t),
+                 mix(BG, "#c2fdff", math.sin(math.pi * t)))
+        return image.resize((96, 96), Image.LANCZOS)
+
+
 class SceneLoader(tk.Label):
     """(2026-12-04, the user: "where the crystals appear to load i created some loading images for all the themes to fit
     in") Each theme's own loading picture in the crystals' place: assets\\loading\\<file>.gif, picked by the worn
@@ -557,8 +720,23 @@ class SceneLoader(tk.Label):
     def __init__(self, parent, scene, bg=None, **_kw):
         bg = BG if bg is None else bg                 # (live themes)
         self.frames, self.finished = scene
+        self.originals = self.frames
         super().__init__(parent, image=self.frames[0][0], bg=bg, bd=0, highlightthickness=0, anchor="w")
         self.index, self.done, self.job = 0, False, None
+
+    def fit(self, room):
+        """Keep the entire themed picture visible beside the meter in a narrow window."""
+        from PIL import Image, ImageTk
+        first = self.originals[0][0]
+        width = min(first.width(), max(80, room))
+        if self.frames[0][0].width() == width:
+            return
+        self.frames = self.originals
+        if width < first.width():
+            size = (width, round(first.height() * width / first.width()))
+            self.frames = [(ImageTk.PhotoImage(ImageTk.getimage(pic).resize(size, Image.LANCZOS), master=self), ms)
+                           for pic, ms in self.originals]
+        self._show(self.index)
 
     def _show(self, index):
         self.index = index

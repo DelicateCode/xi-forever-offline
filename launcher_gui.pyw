@@ -2980,6 +2980,7 @@ class UpdatesTab(tk.Frame):
             self.build_contributor()
         box = tk.Frame(self, bg=BG)
         box.pack(fill="both", expand=True, padx=14, pady=10)
+        self.update_status = tk.Label(box, bg=BG, fg=GOLD, font=(UI_FONT, 11, "bold"), anchor="w")
         self.output = tk.Text(box, bg=PANEL, fg=FG, font=(MONO_FONT, 9), state="disabled", relief="flat", wrap="word", bd=0, highlightthickness=0)
         scroll = ttk.Scrollbar(box, command=self.output.yview)
         self.output.configure(yscrollcommand=scroll.set)
@@ -3517,6 +3518,9 @@ class UpdatesTab(tk.Frame):
                 self.write("Update postponed for your mods.")
                 return
             set_aside = [m for m, _n in behind]
+        from launcher_percent import FileProgress
+        meter = self.app.release_progress = FileProgress("Preparing update")
+        packages = [key for key in ("server", "kit") if info[key]["newer"]]
         self.busy = True
         for button in self.buttons:
             button.configure(state="disabled")
@@ -3546,20 +3550,26 @@ class UpdatesTab(tk.Frame):
                     if started is not None:
                         self.app.db_proc = started
                     try:
-                        lu.update_server(HERE, cfg, info["server"]["release"], tp._get, log=log)
+                        lu.update_server(HERE, cfg, info["server"]["release"], tp._get, log=log,
+                                         progress=meter.release("server", 0, len(packages)))
                     except Exception as problem:
                         server_stopped = problem
                         log(f"The server update stopped: {problem}")
                 if info["kit"]["newer"]:
-                    restart = lu.update_kit(HERE, info["kit"]["release"], tp._get, log=log)
+                    restart = lu.update_kit(HERE, info["kit"]["release"], tp._get, log=log,
+                                            progress=meter.release("launcher", packages.index("kit"), len(packages)))
                 if server_stopped is not None:
                     if not restart:
                         raise server_stopped
+                    meter.finish(False)
                     log("The launcher itself was updated. It restarts now: press UPDATE again to finish the server.")
                 else:
+                    meter.report(0.99, "Finishing update")
                     lu.refresh_pinned(HERE, cfg, tp._get, log=log)
+                    meter.finish(True)
                     log("Update finished." + (" The launcher restarts now." if restart else ""))
             except Exception as e:
+                meter.finish(False)
                 self.lines.put(("line", f"Update stopped: {e}"))
             self.lines.put(("done", 0))
             if restart:
@@ -3677,6 +3687,17 @@ class UpdatesTab(tk.Frame):
                         button.configure(state="normal")
         except queue.Empty:
             pass
+        # Update now opens System. Mirror the Home reading here without filling the log with percentages.
+        from launcher_percent import file_reading
+        current = file_reading(self.app)
+        if current:
+            label, number = current
+            self.update_status.configure(text=f"{label}    {number}%")
+            if not self.update_status.winfo_manager():
+                self.update_status.pack(fill="x", before=self.output.master.pack_slaves()[0], pady=(0, 6))
+        elif self.update_status.winfo_manager():
+            self.update_status.pack_forget()
+            self.update_status.configure(text="")
         self.after(200, self.pump)
 
 
@@ -4882,7 +4903,7 @@ class App(tk.Tk):
                     if launch_pct is not None:            # (2026-12-17) the line moves the start's percentage on
                         launch_pct.note(val)
                     self.status.set(self.with_percent(val))
-                    if str(val).startswith("Game is running") and hasattr(self.progress, "success"):
+                    if str(val).startswith(("Game is running", "The world is running without the game")) and hasattr(self.progress, "success"):
                         self.progress.success()          # (2026-11-21) the loading crystals turn green
                     self.log.configure(state="normal")
                     self.log.insert("end", time.strftime("%H:%M:%S  ") + val + "\n")
@@ -4915,8 +4936,10 @@ class App(tk.Tk):
             pass
         try:                                      # (2026-12-17) the percentage keeps moving between two lines
             launch_pct = getattr(self, "launch_pct", None)
-            if launch_pct is not None and launch_pct.active and getattr(self, "status_plain", None) is not None:
-                shown = launch_pct.text(self.status_plain)
+            files = getattr(self, "file_progress", None)
+            waiting = (launch_pct and launch_pct.active) or (files and files.finished is None)
+            if waiting and getattr(self, "status_plain", None) is not None:
+                shown = self.with_percent(self.status_plain)
                 if shown != self.status.get():
                     self.status.set(shown)
         except Exception:
@@ -4926,11 +4949,12 @@ class App(tk.Tk):
     def with_percent(self, line):
         """(2026-12-17, Hurami: "a load percentage ... they need to see it's still running") The status line with a
         percentage in front while PLAY starts the world (launcher_percent.LaunchPercent) or while the game files
-        update runs (update_pct, set by offer_game_files). The line itself is kept in status_plain."""
+        update runs. The line itself is kept in status_plain."""
         self.status_plain = line
         try:
-            if getattr(self, "update_pct", None) is not None:
-                return f"{self.update_pct}%  {line}"
+            files = getattr(self, "file_progress", None)
+            if files and files.finished is None and not self.running:
+                return f"{files.number}%  {line}"
             launch_pct = getattr(self, "launch_pct", None)
             return launch_pct.text(line) if launch_pct is not None else line
         except Exception:
@@ -5132,6 +5156,7 @@ class App(tk.Tk):
         except Exception:
             pass
         self.running, self.stop_requested = True, False
+        self.file_progress = None
         self.pending_visit = visit
         self.play_btn.configure(state="disabled")
         self.stop_btn.configure(state="normal")
@@ -5317,23 +5342,18 @@ class App(tk.Tk):
         self.play_btn.configure(state="disabled")
         self.progress.start(14)
 
+        from launcher_percent import FileProgress
+        meter = self.file_progress = FileProgress("Game update")
+
         def work():
             done = False
-
-            def show(part):                       # (2026-12-17) the update's percentage in front of the status line
-                number = max(1, min(99, int(part * 100)))
-                if number != getattr(self, "update_pct", None):
-                    self.update_pct = number
-                    self.q.put(("status", getattr(self, "status_plain", None) or "Updating the game..."))
-
             try:
-                self.update_pct = 1
-                gf.update(HERE, ffxi, viewer, log=self.say, context=tp.ssl_context(), manifest=manifest, progress=show)
-                self.update_pct = None
+                gf.update(HERE, ffxi, viewer, log=self.say, context=tp.ssl_context(), manifest=manifest, progress=meter.report)
                 done = True
+                meter.finish(True)
                 self.say("The game is up to date. Press PLAY.")
             except Exception as e:
-                self.update_pct = None
+                meter.finish(False)
                 self.say(f"Could not update the game: {e}  Press PLAY to try again (finished parts are kept).")
 
             def finish():
@@ -5353,14 +5373,18 @@ class App(tk.Tk):
 
     def refresh_game_copy(self, retail):
         import launcher_game as lg
+        from launcher_percent import FileProgress
+        meter = self.file_progress = FileProgress("Retail sync")
         self.play_btn.configure(state="disabled")
         self.progress.start(14)
 
         def work():
             try:
-                lg.refresh_copy(HERE, self.cfg, retail[0], retail[1], log=self.say)
+                lg.refresh_copy(HERE, self.cfg, retail[0], retail[1], log=self.say, progress=meter.report)
+                meter.finish(True)
                 self.say("Game copy updated. Press PLAY.")
             except Exception as e:
+                meter.finish(False)
                 self.say(f"Could not update the game copy: {e}")
             self.after(0, lambda: (self.progress.stop(), self.play_btn.configure(state="normal")))
 
@@ -6152,8 +6176,12 @@ class App(tk.Tk):
         self.say("Starting the game...")
         p = subprocess.Popen([loader, "--server", "127.0.0.1", "--user", cfg["game_user"], "--pass", cfg["game_pass"]],
                              cwd=cfg["ffxi_client_dir"])
+        announced = False
         while p.poll() is None:
             self.check()
+            if not announced:
+                self.say("Game is running. Closing it will stop the servers.")
+                announced = True
             time.sleep(2)
         self.say("Game closed.")
 

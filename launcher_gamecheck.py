@@ -69,14 +69,24 @@ def _start(app, kit, ask, notify, fetch_manifest, update, in_thread):
     most = sum(bundle["size"] for bundle in manifest["bundles"]) / 2**30
     if not ask(WHY.format(most=most)):
         return False
-    update = update or gf.update
+    options = {}
+    meter = None
+    if update is None:
+        from launcher_percent import FileProgress
+        meter = app.file_progress = FileProgress("Game check")
+        options["progress"] = meter.report
+        update = gf.update
     _busy(app, True)
 
     def work():
         try:
-            update(kit, ffxi, viewer, log=app.say, context=context, manifest=manifest)
+            update(kit, ffxi, viewer, log=app.say, context=context, manifest=manifest, **options)
+            if meter:
+                meter.finish(True)
             app.say(DONE)
         except Exception as problem:
+            if meter:
+                meter.finish(False)
             app.say(f"Could not finish checking the game files: {problem}  Press the button to try again "
                     "(finished parts are kept).")
         finally:
