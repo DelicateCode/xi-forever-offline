@@ -131,6 +131,8 @@ local P = {
     EVERY_UI = 9,        -- s between asks for the plan while it is shown (P 3)
     UI_SLOWER = 2,       -- (1.83e) up to this many times longer while the plan's answers come back the same (open; closed: 1)
     EVERY_MEMBERS = 30,  -- s between asks for the members while Members or Roles is shown
+    EVERY_MEMBERS_CLICKED = 5, -- (1.89b, the owner's client test) the same within AFTER_CLICK of a click: called members show
+                         -- Remove as soon as they are in, not up to 30 s later
     AFTER_CLICK = 60,    -- s after a click the orders bar keeps the plan current with nothing formed and nothing in force
     REFUSED_SHOWN = 5,   -- s a refusal is shown under its row
     INFLIGHT_LOST = 15,  -- s after which an edit that got no answer stops showing "sending"
@@ -1589,7 +1591,7 @@ function P.tick(t)
     local part = planShown and P.part() or nil;
     -- (after a line-up edit the server sends the members itself: they are not asked again)
     -- (1.83c) also Orders bar: its buttons' who list and the members of the plan in use
-    if (part == 'Members' or part == 'Roles' or part == 'Orders bar') and (part ~= lastPart or t - membersAsked >= P.EVERY_MEMBERS) then
+    if (part == 'Members' or part == 'Roles' or part == 'Orders bar') and (part ~= lastPart or t - membersAsked >= (recent and P.EVERY_MEMBERS_CLICKED or P.EVERY_MEMBERS)) then
         P.ask('/say !squad plan ui members');
         membersAsked = t;
         lastPart = part;
