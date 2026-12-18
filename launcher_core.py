@@ -271,6 +271,77 @@ def roll_server_logs(server_dir, limit=SERVER_LOG_LIMIT):
     return rolled
 
 
+# (2026-12-18, the startup measurements in the owner's notes) the first start after a while spends 95-100 s of about 180 s in
+# Windows Defender: the map server opens some 20,600 files (scripts, modules, navmeshes) one at a time, and each is scanned
+# the first time. Read once on several threads while PLAY does its other steps, they are scanned in parallel (about 5 s for
+# all of them, a cold start ready in 35 s in the test). Read-only, and nothing depends on it: any error is skipped.
+PREWARM_FOLDERS = ("scripts", "modules", "navmeshes", "data", "settings", "sql", "res")
+PREWARM_CHUNK = 1 << 20
+
+
+def _prewarm_read(path):
+    try:
+        with open(path, "rb") as fh:
+            while fh.read(PREWARM_CHUNK):
+                pass
+        return 1
+    except OSError:
+        return 0
+
+
+def prewarm_files(server_dir, folders=PREWARM_FOLDERS):
+    """Every file under the server's folders that the map server reads at its start, and the programs beside them."""
+    out = []
+    if not server_dir or not os.path.isdir(server_dir):
+        return out
+    for name in os.listdir(server_dir):
+        full = os.path.join(server_dir, name)
+        if os.path.isfile(full) and name.lower().endswith((".exe", ".dll")):
+            out.append(full)
+    for folder in folders:
+        root = os.path.join(server_dir, folder)
+        for here, _, files in os.walk(root):
+            out.extend(os.path.join(here, f) for f in files)
+    return out
+
+
+def prewarm(server_dir, threads=None):
+    """Reads the server's files on several threads (at most 16). -> (files read, seconds)."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    started = time.time()
+    files = prewarm_files(server_dir)
+    workers = max(1, min(16, threads or (os.cpu_count() or 4)))
+    with ThreadPoolExecutor(workers) as pool:
+        done = sum(pool.map(_prewarm_read, files, chunksize=64))
+    return done, time.time() - started
+
+
+def prewarm_start(server_dir):
+    """prewarm() in a background thread; prewarm_join() waits for it. Never raises."""
+    import threading
+    box = {}
+
+    def run():
+        try:
+            box["result"] = prewarm(server_dir)
+        except Exception as e:                   # (a file the walk could not list: the servers start as before)
+            box["error"] = e
+
+    thread = threading.Thread(target=run, name="prewarm", daemon=True)
+    thread.start()
+    box["thread"] = thread
+    return box
+
+
+def prewarm_join(box, timeout=90):
+    """Waits for prewarm_start() (at most timeout seconds). -> (files read, seconds) or None."""
+    if not box or "thread" not in box:
+        return None
+    box["thread"].join(timeout)
+    return box.get("result")
+
+
 def start_server(cfg, name, logs_dir):
     exe = os.path.join(cfg["server_dir"], exe_name(name))
     if not os.path.exists(exe):
