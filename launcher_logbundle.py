@@ -5,12 +5,14 @@ One button makes one zip a player can drop into Discord when a dev asks for thei
   server-log\map-server.log      the last 10 MB of the map server's own log (it keeps earlier runs; logs\xi_map.log is
                                  only the last one), topped up from map-server.old.log when the log is shorter than that
   crash\tombstone_*.log / .dmp   the newest crash report of the servers and its dump, when there is one
+  ashita\logs\...                Ashita's own logs of the last few game sessions (one .txt per session)
+  ashita\crash\*.dmp             the newest crash dump anywhere in the Ashita folder, when there is one
   about.txt                      when the bundle was made, the version, Windows, and what was cut short
 (2026-12-16, the user) no rates.json: the devs ask for it when they need it. Never config.json (the database password). The files go in as they are.
 The zip goes to <kit>\reports (the newest few are kept) and that folder opens with it selected.
 (2026-12-18, tealeah's 200 MB bundle) World Monitor keeps its caches in logs (map pictures, item icons, update backups):
-those stay out, only world_monitor.log goes in. The whole zip stays under ZIP_LIMIT so Discord takes it: the map log
-and the crash go in first, then the logs folder newest first; what does not fit is listed in about.txt.
+those stay out, only world_monitor.log goes in. The whole zip stays under ZIP_LIMIT so Discord takes it: the map log,
+the crash and Ashita's logs and dump go in first, then the logs folder newest first; what does not fit is listed in about.txt.
 """
 import os
 import platform
@@ -24,6 +26,8 @@ MAP_TAIL = 10 * 1024 * 1024        # the map server's own log: its last 10 MB
 FILE_TAIL = 5 * 1024 * 1024        # any one file of the logs folder: its last 5 MB
 ZIP_LIMIT = 9 * 1024 * 1024        # the whole zip (Discord's limit without Nitro is 10 MB)
 ABOUT_ROOM = 64 * 1024             # kept free for about.txt and the zip's own directory
+ASHITA_LOGS = 5                    # Ashita's session logs: the newest 5
+DUMP_MAX = 64 * 1024 * 1024        # a crash dump bigger than this is only named in about.txt
 KEEP = 10                          # bundles kept in the reports folder
 PREFIX = "XIFO-logs-"
 
@@ -75,7 +79,7 @@ def version_of(kit):
         return "a self-built copy (no VERSION.txt)"
 
 
-def make_bundle(kit, server_dir, logs_dir=None, out_dir=None, now=None):
+def make_bundle(kit, server_dir, logs_dir=None, out_dir=None, now=None, ashita_dir=None):
     """Makes the zip. Returns (path of the zip, [lines for about.txt])."""
     logs_dir = logs_dir or os.path.join(kit, "logs")
     out_dir = out_dir or reports_dir(kit)
@@ -100,6 +104,7 @@ def make_bundle(kit, server_dir, logs_dir=None, out_dir=None, now=None):
     with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as archive:
         server_notes = add_server_log(archive, add, server_dir)
         crash_notes = add_crash(archive, add, server_dir)
+        ashita_notes = add_ashita(archive, add, ashita_dir)
 
         # the logs folder, newest first, without World Monitor's caches
         found, skipped = [], 0
@@ -128,7 +133,7 @@ def make_bundle(kit, server_dir, logs_dir=None, out_dir=None, now=None):
                 log_notes.append(f"logs/{rel}: only its last {FILE_TAIL // (1024 * 1024)} MB")
         notes.append(f"logs folder: {count} file(s)"
                      + (f", {skipped} World Monitor cache file(s) left out" if skipped else ""))
-        notes += log_notes + server_notes + crash_notes
+        notes += log_notes + server_notes + crash_notes + ashita_notes
         if full_up:
             notes.append(f"left out to keep the zip under {ZIP_LIMIT // (1024 * 1024)} MB: " + ", ".join(full_up))
 
@@ -168,6 +173,55 @@ def add_server_log(archive, add, server_dir):
                 notes.append(f"server log: the end of map-server.old.log too, {len(data) // 1024} KB")
         except OSError as e:
             notes.append(f"server log: map-server.old.log could not be read ({e.__class__.__name__})")
+    return notes
+
+
+def add_ashita(archive, add, ashita_dir):
+    """Ashita's newest session logs (Ashita\\logs\\*.txt) and its newest crash dump. Returns lines for about.txt."""
+    if not ashita_dir or not os.path.isdir(ashita_dir):
+        return ["ashita: no Ashita folder set"]
+    notes = []
+    folder = os.path.join(ashita_dir, "logs")
+    try:
+        names = [n for n in os.listdir(folder) if n.lower().endswith((".txt", ".log"))]
+        logs = sorted((os.path.join(folder, n) for n in names), key=os.path.getmtime, reverse=True)[:ASHITA_LOGS]
+    except OSError:
+        logs = []
+    count = 0
+    for full in logs:
+        try:
+            data, _cut = tail(full, FILE_TAIL)
+        except OSError:
+            continue
+        if add(archive, "ashita/logs/" + os.path.basename(full), data):
+            count += 1
+    notes.append(f"ashita: {count} session log(s), the newest" if logs else "ashita: no session logs in Ashita\\logs")
+
+    # Ashita's docs don't say where its crash dumps go: the newest .dmp anywhere in its folder
+    dumps = []
+    for root, _dirs, files in os.walk(ashita_dir):
+        for n in files:
+            if n.lower().endswith(".dmp"):
+                full = os.path.join(root, n)
+                try:
+                    dumps.append((os.path.getmtime(full), full))
+                except OSError:
+                    pass
+    if not dumps:
+        notes.append("ashita: no crash dump")
+        return notes
+    when, full = max(dumps)
+    rel = os.path.relpath(full, ashita_dir)
+    stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(when))
+    try:
+        if os.path.getsize(full) > DUMP_MAX:
+            notes.append(f"ashita: crash dump {rel} (from {stamp}) is too big to send, ask for it if needed")
+            return notes
+        with open(full, "rb") as f:
+            if add(archive, "ashita/crash/" + os.path.basename(full), f.read()):
+                notes.append(f"ashita: crash dump {rel} (from {stamp})")
+    except OSError as e:
+        notes.append(f"ashita: crash dump {rel} could not be read ({e.__class__.__name__})")
     return notes
 
 

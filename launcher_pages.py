@@ -1110,7 +1110,8 @@ class LogsPage(w.ScrollPage):
         w.button(bar, "Open logs folder", lambda: app.open_dir(G.LOGS), small=True).pack(side="left")
 
         # (2026-12-16, Sethy's R0 report: the runs that failed were already overwritten by the next PLAY) one zip for the
-        # devs: the logs folder, the end of the map server's own log and the newest crash (launcher_logbundle)
+        # devs: the logs folder, the end of the map server's own log, the newest crash and Ashita's own session logs
+        # (launcher_logbundle)
         trouble = w.Card(self.body, "Troubleshooting")
         trouble.pack(fill="x", pady=(10, 0))
         trouble.note("When a dev asks for your logs, press Bundle logs for the devs. It makes one zip and opens its folder: "
@@ -1161,7 +1162,7 @@ class LogsPage(w.ScrollPage):
         def work():
             try:
                 done["result"] = lb.make_bundle(G.HERE, app.cfg.get("server_dir", os.path.join(G.HERE, "server")),
-                                                logs_dir=G.LOGS)
+                                                logs_dir=G.LOGS, ashita_dir=app.cfg.get("ashita_dir"))
             except Exception as e:
                 done["error"] = e
 
