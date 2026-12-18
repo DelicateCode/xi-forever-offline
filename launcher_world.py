@@ -224,10 +224,10 @@ class World:
             core.write_kit_paths(cfg["server_dir"], self.kit, cfg.get("ashita_dir"))
 
         def conquest():
-            if rates.get("conquest_sim", True):
-                last = self.script("conquest_sim.py", "tick", timeout=90)
-                if last:
-                    self.say(last)
+            # (2026-12-17) Conquest off: no imaginary players, only a weekly tally missed while the server was closed
+            last = self.script("conquest_sim.py", "tick" if rates.get("conquest_sim", True) else "tally", timeout=90)
+            if last:
+                self.say(last)
 
         def stacks():
             self.script("stack_mode.py", "db", "modern" if rates.get("modern_stacks", True) else "era", timeout=90)
@@ -508,8 +508,7 @@ class World:
                 pass
         self.logfiles = []
         try:
-            if self.rates.get("conquest_sim", True):
-                self.script("conquest_sim.py", "stamp", timeout=90)
+            self.script("conquest_sim.py", "stamp", timeout=90)    # (either way: notes when the server stopped)
         except Exception:
             pass
         try:
