@@ -4633,6 +4633,11 @@ class App(tk.Tk):
                 tk.Button(self.dl_rows, text=("On - turn off" if on else "Off - turn on"), relief="flat",
                           bg=PANEL, fg=GREEN if on else FG, padx=10,
                           command=lambda v=not on: self.toggle_vanacore(v)).grid(row=row * 2 + 1, column=2, sticky="w")
+                auto = bool(self.cfg.get("vanacore_auto_update"))      # (2026-12-18) opt-in: PLAY installs a newer release first
+                tk.Button(self.dl_rows, text=("Updates by itself: on - turn off" if auto else "Updates by itself: off - turn on"),
+                          relief="flat", bg=PANEL, fg=GREEN if auto else FG, padx=10,
+                          command=lambda v=not auto: self.toggle_vanacore_updates(v)).grid(
+                    row=row * 2 + 1, column=3, columnspan=2, sticky="w", padx=10)
             if item.get("patch") and installed:
                 tk.Button(self.dl_rows, text="Apply era edits", relief="flat", bg=PANEL, fg=FG, padx=10,
                           command=lambda i=item: self.apply_download_patch(i)).grid(row=row * 2 + 1, column=2, sticky="w")
@@ -4769,6 +4774,12 @@ class App(tk.Tk):
         def work():
             # (Altair 2026-11-19: Reinstall / update showed nothing, its lines only went to the LOGS panel on the Play page)
             try:
+                if item["id"] == "vanacore":     # (2026-12-18) nothing is unpacked through a folder joined in from Ashita
+                    try:
+                        import launcher_vanacore
+                        launcher_vanacore.unjoin_all(HERE)
+                    except Exception:
+                        pass
                 version = tp.install(item, HERE, self.ashita, log=self.say, server=self.cfg.get("server_dir"),
                                      keep_download=bool(self.cfg.get("keep_downloads", False)),
                                      remove_old=bool(self.cfg.get("remove_old_files", True)))
@@ -6029,22 +6040,40 @@ class App(tk.Tk):
                      "through Ashita instead.")
             core.kill("VanaCore")
             vana = False
-        if not vana:
+        def through_ashita():
             self.say("Starting the game through Ashita...")
             subprocess.Popen([cli, boot], cwd=self.ashita, stdout=alog,
                              stderr=subprocess.STDOUT, creationflags=core.NO_WINDOW)
             if not self.loader_started():
                 raise RuntimeError("The game loader never started.\n\nAshita said:\n"
                                    + core.tail(os.path.join(LOGS, "ashita.log")))
-        self.say("Game is running in your friend's world." if getattr(self, "visit_mode", False)
-                 else "Game is running. Closing it will stop the servers.")
-        began = time.time()
-        while core.is_running("xiloader"):
-            self.check()
-            time.sleep(2)
-        self.say("Game closed.")
+
+        def play():
+            self.say("Game is running in your friend's world." if getattr(self, "visit_mode", False)
+                     else "Game is running. Closing it will stop the servers.")
+            started = time.time()
+            while core.is_running("xiloader"):
+                self.check()
+                time.sleep(2)
+            self.say("Game closed.")
+            return started
+
+        if not vana:
+            through_ashita()
+        began = play()
         if vana:                # Ashita's Sandbox is no answer to a VanaCore start that closed early
-            if time.time() - began <= 75 and not self.stop_requested:
+            seconds = time.time() - began
+            # (2026-12-18, Discord CoronaCyrus: "the launcher goes back to play and nothing happens") a loader that
+            # starts and closes at once is VanaCore not getting the game started: Ashita starts it, as the switch says
+            if seconds <= self.vanacore_quick_close() and not self.stop_requested:
+                for line in self.vanacore_said():
+                    self.say("VanaCore: " + line)
+                self.say("The game closed %d seconds after starting through VanaCore - starting it through Ashita "
+                         "instead. OPTIONS > Downloads > VanaCore switches back to Ashita for good." % int(seconds))
+                core.kill("VanaCore")
+                through_ashita()
+                self.explain_quick_close(play())
+            elif seconds <= 75 and not self.stop_requested:
                 self.say("The game closed within about a minute of starting through VanaCore. logs\\vanacore.log and "
                          "VanaCore\\logs say why; OPTIONS > Downloads > VanaCore switches back to Ashita.")
         else:
@@ -6071,16 +6100,89 @@ class App(tk.Tk):
             main = boot == self.cfg.get("ashita_boot", core.DEFAULT_BOOT) and not getattr(self, "visit_mode", False)
             if not vc.use(HERE, self.cfg, main):
                 return False
+            self.update_vanacore(vc)             # (only for a player who turned "Updates by itself" on)
             for line in vc.prepare(HERE, self.ashita, boot, self.cfg):
                 self.say("VanaCore: " + line)
             vlog = open(os.path.join(LOGS, "vanacore.log"), "wb")
             self.logfiles.append(vlog)
             self.say("Starting the game through VanaCore (experimental; OPTIONS > Downloads switches back to Ashita)...")
-            vc.start(HERE, vlog, flags=core.NO_WINDOW)
+            vc.start(HERE, vlog, flags=core.NO_WINDOW, arguments=vc.extra_arguments(vc.boot_command(self.ashita, boot)))
             return True
         except Exception as e:
             self.say(f"VanaCore could not be started ({e}) - starting the game through Ashita instead.")
             return False
+
+    def vanacore_quick_close(self):
+        try:
+            import launcher_vanacore as vc
+            return vc.QUICK_CLOSE
+        except Exception:
+            return 20
+
+    def vanacore_said(self):
+        """Why a VanaCore start ended at once: the lines of logs\\vanacore.log that say what failed (the loader's)."""
+        import re
+        out = []
+        try:
+            with open(os.path.join(LOGS, "vanacore.log"), encoding="utf-8", errors="replace") as handle:
+                lines = [line.strip() for line in handle.read().splitlines()]
+            for at, line in enumerate(lines):
+                if "[fail]" in line or "[error]" in line.lower():
+                    out.append(re.sub(r"^\[[^\]]*\]\s*", "", line))
+                    if at + 1 < len(lines) and re.match(r"^\[[^\]]*\]\s{3,}\S", lines[at + 1]):
+                        out.append(re.sub(r"^\[[^\]]*\]\s*", "", lines[at + 1]))
+        except Exception:
+            pass
+        return out[:4]
+
+    def update_vanacore(self, vc):
+        """(2026-12-18, Hurami: "have it auto updated as well (if players opt in)") Before a VanaCore start, for a player
+        who turned "Updates by itself" on (config.json "vanacore_auto_update"): a newer release is installed first.
+        GitHub is asked at most once an hour; anything that goes wrong is said and the installed one starts."""
+        if not vc.auto_update_on(self.cfg):
+            return
+        if time.time() - getattr(self, "vanacore_asked", 0) < 3600:
+            return
+        self.vanacore_asked = time.time()
+        try:
+            item = next((i for i in tp.load_manifest(HERE) if i["id"] == "vanacore"), None)
+            if item is None:
+                return
+            _installed, have = tp.status(item, HERE, self.ashita, server=self.cfg.get("server_dir"))
+            latest = tp.latest_version(item, fetch=lambda url, timeout=60: tp._get(url, 10))
+            due = vc.update_due(have, latest, self.cfg)
+            if not due:
+                return
+            self.say(f"VanaCore: {due} is out (you have {have or 'an older one'}) - updating first, as you chose...")
+            vc.unjoin_all(HERE)
+            tp.install(item, HERE, self.ashita, log=self.say, server=self.cfg.get("server_dir"),
+                       keep_download=bool(self.cfg.get("keep_downloads", False)),
+                       remove_old=bool(self.cfg.get("remove_old_files", True)))
+            self.say(f"VanaCore {due} is ready.")
+        except Exception as e:
+            self.say(f"VanaCore could not be updated ({e}) - starting the one you have.")
+
+    def toggle_vanacore_updates(self, on):
+        """(2026-12-18) "Updates by itself" on the VanaCore download's row: config.json "vanacore_auto_update". Off by
+        default: the version the player installed stays until he presses Reinstall / update."""
+        if on and not messagebox.askyesno(
+                "VanaCore", "Let the launcher update VanaCore by itself?\n\nWith this on, PLAY looks for a newer VanaCore "
+                "release (at most once an hour) and installs it before the game starts: about 100 MB each time, and "
+                "VanaCore's team often puts out several a day. A new release can also bring new problems; if the game "
+                "doesn't start with it, Ashita starts as usual.\n\nOff, you keep the version you installed until you "
+                "press Reinstall / update yourself. You can switch this back here at any time."):
+            return
+        try:
+            save_config_value("vanacore_auto_update", True if on else None)
+            if on:
+                self.cfg["vanacore_auto_update"] = True
+            else:
+                self.cfg.pop("vanacore_auto_update", None)
+            self.say("VanaCore now updates by itself before PLAY." if on
+                     else "VanaCore stays at the version you installed (Reinstall / update gets the newest).")
+        except Exception as e:
+            self.say(f"Could not change how VanaCore updates ({e}).")
+        self.show_downloads()
 
     def toggle_vanacore(self, on):
         """(2026-12-17) The game client switch on the VanaCore download's row: config.json "game_client". Off = Ashita."""

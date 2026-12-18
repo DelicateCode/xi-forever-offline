@@ -204,10 +204,25 @@ class World:
             if not core.ensure_service(service):
                 raise WorldError(f"The database service '{service}' was not found or would not start.")
 
-    def stop_database(self):
+    def stop_database(self, wait=60):
+        """(2026-12-18, the World install check on Ubuntu 24.04: "still running: mariadbd", then systemd "Killing process
+        (mariadbd) with signal SIGKILL") The shutdown command comes back as soon as the database has been told, not when
+        it is down: "Stopped." was said a second early, the world's process ended, and whatever started it (systemd)
+        killed the database in the middle of writing its files out. The database this world started is waited for."""
         if self.cfg.get("mariadb_dir"):
             import launcher_setup
             launcher_setup.stop_portable(self.cfg)
+            proc = self.db_proc
+            if proc is not None and hasattr(proc, "poll"):
+                for _ in range(max(0, int(wait)) * 2):
+                    if proc.poll() is not None:
+                        break
+                    self.sleep(0.5)
+                else:
+                    if proc.poll() is None:
+                        self.say(f"The database was still writing its files after {int(wait)} seconds; it is left to finish.")
+                if proc.poll() is not None:
+                    self.db_proc = None
 
     def script(self, name, *args, timeout=120):
         """Runs one of the kit's own scripts to its end. Returns its last line, or None when it is not there or failed."""

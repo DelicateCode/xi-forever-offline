@@ -64,6 +64,12 @@ class Base(unittest.TestCase):
         write(os.path.join(self.ashita, "config", "addons", "squad", "settings.lua"), "one")
         write(os.path.join(self.ashita, "scripts", "xiforever.txt"), SCRIPT)
         write(os.path.join(self.ashita, "config", "boot", "xiforever.ini"), BOOT)
+        # the game's own folders (2026-12-18): VanaCore is told where they are, as Ashita's Sandbox is
+        self.game = os.path.join(self.root, "game", "SquareEnix")
+        self.ffxi, self.pol = os.path.join(self.game, "FINAL FANTASY XI"), os.path.join(self.game, "PlayOnlineViewer")
+        write(os.path.join(self.ffxi, "FFXiMain.dll"), "g")
+        write(os.path.join(self.pol, "pol.exe"), "p")
+        self.cfg = {"ffxi_client_dir": self.ffxi, "pol_dir": self.pol}
 
     def boot_lines(self):
         with open(os.path.join(self.vc, "scripts", "boot.txt"), encoding="utf-8") as handle:
@@ -89,20 +95,20 @@ class Switch(Base):
 
 class Prepare(Base):
     def test_boot_txt_follows_the_ashita_script(self):
-        said = vc.prepare(self.kit, self.ashita, "xiforever.ini", {})
+        said = vc.prepare(self.kit, self.ashita, "xiforever.ini", self.cfg)
         lines = self.boot_lines()
         self.assertEqual(lines, ["/plugin load minimap", "/addon load squad", "/bind !l /sl", "/wait 3"])
         self.assertTrue(any("gone" in line for line in said))                  # an add-on with no folder is named
         self.assertTrue(os.path.exists(os.path.join(self.vc, "plugins", "ashita", "minimap.dll")))
 
     def test_skip_and_extra_from_config(self):
-        vc.prepare(self.kit, self.ashita, "xiforever.ini", {"vanacore_skip": ["Squad"], "vanacore_extra": ["/addon load yunaui vanacore"]})
+        vc.prepare(self.kit, self.ashita, "xiforever.ini", dict(self.cfg, vanacore_skip=["Squad"], vanacore_extra=["/addon load yunaui vanacore"]))
         lines = self.boot_lines()
         self.assertNotIn("/addon load squad", lines)
         self.assertEqual(lines[-1], "/addon load yunaui vanacore")
 
     def test_addons_and_settings_are_shared_not_copied(self):
-        vc.prepare(self.kit, self.ashita, "xiforever.ini", {})
+        vc.prepare(self.kit, self.ashita, "xiforever.ini", self.cfg)
         there = os.path.join(self.vc, "addons", "ashita", "squad")
         self.assertTrue(vc.is_link(there))
         self.assertTrue(vc.same_place(there, os.path.join(self.ashita, "addons", "squad")))
@@ -112,30 +118,31 @@ class Prepare(Base):
             self.assertEqual(handle.read(), "two")                                               # ...is Ashita's file too
 
     def test_an_addon_taken_out_of_ashita_leaves_no_link_and_none_of_its_files_are_touched(self):
-        vc.prepare(self.kit, self.ashita, "xiforever.ini", {})
+        vc.prepare(self.kit, self.ashita, "xiforever.ini", self.cfg)
         os.rename(os.path.join(self.ashita, "addons", "squad"), os.path.join(self.root, "squad-moved"))
         own = os.path.join(self.vc, "addons", "ashita", "theirs")
         write(os.path.join(own, "theirs.lua"), "keep")                                           # a real folder put there by hand
-        vc.prepare(self.kit, self.ashita, "xiforever.ini", {})
+        vc.prepare(self.kit, self.ashita, "xiforever.ini", self.cfg)
         self.assertFalse(os.path.lexists(os.path.join(self.vc, "addons", "ashita", "squad")))
         self.assertTrue(os.path.exists(os.path.join(self.root, "squad-moved", "squad.lua")))
         self.assertTrue(os.path.exists(os.path.join(own, "theirs.lua")))
         self.assertNotIn("/addon load squad", self.boot_lines())
 
     def test_a_link_to_another_ashita_is_made_again(self):
-        vc.prepare(self.kit, self.ashita, "xiforever.ini", {})
+        vc.prepare(self.kit, self.ashita, "xiforever.ini", self.cfg)
         other = os.path.join(self.root, "ashita2")
         shutil.copytree(self.ashita, other)
-        vc.prepare(self.kit, other, "xiforever.ini", {})
+        vc.prepare(self.kit, other, "xiforever.ini", self.cfg)
         self.assertTrue(vc.same_place(os.path.join(self.vc, "addons", "ashita", "squad"), os.path.join(other, "addons", "squad")))
         self.assertTrue(os.path.exists(os.path.join(self.ashita, "addons", "squad", "squad.lua")))   # the first one is whole
 
     def test_settings_file(self):
         settings = os.path.join(self.vc, "vanacore.ini")
         write(settings, "; mine\n[graphics]\nupscaler=dlss\n\n[ffxi]\ngamepad.buttons=1,2,3\n")
-        vc.prepare(self.kit, self.ashita, "xiforever.ini", {})
+        vc.prepare(self.kit, self.ashita, "xiforever.ini", self.cfg)
         ini = vc.read_sections(settings)
-        self.assertEqual(ini["client"], {"bootloader": "bootloader\\xiloader.exe", "autoclose": "1"})
+        self.assertEqual(ini["client"], {"bootloader": "bootloader\\xiloader.exe", "autoclose": "1",
+                                         "pol": os.path.normpath(self.pol), "ffxi": os.path.normpath(self.ffxi)})
         self.assertEqual(ini["server"], {"server": "127.0.0.1", "user": "player1", "password": '"secret1"'})
         self.assertEqual(ini["addons"]["boot.follow"], "0")
         self.assertEqual(ini["ffxi"]["resolution.game"], "1920x1080")
@@ -148,33 +155,94 @@ class Prepare(Base):
 
     def test_discord_status_is_switched_off_once_only(self):
         settings = os.path.join(self.vc, "vanacore.ini")
-        vc.prepare(self.kit, self.ashita, "xiforever.ini", {})
+        vc.prepare(self.kit, self.ashita, "xiforever.ini", self.cfg)
         self.assertEqual(vc.read_sections(settings)["discord"]["enabled"], "0")
         vc.set_ini(settings, {"discord": {"enabled": "1"}})            # the player turns it on in /vana
-        vc.prepare(self.kit, self.ashita, "xiforever.ini", {})
+        vc.prepare(self.kit, self.ashita, "xiforever.ini", self.cfg)
         self.assertEqual(vc.read_sections(settings)["discord"]["enabled"], "1")
 
     def test_what_cannot_work_raises_so_ashita_starts(self):
         os.remove(os.path.join(self.ashita, "bootloader", "xiloader.exe"))
         with self.assertRaises(RuntimeError):
-            vc.prepare(self.kit, self.ashita, "xiforever.ini", {})
+            vc.prepare(self.kit, self.ashita, "xiforever.ini", self.cfg)
         write(os.path.join(self.ashita, "bootloader", "xiloader.exe"), "loader")
         write(os.path.join(self.ashita, "config", "boot", "nologin.ini"), "[ashita.boot]\nscript = xiforever.txt\n")
         with self.assertRaises(RuntimeError):
-            vc.prepare(self.kit, self.ashita, "nologin.ini", {})
+            vc.prepare(self.kit, self.ashita, "nologin.ini", self.cfg)
+
+    def test_the_games_own_folders_are_named_or_ashita_starts(self):
+        """(2026-12-18, CoronaCyrus's log: "InstallFolder has no viewer folder") VanaCore answers for Windows' PlayOnline
+        keys itself, with [client] pol= and ffxi=: without them the loader finds no game."""
+        self.assertEqual(vc.game_folders(self.cfg), (os.path.normpath(self.pol), os.path.normpath(self.ffxi)))
+        self.assertEqual(vc.game_folders({"ffxi_client_dir": self.ffxi})[0], os.path.normpath(self.pol))   # beside the game
+        for cfg in ({}, {"ffxi_client_dir": os.path.join(self.root, "nowhere")}):
+            with self.assertRaises(RuntimeError):
+                vc.prepare(self.kit, self.ashita, "xiforever.ini", cfg)
+        shutil.rmtree(self.pol)
+        with self.assertRaises(RuntimeError):
+            vc.prepare(self.kit, self.ashita, "xiforever.ini", {"ffxi_client_dir": self.ffxi})
+
+    def test_what_else_the_boot_command_carries_goes_to_the_loader(self):
+        self.assertEqual(vc.extra_arguments("--server 127.0.0.1 --user player1 --pass secret1"), [])
+        self.assertEqual(vc.extra_arguments("--server 127.0.0.1 --user p --pass s --lang EU --hairpin"), ["--lang", "EU", "--hairpin"])
+        self.assertEqual(vc.extra_arguments('--lang JP --username p --password "a b"'), ["--lang", "JP"])
+        self.assertEqual(vc.extra_arguments("stray --lang EU"), ["--lang", "EU"])     # never a program for VanaCore to start
+        self.assertEqual(vc.boot_command(self.ashita, "xiforever.ini"), "--server 127.0.0.1 --user player1 --pass secret1")
+        calls = []
+        vc.start(self.kit, popen=lambda args, **kw: calls.append(args), arguments=["--lang", "EU"])
+        self.assertEqual(calls[0], [os.path.join(self.vc, "VanaCore.exe"), "--lang", "EU"])
+
+    def test_before_an_update_the_joined_folders_are_taken_out_and_come_back(self):
+        vc.prepare(self.kit, self.ashita, "xiforever.ini", self.cfg)
+        link = os.path.join(self.vc, "addons", "ashita", "squad")
+        self.assertTrue(vc.is_link(link))
+        self.assertGreaterEqual(vc.unjoin_all(self.kit), 2)                      # the add-on and its settings folder
+        self.assertFalse(os.path.lexists(link))
+        self.assertFalse(os.path.lexists(os.path.join(self.vc, "config", "addons", "squad")))
+        self.assertTrue(os.path.exists(os.path.join(self.ashita, "addons", "squad", "squad.lua")))      # Ashita's are whole
+        self.assertTrue(os.path.exists(os.path.join(self.ashita, "config", "addons", "squad", "settings.lua")))
+        self.assertTrue(os.path.exists(os.path.join(self.vc, "addons", "vanacore", "vana", "vana.lua")))   # VanaCore's own stay
+        vc.prepare(self.kit, self.ashita, "xiforever.ini", self.cfg)
+        self.assertTrue(vc.is_link(link))
+
+
+class Updates(unittest.TestCase):
+    def test_only_a_player_who_opted_in_and_only_a_newer_release(self):
+        self.assertIsNone(vc.update_due("v0.9.67", "v0.9.68", {}))                                   # the default: his version stays
+        self.assertEqual(vc.update_due("v0.9.67", "v0.9.68", {"vanacore_auto_update": True}), "v0.9.68")
+        self.assertIsNone(vc.update_due("v0.9.68", "v0.9.68", {"vanacore_auto_update": True}))
+        self.assertIsNone(vc.update_due("v0.9.68", "v0.9.67", {"vanacore_auto_update": True}))       # never back
+        self.assertIsNone(vc.update_due("v0.9.68", None, {"vanacore_auto_update": True}))            # GitHub gave no answer
+        self.assertIsNone(vc.update_due("v0.9.68", "app-v0.1.23", {"vanacore_auto_update": True}))   # its app is not VanaCore
+
+    def test_the_newest_release_is_vanacores_own_not_its_apps(self):
+        import json
+        releases = [{"tag_name": "app-v0.1.23", "assets": []}, {"tag_name": "v0.9.70", "prerelease": True},
+                    {"tag_name": "v0.9.69", "draft": True},
+                    {"tag_name": "v0.9.68", "assets": [{"name": "VanaCore-0.9.68.zip", "browser_download_url": "u", "size": 5,
+                                                         "digest": "sha256:" + "ab" * 32}]},
+                    {"tag_name": "v0.9.67", "assets": []}]
+        item = {"id": "vanacore", "name": "VanaCore", "source": {"type": "github_release", "repo": "x/y", "tag": "latest",
+                                                               "tag_match": "^v[0-9]", "asset": "^VanaCore-[0-9.]+\\.zip$"}}
+        fetch = lambda url, timeout=60: json.dumps(releases).encode()    # noqa: E731
+        self.assertEqual(tp.latest_version(item, fetch), "v0.9.68")
+        found = tp.resolve(item, fetch)
+        self.assertEqual((found["version"], found["name"], found["sha256"]), ("v0.9.68", "VanaCore-0.9.68.zip", "ab" * 32))
 
 
 class Shipped(unittest.TestCase):
     def item(self, platform):
         return next((i for i in tp.load_manifest(KIT, platform=platform, test_builds=False) if i["id"] == "vanacore"), None)
 
-    def test_download_is_optional_pinned_and_windows_only(self):
+    def test_download_is_optional_and_windows_only_and_takes_the_newest_release(self):
         item = self.item("windows")
         self.assertIsNotNone(item)
         self.assertFalse(item.get("required"))                         # never installed unless the player asks
         self.assertEqual(item["into"], "kit")
-        self.assertRegex(item["source"]["tag"], r"^v\d")
-        self.assertEqual(len(item["source"]["sha256"]), 64)
+        # (2026-12-18) no one release and checksum: VanaCore's team replaced v0.9.67's file and every install was refused
+        self.assertEqual(item["source"]["tag"], "latest")
+        self.assertEqual(item["source"]["tag_match"], "^v[0-9]")
+        self.assertNotIn("sha256", item["source"])
         self.assertTrue(item.get("confirm"))
         self.assertIsNone(self.item("linux"))
         self.assertIsNone(self.item("macos"))
@@ -194,6 +262,10 @@ class Shipped(unittest.TestCase):
             gui = handle.read()
         self.assertIn("vana = self.start_vanacore(boot)", gui)
         self.assertIn("def toggle_vanacore(self, on):", gui)
+        self.assertIn("def toggle_vanacore_updates(self, on):", gui)
+        self.assertIn("self.update_vanacore(vc)", gui)
+        self.assertIn("arguments=vc.extra_arguments(vc.boot_command(self.ashita, boot))", gui)
+        self.assertIn("launcher_vanacore.unjoin_all(HERE)", gui)          # Reinstall / update, before anything is unpacked
 
 
 if __name__ == "__main__":
