@@ -62,6 +62,11 @@ try:                                        # (2026-12-15) gear changes from the
 except Exception as _e:                     # (the rest of the armory keeps working without it)
     app_gear_hub = None
     print("app gear changes off:", _e, flush=True)
+try:                                        # (2026-12-18) Gambits in the app: the add-on's own window as a page (the game answers)
+    import app_gambits_hub
+except Exception as _e:
+    app_gambits_hub = None
+    print("Gambits in the app off:", _e, flush=True)
 try:                                        # (2026-12-12) the app's tackle box, shared between a player's devices
     import tackle_hub
 except Exception as _e:                     # (the rest of the armory keeps working without it)
@@ -451,6 +456,7 @@ class Armory:
         self.tackle = tackle_hub.Tackle(folder, self.lock) if tackle_hub else None
         self.crystalboy = crystalboy_hub.CrystalBoy(folder, self.lock) if crystalboy_hub else None
         self.gear = app_gear_hub.AppGear(folder, self.lock) if app_gear_hub else None
+        self.gambits = app_gambits_hub.AppGambits(folder, self.lock) if app_gambits_hub else None
         self.tetra = None
         os.makedirs(os.path.join(folder, "cards"), exist_ok=True)
         os.makedirs(os.path.join(folder, "market"), exist_ok=True)
@@ -1279,6 +1285,27 @@ def make_handler(arm, static):
                 if not owner:
                     return self.reply(403, {"error": "This phone is not paired. Pair it from the launcher's Characters page."})
                 return self.reply(200, arm.me(owner))
+            # (2026-12-18) Gambits in the app: the page (static/gambits: the add-on's own files, a Lua engine and the page
+            # that draws its window) and what the page asks first (app_gambits_hub.py)
+            if path == "/armory/gambits" or path.startswith("/armory/gambits/"):
+                rel = unquote(path[len("/armory/gambits/"):]) if path.startswith("/armory/gambits/") else "index.html"
+                rel = rel or "index.html"
+                if not re.fullmatch(r"(addon/)?[A-Za-z0-9_.-]+\.(html|js|wasm|lua|txt)", rel):
+                    return self.send(404, b"not found", "text/plain")
+                full = os.path.join(static, "gambits", *rel.split("/"))
+                if not os.path.isfile(full):
+                    return self.send(404, b"not found", "text/plain")
+                with open(full, "rb") as handle:
+                    return self.send(200, handle.read(), TYPES.get(os.path.splitext(full)[1], "text/plain; charset=utf-8"),
+                                     "public, max-age=3600" if rel.endswith(".wasm") else "no-cache")
+            if path == "/armory/api/gambits":
+                if not arm.gambits:
+                    return self.reply(503, {"error": "Gambits in the app is not running on this server yet."})
+                phone = self.phone()
+                owner = phone and arm.owner_of_phone(phone)
+                if not owner:
+                    return self.reply(403, {"error": "This phone is not paired. Pair it from the launcher's Characters page."})
+                return self.reply(200, arm.gambits.phone(owner, arm.owner_names(owner)))
             if path == "/armory/api/gear":
                 # (2026-12-15) what one character and its squad mates wear and could wear, as the game last wrote it,
                 # and the changes made in the app that wait for the game (app_gear_hub.py)
@@ -1363,6 +1390,24 @@ def make_handler(arm, static):
                 if path == "/armory/api/tm/move":
                     return self.reply(200, arm.tetra.move(phone, body))
                 return self.reply(200, arm.tetra.leave(phone, body))
+            if path in ("/armory/api/gambits/talk", "/armory/api/gambits/relay"):
+                # (2026-12-18) Gambits in the app: the page's lines for the game wait here for the launcher (its key), and
+                # the game's answers for the page (the paired phone). Nothing is kept (app_gambits_hub.py).
+                if not arm.gambits:
+                    return self.reply(503, {"error": "Gambits in the app is not running on this server yet."})
+                if path.endswith("/relay"):
+                    owner = self.owner()
+                    if not owner:
+                        return self.reply(403, {"error": "no key"})
+                    return self.reply(200, arm.gambits.relay(owner, body))
+                phone = self.phone()
+                owner = phone and arm.owner_of_phone(phone)
+                if not owner:
+                    return self.reply(403, {"error": "This phone is not paired. Pair it from the launcher's Characters page."})
+                char = arm.own_character(owner, body.get("char"))
+                if not char:
+                    return self.reply(200, {"error": "not one of your characters"})
+                return self.reply(200, arm.gambits.talk(owner, char, body))
             if path.startswith("/armory/api/gear/"):
                 # (2026-12-15) gear changes from the app: the launcher sends what the game wrote and takes the wishes
                 # (its key); the paired phone makes a wish. The game itself carries a wish out (app_gear_hub.py).

@@ -48,6 +48,11 @@ try:                                 # (2026-12-15) gear changes from the paired
     import launcher_app_gear as AG
 except Exception:                    # (Ventures go on without it)
     AG = None
+try:                                 # (2026-12-18) Gambits in the paired app: the add-on's lines to the game and back (launcher_app_gambits.py)
+    import launcher_app_gambits as AGB
+except Exception:                    # (Ventures go on without it)
+    AGB = None
+GAMBITS_EVERY = 10                   # seconds between two looks for a Gambits page that was opened in the app
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SENDER = "Venture"
@@ -648,6 +653,9 @@ class Relay:
         self.merits_sent = False           # ... the hub holds recruits of ours (so "none any more" is told too)
         self.gear_relay = AG.Relay(self.now) if AG is not None else None
         self.gear_down_until = 0           # (2026-12-15) app gear changes: the hub did not know them; no try before this
+        self.gambits_relay = AGB.Relay(self.now) if AGB is not None else None      # (2026-12-18) Gambits in the app
+        self.gambits_fast = AGB.Fast(self.gambits_relay, self.now) if AGB is not None else None
+        self.gambits_down_until, self.gambits_at = 0, 0
         self.names, self.names_at = {}, -1e9
         try:
             st = self.state()
@@ -862,6 +870,7 @@ class Relay:
             self.local.applied(LOCAL, finished[LOCAL])
         self.recruit_merits()
         self.app_gear()
+        self.app_gambits()
         self.publish()
 
     # ---------------------------------------------------------------- recruits' merits for the paired app
@@ -917,6 +926,28 @@ class Relay:
         taken, _ = out
         if taken:
             self.log(f"Gear: {taken} change(s) from the XIFO app passed on to the game.")
+        return out
+
+    def app_gambits(self):
+        """(2026-12-18) Gambits in the paired app: the lines the add-on's page would type into the chat go into the game's
+        asks file, and the game's answers go back to the hub (launcher_app_gambits.py). While a page is open the talks
+        go on about once a second on their own thread. Never in the way of Ventures: any trouble is logged and left."""
+        if self.gambits_relay is None or not self.paired() or self.now() < self.gambits_down_until:
+            return None
+        self.gambits_at = self.now()
+        if self.gambits_fast.running():
+            return None                    # (the fast talks are doing it)
+        try:
+            out = self.gambits_relay.once(self.cfg.get("server_dir", ""), self._hub)
+        except Exception as e:
+            self.trouble(f"Gambits in the app: {e}")
+            return None
+        if out is None:
+            if self.hub_ok:                # (it answered, but not these pages: an older hub)
+                self.gambits_down_until = self.now() + MERITS_RETRY
+            return None
+        if out[2] or out[0]:
+            self.gambits_fast.wake(self.cfg.get("server_dir", ""), self._hub, self.stop_flag)
         return out
 
     def _settle_doubles(self, hub, local):
@@ -1198,6 +1229,8 @@ class Relay:
             try:
                 if self.tick() or self.due():
                     self.look()
+                elif self.gambits_relay is not None and self.now() - self.gambits_at >= GAMBITS_EVERY:
+                    self.app_gambits()     # (2026-12-18) a Gambits page opened in the app is noticed within seconds
             except Exception as e:
                 self.trouble(f"Ventures: {e}")
             self.stop_flag.wait(TICK)

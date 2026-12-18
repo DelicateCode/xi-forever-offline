@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Gambits</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #171012; color: #eee; font: 14px Verdana, "DejaVu Sans", Tahoma, Geneva, sans-serif; overflow: hidden; }
+  body { display: flex; flex-direction: column; }
+  #bar { flex: 0 0 auto; padding: 6px 10px; font-size: 12.5px; line-height: 17px; background: #241a1d; border-bottom: 1px solid #4a2a31; color: #c9b9bc; }
+  #bar.ok { color: #9fd49a; }
+  #bar.warn { color: #e8c77a; }
+  #bar.bad { color: #f08a8a; }
+  #wrap { flex: 1 1 auto; position: relative; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
+  #view { display: block; touch-action: pan-x; }
+  #fields { position: absolute; left: 0; top: 0; pointer-events: none; }
+  #fields input, #fields textarea { position: absolute; box-sizing: border-box; margin: 0; border: 0; outline: 0; background: transparent; pointer-events: auto; resize: none; border-radius: 0; }
+  #fields input:focus, #fields textarea:focus { outline: 1px solid rgba(255, 255, 255, .55); }
+  #pick { position: absolute; inset: 0; background: #171012; padding: 24px; z-index: 5; }
+  #pick h1 { font-size: 20px; margin: 0 0 6px; color: #e9a9a0; }
+  #pick button { display: block; width: 100%; max-width: 360px; margin: 8px 0; padding: 12px; font: inherit; font-size: 16px; color: #fff; background: #4a2028; border: 1px solid #8a3a47; border-radius: 6px; }
+</style>
+</head>
+<body>
+<div id="bar">Loading Gambits...</div>
+<div id="wrap"><canvas id="view"></canvas><div id="fields"></div><div id="pick" hidden></div></div>
+<script type="module" src="gambits.bundle.js"></script>
+</body>
+</html>

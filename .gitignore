@@ -28,6 +28,8 @@
 !/launcher_plans_gui.py
 # (2026-12-15) gear changes from the XIFO app's Me tab: the files it shares with the server (app_gear.lua)
 !/launcher_app_gear.py
+# (2026-12-18) Gambits in the XIFO app: the launcher's part (the game's is app_gambits.lua)
+!/launcher_app_gambits.py
 # (2026-12-03) the Squad tab's Cipher look: a mate drawn as a story character of its own race (the list is the server's squad_ciphers.lua)
 !/launcher_cipher.py
 !/launcher_era_shift.py
