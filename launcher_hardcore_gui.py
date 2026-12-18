@@ -316,15 +316,7 @@ class HardcoreMenu(tk.Toplevel):
         box = tk.Frame(body, bg=w.BG)
         box.pack(fill="x", side="bottom")
         s = hc.settings(HERE)
-        # (2026-12-17, the user: "switches for all these options") one switch for each kind of visitor
-        kinds = tk.Frame(box, bg=w.BG)
-        kinds.pack(fill="x")
-        tk.Label(kinds, text="Visitors my world takes:", bg=w.BG, fg=w.FG, font=(w.UI_FONT, 10)).pack(side="left")
-        allowed = hc.visitors(s)
-        self.kinds = {mode: tk.BooleanVar(value=allowed[mode]) for mode in hc.VISITOR_KINDS}
-        for mode, var in self.kinds.items():
-            tk.Checkbutton(kinds, text=hc.VISITOR_NAMES[mode], variable=var, command=self.save_options, bg=w.BG, fg=w.FG,
-                           selectcolor=w.PANEL2, activebackground=w.BG, activeforeground=w.GOLD, font=(w.UI_FONT, 10)).pack(side="left")
+        # (2026-12-17) which kinds of characters may visit: on the CO-OP page, under Host my world (CoopTab.set_visitor_kind)
         self.share = tk.BooleanVar(value=bool(s["share"]))
         for var, text in ((self.share, "Share my hardcore milestones and deaths on the hub and in Stinkshell"),):
             tk.Checkbutton(box, text=text, variable=var, command=self.save_options, bg=w.BG, fg=w.FG, selectcolor=w.PANEL2,
@@ -333,15 +325,6 @@ class HardcoreMenu(tk.Toplevel):
 
     def save_options(self):
         s = hc.settings(HERE)
-        if not any(var.get() for var in self.kinds.values()):
-            # (2026-12-17, polish) a world that takes nobody would still be listed, and every visitor turned away
-            saved = hc.visitors(s)
-            for mode, var in self.kinds.items():
-                var.set(saved[mode] if any(saved.values()) else True)   # (a hand-edited file with all off: all back on)
-            messagebox.showinfo("Visitors", "Keep at least one kind of visitor. To take no visitors at all, turn co-op off on "
-                                "the CO-OP page.", parent=self)
-            return
-        hc.set_visitors(s, {mode: bool(var.get()) for mode, var in self.kinds.items()})
         s["share"] = bool(self.share.get())
         hc.save_settings(HERE, s)
 

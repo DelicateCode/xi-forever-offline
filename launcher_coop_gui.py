@@ -16,7 +16,9 @@ import traceback
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 import launcher_coop as co
+import launcher_dialogs as dialogs
 import launcher_core as core
+import launcher_hardcore as hc
 import launcher_passport as pp
 
 try:                                 # banners on the OPEN WORLDS cards (Pillow ships with the launcher)
@@ -55,7 +57,7 @@ TAILSCALE_STEPS = ("Tailscale is a free program that puts your PC and your frien
                    "and starts it. Then log in from the Tailscale icon near the clock (the account is free).\n"
                    "2. The host presses SHARE MY PC below: Tailscale's page opens, the launcher says which PC to "
                    "share, and the host sends the share link to the friend, who opens it and accepts it (once per friend).\n"
-                   "3. Back here, the host picks 'Over the internet with Tailscale': the address that starts with 100. "
+                   "3. Back here, the host picks Tailscale as the way in: the address that starts with 100. "
                    "appears by itself. Start hosting and send the invite code.\n\n"
                    "The visitor keeps Tailscale switched on too. "
                    "The free plan is enough (up to 6 people in one network, and sharing with others).")
@@ -315,12 +317,12 @@ class CoopTab(tk.Frame):
                                     highlightthickness=0, bd=0)
             choice.pack(side="left", padx=(0, 10))
             self.who_buttons.append(choice)
-        self.mode = tk.StringVar(value=self.settings["mode"] if self.settings["mode"] in ("lan", "tailscale") else "lan")
+        self.mode = tk.StringVar(value=self.settings["mode"] if self.settings["mode"] in co.MODES else "lan")
         row = self.field(parent, "Friends reach me")
         self.reach_label = row.winfo_children()[0]      # ("Visitors reach me" for an open world: show_host)
         modes = tk.Frame(row, bg=BG)
         modes.pack(side="left")
-        for value in ("lan", "tailscale"):
+        for value in ("lan", "tailscale", "direct"):
             line = tk.Frame(modes, bg=BG)
             line.pack(anchor="w")
             tk.Radiobutton(line, text=co.MODES[value], value=value, variable=self.mode, command=self.mode_changed, bg=BG, fg=FG,
@@ -329,6 +331,10 @@ class CoopTab(tk.Frame):
                 how = tk.Label(line, text="How?", bg=BG, fg=ACCENT, cursor="hand2", font=(_UI_FONT, 9, "underline"))
                 how.pack(side="left", padx=6)
                 how.bind("<Button-1>", lambda e: self.tailscale_help())
+            if value == "direct":                       # (2026-12-16) a port opened on the router
+                how = tk.Label(line, text="How?", bg=BG, fg=ACCENT, cursor="hand2", font=(_UI_FONT, 9, "underline"))
+                how.pack(side="left", padx=6)
+                how.bind("<Button-1>", lambda e: self.direct_help())
         row = self.field(parent, "My address")
         self.address = tk.StringVar(value=self.settings["address"])
         self.address_box = ttk.Combobox(row, textvariable=self.address, width=17, font=FONT)
@@ -338,6 +344,21 @@ class CoopTab(tk.Frame):
         self.max_box = ttk.Spinbox(row, from_=1, to=co.MAX_OPEN_GUESTS if self.settings.get("open") else co.MAX_GUESTS,
                                    textvariable=self.max_guests, width=3, font=FONT, state="readonly")
         self.max_box.pack(side="left", padx=6)
+        # (2026-12-17, the user: "switches for all these options") which kinds of characters may visit: one switch each
+        row = self.field(parent, "Visitors it takes")
+        self.visitor_vars = {}
+        for mode in hc.VISITOR_KINDS:
+            var = tk.BooleanVar(value=self.visitor_kinds()[mode])
+            self.visitor_vars[mode] = var
+            tk.Checkbutton(row, text=hc.VISITOR_NAMES[mode], variable=var, command=lambda m=mode, v=var: self.set_visitor_kind(m, v.get()),
+                           bg=BG, fg=FG, selectcolor=PANEL, activebackground=BG, activeforeground=FG, font=SMALL,
+                           highlightthickness=0).pack(side="left")
+        # (2026-12-16) over Tailscale: the share link friends accept this PC with; it goes inside the invite code
+        self.share_row = self.field(parent, "Share link")
+        self.share_text = tk.Label(self.share_row, text="", bg=BG, fg=DIM, font=SMALL, anchor="w", justify="left", wraplength=330)
+        self.share_text.pack(side="left", fill="x", expand=True)
+        self.share_btn = self.button(self.share_row, "coop_share", lambda: self.share_my_pc(), "SHARE MY PC")
+        self.share_btn.pack(side="right", padx=(6, 0))
         # (2026-11-23) an open world's card in everyone's OPEN WORLDS: its description, its banner, and whether it is listed
         self.card_box = tk.Frame(parent, bg=BG)
         row = self.field(self.card_box, "About my world")
@@ -653,11 +674,58 @@ class CoopTab(tk.Frame):
     def mode_changed(self, keep=False):
         mode = self.mode.get()
         choices = [a["address"] for a in getattr(self, "addresses", []) if a["kind"] == mode]
+        if mode == "direct":                             # (2026-12-16) the router's address, looked up on the internet
+            public = getattr(self, "public", "")
+            choices = [public] + [a for a in choices if a != public] if public else choices
+            if not public and not getattr(self, "finding_public", False) and time.time() - getattr(self, "public_tried", 0) > 600:
+                self.finding_public, self.public_tried = True, time.time()     # (a failed look is tried again 10 minutes on)
+
+                before = self.address.get()
+
+                def found(address):
+                    self.finding_public = False
+                    self.public = address or ""
+                    if address and self.mode.get() == "direct":
+                        # (2026-12-17) an address typed meanwhile stays; a saved one gives way to the newly found one,
+                        # since routers get new addresses
+                        self.mode_changed(keep=self.address.get() != before)
+                    elif not address:
+                        self.note("Your address on the internet could not be found out: type it under My address "
+                                  "(a site like whatismyip.com shows it).")
+                self.job(co.public_address, found, "Looking up your address on the internet...")
         self.address_box.configure(values=choices)
         if not (keep and self.address.get() and co.address_kind(self.address.get()) == mode):
             self.address.set(choices[0] if choices else "")
         if mode == "tailscale" and not choices and not keep:      # just installed, or just logged in? look again
             self.refresh_addresses()
+        self.show_share()
+
+    def share_link(self):
+        """The share link that goes in the invite code: only over Tailscale, and only while it lasts."""
+        if self.settings.get("mode") != "tailscale" or co.share_days_left(self.settings) <= 0:
+            return ""
+        return self.settings.get("share_link", "")
+
+    def show_share(self):
+        """(2026-12-16) The Share link row: shown for a world for friends over Tailscale."""
+        if not hasattr(self, "share_row"):
+            return
+        busy = bool(self.settings["hosting"]) or bool(self.closing_since)
+        is_open = bool(self.settings.get("open")) if busy else self.who.get() == "open"
+        mode = self.settings.get("mode") if busy else self.mode.get()
+        if mode != "tailscale" or is_open:
+            self.share_row.pack_forget()
+            return
+        self.share_row.pack(fill="x", pady=3, after=self.max_box.master)
+        days = co.share_days_left(self.settings)
+        if days > co.SHARE_WARN_DAYS:
+            self.share_text.configure(text=f"\u2713 In your invite code: friends accept this PC from it ({days} days left).", fg=GREEN)
+        elif days > 0:
+            self.share_text.configure(text=f"Runs out in {days} day{'s' if days > 1 else ''}: press SHARE MY PC for a new one.", fg=GOLD)
+        elif self.settings.get("share_link"):
+            self.share_text.configure(text="Your share link has run out: press SHARE MY PC for a new one.", fg=GOLD)
+        else:
+            self.share_text.configure(text="None yet: friends can't get in over Tailscale until you share this PC once.", fg=GOLD)
 
     def refresh_addresses(self):
         """Looks at this PC's addresses again and refills the list (Tailscale's appears once it is installed and logged in)."""
@@ -722,26 +790,40 @@ class CoopTab(tk.Frame):
         return True
 
     def tailscale_help(self):
-        win = tk.Toplevel(self)
-        win.title("Playing over the internet with Tailscale")
-        win.configure(bg=BG)
-        win.transient(self.winfo_toplevel())
-        tk.Label(win, text=TAILSCALE_STEPS, bg=BG, fg=FG, font=FONT, wraplength=520, justify="left").pack(padx=18, pady=(16, 8))
+        """(2026-12-17, the user: "these pop ups need some crystal love") in the launcher's own box (launcher_dialogs)."""
+        steps = TAILSCALE_STEPS.replace("GET TAILSCALE below", "Get Tailscale below").replace("SHARE MY PC below", "Share my PC below")
+        got = dialogs.ask("Tailscale", steps + "\n\nOr get it yourself at tailscale.com/download.",
+                          [("Close", None), ("Download page", "page"), ("Share my PC", "share"), ("Get Tailscale", "get")],
+                          heading="Playing over the internet with Tailscale", cancel=None, default="get", parent=self)
+        if got == "get":
+            self.get_tailscale(self)
+        elif got == "share":
+            self.share_my_pc(self)
+        elif got == "page":
+            self.app.open_url(TAILSCALE_URL)
+        self.refresh_addresses()                     # (Tailscale may have been installed and logged in meanwhile)
 
-        def close():
-            win.destroy()
-            self.refresh_addresses()                 # (Tailscale may have been installed and logged in meanwhile)
-
-        win.protocol("WM_DELETE_WINDOW", close)
-        bar = tk.Frame(win, bg=BG)
-        bar.pack(pady=(2, 4))
-        self.button(bar, "coop_tailscale", lambda: self.get_tailscale(win), "GET TAILSCALE").pack(side="left", padx=4)
-        self.button(bar, "coop_share", lambda: self.share_my_pc(win), "SHARE MY PC").pack(side="left", padx=4)
-        link = tk.Label(win, text="or get it yourself at tailscale.com/download", bg=BG, fg=ACCENT, cursor="hand2",
-                        font=(_UI_FONT, 9, "underline"))
-        link.pack()
-        link.bind("<Button-1>", lambda e: self.app.open_url(TAILSCALE_URL))
-        tk.Button(win, text="Close", command=close, bg=PANEL, fg=FG, relief="flat", padx=12).pack(pady=(10, 14))
+    def direct_help(self):
+        """(2026-12-16) Hosting over the internet with a port opened on the router: what to forward, and the catches.
+        (2026-12-17) In the launcher's own box (launcher_dialogs)."""
+        port = int(self.settings.get("port", co.PORT))
+        rows = "\n".join(f"    - {proto} {number}: {what}" for proto, number, what in co.ports_to_forward(port))
+        local = next((a["address"] for a in getattr(self, "addresses", []) if a["kind"] == "lan"), "this PC's address")
+        text = ("Friends come in over the internet straight to your PC, without Tailscale. Your router has to send the game's "
+                "ports to this PC (\"port forwarding\", on the router's own settings page).\n\n"
+                "## The steps\n"
+                "1. Open your router's page (often http://192.168.1.1) and find Port forwarding.\n"
+                f"2. Send each of these ports to {local}:\n{rows}\n"
+                "3. Pick Direct: My address fills in with your address on the internet. Then turn on Open my world.\n\n"
+                "## Good to know\n"
+                "- Your address on the internet can change (most home connections): friends then need a new invite code.\n"
+                "- The game on this PC also goes through that address. A router that can't send your own traffic back to "
+                "you (no \"NAT loopback\") keeps you out of your own world: then use Tailscale instead.\n"
+                "- Some internet providers share one address between many homes (\"CGNAT\"): no port can be opened there. "
+                "Use Tailscale then too.\n"
+                "- Anyone who knows your address can knock: keep Friends unless you want anyone with your world's link "
+                "to come in (Anyone).")
+        dialogs.ask("Direct", text, [("Close", None)], heading="Hosting over the internet, direct", cancel=None, parent=self)
 
     def share_my_pc(self, parent=None):
         """(2026-11-30) The host's step friends get stuck on: share this PC with them in Tailscale. Opens Tailscale's
@@ -755,19 +837,95 @@ class CoopTab(tk.Frame):
                                 "in and switch it on, then press SHARE MY PC again.", parent=parent or self)
             return
         self.app.open_url(co.TAILSCALE_MACHINES)
-        messagebox.showinfo("Share my PC", f"Tailscale's machines page is opening in your browser.\n\n"
-                            f"1. Find this PC: {st['name'] or 'this PC'} ({st['self']}).\n"
-                            "2. Click the three dots (\u22ef) at the end of its row, then Share\u2026\n"
-                            "3. Copy the share link and send it to your friend, with your invite code (COPY INVITE).\n\n"
-                            "Your friend opens the link, logs in to their own Tailscale and accepts. Once they have, your "
-                            "PC shows up in their Tailscale and VISIT works. Each friend needs the link once.", parent=parent or self)
+        self.share_window(parent, st)
+
+    def share_window(self, parent, st):
+        """(2026-12-16) SHARE MY PC's steps, and a box for the share link: it goes inside the invite code, so friends
+        accept this PC from the code (no second link to send). (2026-12-17) In the launcher's own box (launcher_dialogs)."""
+        steps = ("Tailscale's machines page is opening in your browser.\n\n"
+                 f"1. Find this PC: {st['name'] or 'this PC'} ({st['self']}).\n"
+                 "2. Click the three dots (\u22ef) at the end of its row, then Share\u2026\n"
+                 "3. Pick a link that can be used more than once, copy it, and paste it below (Ctrl+V).\n\n"
+                 "One link covers all your friends. It goes inside your invite code, so friends accept this PC from the "
+                 f"code. Tailscale keeps a link {co.SHARE_DAYS} days.")
+
+        def check(text):
+            text = text.strip()
+            if not co.share_link_ok(text):
+                return None, ("That is not a Tailscale share link: copy the link Tailscale shows after Share\u2026 "
+                              "(it starts with https:// and is on tailscale.com).")
+            return text, None
+        text = dialogs.ask("Share my PC", steps, [("Cancel", None), ("Save", "save")], heading="Share my PC",
+                           cancel=None, parent=parent or self,
+                           entry={"initial": self.settings.get("share_link", ""), "check": check})
+        if not text:
+            return
+        changed = text != self.settings.get("share_link")
+        self.settings.update({"share_link": text, "share_at": int(time.time()) if changed else self.settings.get("share_at", 0)})
+        try:
+            co.save_settings(self.kit, self.settings)
+        except OSError as e:
+            messagebox.showwarning("Share my PC", f"Could not save it ({e}).", parent=parent or self)
+            return
+        self.show_host()
+        self.note("Share link saved: it is in your invite code now." + (" Friends who already have your code: Copy invite "
+                  "and send it again (only friends who haven't accepted yet need it)." if self.settings["hosting"] else ""))
 
     def tailscale_check(self, invite):
         """(2026-11-30) a visitor's quick check before trying a Tailscale invite: what is missing, or None."""
         try:
-            return co.tailscale_reach(invite["address"])
+            return co.tailscale_reach(invite["address"], share=invite.get("share", ""))
         except Exception:
             return None
+
+    def offer_accept(self, invite, missing):
+        """(2026-12-16) The friend's PC is not in this PC's Tailscale, and their code has their share link: one button
+        opens it (Tailscale's own page, where the visitor accepts). True when it was offered."""
+        link = invite.get("share", "")
+        if not link or not co.share_link_ok(link):
+            return False
+        try:
+            if not co.tailscale_unshared(invite["address"]):
+                return False
+        except Exception:
+            return False
+        who = invite.get("world") or "your friend's world"
+        if messagebox.askyesno("Accept your friend's PC", f"{missing}\n\nOpen the share link for {who} now? Accept it on "
+                               "Tailscale's page, then press PLAY again.", parent=self):
+            self.app.open_url(link)
+        return True
+
+    def visitor_kinds(self):
+        """{mode: allowed} for the six kinds of characters (the HARDCORE settings, hardcore.json), kept in memory."""
+        if getattr(self, "_visitor_kinds", None) is None:
+            try:
+                self._visitor_kinds = hc.visitors(hc.settings(self.kit))
+            except Exception:
+                self._visitor_kinds = {mode: True for mode in hc.VISITOR_KINDS}
+        return dict(self._visitor_kinds)
+
+    def set_visitor_kind(self, mode, on):
+        """Switches one kind of visitor on or off. At least one stays on: a world that takes nobody would still be listed."""
+        allowed = self.visitor_kinds()
+        allowed[mode] = bool(on)
+        if not any(allowed.values()):
+            messagebox.showinfo("Visitors", "Keep at least one kind of visitor. To take no visitors, don't host.", parent=self)
+            if mode in getattr(self, "visitor_vars", {}):
+                self.visitor_vars[mode].set(True)
+            return False
+        try:
+            s = hc.settings(self.kit)
+            hc.set_visitors(s, allowed)
+            hc.save_settings(self.kit, s)
+        except OSError as e:
+            messagebox.showwarning("Visitors", f"Could not save it ({e}).", parent=self)
+            return False
+        self._visitor_kinds = allowed
+        if mode in getattr(self, "visitor_vars", {}):
+            self.visitor_vars[mode].set(bool(on))
+        self.note(f"Your world takes {hc.describe_visitors(allowed)}." + (" The game checks it from your next PLAY."
+                                                                           if getattr(self.app, "running", False) else ""))
+        return True
 
     def host_object(self):
         if self.host is None:
@@ -789,18 +947,21 @@ class CoopTab(tk.Frame):
 
     def start_hosting(self):
         mode, address, name = self.mode.get(), self.address.get().strip(), self.world_name.get().strip()
-        if co.address_kind(address) != mode:
+        if co.address_kind(address) != mode or (mode == "direct" and not co.internet_address_ok(address)):
             if mode == "tailscale" and co.tailscale_program() is None:
                 self.get_tailscale(why="Tailscale is not installed on this PC yet. (How? next to the choice has all the steps.)\n\n")
                 return
             hint = ("Tailscale is installed, but it has no address yet (it starts with 100.). Open Tailscale from its icon near "
                     "the clock and log in, then press START HOSTING again. How? has all the steps."
-                    if mode == "tailscale" else "Pick this PC's address on your home network (it usually starts with 192.168.).")
+                    if mode == "tailscale" else
+                    "My address has to be your address on the internet (your router's, four numbers that do not start with "
+                    "192.168. or 10.). How? beside the choice has the steps." if mode == "direct" else
+                    "Pick this PC's address on your home network (it usually starts with 192.168.).")
             messagebox.showinfo("Start hosting", hint, parent=self)
             if mode == "tailscale":
                 self.refresh_addresses()
             return
-        if not co.is_local_address(address):
+        if mode != "direct" and not co.is_local_address(address):
             messagebox.showinfo("Start hosting", f"{address} is not an address of this PC right now. Pick one from the list.", parent=self)
             return
         is_open = self.who.get() == "open"
@@ -850,8 +1011,11 @@ class CoopTab(tk.Frame):
                                                    if running else "Now press PLAY. The world opens to your friends when it has loaded.")
                                 + ("\n\nGive out your world's link (COPY LINK)." if self.settings.get("open") else
                                    "\n\nSend them the invite code (COPY INVITE).")
-                                + ("\n\nOver Tailscale, a friend's first visit also needs your PC shared with them: How? > "
-                                   "SHARE MY PC (once per friend)." if mode == "tailscale" and not self.settings.get("open") else "")
+                                + ("\n\nYour router has to send the game's ports to this PC: How? beside Direct lists "
+                                   "them." if mode == "direct" else "")
+                                + ("\n\nOver Tailscale, a friend's first visit also needs your PC shared with them: press SHARE MY PC "
+                                   "beside Share link once, and the link rides in your invite code."
+                                   if mode == "tailscale" and not self.settings.get("open") and not self.share_link() else "")
                                 + extra, parent=self)
             self.note(text)
 
@@ -939,7 +1103,7 @@ class CoopTab(tk.Frame):
                     text, code = "Press PLAY once: your game server makes its key the first time it starts, and the world link needs it.", ""
             else:
                 self.long_code = co.make_invite(self.settings["address"], self.settings["port"], self.settings["secret"],
-                                                self.world_name.get() or "A world")
+                                                self.world_name.get() or "A world", share=self.share_link())
                 code = self.short_for(self.long_code) or self.long_code
         elif self.closing_since:
             text, code = "Closing: waiting for your visitors to pick up their characters. Keep the launcher open.", ""
@@ -949,6 +1113,7 @@ class CoopTab(tk.Frame):
             text, code = "Your world is private. Start hosting to let friends in.", ""
         self.host_state.configure(text=text)
         self.invite_code.set(code)
+        self.show_share()
         self.code_label.configure(text="World link" if is_open else "Invite code")
         self.reach_label.configure(text="Visitors reach me" if is_open else "Friends reach me")
         for widget in (self.copy_btn, self.code_btn, self.long_btn, self.link_btn, self.pass_btn, self.places_btn):
@@ -975,14 +1140,19 @@ class CoopTab(tk.Frame):
                 self.register_short(long_code)            # renew it now and then; the code stays the same
             return co.show_short(st["short"])
         self.register_short(long_code)
+        if st.get("short") and st.get("short_drop") and st.get("short_for") != long_code \
+                and co.same_world_code(st.get("short_for"), long_code):
+            return co.show_short(st["short"])            # (only the share link changed: the same short code is refilled)
         return None
 
     def register_short(self, long_code):
         if getattr(self, "shorting", False) or time.time() - getattr(self, "short_tried", 0) < co.SHORT_RETRY:
             return
         st = self.settings
-        old = (st.get("short"), st.get("short_drop")) if st.get("short") and st.get("short_for") != long_code else None
-        same = st.get("short") and st.get("short_for") == long_code
+        # (2026-12-16) only the share link changed (a new one, or it ran out): friends keep the short code they have
+        same = st.get("short") and st.get("short_drop") and (st.get("short_for") == long_code
+                                                              or co.same_world_code(st.get("short_for"), long_code))
+        old = (st.get("short"), st.get("short_drop")) if st.get("short") and not same else None
         code = st["short"] if same else co.make_short()
         token = st["short_drop"] if same and st.get("short_drop") else secrets.token_hex(16)
         self.shorting, self.short_tried = True, time.time()
@@ -1156,7 +1326,7 @@ class CoopTab(tk.Frame):
         if not messagebox.askyesno("Ban", f"Ban {name} from your world?\n\n"
                                    "\u2022 They are logged out, and their launcher cannot bring any character in again.\n"
                                    "\u2022 Their character is not harmed: their launcher can still bring it home.\n"
-                                   "\u2022 PLACES lists your bans; you can lift one there.", icon="warning", parent=self):
+                                   "\u2022 Your bans are listed under Visitors (PLACES on the old page): you can lift one there.", icon="warning", parent=self):
             return
         address = messagebox.askyesno("Ban", "Also ban the internet address they came from?\n\nThat is stronger, but it can lock out "
                                       "other people in the same house, and addresses change.", default="no", parent=self)
@@ -1637,7 +1807,8 @@ class CoopTab(tk.Frame):
             return
         missing = self.tailscale_check(invite)              # (2026-11-30) before the visit, not as a timeout after it
         if missing:
-            messagebox.showwarning("Play", missing, parent=self)
+            if not self.offer_accept(invite, missing):
+                messagebox.showwarning("Play", missing, parent=self)
             return
         code = "".join(self.their_code.get().split())
         self.play_world({"name": invite.get("world") or "your friend's world", "about": "", "official": False, "link": code,

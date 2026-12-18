@@ -881,7 +881,7 @@ class CrystalPage(tk.Frame):
             colour = (pal.ON if on else pal.DIM) if enabled else mix(pal.DIM, pal.BG, 0.4)
             item = s.create_text(cx + wd // 2, mid, text=text, fill=colour, font=self.f_bold, tags=("content", tag))
             if enabled:
-                s.tag_bind(item, "<Button-1>", lambda e, v=value: var.set(v))
+                s.tag_bind(item, "<Button-1>", lambda e, v=value: var.get() != v and var.set(v))   # (the picked one: no change)
                 s.tag_bind(item, "<Enter>", lambda e: s.configure(cursor="hand2"))
                 s.tag_bind(item, "<Leave>", lambda e: s.configure(cursor=""))
             cx += wd
@@ -1730,6 +1730,12 @@ def install():
     try:                                               # (2026-12-15) SYSTEM in the crystal look
         import launcher_crystal_system
         launcher_crystal_system.install()
+    except Exception:
+        import traceback
+        traceback.print_exc()
+    try:                                               # (2026-12-16) CO-OP in the crystal look
+        import launcher_crystal_coop
+        launcher_crystal_coop.install()
     except Exception:
         import traceback
         traceback.print_exc()
