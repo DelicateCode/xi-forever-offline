@@ -4988,6 +4988,10 @@ class App(tk.Tk):
             launch_pct = getattr(self, "launch_pct", None)
             files = getattr(self, "file_progress", None)
             waiting = (launch_pct and launch_pct.active) or (files and files.finished is None)
+            # Classic layout has no PlayPage tick to advance the courier.
+            if (launch_pct and launch_pct.active and self.running and not getattr(self, "play_page", None)
+                    and not self.stop_requested and hasattr(self.progress, "set_progress")):
+                self.progress.set_progress(launch_pct.percent())
             if waiting and getattr(self, "status_plain", None) is not None:
                 shown = self.with_percent(self.status_plain)
                 if shown != self.status.get():

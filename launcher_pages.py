@@ -731,7 +731,7 @@ class PlayPage:
         app = self.app
         current = launcher_percent.reading(app)
         self.meter.show(current, self.strip)
-        # File work has its own meter. A looping "Crystallizing World" picture would be misleading here.
+        # File work has its own meter. Only the world startup reading advances the journey.
         updating = self.tucked and not running and current and current[1] < 100
         scene = busy and not updating
         if updating:
@@ -748,9 +748,11 @@ class PlayPage:
         elif self.file_note.winfo_manager():
             self.file_note.pack_forget()
         if scene and isinstance(app.progress, w.SceneLoader):
+            if running and current:
+                app.progress.set_progress(current[1])
             room = self.meter.master.winfo_width() - self.buttons.winfo_reqwidth()
             if room > 300:
-                width = max(230, min(286, room - app.progress.originals[0][0].width() - 6)) if current else 0
+                width = max(230, min(286, room - app.progress.natural_width - 6)) if current else 0
                 if current and self.meter.winfo_reqwidth() != width:
                     self.meter.configure(width=width)
                 app.progress.fit(room - width - 6)

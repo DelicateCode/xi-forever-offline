@@ -670,32 +670,130 @@ class WorldCrystal(tk.Canvas):
         return image.resize((96, 96), Image.LANCZOS)
 
 
+class Journey:
+    """The Home route. Startup selects the view. The clock only animates the ride within it.
+
+    See art-src/scripts/journey_art.py for the atlas layout. Only the selected
+    theme and a single shared sheet of courier poses are needed in memory.
+    """
+    SIZE = (450, 150)
+
+    def __init__(self, folder, key):
+        from pathlib import Path
+        from PIL import Image
+        root = Path(folder) / "journey"
+
+        def sheet(name, size):
+            with Image.open(root / (name + ".png")) as image:
+                if image.size != size:
+                    raise ValueError("Unexpected journey sheet size")
+                return image.convert("RGBA")
+
+        atlas = sheet(Path(key).name, (896, 702))
+        courier = sheet("courier", (512, 480))
+        self.poses = [courier.crop((x, y, x+128, y+120)) for y in range(0, 480, 120)
+                      for x in range(0, 512, 128)][:13]
+        self.sky = atlas.crop((0, 0, 896, 504)).convert("RGB")
+        self.ground = atlas.crop((0, 504, 896, 552))
+        self.border = atlas.crop((0, 552, 450, 702))
+        self.names = [atlas.crop((450, y, 670, y+30)) for y in range(552, 702, 30)]
+        self.gates = [atlas.crop((x, 552, x+100, 676)) for x in (670, 770)]
+        self.mote = atlas.crop((670, 680, 683, 693))
+        self.glint = atlas.crop((690, 680, 703, 693))
+        self.winter = key == "starlight"
+        self.view = None
+
+    @staticmethod
+    def stage(percent):
+        """Four legs and an arrival. 99% must never show an open gate."""
+        return min(4, max(0, int(percent) // 25))
+
+    def render(self, percent, tick):
+        from PIL import Image, ImageDraw
+        stage = self.stage(percent)
+        arrived = stage == 4
+        zone = min(3, stage)
+        distance = min(24, max(0, percent - 25 * zone)) / 24
+        # Ease the distant panorama into place as progress advances in whole
+        # percentages. A long wait can never carry it into the next zone.
+        target = 446 * distance
+        if not self.view or self.view[0] != zone or tick == 0 or arrived:
+            offset = target
+        else:
+            previous = self.view[1]
+            offset = previous + (target - previous) * .15
+        self.view = (zone, offset)
+        x, y = round(offset), 126 * zone
+        image = Image.new("RGB", self.SIZE)
+        image.paste(self.sky.crop((x, y, x+450, y+126)))
+        pen = ImageDraw.Draw(image, "RGBA")
+
+        def stamp(sprite, left, top):
+            image.paste(sprite, (left, top), sprite)
+
+        for i in range(24 if self.winter else 8):
+            u = (107*i - (i%3+1)*tick//2) % 480 - 15
+            v = (i*47 + (i%2+1)*tick//2) % 144 - 12
+            if self.winter and i%4:
+                pen.rectangle((u, v, u+1, v+1), (248, 252, 255, 195))
+            else:
+                stamp(self.mote, u, v)
+
+        # Road speed matches the planted feet. At the gate the camera stops.
+        road = 0 if arrived else (tick * 12) % self.ground.width
+        stamp(self.ground, -road, 102)
+        if road + 450 > self.ground.width:
+            stamp(self.ground, self.ground.width-road, 102)
+        if zone == 3:
+            stamp(self.gates[int(arrived)], 345 + min(125, 446-x), 5)
+        rider = 146 + round(1.25 * min(percent, 99))
+        if arrived:
+            rider += min(30, tick * 5)
+        pen.ellipse((rider-35, 127, rider+32, 136), (21, 9, 44, 90))
+        pen.ellipse((rider-26, 129, rider+23, 134), (19, 6, 37, 110))
+        if not arrived:
+            for i in range(5):
+                age = (tick + i*3) % 15
+                left, top = rider - 29 - 5*age, 131 - (age*i % 17)
+                pen.rectangle((left, top, left+4, top+2), (255, 239, 204, 205 - 12*age))
+        stamp(self.poses[12 if arrived and tick >= 6 else tick % 12], rider-64, 14)
+        if arrived:
+            for i in range(12):
+                angle = i * math.pi / 6
+                radius = min(1, tick / 16) * (46 + 13 * (i%2))
+                stamp(self.glint, 388 + round(math.cos(angle)*radius),
+                      69 + round(math.sin(angle)*radius) - min(5, tick//4))
+        stamp(self.names[stage], 9, 8)
+        stamp(self.border, 0, 0)
+        return image
+
+
 class SceneLoader(tk.Label):
-    """(2026-12-04, the user: "where the crystals appear to load i created some loading images for all the themes to fit
-    in") Each theme's own loading picture in the crystals' place: assets\\loading\\<file>.gif, picked by the worn
-    theme's key in assets\\loading\\loading.json ({"themes": {key: {"file", "finished"}}}; "finished" is the first
-    "World Finished!" frame). While the world starts, the frames before it loop; success() (the game is really up)
-    plays the finished ones; stop() goes back to the first frame. The bar drawn in the art is not real progress, so
-    "World Finished!" never shows before the game has started. A theme without one keeps the crystals."""
+    """One clock for the journey or a theme's legacy GIF. Only a confirmed start shows the arrival."""
 
     BOX = (600, 150)                    # the most it is drawn: as large as fits in this, never larger than made
+    FRAME_MS, ARRIVAL_END = 60, 23
 
     @classmethod
     def load(cls, parent):
-        """[(PhotoImage, ms)], index of the first finished frame; or None (no Pillow, no picture for this theme)."""
+        """Try the journey, then the matching theme GIF. None keeps the crystal fallback."""
         try:
             import json
             import os
             from PIL import Image, ImageTk
-            here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "loading")
-            with open(os.path.join(here, "loading.json"), encoding="utf-8-sig") as handle:
-                table = json.load(handle).get("themes", {})
+            here = os.path.join(core.KIT_DIR, "assets", "loading")
             key = "default"
             try:
                 import launcher_theme
                 key = launcher_theme.worn() or "default"
             except Exception:
                 pass
+            try:
+                return Journey(here, key)
+            except (OSError, ValueError, KeyError):
+                pass
+            with open(os.path.join(here, "loading.json"), encoding="utf-8-sig") as handle:
+                table = json.load(handle).get("themes", {})
             entry = table.get(key) or table.get(key.split("_")[0] + "_*")
             if not isinstance(entry, dict):
                 return None
@@ -719,28 +817,63 @@ class SceneLoader(tk.Label):
 
     def __init__(self, parent, scene, bg=None, **_kw):
         bg = BG if bg is None else bg                 # (live themes)
-        self.frames, self.finished = scene
-        self.originals = self.frames
-        super().__init__(parent, image=self.frames[0][0], bg=bg, bd=0, highlightthickness=0, anchor="w")
-        self.index, self.done, self.job = 0, False, None
+        super().__init__(parent, bg=bg, bd=0, highlightthickness=0, anchor="w")
+        self.journey = None if isinstance(scene, tuple) else scene
+        if self.journey is None:
+            self.frames, self.finished = scene
+            self.originals = self.frames
+            self.natural_width = self.frames[0][0].width()
+        else:
+            self.natural_width = self.journey.SIZE[0]
+        self.display_width = self.natural_width
+        self.active, self.done, self.job = False, False, None
+        self.percent, self.photo = 1, None
+        self._show(0)
+        self.bind("<Map>", lambda _: self._schedule())
+        self.bind("<Unmap>", lambda _: self._cancel())
+        self.bind("<Destroy>", lambda _: self._cancel())
+
+    def set_progress(self, number):
+        if self.journey is None or not self.active or self.done or number == self.percent:
+            return
+        if number == 100:
+            self.success()
+        else:
+            self.percent = number
+            if self.winfo_ismapped():
+                self._show(self.index)
 
     def fit(self, room):
         """Keep the entire themed picture visible beside the meter in a narrow window."""
         from PIL import Image, ImageTk
-        first = self.originals[0][0]
-        width = min(first.width(), max(80, room))
-        if self.frames[0][0].width() == width:
+        width = min(self.natural_width, max(80, room))
+        if self.display_width == width:
             return
-        self.frames = self.originals
-        if width < first.width():
-            size = (width, round(first.height() * width / first.width()))
-            self.frames = [(ImageTk.PhotoImage(ImageTk.getimage(pic).resize(size, Image.LANCZOS), master=self), ms)
-                           for pic, ms in self.originals]
+        self.display_width = width
+        if self.journey is None:
+            self.frames = self.originals
+            if width < self.natural_width:
+                first = self.originals[0][0]
+                size = (width, round(first.height() * width / first.width()))
+                self.frames = [(ImageTk.PhotoImage(ImageTk.getimage(pic).resize(size, Image.LANCZOS), master=self), ms)
+                               for pic, ms in self.originals]
         self._show(self.index)
 
     def _show(self, index):
         self.index = index
-        self.configure(image=self.frames[index][0])
+        if self.journey is None:
+            self.photo = self.frames[index][0]
+        else:
+            from PIL import Image, ImageTk
+            frame = self.journey.render(self.percent, index)
+            width = self.display_width
+            if width != frame.width:
+                frame = frame.resize((width, round(frame.height * width / frame.width)), Image.BILINEAR)
+            if self.photo is not None and self.photo.width() == width:
+                self.photo.paste(frame)
+                return
+            self.photo = ImageTk.PhotoImage(frame, master=self)
+        self.configure(image=self.photo)
 
     def _cancel(self):
         if self.job is not None:
@@ -750,35 +883,48 @@ class SceneLoader(tk.Label):
                 pass
         self.job = None
 
-    def _tick(self):
-        if self.done:
-            ending = list(range(self.finished, len(self.frames)))
-            if len(ending) < 2:
-                self.job = None                     # one finished frame: it stays
+    def _schedule(self):
+        if not self.active or self.job is not None or not self.winfo_ismapped():
+            return
+        if self.journey is not None:
+            if self.done and self.index >= self.ARRIVAL_END:
                 return
-            nxt = ending[(ending.index(self.index) + 1) % len(ending)] if self.index in ending else ending[0]
+            delay = self.FRAME_MS
+        else:
+            if self.done and self.finished == len(self.frames) - 1:
+                return
+            delay = self.frames[self.index][1]
+        self.job = self.after(delay, self._tick)
+
+    def _tick(self):
+        self.job = None
+        if self.journey is not None:
+            nxt = self.index + 1
+        elif self.done:
+            nxt = self.index + 1 if self.index + 1 < len(self.frames) else self.finished
         else:
             nxt = (self.index + 1) % self.finished
         self._show(nxt)
-        self.job = self.after(self.frames[nxt][1], self._tick)
+        self._schedule()
 
     def start(self, ms=40):
-        if self.job is None:
-            self.done = False
-            self._show(0)
-            self.job = self.after(self.frames[0][1], self._tick)
+        if self.active and not self.done:
+            return
+        self._cancel()
+        self.active, self.done, self.percent = True, False, 1
+        self._show(0)
+        self._schedule()
 
     def success(self):
-        """The game has started: "World Finished!"."""
         if not self.done:
             self._cancel()
-            self.done = True
-            self._show(self.finished)
-            self.job = self.after(self.frames[self.finished][1], self._tick)
+            self.active, self.done, self.percent = True, True, 100
+            self._show(0 if self.journey is not None else self.finished)
+            self._schedule()
 
     def stop(self):
         self._cancel()
-        self.done = False
+        self.active, self.done, self.percent = False, False, 1
         self._show(0)
 
 
