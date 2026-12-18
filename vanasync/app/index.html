@@ -178,6 +178,7 @@
           <button type="button" id="podcast-pause">Play</button>
           <button type="button" id="podcast-previous">Previous</button>
           <button type="button" id="podcast-next">Next</button>
+          <button type="button" id="podcast-restart" title="Play this episode from its beginning">Start over</button>
           <output id="podcast-now" aria-label="Podcast episode"></output>
         </div>
       </section>
@@ -252,6 +253,22 @@
             <label>Game music shortcut<select id="key-emergency"></select></label>
           </div>
         </details>
+        <details id="media-section">
+          <summary>Media controls</summary>
+          <div class="panel grid">
+            <label class="check wide"><input type="checkbox" id="media-keys"> Enable hardware media controls</label>
+            <p class="hint wide">Play, Pause, Stop, Next and Previous on keyboards, headsets and other devices work in Playlist, Podcasts and Radio, also while the game has the focus. Game Sync and its zone, battle, Fishing, Venture and Mount music never answer them. Off: the keys do nothing here; the buttons on the screen still work.</p>
+            <label class="check wide"><input type="checkbox" id="media-session"> Windows Now Playing integration</label>
+            <p class="hint wide">Shows the song, artist and album in Windows' media panel while Playlist, Podcasts or Radio plays. Off: nothing is shown there. Windows may still list the player by its name while it makes sound; that part belongs to the browser the player runs in.</p>
+            <label class="check wide"><input type="checkbox" id="media-memory"> Remember podcast position</label>
+            <p class="hint wide">Each episode goes on from where you left it. Start over plays it from its beginning.</p>
+            <label class="check wide"><input type="checkbox" id="media-volume"> Control VanaSync volume independently</label>
+            <p class="hint wide">Windows' volume and mute keys always belong to Windows. With this on, the three shortcuts below change only the player's own volume, in Playlist, Podcasts and Radio, while the player's window has the focus.</p>
+            <label>Volume up shortcut<select id="key-volUp"></select></label>
+            <label>Volume down shortcut<select id="key-volDown"></select></label>
+            <label>Mute shortcut<select id="key-volMute"></select></label>
+          </div>
+        </details>
         <details id="hud-section">
           <summary>In-game icon <span id="hud-state"></span></summary>
           <div class="panel grid">
@@ -292,7 +309,7 @@
           <button id="report" type="button">Export diagnostics</button>
         </div>
       </details>
-      <footer>VanaSync · 0.14.0 <span>Melodies of Forever · J-NULL &amp; NOX</span></footer>
+      <footer>VanaSync · 0.15.0 <span>Melodies of Forever · J-NULL &amp; NOX</span></footer>
     </div>
   </main>
   <div id="quick" hidden aria-label="Quick settings">

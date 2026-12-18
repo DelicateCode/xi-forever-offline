@@ -4,6 +4,8 @@ import { SLOTS, KEYS, LISTEN, MOG_HOUSES, settings, CombatState, select, nextAlb
   PROFILE_NAMES, profileTrack, Promos, promoPool, promoText, isCommercial, offerNewAlbums, albumView,
   remapReplaced, battleLabel, BATTLE_MODES, battleTheme, altBattleGaps,
   releaseNoticeText, albumLine, handsOver, isEpisode, podcastSets, podcastQueue, podcastAdvance } from "/core.js";
+import { MEDIA_MODES, MEDIA_COMMANDS, mediaPlan, planKey, MediaGate, RadioHistory, radioBack, markEpisode, resumeAt,
+  volumeKey } from "/media.js";
 import { Mixer } from "/audio.js";
 import { Leveller } from "/loudness.js";
 import { Shell } from "/shell.js";
@@ -97,6 +99,13 @@ let zoneMemo = null;        // (0.6.0) where a zone / activity track was when so
 const hybridSeed = Math.floor(Math.random() * 1e9);   // (0.6.0) Hybrid's choices: new each session, fixed per visit
 const leveller = new Leveller(() => applyTrim());
 const radioState = { position: 0, paused: true, promo: null };   // Radio starts paused after a restart: press Play
+// (0.15.0, J's Windows Media Controls handoff) media keys, headset buttons and Windows' Now Playing (media.js)
+const mediaGate = new MediaGate();
+const radioHistory = new RadioHistory();
+let mediaTold = null;        // what the browser's media session was last told
+let podcastSavedAt = 0;      // when Podcasts' place was last written to disk
+const mediaBoxes = [["media-keys", "keys"], ["media-session", "session"], ["media-memory", "podcastMemory"],
+  ["media-volume", "ownVolume"]];
 // (2026-12-02, J's Radio Commercials handoff) the station promos' rotation, kept between sessions (never a promo that was
 // cut off: a restart starts a fresh interval)
 const promoKey = "vanasync.promos.v1";
@@ -161,6 +170,13 @@ try {
 } catch {
   prefs = settings({ slots: defaults });
   log("Stored settings could not be read");
+}
+// (0.15.0, J's Windows Media Controls handoff) opening the player never starts a podcast by itself (press Play); and
+// with "Remember podcast position" off no place is kept from last time
+if (prefs.listen === "podcast") prefs.podcast.paused = true;
+if (!prefs.media.podcastMemory) {
+  prefs.podcast.position = 0;
+  prefs.podcast.marks = {};
 }
 // (0.8.1) the album offer the first loadLibrary() had to skip (settings were not read yet); optional, so it never stops
 // the player
@@ -290,7 +306,10 @@ const music = new Mixer({
       apply(false, queue().length === 1);
     } else if (target.channel === "podcast") {
       // (0.12.0) the next episode in order; after the last one Podcasts stops (never a loop, never a promo)
+      delete prefs.podcast.marks[target.id];      // (0.15.0) heard to its end: its place is forgotten
       const more = podcastAdvance(prefs.podcast, episodes().length);
+      // (0.15.0) the next episode goes on from where it was left, if it was started before
+      if (more) prefs.podcast.position = resumeAt(prefs.podcast.marks, episodes()[prefs.podcast.cursor], prefs.media.podcastMemory);
       log(more ? "Next episode" : "The last episode ended: Podcasts stopped");
       apply(false);
     } else if (target.channel === "radio") {
@@ -448,7 +467,11 @@ function checkpoint() {
   if (prefs.listen === "podcast" && !prefs.podcast.paused && selected?.channel === "podcast"
       && selected.id === episodes()[prefs.podcast.cursor]) {
     const position = music.position(selected.key);
-    if (Number.isFinite(position)) prefs.podcast.position = Math.round(position * 1000) / 1000;
+    if (Number.isFinite(position)) {
+      prefs.podcast.position = Math.round(position * 1000) / 1000;
+      // (0.15.0) each episode keeps its own place (Settings > Media controls > Remember podcast position)
+      if (prefs.media.podcastMemory) markEpisode(prefs.podcast.marks, selected.id, position, music.duration(selected.key) || 0);
+    }
   }
 }
 
@@ -600,6 +623,111 @@ function renderStatus() {
   const list = episodes();
   $("podcast-now").textContent = !list.length ? "" : "Episode " + (Math.min(prefs.podcast.cursor, list.length - 1) + 1)
     + " of " + list.length;
+  $("podcast-restart").disabled = !list.length || !(prefs.podcast.position >= 5);
+  publishMedia();
+}
+
+// ---------- (0.15.0, J's Windows Media Controls handoff) media keys, headset buttons, Windows' Now Playing ----------
+// The rules are media.js's (mediaPlan): Playlist, Podcasts and Radio answer the keys; Game Sync and the activity music
+// never do. This part only reads the player's state, tells the browser's media session, and presses the player's own
+// buttons, so a key does exactly what the button on the screen does.
+function mediaState() {
+  const listen = prefs.listen;
+  let canNext = false;
+  let canPrevious = false;
+  let id = null;
+  if (listen === "playlist") {
+    const list = queue();
+    canNext = canPrevious = list.length > 1;          // (one song: nowhere to go, and a key never restarts it)
+    id = list[Math.min(prefs.cursor, list.length - 1)] ?? null;
+  } else if (listen === "podcast") {
+    const list = episodes();
+    const at = Math.min(prefs.podcast.cursor, list.length - 1);
+    canNext = at < list.length - 1;
+    canPrevious = at > 0;
+    id = list[at] ?? null;
+  } else if (listen === "radio") {
+    const pool = radioPool(prefs, library);
+    canNext = pool.length > 1 || !!radioState.promo;
+    canPrevious = !radioState.promo && !!radioHistory.peek(pool);
+    id = radio.current();
+  }
+  // what is heard now; else the item the mode is stopped on
+  const own = { playlist: "album", radio: "radio", podcast: "podcast" }[listen];
+  const shown = selected && selected.channel === own && catalog[selected.id] ? selected.id : id && catalog[id] ? id : null;
+  let track = null;
+  if (shown) {
+    const info = credit(shown, library, catalog);
+    const set = library.sets.find(s => s.id === library.tracks[shown]?.set);
+    track = { title: info.title, artist: info.artist, album: set?.name || (listen === "radio" ? "VanaSync Radio" : ""), art: "" };
+  }
+  return { enabled, emergency, listen, paused: isPaused() || !track, canNext, canPrevious,
+    keys: prefs.media.keys, session: prefs.media.session, track };
+}
+
+function publishMedia() {
+  // Radio's listening history, for Previous: the song that is really playing (never a promo)
+  if (prefs.listen === "radio" && selected?.channel === "radio" && !selected.key.startsWith("promo/"))
+    radioHistory.hear(selected.id);
+  const session = globalThis.navigator?.mediaSession;
+  if (!session) return;                               // (a browser without it: the player works as before)
+  const wanted = mediaPlan(mediaState());
+  const round = mediaGate.enter(wanted);
+  const told = round + "\u0003" + planKey(wanted);
+  if (told === mediaTold) return;
+  mediaTold = told;
+  for (const name of MEDIA_COMMANDS) {
+    const how = wanted.actions[name];
+    try {
+      // "ignore": a handler that does nothing. Without one the browser itself pauses the page's audio on a key
+      // press, which must never happen to Game Sync's music.
+      session.setActionHandler(name, how === "off" ? null : how === "ignore" ? () => {} : () => mediaCommand(name, round));
+    } catch { /* this browser does not know the action */ }
+  }
+  try {
+    session.metadata = wanted.metadata && globalThis.MediaMetadata ? new MediaMetadata(wanted.metadata) : null;
+    session.playbackState = wanted.playbackState;
+  } catch (error) {
+    log("Windows Now Playing could not be updated", { error: String(error?.message || error) });
+  }
+}
+
+function mediaCommand(name, round) {
+  // looked at again now: the mode may have changed since this handler was made
+  const current = mediaPlan(mediaState());
+  if (!mediaGate.accept(name, round, current, performance.now())) return log("Media key ignored", { command: name });
+  log("Media key", { command: name, mode: current.mode });
+  const pause = { playlist: "pause", radio: "radio-pause", podcast: "podcast-pause" }[current.mode];
+  if (name === "play") {
+    if (isPaused()) $(pause).click();
+  } else if (name === "pause" || name === "stop") {
+    if (!isPaused()) $(pause).click();                // (the player has no Stop of its own: it pauses and keeps the place)
+  } else if (name === "nexttrack") {
+    $({ playlist: "next", radio: "radio-next", podcast: "podcast-next" }[current.mode]).click();
+  } else if (current.mode === "radio") {
+    radioPrevious();
+  } else {
+    $({ playlist: "previous", podcast: "podcast-previous" }[current.mode]).click();
+  }
+}
+
+// Radio has no Previous button: the key goes back through what was heard (media.js RadioHistory)
+function radioPrevious() {
+  const id = radioHistory.back(radioPool(prefs, library));
+  if (!id) return;
+  radioBack(radio, id);
+  radioState.position = 0;
+  apply(false, true);
+}
+
+// VanaSync's own volume shortcuts (Settings > Media controls, off unless chosen): Playlist, Podcasts and Radio only.
+// They move the same slider those three modes use; Windows' volume is never touched.
+function ownVolume(action) {
+  if (!prefs.media.ownVolume || !enabled || emergency || !MEDIA_MODES.includes(prefs.listen)) return;
+  const next = volumeKey(prefs.volume.album, prefs.media.unmute, action);
+  prefs.volume.album = next.level;
+  prefs.media.unmute = next.unmute;
+  apply();
 }
 
 function renderConnection() {
@@ -1061,7 +1189,11 @@ function renderPodcast() {
 
 function playEpisode(set, index) {
   checkpoint();
-  prefs.podcast = { set, cursor: index, position: 0, paused: false };
+  // (0.15.0) an episode that was left unfinished goes on from its place (Start over begins it again)
+  const series = podcastSets(library).find(s => s.id === set);
+  const id = series ? episodes(series)[index] : null;
+  prefs.podcast = { ...prefs.podcast, set, cursor: index,
+    position: resumeAt(prefs.podcast.marks, id, prefs.media.podcastMemory), paused: false };
   if (!enabled && liveLaunch) enabled = true;
   apply(false, true);
 }
@@ -1523,10 +1655,12 @@ function renderSettings() {
   renderBattleSetNote();
   for (const id of ["locked", "sync", "interrupt", "repeat"]) $(id).checked = prefs[id];
   $("now-playing").checked = prefs.nowPlaying;
+  for (const [id, key] of mediaBoxes) $(id).checked = prefs.media[key];
   $("release-notice").checked = prefs.releaseNotice;
   $("now-playing-file").textContent = prefs.nowPlaying && nowPlayingFile ? "File: " + nowPlayingFile : "";
   for (const [channel, id] of Object.entries(volumeIds)) $(id).value = prefs.volume[channel];
   for (const action of Object.keys(KEYS)) $("key-" + action).value = prefs.keys[action];
+  for (const action of ["volUp", "volDown", "volMute"]) $("key-" + action).disabled = !prefs.media.ownVolume;
   $("drag").classList.toggle("locked", prefs.locked);
   $("quick-lock").textContent = prefs.locked ? "Unlock position" : "Lock position";
   $("deck").hidden = prefs.collapsed;
@@ -2219,6 +2353,20 @@ $("release-notice").onchange = () => {
   save();
   if (prefs.releaseNotice) releaseNoticeSoon();
 };
+// (0.15.0, J's Windows Media Controls handoff) Settings > Media controls: each takes effect at once and is kept
+for (const [id, key] of mediaBoxes) {
+  $(id).onchange = () => {
+    prefs.media[key] = $(id).checked;
+    if (key === "podcastMemory" && !prefs.media.podcastMemory) prefs.podcast.marks = {};
+    if (key === "ownVolume" && !prefs.media.ownVolume && prefs.media.unmute !== null) {
+      prefs.volume.album = prefs.media.unmute;        // (switched off while muted by its shortcut: the level comes back)
+      prefs.media.unmute = null;
+    }
+    mediaTold = null;
+    apply();
+    renderStatus();
+  };
+}
 $("now-playing").onchange = async () => {
   prefs.nowPlaying = $("now-playing").checked;
   lastNowPlaying = null;
@@ -2308,15 +2456,30 @@ $("podcast-pause").onclick = () => {
 };
 for (const [id, step] of [["podcast-previous", -1], ["podcast-next", 1]]) {
   $(id).onclick = () => {
-    const count = episodes().length;
+    const list = episodes();
+    const count = list.length;
     if (!count) return;
     const next = Math.min(prefs.podcast.cursor, count - 1) + step;
     if (next >= count) return;                 // Next on the last episode: nothing (it never wraps around)
+    checkpoint();                              // (0.15.0) the episode being left keeps its place
     // Previous on the first episode starts it again
-    prefs.podcast = { ...prefs.podcast, cursor: Math.max(0, next), position: 0, paused: false };
+    if (next < 0) delete prefs.podcast.marks[list[0]];
+    const to = Math.max(0, next);
+    prefs.podcast = { ...prefs.podcast, cursor: to, paused: false,
+      position: next < 0 ? 0 : resumeAt(prefs.podcast.marks, list[to], prefs.media.podcastMemory) };
     apply(false, true);
   };
 }
+// (0.15.0, J's Windows Media Controls handoff) Start over: the episode from its beginning, its kept place forgotten
+$("podcast-restart").onclick = () => {
+  const list = episodes();
+  if (!list.length) return;
+  const id = list[Math.min(prefs.podcast.cursor, list.length - 1)];
+  delete prefs.podcast.marks[id];
+  if (selected?.channel === "podcast" && selected.id === id && music.live) return seekEpisode(0);
+  prefs.podcast.position = 0;
+  apply(false, true);
+};
 function seekEpisode(seconds) {
   if (selected?.channel !== "podcast" || !music.live) return;
   const length = music.duration(selected.key);
@@ -2458,7 +2621,8 @@ document.addEventListener("keydown", event => {
   if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
       || event.target.closest("input, select, textarea, [contenteditable]")) return;
   const key = event.key.toUpperCase();
-  const actions = { collapse: toggleCollapse, album: toggleAlbum, emergency: restore };
+  const actions = { collapse: toggleCollapse, album: toggleAlbum, emergency: restore,
+    volUp: () => ownVolume("up"), volDown: () => ownVolume("down"), volMute: () => ownVolume("mute") };
   for (const [action, value] of Object.entries(prefs.keys)) {
     if (key === value) {
       event.preventDefault();
@@ -2489,8 +2653,14 @@ const positionTimer = setInterval(() => {
     promos.listen(Math.min(2, (tick - promoTick) / 1000));
   promoTick = tick;
   const earlier = prefs.position;
+  const episodeAt = prefs.podcast.position;
   checkpoint();
   if (prefs.position !== earlier) save();
+  // (0.15.0) Podcasts' place goes to disk every ten seconds while an episode plays (a crash loses little)
+  else if (prefs.podcast.position !== episodeAt && tick - podcastSavedAt > 10000) {
+    podcastSavedAt = tick;
+    save();
+  }
   renderStatus();
 }, 1000);
 window.addEventListener("pagehide", () => {

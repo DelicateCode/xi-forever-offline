@@ -660,14 +660,6 @@
    "size": 12,
    "planned": [
     {
-     "no": 5,
-     "title": "Borrowed Monsters — Blue Mage"
-    },
-    {
-     "no": 6,
-     "title": "Loaded Dice — Corsair"
-    },
-    {
      "no": 7,
      "title": "Beneath the Gold"
     },
@@ -692,7 +684,7 @@
      "title": "Beyond the Gold"
     }
    ],
-   "about": "(0.14.0, J's CANDESCENCE Gilded Empire 01-04 handoff, 17 Dec) Gilded Empire by CANDESCENCE, a Treasures of Aht Urhgan inspired album: 12 locked titles in four acts. Act I, The Promise: 01-03. Act II, The Fracture: 04-06. Act III, The Reckoning: 07-09. Act IV, The True Treasure: 10-12. Released: 01 East of Everything, 02 Silk & Gold, 03 Gilded Empire and 04 Strings Attached (Puppetmaster); 05-12 stay Upcoming (planned) until their audio arrives. The job subtitles (Puppetmaster, Blue Mage, Corsair) are part of the titles. Artist and album artist CANDESCENCE (jnull kept as a search alias). The player has no act headings yet: the acts are recorded here.",
+   "about": "(0.14.0, J's CANDESCENCE Gilded Empire 01-04 handoff, 17 Dec; 0.14.1, his 01-06 handoff the same night: 05 and 06 released) Gilded Empire by CANDESCENCE, a Treasures of Aht Urhgan inspired album: 12 locked titles in four acts. Act I, The Promise: 01-03. Act II, The Fracture: 04-06. Act III, The Reckoning: 07-09. Act IV, The True Treasure: 10-12. Released: 01 East of Everything, 02 Silk & Gold, 03 Gilded Empire, 04 Strings Attached (Puppetmaster), 05 Borrowed Monsters (Blue Mage) and 06 Loaded Dice (Corsair), so Acts I and II are complete; 07-12 stay Upcoming (planned) until their audio arrives. The job subtitles (Puppetmaster, Blue Mage, Corsair) are part of the titles. Artist and album artist CANDESCENCE (jnull kept as a search alias). The player has no act headings yet: the acts are recorded here.",
    "tracks": [
     {
      "no": 1,
@@ -725,6 +717,24 @@
      "no": 4,
      "id": "4496bd9e2dd6e5d0ed8210e37ff5f835",
      "title": "Strings Attached — Puppetmaster",
+     "artist": "CANDESCENCE",
+     "aliases": [
+      "jnull"
+     ]
+    },
+    {
+     "no": 5,
+     "id": "6c6d653cc754bd05f61802db893c4e7d",
+     "title": "Borrowed Monsters — Blue Mage",
+     "artist": "CANDESCENCE",
+     "aliases": [
+      "jnull"
+     ]
+    },
+    {
+     "no": 6,
+     "id": "a7f1a83c57dbe52f1d33fdd0b4cc238f",
+     "title": "Loaded Dice — Corsair",
      "artist": "CANDESCENCE",
      "aliases": [
       "jnull"

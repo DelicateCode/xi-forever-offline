@@ -105,6 +105,12 @@ class CatalogTest(unittest.TestCase):
         new0130 = [e for e in extra if re.match(r"(Melodies Vol |DISSONANCE 0[2-8] |Launcher Themes - )", e)]
         self.assertEqual(len(new0130), 12 + 7 + 1)
         extra = [e for e in extra if e not in new0130]
+        # (0.14.0, 0.14.1) Gilded Empire by CANDESCENCE, 01-06 of 12: extras, no slot
+        gilded = [e for e in extra if e.startswith("GILDED EMPIRE ")]
+        self.assertEqual(gilded, ["GILDED EMPIRE 01 - East of Everything.mp3", "GILDED EMPIRE 02 - Silk and Gold.mp3",
+                                  "GILDED EMPIRE 03 - Gilded Empire.mp3", "GILDED EMPIRE 04 - Strings Attached.mp3",
+                                  "GILDED EMPIRE 05 - Borrowed Monsters.mp3", "GILDED EMPIRE 06 - Loaded Dice.mp3"])
+        extra = [e for e in extra if e not in gilded]
         self.assertEqual([e for e in extra if not e.lower().startswith("vsr")],
                          ["Alliance - Alternative 01 - All Banners Rise.mp3",
                           "Choose to Fight (Special Battle Theme XIFO Exclusive).mp3",
@@ -265,7 +271,7 @@ class SharedCatalogTest(unittest.TestCase):
                   [e["sha256"][:32] for e in manifest["extras"]]
         self.assertEqual(sorted(bundled), sorted(shared))
         self.assertEqual([s["id"] for s in sets], ["G001", "G002", "G003", "G004", "G005", "G006", "A001", "A002", "A003",
-                                                   "A004", "P001"])
+                                                   "A004", "A005", "P001"])   # (0.14.0) A005 Gilded Empire
         # gameplay sets hold gameplay tracks; (0.6.0) the VSR album (A002) holds listening music only
         # (0.12.0) a podcast series (P###) holds episodes only
         kinds = {"A": "album", "P": "podcast"}
