@@ -139,8 +139,10 @@ ERA_PLUS_RULES = [ERA_PLUS_LABEL + ": Era rules at 2x experience, page experienc
 
 # (2026-12-11, Hurami) settings added to the launcher after the mode profiles were built, so no profile names them and
 # a PLAY HARDCORE session kept the player's own value. Decided per mode; a key not listed for a mode stays the player's
-# choice there (XITrove and squad bags, squad chat without AI; for Randomized also calling fallen mates and Dynamis
-# currency on the auction house). "perma" = a Randomized character with permadeath.
+# choice there (XITrove and squad bags, squad chat without AI; for Randomized also Dynamis currency on the auction
+# house). "perma" = a Randomized character with permadeath. (2026-12-19) "Call fallen mates anytime"
+# (main.SQUAD_FALLEN_RECALL) is gone from the launcher, folded into the call/death timer (squad_call_cooldown, set by the
+# profiles); the server keeps the 2-minute fall wait of Iron, Steel and Silver whatever the timer says.
 SESSION_EXTRAS = {
     "all": {"map.CRYSTAL_DROP_RATE": 1.0, "main.MOB_RESPAWN_RATE": 1.0, "main.FOV_RETAIL_EXP": 0, "map.MERIT_CAPS_EXPANDED": 0,
             "gear_scaling_sync": False, "main.JEUNO_OP_WARP": 1,
@@ -149,14 +151,14 @@ SESSION_EXTRAS = {
                 "supplies", "spells", "maxSkills", "keepLevel", "callBack", "fastRest", "noShare", "ownerMerits",
                 "ownerProgress", "jobAnywhere", "levelLimit", "noAfflictor")},
             "defense_skillups_always": False},          # (2026-12-14) the era's defensive skill-ups in every mode
-    1: {"main.SQUAD_FALLEN_RECALL": 0, "main.AF_UPGRADE_MIDNIGHT": 0, "dyna_currency_ah": False},
-    2: {"main.SQUAD_FALLEN_RECALL": 0, "main.AF_UPGRADE_MIDNIGHT": 1, "dyna_currency_ah": False},
-    3: {"main.SQUAD_FALLEN_RECALL": 0, "main.AF_UPGRADE_MIDNIGHT": 1, "dyna_currency_ah": False},
+    1: {"main.AF_UPGRADE_MIDNIGHT": 0, "dyna_currency_ah": False},
+    2: {"main.AF_UPGRADE_MIDNIGHT": 1, "dyna_currency_ah": False},
+    3: {"main.AF_UPGRADE_MIDNIGHT": 1, "dyna_currency_ah": False},
     4: {"main.AF_UPGRADE_MIDNIGHT": 1},
-    "perma": {"main.SQUAD_FALLEN_RECALL": 0, "main.AF_UPGRADE_MIDNIGHT": 1},
+    "perma": {"main.AF_UPGRADE_MIDNIGHT": 1},
     # Era: no outpost warper in Jeuno (the era), and bot players lot on drops like players: they hand an Era character
     # nothing (the world's "Bots pass all loot" is a bot choice, so it is set here, not in the profile)
-    ERA: {"main.SQUAD_FALLEN_RECALL": 0, "main.AF_UPGRADE_MIDNIGHT": 0, "dyna_currency_ah": False, "main.JEUNO_OP_WARP": 0,
+    ERA: {"main.AF_UPGRADE_MIDNIGHT": 0, "dyna_currency_ah": False, "main.JEUNO_OP_WARP": 0,
           "bots_pass_loot": False},
 }
 
