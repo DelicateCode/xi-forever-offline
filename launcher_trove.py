@@ -2660,6 +2660,34 @@ def previous_folders(cfg):
             for n in _restore_folders(mariadb_dir) if n.startswith(OLD_PREFIX)]
 
 
+def _game_data(cfg, name):
+    """(2026-12-19) Is this table the server's game data, which a release may drop or rename (v0.5.2's migrations dropped
+    spell_list, mob_skills, abilities, job_points and more)? Only then may it be missing from the restored world after
+    an update: it has a file in the server's sql folder and is not a player table (tools/dbtool.py player_data, as
+    launcher_update.player_tables reads it), or one of the server's tools/migrations drops it. Every other table - the
+    player tables, XITrove's, the tables of XIFO's own modules (squad_mate, account_vars, ...) - stays required."""
+    import launcher_update
+    server = cfg.get("server_dir") or ""
+    if not server or name in ITEM_TABLES or name in launcher_update.player_tables(server):
+        return False
+    if os.path.isfile(os.path.join(server, "sql", name + ".sql")):
+        return True
+    folder = os.path.join(server, "tools", "migrations")
+    try:
+        files = [os.path.join(folder, n) for n in os.listdir(folder) if n.endswith(".py")]
+    except OSError:
+        return False
+    for path in files:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                text = handle.read()
+        except OSError:
+            continue
+        if "DROP TABLE" in text.upper() and re.search(r"[`'\"]" + re.escape(name) + r"[`'\"]", text):
+            return True
+    return False
+
+
 def _require_restored_world_in_use(cfg, restore_id, run):
     """Before the folder of before is removed: is the database in use the world the restore with this id built, and
     is it usable? Everything is established here from what is there - nothing is started, created or repaired for it.
@@ -2669,8 +2697,9 @@ def _require_restored_world_in_use(cfg, restore_id, run):
       * a MariaDB is running and answers, and says that it runs on exactly that folder;
       * the game database is in it with EVERY table the restored world had - the list that restore recorded in the
         marker: the character tables, XITrove's warehouse tables if that world had them (a world from before XITrove
-        has none in its list), everything else. Tables added since are no objection. What is in the tables is not
-        compared: the world has been played. If the marker holds no such list, nothing can be established;
+        has none in its list), everything else - except game data an update has dropped since (_game_data,
+        2026-12-19). Tables added since are no objection. What is in the tables is not compared: the world has been
+        played. If the marker holds no such list, nothing can be established;
       * none of those tables is one MariaDB cannot open;
       * its world epoch is the one that restore gave it (the marker's)."""
     def refuse(why, start=False):
@@ -2707,7 +2736,7 @@ def _require_restored_world_in_use(cfg, restore_id, run):
     try:
         q_live = cli_runner(cfg, database=live, root=True, run=run)
         have = {r[0] for r in root("SELECT table_name FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE'", (live,))}
-        missing = sorted(name for name in set(expected) | set(ITEM_TABLES) if name not in have)
+        missing = sorted(name for name in set(expected) | set(ITEM_TABLES) if name not in have and not _game_data(cfg, name))
         broken = _broken_tables(root, live)
         found_epoch = epoch(q_live) if "server_variables" in have else None
     except Exception as e:
