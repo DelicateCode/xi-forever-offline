@@ -175,6 +175,16 @@ def story(snap):
     if 0x80 in packets:                                    # Aht Urhgan quests in progress also carry these
         assault_current, current[4], current[5], campaign_current = struct.unpack_from("<IIII", packets[0x80], 16)
         current[4], current[5] = current[4] & 0xFFFF, current[5] & 0xFFFF
+    # (2026-12-18, Discord Khiyo: "I have mission progress from Phoenix ... I have the new fei yin seal but when I go to
+    # fei yin for the Cutscene nothing happens") The game tells its client WHICH nation mission is under way, never the
+    # step inside it: that is the server's own counter, and it came over as 0. Missions that count on it from the moment
+    # they are accepted (Bastok 5-1 waits for 10 in Fei'Yin) could then go neither on nor back. A nation mission under
+    # way is not brought over: the character has none, and accepts it again here (the finished ones and the rank stay).
+    restart = []
+    for log in (0, 1, 2):
+        if current[log] != 0xFFFF:
+            restart.append(LOG_NAMES[log])
+            current[log], upper[log], lower[log] = 0xFFFF, 0, 0
     missions = bytearray()
     for log in range(MISSION_LOGS):
         missions += struct.pack("<HHH", current[log], upper[log], lower[log]) + bytes(done[log])
@@ -186,7 +196,7 @@ def story(snap):
                    if area != 6) + sum(bin(b).count("1") for b in quests[6 * 64 + 32:6 * 64 + 48])
     missions_done = {LOG_NAMES[log]: sum(done[log]) for log in range(7) if any(done[log])}
     return {"quests": bytes(quests), "missions": bytes(missions), "assault": bytes(assault), "campaign": bytes(campaign),
-            "quests_done": finished, "missions_done": missions_done, "logs_seen": seen_q}
+            "quests_done": finished, "missions_done": missions_done, "logs_seen": seen_q, "missions_restart": restart}
 
 
 def plan(conn, snap, charid, max_level=75):
@@ -332,6 +342,9 @@ def plan(conn, snap, charid, max_level=75):
     if logs:
         report["kept"].append(f"quests and missions: {logs['quests_done']} quests finished"
                               + "".join(f", {n} {c}" for n, c in logs["missions_done"].items()))
+        for name in logs.get("missions_restart") or []:
+            report["left_out"].append(f"the {name} mission you were in the middle of: accept it again here (the step "
+                                      "inside a mission does not come over; your finished missions and rank do)")
     else:
         report["left_out"].append("quests and missions (this snapshot is from an older charcapture: /capture again)")
     try:

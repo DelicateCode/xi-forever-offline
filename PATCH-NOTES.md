@@ -17,6 +17,8 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • New squad mates at 75 earn limit points while you are below 75. Thanks Albe and tealeah.
 • Dynamis: only an area's Mega Boss leaves the ??? with the win key item, not the attestation NMs of Beaucedine or the Animated weapons of Xarcabard. Thanks Birkin07.
 • Squad mates ride along when you rent a chocobo too, not only after the mount command. Thanks Hasuko.
+• New squad mates' buffs show in party windows such as XIUI's right after you change areas, not only after the next buff or debuff. Thanks Dexee.
+• Character import: a nation mission you were in the middle of is no longer brought over half done (it could not be continued here); you accept it again. Finished missions and rank come over as before. Thanks Khiyo.
 • Craftzilla on your phone: with XITrove on, what you make or send home goes to the trove first, as your catches and auction house buys do; only what the trove has no room for goes to the Mog House and the delivery box. Thanks Miraglyth.
 • The Squads bar keeps Names only after a restart. Thanks Quaiton.
 • Character cards: right-click a hardcore card to step it down (Steel or Silver to Iron, Iron to a regular character). Thanks Yumainai and CoronaCyrus.
