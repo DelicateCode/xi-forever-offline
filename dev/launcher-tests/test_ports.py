@@ -279,7 +279,11 @@ class PlayCheck(unittest.TestCase):
         self.assertEqual(P.classify({"pid": 0, "program": "no program (a connection that was just closed)",
                                      "state": "TIME_WAIT"}), "closed")
         self.assertEqual(P.classify({"pid": None, "program": "no program (a connection that was just closed)",
-                                     "state": "FIN_WAIT2"}), "closed")              # (Linux: inode 0)
+                                     "state": "TIME_WAIT"}), "closed")              # (Linux: inode 0, TIME_WAIT)
+        closing = {"pid": None, "program": "no program (a connection that is closing)", "state": "FIN_WAIT2"}
+        self.assertEqual(P.classify(closing), "closing")                         # (Linux: inode 0, not TIME_WAIT: counts)
+        closing["kind"] = "closing"
+        self.assertIn("is closing is still holding this port", P.advice(closing))
         self.assertEqual(P.classify({"pid": 12, "program": "svchost.exe"}), "system")
         self.assertEqual(P.classify({"pid": None, "program": "a program of the user 'root' (not visible to the launcher)",
                                      "state": "LISTEN"}), "system")
@@ -388,6 +392,49 @@ class PlayCheck(unittest.TestCase):
         self.assertEqual(counted, ["*:54230", "*:54230", "[::ffff:127.0.0.1]:54230"])
         far = P.holders_mac("TCP", 54230, run=lambda cmd: LSOF_PLAY)
         self.assertNotIn("127.0.0.1:61000", [r["local"] for r in far])       # (its far end is 54230, not its own port)
+
+    def test_a_hung_netsh_is_asked_once_and_the_check_goes_on(self):
+        import subprocess
+        asked = []
+
+        def run(cmd):
+            asked.append(cmd[2] + " " + cmd[-1])
+            raise subprocess.TimeoutExpired(cmd, 10)
+        spans_of = P.snapshot_excluded(run=run) if os.name == "nt" else (lambda proto: P.excluded_ranges(proto, run=P._once(run)))
+        found = P.check_ports(TMP, find=P.snapshot_finder(run=windows_run()), excluded=spans_of, own_pid=777,
+                              path_of=PATHS.get, windows=True)
+        self.assertEqual(sorted(i["port"] for i in found), [51220, 54001, 54002, 54230])   # (the holders, as before)
+        self.assertEqual(asked, ["ipv4 protocol=tcp"])          # (IPv4 only; not again after it hung, not for UDP either)
+
+    def test_netsh_failure_is_remembered(self):
+        asked = []
+
+        def run(cmd):
+            asked.append(cmd[-1])
+            raise OSError("netsh is missing")
+        once = P._once(run)
+        self.assertEqual(P.excluded_ranges("TCP", run=once), [])
+        self.assertEqual(P.excluded_ranges("TCP", run=once), [])
+        self.assertEqual(asked, ["protocol=tcp"])
+
+    def test_a_failing_tasklist_keeps_the_holder(self):
+        import subprocess
+
+        def run(cmd):
+            if cmd[0] == "tasklist":
+                raise subprocess.TimeoutExpired(cmd, 10)
+            return windows_run()(cmd)
+        real = P.program_path
+        P.program_path = lambda pid: PATHS.get(pid)
+        try:
+            found = {i["port"]: i for i in P.check_ports(TMP, find=P.snapshot_finder(run=run), excluded=lambda proto: [],
+                                                         own_pid=777, path_of=PATHS.get, windows=True)}
+        finally:
+            P.program_path = real
+        self.assertEqual(sorted(found), [51220, 54001, 54002, 54230])          # (nothing dropped, the check went on)
+        self.assertEqual(found[54001]["rows"][0]["program"], "Discord.exe")     # (from the program's file)
+        self.assertEqual(found[51220]["rows"][0]["program"], "?")               # (process 4 has no file)
+        self.assertEqual(found[54230]["rows"][0]["kind"], "game")
 
     def test_a_hung_netstat_fails_the_check_once(self):
         import subprocess
@@ -685,7 +732,7 @@ class NoSystemChanges(unittest.TestCase):
             source = f.read()
         self.assertNotIn("RunAs", source)
         self.assertNotIn("dynamicport", source)
-        self.assertEqual(re.findall(r'"netsh", "int", ip, "(\w+)"', source), ["show"])
+        self.assertEqual(re.findall(r'"netsh", "int", "ipv4", "(\w+)"', source), ["show"])
 
 
 if __name__ == "__main__":
