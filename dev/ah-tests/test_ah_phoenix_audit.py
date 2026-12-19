@@ -83,9 +83,11 @@ def snapshot(rows):
 answers = {"horizonxi": snapshot([(1, 100, None, 4), (2, 5000, None, 0), (2238, 33000, None, 2)]),
            "phoenixxi": snapshot([(1, 150, None, 3), (2, 20000, None, 1), (3, 777, None, 2), (2299, 9000, None, 1)])}
 seen = []
+seen_context = []
 
 
-def fake_open(request, timeout=0):
+def fake_open(request, timeout=0, **kw):
+    seen_context.append(kw.get("context"))
     seen.append((request.full_url, request.get_header("Authorization")))
     return Answer(json.dumps(answers[request.full_url.rsplit("/", 1)[1]]).encode("utf-8"))
 
@@ -98,13 +100,15 @@ try:
 finally:
     urllib.request.urlopen = real_open
 check([a for _u, a in seen] == ["Bearer psxi_abc", "Bearer psxi_abc"], f"both requests carry the token ({seen})")
+import ssl  # noqa: E402
+check(all(isinstance(c, ssl.SSLContext) for c in seen_context), "each request checks certificates with certifi's list (or pip's copy)")
 check(seen[0][0].endswith("/horizonxi") and seen[1][0].endswith("/phoenixxi"), "Horizon into ah_prices.json, Phoenix beside it")
 on_disk = json.load(open(os.path.join(tmp, "ah_prices_phoenix.json")))
 check(on_disk["items"]["3"] == [777, None] and on_disk["volume"]["2"] == [1, 0], "Phoenix's file: prices and 7-day sales")
 check(os.path.exists(os.path.join(tmp, "ah_prices_phoenix_raw.json")), "its raw answer kept as well")
 
 
-def refuse(request, timeout=0):
+def refuse(request, timeout=0, **kw):
     raise urllib.error.HTTPError(request.full_url, 401, "Unauthorized", {}, None)
 
 
@@ -124,6 +128,21 @@ try:
     check(False, "no token: stops before asking")
 except SystemExit as stop:
     check("Settings > Account > API Access" in str(stop), "no token: says where to get one, asks PSXI nothing")
+
+def unreachable(request, timeout=0, **kw):
+    raise urllib.error.URLError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired")
+
+
+write("config.json", {"db_user": "x", "psxi_token": "psxi_abc"})
+urllib.request.urlopen = unreachable
+try:
+    try:
+        ah_sim.fetch_all_prices(settings, tmp)
+        check(False, "an SSL failure stops")
+    except SystemExit as stop:
+        check("date and time" in str(stop) and "Nothing was changed" in str(stop), "an SSL failure: a short message, not a traceback")
+finally:
+    urllib.request.urlopen = real_open
 
 print("== prices.follow")
 conn = Conn()

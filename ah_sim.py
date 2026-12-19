@@ -456,6 +456,21 @@ def volumes(payload):
     return out
 
 
+def _ssl_context():
+    """(2026-12-19, Hurami's PC: "certificate verify failed: certificate has expired" from psxi.gg) Python on Windows checks
+    certificates against Windows' own list, which can lack a current root and end on an expired one. certifi's list (or the
+    copy inside pip, which every Python install has) is used first; Windows' list only when neither is there."""
+    import importlib
+    import ssl
+
+    for name in ("certifi", "pip._vendor.certifi"):
+        try:
+            return ssl.create_default_context(cafile=importlib.import_module(name).where())
+        except Exception:
+            continue
+    return ssl.create_default_context()
+
+
 def fetch_market(url, price_file, here=HERE, token=None, raw_name="ah_prices_raw.json"):
     """One server's PSXI market snapshot into price_file: {"source", "fetched", "items", "thin", "volume"}."""
     import urllib.error
@@ -466,7 +481,7 @@ def fetch_market(url, price_file, here=HERE, token=None, raw_name="ah_prices_raw
         headers["Authorization"] = "Bearer " + token
     request = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(request, timeout=120) as answer:
+        with urllib.request.urlopen(request, timeout=120, context=_ssl_context()) as answer:
             raw = answer.read()
     except urllib.error.HTTPError as err:
         if err.code == 401:
@@ -476,6 +491,9 @@ def fetch_market(url, price_file, here=HERE, token=None, raw_name="ah_prices_raw
         if err.code == 429:
             raise SystemExit("PSXI says too many requests today (a free token gets 100 a day). Try again later. Nothing was changed.")
         raise SystemExit(f"PSXI answered {err.code} for {url}. Nothing was changed.")
+    except urllib.error.URLError as err:
+        raise SystemExit(f"Could not reach {url}: {err.reason}. Check the PC's date and time and the internet connection, "
+                         "then run this again. Nothing was changed.")
     with open(os.path.join(here, raw_name), "wb") as f:
         f.write(raw)  # kept for checking, if the format ever changes
     payload = json.loads(raw.decode("utf-8"))

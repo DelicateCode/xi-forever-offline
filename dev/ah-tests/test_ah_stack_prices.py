@@ -244,7 +244,7 @@ class Answer(io.BytesIO):
 
 import urllib.request  # noqa: E402
 real_open = urllib.request.urlopen
-urllib.request.urlopen = lambda request, timeout=0: Answer(json.dumps(payload).encode("utf-8"))
+urllib.request.urlopen = lambda request, timeout=0, **kw: Answer(json.dumps(payload).encode("utf-8"))
 try:
     s2 = json.loads(json.dumps(ah_sim.DEFAULTS))
     s2["prices"]["psxi_url"] = "https://example.invalid/market"
