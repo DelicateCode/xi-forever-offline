@@ -505,8 +505,17 @@ def fetch_market(url, price_file, here=HERE, token=None, raw_name="ah_prices_raw
     prices = parse_psxi(payload)
     if not prices:
         raise SystemExit(f"PSXI answered but no prices were found in it. The answer is saved in {raw_name} - send it to Claude.")
-    data = {"source": url, "fetched": int(time.time()), "items": {str(k): v for k, v in sorted(prices.items())},
-            "thin": thin_sides(payload), "volume": volumes(payload)}
+    # (2026-12-19) an item the last download priced and this one leaves out keeps its last price (Hurami's Dec 18
+    # download had about 175 fewer items than Oct 26's; without this they fell back to the vendor-price estimate)
+    carried = {}
+    old = _read_price_file(os.path.join(here, price_file))
+    if old and old.get("source") == url:
+        carried = {str(k): v for k, v in old["items"].items() if int(k) not in prices}
+        carried.update({str(k): v for k, v in (old.get("carried") or {}).items() if int(k) not in prices})
+    items = {str(k): v for k, v in prices.items()}
+    items.update(carried)
+    data = {"source": url, "fetched": int(time.time()), "items": dict(sorted(items.items(), key=lambda kv: int(kv[0]))),
+            "thin": thin_sides(payload), "volume": volumes(payload), "carried": {k: carried[k] for k in sorted(carried, key=int)}}
     with open(os.path.join(here, price_file), "w", encoding="utf-8") as f:
         json.dump(data, f)
     return data
@@ -529,7 +538,13 @@ def fetch_all_prices(settings, here=HERE):
                          "Nothing was changed.")
     p = settings["prices"]
     horizon = fetch_market(p["psxi_url"], p["price_file"], here, token)
-    phoenix = fetch_market(p["phoenix_psxi_url"], p["phoenix_price_file"], here, token, raw_name="ah_prices_phoenix_raw.json")
+    try:
+        phoenix = fetch_market(p["phoenix_psxi_url"], p["phoenix_price_file"], here, token, raw_name="ah_prices_phoenix_raw.json")
+    except SystemExit as stop:
+        # (2026-12-19: PSXI stopped collecting PhoenixXI's market at Phoenix staff's request, 410 scanning_disabled)
+        # Horizon's prices are saved all the same
+        print(f"PhoenixXI's prices were not downloaded: {stop}")
+        phoenix = None
     return horizon, phoenix
 
 
@@ -1337,7 +1352,10 @@ def main():
     settings = load_settings()
     if args.mode == "prices":
         horizon, phoenix = fetch_all_prices(settings)
-        print(f"Saved prices for {len(horizon['items'])} items from HorizonXI and {len(phoenix['items'])} from PhoenixXI.")
+        kept = len(horizon.get("carried") or {})
+        print(f"Saved prices for {len(horizon['items'])} items from HorizonXI"
+              + (f" ({kept} of them kept from the last download, which priced them and this one did not)" if kept else "")
+              + (f" and {len(phoenix['items'])} from PhoenixXI." if phoenix else "."))
         print(f"The auction house follows: {settings['prices'].get('follow', 'horizon')} (prices.follow in ah_sim.json).")
         print("They are used the next time the simulator starts (STOP, then PLAY). Its old listings are replaced at the new prices.")
         return

@@ -166,6 +166,32 @@ try:
 finally:
     urllib.request.urlopen = real_open
 
+print("== a refused PhoenixXI download, an item the new download leaves out")
+answers["horizonxi"] = snapshot([(1, 120, None, 4), (2238, 34000, None, 2)])
+
+
+def no_phoenix(request, timeout=0, **kw):
+    if request.full_url.endswith("/phoenixxi"):
+        body = io.BytesIO(b'{"error": {"code": "scanning_disabled", "message": "disabled at the request of Phoenix staff"}}')
+        raise urllib.error.HTTPError(request.full_url, 410, "Gone", {}, body)
+    return fake_open(request, timeout)
+
+
+urllib.request.urlopen = no_phoenix
+try:
+    horizon2, phoenix2 = ah_sim.fetch_all_prices(settings, tmp)
+finally:
+    urllib.request.urlopen = real_open
+check(phoenix2 is None and horizon2["items"]["1"] == [120, None], "Phoenix refused (410): Horizon's prices are saved anyway")
+check(horizon2["items"]["2"] == [5000, None] and horizon2["carried"] == {"2": [5000, None]}, "thing two, left out this time: keeps its last price")
+check(json.load(open(os.path.join(tmp, "ah_prices_phoenix.json")))["items"]["3"] == [777, None], "the old Phoenix file is left as it was")
+answers["horizonxi"] = snapshot([(1, 100, None, 4), (2, 5000, None, 0), (2238, 33000, None, 2)])
+urllib.request.urlopen = fake_open
+try:
+    ah_sim.fetch_market(settings["prices"]["psxi_url"], "ah_prices.json", tmp, "t")   # (back as it was, for below)
+finally:
+    urllib.request.urlopen = real_open
+
 print("== prices.follow")
 conn = Conn()
 for r in [(1, "thing_one", 1, 10, 1), (2, "thing_two", 1, 10, 1), (3, "thing_three", 1, 10, 1), (4, "thing_four", 1, 10, 1),
