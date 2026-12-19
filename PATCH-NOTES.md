@@ -12,6 +12,7 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • Era: the auction house is open to Era characters, and they can trade with other Era and Era+ characters (with nobody else; bazaars and the delivery box stay closed).
 • Give a linkpearl to a bot player or a New squad mate by trade and they put it on and join your linkshell for real. They say hello, the members already there welcome them, and while you wear that linkshell they chat with each other, answer what you say on it (name one, ask a question or say hi to all), mention a level up or a win, and say hi when you log in. A squad mate speaks there in its own voice and its chat AI answers are said by the mate itself. A bot's own bot linkshell stays on its second linkshell slot. /tell <name> leave the ls takes the pearl back off; /tell <name> want to join my ls? asks one to join.
 • Craftzilla in the game (/craftzilla) uses XITrove too: materials and crystals in the trove and its craft storage count beside your bags, the window shows how many are in XITrove, and auto-rebuy buys only what neither holds. Your bags are used first. Thanks Hasuko.
+• Aquaveil works as it did in the era: it lowers the chance of your spells being interrupted by 25% for as long as it lasts, instead of stopping one interruption and wearing off. Thanks Josh.
 
 ### Fixes
 • Classic squad mates: the game no longer closes to the desktop when mates are called or come back after a level up. v0.5.0 sent their names wrongly. Thanks Ken Z., Promyvion, Minx and Trinn.
