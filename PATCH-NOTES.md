@@ -5,9 +5,12 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 ## v0.5.1 · 18 December 2026
 
 ### New
+• New Year event, 31 December to 16 January by your PC's date: the year's lucky creature and its family wander the 25 field areas, and trading one anything gives a buff or a prize. Also New Year's Gifts for the children in the three nations, the Tenshodo card hunt, and in the towns a New Year stall, Ake and Ome and Chacharoon's New Year's Pouch. It has its own switch under Seasonal events, on by default; !newyear shows what is on.
+• XITrove 0.8.0 by wildthing: a Craft tab that holds crafting materials and crystals without a limit, drops that can go straight to storage, selling several stacks at once, and a Recipes window that crafts straight out of storage.
 • The mode shields have a place of their own beside a name. Until now each shield stood in one of the game's own marks' places; now the game's marks mean what they say again (mentor, seeking party, away, the red link-dead mark), /away works again, and a bazaar bag and a shield show side by side. The game still draws the shields itself. There is room for more marks later. In a world that is still on an older version than yours (or the other way round) shields can be missing until both are up to date.
 • Era+: a second kind of Era character. Era's rules at 2x experience, page experience, gil, skills, crafting and fishing; drops, HQ chance and fame stay 1x. In Create a Character pick Era, then Era or Era+. Era and Era+ characters party and trade with each other. Thanks CoronaCyrus for the idea.
 • Era: the auction house is open to Era characters, and they can trade with other Era and Era+ characters (with nobody else; bazaars and the delivery box stay closed).
+• Give a linkpearl to a bot player or a New squad mate by trade and they put it on and join your linkshell for real. They say hello, the members already there welcome them, and while you wear that linkshell they chat with each other, answer what you say on it (name one, ask a question or say hi to all), mention a level up or a win, and say hi when you log in. A squad mate speaks there in its own voice and its chat AI answers are said by the mate itself. A bot's own bot linkshell stays on its second linkshell slot. /tell <name> leave the ls takes the pearl back off; /tell <name> want to join my ls? asks one to join.
 • Craftzilla in the game (/craftzilla) uses XITrove too: materials and crystals in the trove and its craft storage count beside your bags, the window shows how many are in XITrove, and auto-rebuy buys only what neither holds. Your bags are used first. Thanks Hasuko.
 
 ### Fixes
@@ -20,14 +23,19 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • Squad mates ride along when you rent a chocobo too, not only after the mount command. Thanks Hasuko.
 • Crystals: New squad mates no longer add crystal rolls of their own, so a player with a squad finds crystals at the rate a player alone does, as with Classic mates. Thanks Hexblood.
 • Auction house: with Out of era items off, gear that only the later notorious monsters drop is no longer stocked or shown (Armiger's Lace, the level 40 earrings such as Forte and Stormer, Headlong Belt, Volant Belt and others, 26 pieces). Thanks Xen Light.
+• MP- gear on a job without MP no longer takes HP away when you also wear MP to HP gear such as the Cassie Earring: only MP that is really there is converted. Thanks Xen Light.
 • New squad mates' buffs show in party windows such as XIUI's right after you change areas, not only after the next buff or debuff. Thanks Dexee.
 • Character import: a nation mission you were in the middle of is no longer brought over half done (it could not be continued here); you accept it again. Finished missions and rank come over as before. Thanks Khiyo.
 • Craftzilla on your phone: with XITrove on, what you make or send home goes to the trove first, as your catches and auction house buys do; only what the trove has no room for goes to the Mog House and the delivery box. Thanks Miraglyth.
 • The Squads bar keeps Names only after a restart. Thanks Quaiton.
 • Character cards: right-click a hardcore card to step it down (Steel or Silver to Iron, Iron to a regular character). Thanks Yumainai and CoronaCyrus.
 • !help new lists the newest commands. Thanks Quaiton.
+• Select a Character opens in the middle of the launcher's screen instead of the top left corner, and stays centred until you move it. Thanks AntmanIV for the patch.
 • A world set up on a Linux server waits for its database to finish before it says Stopped.
 • A squad mate that can't join your party now writes the reason in the server log.
+• New squad mates, by wildthing and SprinklesAK: Squad gets all gear can put a grip on; a mate keeps its spot when you step behind it for Trick Attack; a fallen mate waits for a Raise that is being cast, is on its way or was asked for; a mate walks within reach before it uses an item; no extra letter on a mate's name; no Weakness when a mate is called back into a Dynamis run; Never lose a level keeps a mate's level when it falls; only mates that are out say squad chat lines; the camp puller skips monsters on ledges with no way up. Thanks krazy, Yurial, Hexblood, Jaymz, blitz, Dexee, Albe, Garrett, Euthice and Xen Light.
+• Bot players standing a little off the walking map walk back onto it instead of freezing (SprinklesAK).
+• Launcher, by Meli: the log bundle for the devs stays under 9 MB and now holds Ashita's logs, and a PLAY error names the program that holds a busy server port.
 
 ## v0.5.0 · 18 December 2026
 
