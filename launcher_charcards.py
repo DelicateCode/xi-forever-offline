@@ -73,6 +73,9 @@ def fetch(conn, login):
                                                                           "AND varname = '[HC]Perma'", (c["charid"],), 0)))
             c["dead"] = _one(cur, "SELECT value FROM char_vars WHERE charid = ? AND varname = '[HC]Dead'", (c["charid"],), 0) \
                 if c["perma"] else 0
+            # (2026-12-18) Era+: an Era character at its own rates
+            c["plus"] = c["hc"] == 6 and bool(_one(cur, "SELECT value FROM char_vars WHERE charid = ? "
+                                                        "AND varname = '[HC]Plus'", (c["charid"],), 0))
         return out
     finally:
         cur.close()
@@ -396,6 +399,8 @@ def _icon(kind, look, size, perma=False):
     from PIL import Image, ImageDraw
     if kind in ("iron", "steel", "silver", "random", "era"):
         file = "hc_icon_random_perma.png" if (perma and kind == "random") else f"hc_icon_{kind}.png"
+        if perma and kind == "era":                              # (2026-12-18) Era+: its own shield
+            file = "hc_icon_era_plus.png"
         try:
             im = Image.open(os.path.join(HERE, "assets", "ui", file)).convert("RGBA")
             im = im.resize((size, size), Image.LANCZOS if look != "8bit" else Image.NEAREST)
@@ -680,6 +685,8 @@ def render_card(c, lit=False, look=None):
     label = KIND_LABEL[kind] or "NORMAL"
     if kind == "random" and c.get("perma"):
         label = "PERMA RANDOMIZED"
+    if kind == "era" and c.get("plus"):
+        label = "ERA+"
     ink, small = _plate(card, look, kind, lit, 221, label)
     _line(card, 252, c.get("name", "?"), 26, ink, look)
     _line(card, 278, job_line(c), 15, small, look, body=True)
@@ -688,7 +695,7 @@ def render_card(c, lit=False, look=None):
     if fallen:
         card.alpha_composite(Image.new("RGBA", (w, 46), (41, 4, 16, 213)), (0, 93))
         _line(card, 116, "FALLEN", 28, (255, 161, 142), look)
-    icon = _icon(kind, look, 48, perma=bool(c.get("perma")))
+    icon = _icon(kind, look, 48, perma=bool(c.get("perma") or c.get("plus")))
     if icon is not None:
         _glow(card, (44, 45), 46, (3, 5, 16), 245)
         card.alpha_composite(icon, (20, 19))

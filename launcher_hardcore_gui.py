@@ -84,7 +84,9 @@ def before_play(app, rates):
     if mode in hc.MODES:
         what = "Randomized permadeath" if (mode == 4 and perma) else hc.MODES[mode]
         if mode == hc.ERA:
-            app.say(f"PLAY ERA: {hc.ERA_LABEL}. This session uses them (your own rules on the RULES page are kept for PLAY).")
+            # (2026-12-18) perma is "the mode's second build": for Era, Era+ (launcher_hardcore.session_rates)
+            app.say(f"PLAY {'ERA+' if perma else 'ERA'}: {hc.ERA_LABEL}{' at Era+ rates (2x experience, gil and skills)' if perma else ''}. "
+                    "This session uses them (your own rules on the RULES page are kept for PLAY).")
         else:
             app.say(f"PLAY HARDCORE: this session uses the {what} rules (your own rules on the RULES page are kept for PLAY).")
         return hc.session_rates(HERE, rates, mode, perma)
@@ -291,7 +293,7 @@ class HardcoreMenu(tk.Toplevel):
         tk.Label(text, text=title, bg=w.PANEL, fg=w.GOLD, font=(w.UI_FONT, 13, "bold"), anchor="w").pack(fill="x")
         import time
         lasted = hc.survival_text((c["dead"] or time.time()) - c["start"]) if c["start"] else "?"
-        line = f"{c['job']} {c['level']}  ·  {'Era' if c['mode'] == hc.ERA else 'hardcore'} for {lasted}  ·  deaths {c['deaths']}"
+        line = f"{c['job']} {c['level']}  ·  {('Era+' if c.get('plus') else 'Era') if c['mode'] == hc.ERA else 'hardcore'} for {lasted}  ·  deaths {c['deaths']}"
         if c["mode"] == 2:
             line += f"  ·  jobs back to 1: {c['resets']}"
         if c["milestones"]:
@@ -303,7 +305,7 @@ class HardcoreMenu(tk.Toplevel):
             if not self.app.cfg.get("mariadb_dir"):           # the dev PC: a Silver that fell to a bug can be brought back
                 w.button(row, "RESTORE (bug)", lambda cid=c["charid"], n=c["name"]: self.restore(cid, n), small=True).pack(side="right", padx=8)
             return
-        w.button(row, {4: "PLAY RANDOMIZED", hc.ERA: "PLAY ERA"}.get(c["mode"], "PLAY HARDCORE"), lambda m=c["mode"]: self.play(m),
+        w.button(row, {4: "PLAY RANDOMIZED", hc.ERA: "PLAY ERA"}.get(c["mode"], "PLAY HARDCORE"), lambda m=c["mode"], plus=bool(c.get("plus")): self.play(m, plus),
                  primary=True, small=True).pack(side="right", padx=8)
         # (2026-12-02, the user: "always on for randomized characters, shouldn't give the randomized character an option")
         # no Random squad ON / OFF button any more: a Randomized character's squad is always random
@@ -329,7 +331,7 @@ class HardcoreMenu(tk.Toplevel):
         hc.save_settings(HERE, s)
 
     # ----- actions
-    def play(self, mode):
+    def play(self, mode, plus=False):
         if self.app.running:
             messagebox.showinfo("Hardcore", f"Your world is already running with its usual rules. Your hardcore characters still "
                                 f"keep their own rates. For the full {hc.MODES[mode]} world rules, press STOP, then "
@@ -337,6 +339,7 @@ class HardcoreMenu(tk.Toplevel):
                                 parent=self)
             return
         self.app.hardcore_mode = mode
+        self.app.hardcore_perma = bool(plus) and mode == hc.ERA      # (2026-12-18) an Era+ card: Era's world at Era+ rates
         self.close()
         self.app.start()
 

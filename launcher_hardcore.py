@@ -45,7 +45,13 @@ ERA_LABEL = "Era rules"   # (2026-12-17, the team) a mode like the others: no "(
 # it, the Randomized one
 PERMA_KEY = "random_perma"
 HARDCORE = (1, 2, 3)                 # 4 = Randomized is not hardcore (auction house, trades, normal deaths)
-NO_TRADE = HARDCORE + (ERA,)         # no auction house, bazaars, trades or delivery box (Era is not hardcore: normal deaths)
+NO_TRADE = HARDCORE + (ERA,)         # no bazaars or delivery box (Era is not hardcore: normal deaths)
+# (2026-12-18, the user) Era+: an Era character ([HC]Mode 6) with [HC]Plus = 1, as a Randomized permadeath character is a
+# Randomized one with [HC]Perma. Same rules as Era (it parties and trades with Era characters), its own rates: 2x for what
+# you earn by doing (experience, page experience, gil, skills, crafting, fishing), 1x drops and HQ chance. The server
+# holds the character's rates (late/hardcore.lua, row 7); ERA_PLUS_RATES below is the world a PLAY from an Era+ card
+# starts. Where a function here takes `perma`, it is "the mode's second build": permadeath for Randomized, Era+ for Era.
+ERA_PLUS_LABEL = "Era+"
 LOCK_DAYS = 7
 NAME_RE = re.compile(r"^[A-Za-z]{3,15}$")
 JOB_COLUMNS = ("war", "mnk", "whm", "blm", "rdm", "thf", "pld", "drk", "bst", "brd", "rng", "sam", "nin", "drg", "smn",
@@ -122,6 +128,14 @@ ERA_PROFILE = {
     "main.SQUAD_MATES_RAISABLE": 1, "squad_call_cooldown": 3, "training_dummies": False,
 }
 FIXED[ERA] = ERA_PROFILE
+ERA_PLUS_RATES = {"map.EXP_RATE": 2.0, "main.EXP_RATE": 2.0, "main.BOOK_EXP_RATE": 2.0, "map.MOB_GIL_MULTIPLIER": 2.0,
+                  "main.GIL_RATE": 2.0, "main.TABS_RATE": 2.0, "map.SKILLUP_CHANCE_MULTIPLIER": 2.0,
+                  "map.BLUE_LEARN_MULTIPLIER": 2.0, "map.CRAFT_CHANCE_MULTIPLIER": 2.0, "map.FISHING_SKILL_MULTIPLIER": 2.0,
+                  "main.DIG_SKILL_RATE": 2.0}
+ERA_PLUS_RULES = [ERA_PLUS_LABEL + ": Era rules at 2x experience, page experience, gil, skills, crafting and fishing; drops stay 1x",
+                  "Everything else as Era: level cap 75, the 75 era's world, no Trusts",
+                  "Parties and trades with Era and Era+ characters (and parties with bot players)",
+                  "Auction house open; no bazaars or delivery box", "Its own shield"]
 
 # (2026-12-11, Hurami) settings added to the launcher after the mode profiles were built, so no profile names them and
 # a PLAY HARDCORE session kept the player's own value. Decided per mode; a key not listed for a mode stays the player's
@@ -165,8 +179,8 @@ RULES = {
     ERA: [ERA_LABEL + ": level cap 75 and every rate at 1x, in every world",
           "The 75 era's world: no mounts, Home Point warps, full bags or modern stacks",
           "No Trusts: your squad mates come as characters, and bot players fill the party",
-          "Parties only with other Era characters and bot players, in every world",
-          "No auction house, bazaars or delivery box; trades only with other Era characters",
+          "Parties only with other Era and Era+ characters and bot players, in every world",
+          "Auction house open; no bazaars or delivery box; trades only with other Era and Era+ characters",
           "Bot players hand you no items or gil", "Normal deaths",
           "Its own shield and the title Keeper of the Bygone Age (lost if the character is edited or played with mods, as in the other modes)"],
 }
@@ -281,6 +295,8 @@ def session_rates(kit, rates, mode, perma=False):
     profile = profiles(kit)[mode]
     if mode == 4 and perma:
         profile = perma_profile(kit) or profile
+    if mode == ERA and perma:                 # (2026-12-18) an Era+ card: Era's world at Era+'s rates
+        profile = dict(profile, **ERA_PLUS_RATES)
     for key, value in profile.items():
         if key not in OWN_CHOICES and key not in CHAR_RULES:
             out[key] = value
@@ -289,8 +305,9 @@ def session_rates(kit, rates, mode, perma=False):
         out[key] = value
     for key, value in SESSION_EXTRAS.get("perma" if (mode == 4 and perma) else mode, {}).items():
         out[key] = value
-    if mode in NO_TRADE:
-        out["ah_sim"] = False                 # nobody here may use the auction house anyway (Randomized may: it keeps it)
+    if mode in HARDCORE:
+        out["ah_sim"] = False                 # nobody here may use the auction house anyway (Randomized may: it keeps it;
+        #                                       2026-12-18, the user: Era and Era+ may too, so theirs is your own switch)
     return out
 
 
@@ -346,7 +363,8 @@ def pending_lua(kit):
     entries = [e for e in settings(kit)["pending"] if isinstance(e, dict) and NAME_RE.match(str(e.get("name", "")))
                and e.get("mode") in MODES]
     body = ", ".join(f"{{ name = {_lua_string(e['name'])}, mode = {int(e['mode'])}"
-                     + (", perma = 1" if e.get("perma") else "") + (", rsquad = 1" if e.get("rsquad") else "") + " }"
+                     + (", perma = 1" if e.get("perma") else "") + (", rsquad = 1" if e.get("rsquad") else "")
+                     + (", plus = 1" if e.get("plus") else "") + " }"
                      for e in entries)
     return ("-- Written by the XI: Forever Offline launcher (HARDCORE menu). These characters become hardcore the first time they\n"
             "-- log in, if they have not gained a level yet. Do not edit.\n"
@@ -381,9 +399,10 @@ def write_server_files(kit, server_dir, is_open=False, world_name="", session=No
     return problems
 
 
-def add_pending(kit, server_dir, name, mode, charid=None, perma=False, rsquad=False):
+def add_pending(kit, server_dir, name, mode, charid=None, perma=False, rsquad=False, plus=False):
     """perma / rsquad (2026-11-25, the user): a Randomized character made with permadeath (it falls like Silver) and with
-    its squad randomized from the start. The server reads both at the character's first log in."""
+    its squad randomized from the start. plus (2026-12-18): an Era character made as Era+. The server reads them at the
+    character's first log in."""
     s = settings(kit)
     s["pending"] = [e for e in s["pending"] if isinstance(e, dict) and str(e.get("name", "")).lower() != name.lower()]
     entry = {"name": name, "mode": int(mode), "at": int(time.time())}
@@ -393,6 +412,8 @@ def add_pending(kit, server_dir, name, mode, charid=None, perma=False, rsquad=Fa
         entry["perma"] = 1
     if int(mode) == 4 and rsquad:
         entry["rsquad"] = 1
+    if int(mode) == ERA and plus:
+        entry["plus"] = 1
     s["pending"].append(entry)
     save_settings(kit, s)
     if server_dir:
@@ -510,6 +531,7 @@ def characters(conn, bot_base=21000000, now=None):
                         "resets": v.get("[HC]Resets", 0), "milestones": milestones, "online": online,
                         "random_squad": mode == 4,      # (2026-12-02) always, for a Randomized character
                         "perma": mode == 3 or (mode == 4 and bool(v.get("[HC]Perma", 0))),
+                        "plus": mode == ERA and bool(v.get("[HC]Plus", 0)),      # (2026-12-18) Era+
                         "left": max(0, LOCK_DAYS * 86400 - (now - dead))
                         if ((mode == 3 or (mode == 4 and v.get("[HC]Perma", 0))) and dead) else None})
         out.sort(key=lambda e: -e["start"])

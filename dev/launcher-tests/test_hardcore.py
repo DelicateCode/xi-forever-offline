@@ -56,8 +56,23 @@ try:
           and p[6]["main.ENABLE_TRUST_QUESTS"] == 0, "Era profile: every rate 1x, level cap 75, no Trust quests")
     era = hc.session_rates(tmp, dict(mine, **{"main.MAX_LEVEL": 99, "main.ENABLE_TRUST_QUESTS": 1, "map.DROP_RATE_MULTIPLIER": 4.0}), 6)
     check(era["map.EXP_RATE"] == 1.0 and era["map.DROP_RATE_MULTIPLIER"] == 1.0 and era["main.MAX_LEVEL"] == 75
-          and era["main.ENABLE_TRUST_QUESTS"] == 0 and era["ah_sim"] is False and era["bots_online"] == 42 and era["own_thing"] == 7,
-          "PLAY ERA: 1x, cap 75, no Trust quests, auction house simulator off; your bot choices and other rules kept")
+          and era["main.ENABLE_TRUST_QUESTS"] == 0 and era.get("ah_sim") == mine.get("ah_sim") and era["bots_online"] == 42 and era["own_thing"] == 7,
+          "PLAY ERA: 1x, cap 75, no Trust quests, the auction house simulator is your own switch (2026-12-18: the auction "
+          "house is open to Era); your bot choices and other rules kept")
+    # (2026-12-18, the user) Era+: Era's world at 2x for what you earn by doing; drops, HQ chance and fame stay 1x
+    plus = hc.session_rates(tmp, dict(mine, **{"main.MAX_LEVEL": 99, "map.DROP_RATE_MULTIPLIER": 4.0}), 6, True)
+    check(all(plus[k] == 2.0 for k in ("map.EXP_RATE", "main.EXP_RATE", "main.BOOK_EXP_RATE", "map.MOB_GIL_MULTIPLIER", "main.GIL_RATE",
+                                       "map.CRAFT_CHANCE_MULTIPLIER", "map.FISHING_SKILL_MULTIPLIER", "map.SKILLUP_CHANCE_MULTIPLIER"))
+          and plus["map.DROP_RATE_MULTIPLIER"] == 1.0 and plus["map.CRAFT_HQ_CHANCE_MULTIPLIER"] == 1.0 and plus["main.FAME_RATE"] == 1.0
+          and plus["main.MAX_LEVEL"] == 75 and plus["main.HOMEPOINT_TELEPORT"] == 0 and plus["main.ENABLE_TRUST_QUESTS"] == 0,
+          "PLAY ERA+: 2x experience, page experience, gil, skills, crafting and fishing; drops, HQ and fame 1x; the rest is Era")
+    check(hc.session_rates(tmp, dict(mine), 1)["ah_sim"] is False, "Iron still has the auction house simulator off")
+    hc.add_pending(tmp, None, "Plusy", 6, plus=True)
+    hc.add_pending(tmp, None, "Plainy", 6)
+    lua = hc.pending_lua(tmp)
+    check("name = 'Plusy', mode = 6, plus = 1" in lua and "name = 'Plainy', mode = 6 }" in lua,
+          "a waiting Era+ character is written with plus = 1, a plain Era one without")
+    hc.save_settings(tmp, dict(hc.settings(tmp), pending=[e for e in hc.settings(tmp)["pending"] if e.get("name") not in ("Plusy", "Plainy")]))
     ek2 = os.path.join(tmp, "erakit")
     os.makedirs(ek2)
     with open(os.path.join(ek2, "hardcore_profiles.json"), "w") as f:

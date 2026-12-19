@@ -74,8 +74,10 @@ local MODES = {
     -- (1.9) 5: Randomized with permadeath, once the server lists it apart; the party column shows Randomized's shield
     [5] = { text = 'RANDOM', fill = { 0.30, 0.16, 0.56, 0.92 }, edge = { 0.86, 0.76, 1.00, 1.0 } },
     [6] = { text = 'ERA',    fill = { 0.36, 0.20, 0.08, 0.92 }, edge = { 0.98, 0.82, 0.48, 1.0 } },
+    -- (2026-12-18, Hurami) 7: Era+, an Era character at 2x rates (the server lists it apart; the party column shows Era's shield)
+    [7] = { text = 'ERA+',   fill = { 0.40, 0.24, 0.06, 0.92 }, edge = { 1.00, 0.90, 0.56, 1.0 } },
 };
-local FILES = { [1] = 'iron', [2] = 'steel', [3] = 'silver', [4] = 'random', [5] = 'random', [6] = 'era' };
+local FILES = { [1] = 'iron', [2] = 'steel', [3] = 'silver', [4] = 'random', [5] = 'random', [6] = 'era', [7] = 'era' };
 -- (1.8, 2026-12-15) how high the name sits for each race, against a Hume's (S.height): a Tarutaru's shield floated
 -- far above its name. Measured on a Tarutaru (0.42); the others from the races' heights.
 -- 1 Hume m, 2 Hume f, 3 Elvaan m, 4 Elvaan f, 5 Tarutaru m, 6 Tarutaru f, 7 Mithra, 8 Galka
@@ -187,7 +189,7 @@ end);
 pcall(ffi.cdef, 'void* VirtualAlloc(void* addr, uint32_t size, uint32_t kind, uint32_t protect);');
 pcall(ffi.cdef, 'int VirtualProtect(void* addr, uint32_t size, uint32_t protect, uint32_t* old);');
 
-local LETTERS = { [1] = 0xB2, [2] = 0xB3, [3] = 0xB4, [4] = 0xB5, [5] = 0xB6, [6] = 0xB7 };   -- mode -> its letter
+local LETTERS = { [1] = 0xB2, [2] = 0xB3, [3] = 0xB4, [4] = 0xB5, [5] = 0xB6, [6] = 0xB7, [7] = 0xB8 };   -- mode -> its letter (7: Era+, 2026-12-18)
 local PICKER_PATTERN = '8B4424045685C00F85????????8BB124010000F7C600000004';   -- the routine that picks a mark
 local PICKER_START   = { 0x8B, 0x44, 0x24, 0x04, 0x56 };                        -- mov eax,[esp+4] / push esi
 local PLATE_PATTERN  = '8A4434108BCD5056E8????????84C08807';                    -- the name plate asking for its marks
@@ -426,7 +428,7 @@ end
 
 -- the icon: a soft glow in the mode's colour, a shadow, the shield, a slow float. Closer = bigger; far away it fades.
 local GLOW = { [1] = { 0.80, 0.82, 0.88 }, [2] = { 0.45, 0.70, 1.00 }, [3] = { 1.00, 0.30, 0.32 }, [4] = { 0.85, 0.60, 1.00 },
-               [5] = { 0.85, 0.60, 1.00 }, [6] = { 0.98, 0.80, 0.42 } };
+               [5] = { 0.85, 0.60, 1.00 }, [6] = { 0.98, 0.80, 0.42 }, [7] = { 1.00, 0.88, 0.50 } };
 
 local function icon(list, x, y, mode, size, alpha, targeted)
     local tex = texture(mode);
