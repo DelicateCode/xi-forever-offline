@@ -420,8 +420,9 @@ S("main.SQUAD_BODIES", "rules", "Squadmates", CHOICE, "Squadmates", options=(("2
 S("squad_call_cooldown", "rules", "Squad", COUNT, "Call/death timer (min)", lo=0, hi=30, step=1,
   tip="Minutes before a squadmate or bot player can come to you after you called it or it fell. A fallen one never "
       "comes back while you, your party or your alliance fight; a Raise brings it back at once. A bot player you "
-      "invite in the field takes this long to arrive. No wait in towns, and entering a town ends every timer. "
-      "0 = no wait once the fight is over. Iron, Steel and Silver characters always wait 2 minutes after a fall. 0-30.")
+      "invite in the field takes this long to arrive; one already in your area walks over with no wait. No wait in "
+      "towns, and entering a town ends every timer. 0 = no wait once the fight is over. Iron, Steel, Silver and "
+      "permadeath Randomized characters always wait 2 minutes after a fall, in towns too. 0-30.")
 S("spell_scrolls", "rules", "Squad", SWITCH, "Spells from scrolls",
   tip="Spells of level 18 and up must be bought and given to your squad once (trade the scroll to a mate, or "
       "!squad give). Blue magic from 18 is learned from monsters you defeat with a squad Blue Mage out. "

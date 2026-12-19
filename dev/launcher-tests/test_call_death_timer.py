@@ -41,8 +41,8 @@ keys = [k for e in st.SETTINGS for k in e["keys"]]
 ok(OLD not in keys and OLD not in st.covered_keys(), "the pages no longer show Call fallen mates anytime")
 entry = next(e for e in st.SETTINGS if e["key"] == "squad_call_cooldown")
 ok(entry["label"] == "Call/death timer (min)" and entry["lo"] == 0 and entry["hi"] == 30, "the timer is called Call/death timer, 0-30")
-for words in ("fell", "Raise", "fight", "bot player", "towns", "entering a town ends every timer",
-              "0 = no wait once the fight is over", "Iron, Steel and Silver", "2 minutes"):
+for words in ("fell", "Raise", "fight", "bot player", "towns", "entering a town ends every timer", "walks over with no wait",
+              "0 = no wait once the fight is over", "Iron, Steel, Silver and permadeath Randomized", "2 minutes", "in towns too"):
     ok(words in entry["tip"], "the tip says: " + words)
 ok(all(ord(c) < 128 for c in entry["tip"] + entry["label"]), "label and tip are plain ASCII")
 ok(OLD not in [f[0] for f in core.RATE_FIELDS] and OLD not in core.RATE_DEFAULTS, "the launcher no longer writes the key")
@@ -91,7 +91,8 @@ try:
 finally:
     shutil.rmtree(here, ignore_errors=True)
 
-for value, moved in ((0, False), (None, False), ("1", True), (1.0, True), (True, True), ("on", False)):
+for value, moved in ((0, False), (None, False), ("1", True), (1.0, True), (True, True), ("on", False),
+                     ("1e999", False), (float("inf"), False), (float("nan"), False), ([1], False), ({}, False)):
     saved = {"squad_call_cooldown": 5}
     if value is not None:
         saved[OLD] = value
@@ -108,6 +109,8 @@ name, rates = core.parse_profile(text)
 ok(rates.get("squad_call_cooldown") == 0 and OLD not in rates, "an old build with the comfort on loads with the timer at 0")
 name, rates = core.parse_profile(json.dumps({"name": "Mine", "rates": {"squad_call_cooldown": 6, OLD: 0}}))
 ok(rates.get("squad_call_cooldown") == 6, "an old build with the comfort off keeps its timer")
+name, rates = core.parse_profile('{"name": "Odd", "rates": {"squad_call_cooldown": 6, "%s": 1e999}}' % OLD)
+ok(rates.get("squad_call_cooldown") == 6, "an odd comfort value (1e999) does not crash a build's import")
 ok(core.FALLEN_RECALL_MERGED not in core.profile_text("x", dict(core.RATE_DEFAULTS)), "a shared build carries no record")
 ok(OLD not in core.apply_preset(dict(core.RATE_DEFAULTS), "Era+") and
    core.apply_preset(dict(core.RATE_DEFAULTS), "Era+")[core.FALLEN_RECALL_MERGED] is True, "a preset keeps the record")

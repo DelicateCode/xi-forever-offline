@@ -1499,7 +1499,7 @@ def fallen_recall_was_on(saved):
         return False
     try:
         return int(float(saved.get("main.SQUAD_FALLEN_RECALL", 0) or 0)) == 1
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):     # ("1e999", Infinity, NaN: not on)
         return False
 
 
