@@ -4953,6 +4953,26 @@ class App(tk.Tk):
         except Exception:
             pass
 
+    @staticmethod
+    def write_launcher_log(text):
+        """(2026-11-28) players have no LOGS button: the launcher's lines go to logs\\launcher.log too, so SYSTEM >
+        About > Open logs folder shows what the launcher did (kept under 1 MB: the older half is dropped). A text of
+        several lines keeps its first line on the time stamp and the others indented under it."""
+        try:
+            path = os.path.join(LOGS, "launcher.log")
+            if os.path.exists(path) and os.path.getsize(path) > 1_000_000:
+                with open(path, "rb") as old:
+                    old.seek(-500_000, os.SEEK_END)
+                    keep = old.read()
+                with open(path, "wb") as new:
+                    new.write(keep[keep.find(b"\n") + 1:])
+            lines = str(text).splitlines() or [""]
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(time.strftime("%Y-%m-%d %H:%M:%S  ") + lines[0] + "\n")
+                f.writelines(("    " + line if line.strip() else "") + "\n" for line in lines[1:])
+        except OSError:
+            pass
+
     def pump(self):
         try:
             while True:
@@ -4970,22 +4990,15 @@ class App(tk.Tk):
                     self.log.insert("end", time.strftime("%H:%M:%S  ") + val + "\n")
                     self.log.see("end")
                     self.log.configure(state="disabled")
-                    # (2026-11-28) players have no LOGS button: the same lines go to logs\launcher.log too, so SYSTEM >
-                    # About > Open logs folder shows what the launcher did (kept under 1 MB: the older half is dropped)
-                    try:
-                        path = os.path.join(LOGS, "launcher.log")
-                        if os.path.exists(path) and os.path.getsize(path) > 1_000_000:
-                            with open(path, "rb") as old:
-                                old.seek(-500_000, os.SEEK_END)
-                                keep = old.read()
-                            with open(path, "wb") as new:
-                                new.write(keep[keep.find(b"\n") + 1:])
-                        with open(path, "a", encoding="utf-8") as f:
-                            f.write(time.strftime("%Y-%m-%d %H:%M:%S  ") + str(val) + "\n")
-                    except OSError:
-                        pass
+                    self.write_launcher_log(val)
                 elif kind == "error":
+                    # (2026-12-18, Steam Deck tester) the box's text was not kept anywhere: a log bundle only said
+                    # "Failed - see the message", and the reason ("xi_profile ... Address already in use") had to come
+                    # from a photo of the screen. The whole text goes to launcher.log now, before the box opens.
+                    self.write_launcher_log("Error box:\n" + str(val))
                     messagebox.showerror("Launcher", val)
+                elif kind == "logfile":                   # (launcher.log only, not the window's list)
+                    self.write_launcher_log(val)
                 elif kind == "done":
                     if getattr(self, "launch_pct", None) is not None:
                         self.launch_pct.stop()
@@ -5549,6 +5562,16 @@ class App(tk.Tk):
             self.say("Stopped.")
         except Exception as e:
             self.q.put(("error", core.explain_start_error(e)))
+            # (2026-12-18, Steam Deck tester: xi_profile "bind: Address already in use") a server that could not open
+            # its port: which port it was and what holds it go to launcher.log, looked at now, before the other
+            # servers are stopped (one of their connections can be what sits on it)
+            try:
+                import launcher_ports
+                report = launcher_ports.busy_report(str(e), self.cfg.get("server_dir", ""))
+                if report:
+                    self.q.put(("logfile", "\n".join(report)))
+            except Exception:
+                pass
             self.say("Failed - see the message.")
         finally:
             self.cleanup()
