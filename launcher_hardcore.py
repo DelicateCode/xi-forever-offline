@@ -35,7 +35,8 @@ MODES = {1: "Iron", 2: "Steel", 3: "Silver", 4: "Randomized", 6: "Era"}
 KEYS = {1: "iron", 2: "steel", 3: "silver", 4: "random", 6: "era"}
 # (2026-12-14, Era mode step P1) Era = 6: 5 is taken, it is the rates row of a Randomized permadeath character in
 # hardcore_profiles.lua. An Era character plays by the era's rules (level cap 75, 1x rates, no Trusts, no auction house,
-# bazaars, trades or delivery box, nothing from bot players, parties only with Era characters and bot players).
+# bazaars or delivery box, trades only with other Era characters (2026-12-18), nothing from bot players, parties only
+# with Era characters and bot players).
 # (2026-12-17, the team) a mode like Iron, Steel and Silver: its own shield and title.
 ERA = 6
 ERA_LABEL = "Era rules"   # (2026-12-17, the team) a mode like the others: no "(self-reported)"
@@ -165,7 +166,8 @@ RULES = {
           "The 75 era's world: no mounts, Home Point warps, full bags or modern stacks",
           "No Trusts: your squad mates come as characters, and bot players fill the party",
           "Parties only with other Era characters and bot players, in every world",
-          "No auction house, bazaars, trades or delivery box", "Bot players hand you no items or gil", "Normal deaths",
+          "No auction house, bazaars or delivery box; trades only with other Era characters",
+          "Bot players hand you no items or gil", "Normal deaths",
           "Its own shield and the title Keeper of the Bygone Age (lost if the character is edited or played with mods, as in the other modes)"],
 }
 
