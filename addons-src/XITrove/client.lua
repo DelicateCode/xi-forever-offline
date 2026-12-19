@@ -95,7 +95,7 @@ C.base36 = base36
 -- (0.5.4) a place the window can show: 0 the trove, 1-18 a mate's bag, 101-118 the squad bag beside an enlisted mate
 -- (the same numbers as protocol.lua P.isBag; kept here too, as a record is checked before the protocol is known)
 function C.isPlace(n)
-    return n == 0 or (n >= 1 and n <= 18) or (n >= 101 and n <= 118)
+    return n == 0 or (n >= 1 and n <= 18) or (n >= 101 and n <= 118) or n == 200 -- (200: the craft storage, 0.7.0)
 end
 
 -- (0.6.2) several stacks in one request (protocol.lua "several stacks"): at most this many, and what each stack of
@@ -133,11 +133,11 @@ end
 -- a record read back from disk is checked like any other input
 local function valid_record(r, char, scope)
     if type(r) ~= 'table' or r.v ~= 2 or r.char ~= char or type(scope) ~= 'string' or r.scope ~= scope or type(r.reqid) ~= 'string' or not string.match(r.reqid, '^[%w_%-]+$')
-        or #r.reqid > 32 or (r.op ~= 'put' and r.op ~= 'take' and r.op ~= 'merge' and r.op ~= 'move' and r.op ~= 'list' and r.op ~= 'putm' and r.op ~= 'takem')
+        or #r.reqid > 32 or (r.op ~= 'put' and r.op ~= 'take' and r.op ~= 'merge' and r.op ~= 'move' and r.op ~= 'list' and r.op ~= 'putm' and r.op ~= 'takem' and r.op ~= 'fill')
         or type(r.args) ~= 'table'
-        or (r.op == 'merge' and #r.args ~= 1) or (r.op == 'move' and #r.args ~= 6)
+        or ((r.op == 'merge' or r.op == 'fill') and #r.args ~= 1) or (r.op == 'move' and #r.args ~= 6)
         or ((r.op == 'putm' or r.op == 'takem') and (#r.args < 3 or #r.args > 2 + C.MULTI_MAX or #r.reqid > 29))
-        or (r.op ~= 'merge' and r.op ~= 'move' and r.op ~= 'putm' and r.op ~= 'takem' and (#r.args < 4 or #r.args > 6)) then
+        or (r.op ~= 'merge' and r.op ~= 'fill' and r.op ~= 'move' and r.op ~= 'putm' and r.op ~= 'takem' and (#r.args < 4 or #r.args > 6)) then
         return false
     end
 
@@ -229,6 +229,11 @@ function C.new(deps)
             bags = nil,           -- the character's mates and their bags, as the server listed them: { { slot, name, used, capacity } }
             bagMode = nil,        -- the character's own choice "mates use their bags" (shown only)
             bagInfo = nil,        -- how full the bag shown is: { slot, name, used, capacity }
+            craft = nil,          -- (0.7.0) the craft storage: { rows = kinds of material in it, drops = which drops go to the trove }; nil: not known
+            craftAsked = false,   -- ...asked once per world and character, when nothing else waits
+            craftOff = nil,       -- ...this server has none (the code it answered): no Craft tab, no drop switches
+            dropsWait = nil,      -- ...the drop choice on its way to the server
+            fillAsk = nil,        -- ..."Move materials from the Trove" was pressed: the question is open
             bagsOff = nil,        -- this server has no squad bags (the code it answered): not offered in this session
             chan = nil,           -- (0.5.9) the add-on channel: nil not known (chat lines), true the server takes the packet, false it does not
             chanAsked = false,    -- ...asked once per world and character, after the first "info"
@@ -293,7 +298,7 @@ function C.new(deps)
         local job = { op = op, args = args or {}, kind = kind or 'read', on_result = on_result, on_fail = on_fail, tries = 0,
                       rejects = 0, key = key(op, args), queuedAt = now() }
         -- (squad bags) what is read or moved is the place shown when the request is made
-        job.bag = (P.BAG_OPS[op] ~= nil) and S.bag or 0
+        job.bag = P.place_of(op, S.bag)
         if job.bag ~= 0 then
             job.key = job.key .. ' @' .. job.bag
         end
@@ -328,7 +333,7 @@ function C.new(deps)
     -- Within a class: first come, first served. So that "info" and the reading of the trove are never put off for
     -- good, a request of class 3 or 4 that was passed over cfg.catPatience times by selections goes before them
     -- (never before class 1).
-    local CLASS = { mut = 1, stat = 1, cat = 4 }
+    local CLASS = { mut = 1, stat = 1, craft = 1, cat = 4 } -- (craft: one craft of recipes.lua; asked again under the same request id)
     local function class_of(q)
         if q.selRead then
             return 2
@@ -402,6 +407,7 @@ function C.new(deps)
 
     -- ------------------------------------------------------------ what the answers mean
     local refresh_info, refresh_page, mark_unresolved, catalog_seed, scope_lost, refresh_bags
+    local refresh_craft -- (0.7.0)
     local refresh_sources, batch_stop, run_done -- (2026-12-10: other bags, Store all; 0.6.3: the run's time)
 
     -- the first `n` of a list (the one page the window shows without the whole-trove reading)
@@ -412,6 +418,39 @@ function C.new(deps)
         end
 
         return out
+    end
+
+    -- (0.7.0) the craft storage: is that the place shown; how many of an item one stack holds; is it a crafting material
+    -- (the list the add-on carries, craftlist.lua: for what "Store all materials" picks out - the server decides)
+    local function in_craft()
+        return S.bag == P.CRAFT
+    end
+
+    local function stack_of(id)
+        local ok, size = pcall(function() return deps.stack_size and deps.stack_size(id) end)
+        size = ok and tonumber(size) or nil
+        return (size ~= nil and size >= 1) and math.floor(size) or 12
+    end
+
+    local function is_material(id)
+        local ok, yes = pcall(function() return deps.is_material == nil or deps.is_material(id) end)
+        return ok and yes == true
+    end
+
+    local function fits_place(id)
+        return not in_craft() or is_material(id)
+    end
+
+    -- a craft row is a total: it is taken out a stack at a time. -> the pieces of one row, and how many stacks stay
+    local function row_pieces(row)
+        local size = in_craft() and stack_of(row.itemId) or math.max(1, row.qty or 1)
+        local out, left = {}, row.qty or 0
+        while left > 0 and #out < 80 do
+            out[#out + 1] = { row = row.id, count = math.min(size, left), flags = row.flags, itemId = row.itemId }
+            left = left - size
+        end
+
+        return out, left > 0 and math.ceil(left / size) or 0
     end
 
     local function unavailable(code)
@@ -477,6 +516,10 @@ function C.new(deps)
         end
 
         if S.pageLoaded and S.pageRev ~= nil and rev ~= S.pageRev then
+            if M.recipes_hold ~= nil and M.recipes_hold() then
+                return -- (0.8.0: the recipes are shown, not the lists; they are read again when they come back)
+            end
+
             refresh_page() -- the trove changed since the page was read: read it again (the selection is kept by row id)
         end
     end
@@ -494,7 +537,7 @@ function C.new(deps)
                 -- about bags is shown, not even the button (D15). nil = a server that does not say: as before.
                 if r.bags == false then
                     S.bagsOff, S.bags = 'nobags', nil
-                    if (S.bag or 0) ~= 0 then
+                    if (S.bag or 0) ~= 0 and not in_craft() then
                         M.set_bag(0)
                     end
                 elseif r.bags == true and S.bagsOff == 'nobags' then
@@ -550,6 +593,13 @@ function C.new(deps)
         enqueue(op, args, kind, function(r)
             if S.bag ~= place then
                 return -- the list shows another place now
+            end
+
+            if not r.ok and place == P.CRAFT and (r.code == 'nocraft' or r.code == 'badreq') then
+                S.craft, S.craftOff = nil, r.code -- (the server has no craft storage after all)
+                M.set_bag(0)
+                say(P.message('nocraft'), 'bad')
+                return
             end
 
             if not r.ok and place ~= 0 and (r.code == 'nobags' or r.code == 'nomate' or r.code == 'badreq') then
@@ -634,13 +684,17 @@ function C.new(deps)
     end
 
     function M.refresh()
-        if S.bags ~= nil or S.bag ~= 0 then
+        if S.bags ~= nil or (S.bag ~= 0 and not in_craft()) then
             refresh_bags() -- (squad bags: asked only once the player has looked at them - no line for those who never do)
         end
 
         refresh_info()
         if S.srcsOff == nil and S.srcsAsked then
             refresh_sources() -- (a bag opened meanwhile)
+        end
+
+        if S.craftAsked then
+            refresh_craft()
         end
 
         if S.pageLoaded then
@@ -831,7 +885,7 @@ function C.new(deps)
         end
 
         -- (squad bags) only a deposit or withdrawal of the place the list shows; a move is read again
-        if (p.bag or 0) ~= S.bag or (p.op ~= 'put' and p.op ~= 'take') then
+        if (p.bag or 0) ~= S.bag or (p.op ~= 'put' and p.op ~= 'take' and p.op ~= 'list') then
             return false
         end
 
@@ -844,7 +898,7 @@ function C.new(deps)
         end
 
         local rows, used = cat.rows, 0
-        if p.op == 'take' then
+        if p.op == 'take' or p.op == 'list' then
             local at
             for i, row in ipairs(rows) do
                 if row.id == r.row then
@@ -871,16 +925,21 @@ function C.new(deps)
 
             local at = #rows + 1
             for i, row in ipairs(rows) do
-                if row.id == r.row then
+                if row.id == r.row and in_craft() and row.itemId == p.itemId then
+                    row.qty, at = row.qty + r.qty, nil -- (the craft storage: more of a material it has)
+                    break
+                elseif row.id == r.row then
                     return false
                 elseif row.id > r.row and at > i then
                     at = i
                 end
             end
 
-            table.insert(rows, at, { id = r.row, itemId = p.itemId, qty = r.qty, flags = '', signed = false, extra = false, unknown = false,
-                                     corrupt = false })
-            used = 1
+            if at ~= nil then
+                table.insert(rows, at, { id = r.row, itemId = p.itemId, qty = r.qty, flags = '', signed = false, extra = false, unknown = false,
+                                         corrupt = false })
+                used = 1
+            end
         else
             return false
         end
@@ -888,7 +947,11 @@ function C.new(deps)
         cat.rev, cat.got, S.pageRev = r.rev, #rows, r.rev
         S.rows, S.more = first(rows, cfg.pageSize), #rows > cfg.pageSize
         S.info.rev = r.rev
-        if S.bag ~= 0 then
+        if in_craft() then
+            if S.craft ~= nil then
+                S.craft.rows = #rows
+            end
+        elseif S.bag ~= 0 then
             if S.bagInfo ~= nil then
                 S.bagInfo.used = math.max(0, (S.bagInfo.used or 0) + used)
             end
@@ -932,6 +995,10 @@ function C.new(deps)
         clear_pending()
         S.sel, S.confirm = nil, nil
         if S.batch ~= nil and p.op == (S.batch.ah and 'list' or (S.batch.take and 'take' or 'put')) then
+            if S.batch.ah and S.batch.slots[S.batch.next - 1] ~= nil then
+                S.batch.slots[S.batch.next - 1].done = true
+            end
+
             S.batch.stored, S.batch.qty = S.batch.stored + 1, S.batch.qty + (p.qty or 0) -- (Store all / Withdraw all: the next one follows on the next tick)
         end
         if p.op == 'merge' then
@@ -941,12 +1008,19 @@ function C.new(deps)
             say((freed and string.format('Merged: %d slot%s freed%s.', freed, freed == 1 and '' or 's', after and (', ' .. after .. ' stacks now') or '')
                 or 'Merged.') .. (confirmedLater and ' (confirmed by the server)' or ''), 'ok')
             M.D.merges = (M.D.merges or 0) + 1
+        elseif p.op == 'fill' then
+            -- (the status answer names the pieces only)
+            say((type(r) == 'table' and r.freed and string.format('Moved %d stack%s (%d x %s) from the Trove to Craft', r.freed, r.freed == 1 and '' or 's', r.qty,
+                    r.items == 1 and 'one material' or (r.items .. ' materials')))
+                or string.format('Moved %s materials from the Trove to Craft', type(r) == 'table' and tostring(r.qty) or 'the'), 'ok')
+            S.status.text = S.status.text .. (confirmedLater and ' (confirmed by the server).' or '.')
+            refresh_craft()
         else
             say(describe(p, p.op == 'put' and 'Stored' or (p.op == 'move' and 'Moved' or (p.op == 'list' and 'Put up on the auction house:' or 'Withdrew')))
                 .. (confirmedLater and ' (confirmed by the server)' or ''), 'ok')
         end
 
-        if p.op == 'move' or (p.bag or 0) ~= 0 then
+        if p.op == 'move' or ((p.bag or 0) ~= 0 and p.bag ~= P.CRAFT) then
             refresh_bags() -- (squad bags) how full the bags are changed
         end
         local okPatch, kept = pcall(catalog_patch, p, r, confirmedLater)
@@ -988,6 +1062,8 @@ function C.new(deps)
             -- this server cannot merge (it is older, or its database is): not offered again in this session
             S.mergeOff = code
             say(code == 'nomerge' and P.message('nomerge') or 'This server cannot merge stacks. Nothing was changed.', 'bad')
+        elseif p ~= nil and p.op == 'fill' and code == 'nothing' then
+            say('There are no plain crafting materials in the Trove tab.', 'muted')
         end
 
         -- (2026-12-16, owner on DEV: Store all right after Withdraw all stopped at the second stack) the inventory moved
@@ -1014,6 +1090,8 @@ function C.new(deps)
         if replan then
             b.replans, b.replan, b.waitUntil = (b.replans or 0) + 1, true, now() + cfg.replanWait
             say('The inventory changed. Store all reads it again...', 'muted')
+        elseif b ~= nil and b.ah and code == 'noauction' then
+            b.skipped = b.skipped + 1 -- (this stack carries data of its own, which only the server can read: the rest go on)
         elseif S.batch ~= nil then
             batch_stop(P.message(code)) -- (Store all: the first refusal stops the rest)
         end
@@ -1051,7 +1129,7 @@ function C.new(deps)
             end
 
             local one = { op = single, itemId = part.itemId, qty = part.qty, slot = part.slot or 0, row = part.row or 0, plain = true,
-                          direct = true, bag = 0, src = p.src or 0 }
+                          direct = true, bag = p.bag or 0, src = p.src or 0 }
             if S.batch ~= nil then
                 S.batch.stored, S.batch.qty = S.batch.stored + 1, S.batch.qty + part.qty
             end
@@ -1088,7 +1166,7 @@ function C.new(deps)
             -- the refused stack, as if it had gone alone (Store all reads the inventory again after "stale", stops after
             -- anything else; the item or the slot is remembered as a single refusal would be)
             local part = parts[stop.at]
-            S.pending = { op = single, itemId = part.itemId, qty = part.qty, slot = part.slot or 0, row = part.row or 0, direct = true, bag = 0,
+            S.pending = { op = single, itemId = part.itemId, qty = part.qty, slot = part.slot or 0, row = part.row or 0, direct = true, bag = p.bag or 0,
                           src = p.src or 0, scope = p.scope, char = p.char }
             if not kept then
                 refresh_info()
@@ -1195,7 +1273,8 @@ function C.new(deps)
 
             if r.ok and r.found then
                 -- (a merge has no quantity of its own to compare: the request id and the kind of request name it)
-                if r.reqid == p.reqid and r.op == p.op and (p.op == 'merge' or r.qty == p.qty) and (p.op ~= 'take' or r.row == p.row) then
+                -- (0.7.0: the move of all materials is logged as a move of row 0)
+                if r.reqid == p.reqid and (r.op == p.op or (p.op == 'fill' and r.op == 'move' and r.row == 0)) and (p.op == 'merge' or p.op == 'fill' or r.qty == p.qty) and (p.op ~= 'take' or r.row == p.row) then
                     resolved_done(r, true)
                 else
                     p.state = 'conflict'
@@ -1297,7 +1376,7 @@ function C.new(deps)
             end
         end, true)
         -- (squad bags) the place the transfer was MADE for, whatever the list shows now (a note from an earlier session)
-        job.bag = (P.BAG_OPS[p.op] ~= nil) and (p.bag or 0) or 0
+        job.bag = P.place_of(p.op, p.bag)
     end
 
     local function begin_transfer(record)
@@ -1313,6 +1392,8 @@ function C.new(deps)
 
         if record.op == 'merge' then
             say('Merging stacks...', 'muted')
+        elseif record.op == 'fill' then
+            say('Moving the materials from the Trove to Craft...', 'muted')
         elseif record.op == 'putm' or record.op == 'takem' then
             local n = #(C.parts(record) or {})
             say(string.format('%s %d stacks...', record.op == 'putm' and 'Storing' or 'Withdrawing', n), 'muted')
@@ -1436,7 +1517,7 @@ function C.new(deps)
     end
 
     function M.select_inventory(slot)
-        S.confirm, S.armed, S.mergeAsk, S.allAsk = nil, nil, nil, nil
+        S.confirm, S.armed, S.mergeAsk, S.allAsk, S.fillAsk = nil, nil, nil, nil, nil
         local src = S.src or 0
         local ok, item = pcall(deps.inventory.get, slot, src)
         if not ok or type(item) ~= 'table' or (item.id or 0) == 0 then
@@ -1501,7 +1582,7 @@ function C.new(deps)
     end
 
     function M.select_row(row)
-        S.confirm, S.armed, S.mergeAsk, S.ahAsk, S.ahWait = nil, nil, nil, nil, nil
+        S.confirm, S.armed, S.mergeAsk, S.sellAsk, S.fillAsk = nil, nil, nil, nil, nil
         if type(row) ~= 'table' or type(row.id) ~= 'number' then
             S.sel = nil
             return
@@ -1509,6 +1590,10 @@ function C.new(deps)
 
         local rowId = row.id
         local sel = { side = 'trove', row = rowId, itemId = row.itemId, count = row.qty, qty = row.qty, flags = row.flags }
+        if in_craft() then
+            sel.qty = math.min(row.qty, stack_of(row.itemId)) -- (a total: one stack to begin with)
+        end
+
         S.sel = sel
         if S.avail ~= nil then
             return
@@ -1539,8 +1624,9 @@ function C.new(deps)
                     end
 
                     cur.view, cur.err, cur.count, cur.readyAt = r, nil, r.qty, now()
-                    if not (S.armed ~= nil and S.armed.sel == cur and cur.qty > math.min(r.qty, r.stack or r.qty)) then
-                        cur.qty = math.min(cur.qty, r.qty, r.stack or r.qty)
+                    local most = in_craft() and r.qty or math.min(r.qty, r.stack or r.qty)
+                    if not (S.armed ~= nil and S.armed.sel == cur and cur.qty > most) then
+                        cur.qty = math.min(cur.qty, most)
                     end
 
                     fire_armed()
@@ -1577,7 +1663,7 @@ function C.new(deps)
     end
 
     function M.clear_selection()
-        S.sel, S.confirm, S.armed, S.ahAsk, S.ahWait = nil, nil, nil, nil, nil
+        S.sel, S.confirm, S.armed, S.sellAsk = nil, nil, nil, nil
         drop_selection_reads(nil)
     end
 
@@ -1588,7 +1674,7 @@ function C.new(deps)
         end
 
         local most = sel.count or 1
-        if sel.side == 'trove' and sel.view and sel.view.stack then
+        if sel.side == 'trove' and sel.view and sel.view.stack and not in_craft() then
             most = math.min(most, sel.view.stack)
         end
 
@@ -1852,7 +1938,7 @@ function C.new(deps)
             return 'refused', P.message(v.policy)
         elseif sel.qty > v.qty then
             return 'refused', P.message('qty')
-        elseif v.stack and sel.qty > v.stack then
+        elseif v.stack and sel.qty > v.stack and not in_craft() then
             return 'refused', P.message('stack')
         end
 
@@ -1875,6 +1961,10 @@ function C.new(deps)
         elseif verdict ~= 'ok' then
             say(text, verdict == 'wait' and 'muted' or 'bad')
             return false
+        end
+
+        if in_craft() and S.sel.qty > stack_of(S.sel.itemId) then
+            return M.withdraw_many()
         end
 
         return start_take(S.sel)
@@ -2116,7 +2206,7 @@ function C.new(deps)
         for slot = 1, max do
             local ok, item = pcall(deps.inventory.get, slot, src)
             if ok and type(item) == 'table' and item.id == sel.id then
-                if cfg.direct == true and plain_stack(item) and not S.noDirect[direct_key(src, slot, item.id)] then
+                if cfg.direct == true and plain_stack(item) and fits_place(item.id) and not S.noDirect[direct_key(src, slot, item.id)] then
                     plan.slots[#plan.slots + 1] = { slot = slot, count = item.count }
                     plan.total = plan.total + (item.count or 0)
                 else
@@ -2142,7 +2232,7 @@ function C.new(deps)
         local plan = { everything = true, itemId = nil, src = src, slots = {}, total = 0, skipped = 0 }
         for slot = 1, max do
             local ok, item = pcall(deps.inventory.get, slot, src)
-            if ok and type(item) == 'table' and (item.id or 0) ~= 0 then
+            if ok and type(item) == 'table' and (item.id or 0) ~= 0 and fits_place(item.id) then
                 if plain_stack(item) and S.refused[item.id] == nil and not S.noDirect[direct_key(src, slot, item.id)] then
                     plan.slots[#plan.slots + 1] = { slot = slot, count = item.count, id = item.id }
                     plan.total = plan.total + (item.count or 0)
@@ -2162,7 +2252,7 @@ function C.new(deps)
 
         local plan = M.store_everything_plan()
         if plan == nil or #plan.slots == 0 then
-            return 'none', 'Nothing here can be stored.', plan
+            return 'none', in_craft() and 'There are no crafting materials here.' or 'Nothing here can be stored.', plan
         elseif S.allAsk ~= nil then
             return 'ask', nil, plan
         end
@@ -2239,9 +2329,28 @@ function C.new(deps)
         S.allAsk = nil
     end
 
+    -- a sale in items, not requests: how many are all up, of how many
+    function M.batch_items(b)
+        local up, all = 0, true
+        for _, one in ipairs(b.slots) do
+            all = all and one.done == true
+            if one.last then
+                up, all = up + (all and 1 or 0), true
+            end
+        end
+
+        return up, b.items
+    end
+
     local function batch_text(b)
+        if b.ah then
+            local up, items = M.batch_items(b)
+            return (b.itemId ~= nil and string.format('Put up %d x %s', b.qty, name_of(b.itemId)) or string.format('Put up %d of %d items (%d pieces)', up, items, b.qty))
+                .. (b.skipped > 0 and string.format('; %d stack%s stayed (signed, or with data of its own)', b.skipped, b.skipped == 1 and '' or 's') or '') .. '.'
+        end
+
         local n = (b.done or 0) + #b.slots -- (after Store all read the inventory again: the stored ones and what was left)
-        local text = string.format('%s %d of %d stack%s (%d x %s)', b.ah and 'Put up' or (b.take and 'Withdrew' or 'Stored'), b.stored, n, n == 1 and '' or 's',
+        local text = string.format('%s %d of %d stack%s (%d x %s)', b.take and 'Withdrew' or 'Stored', b.stored, n, n == 1 and '' or 's',
             b.qty, b.itemId and name_of(b.itemId) or 'items')
         if b.itemId == nil then
             text = string.format('%s %d of %d stack%s', b.take and 'Withdrew' or 'Stored', b.stored, n, n == 1 and '' or 's')
@@ -2283,7 +2392,7 @@ function C.new(deps)
     -- (0.6.2) may this run send several stacks in one request? The trove only (a squad bag keeps one stack per
     -- request), and not once the server said it cannot.
     local function multi_on(b)
-        return cfg.multi == true and S.multiOff == nil and b.bag == 0 and S.bag == 0 and not b.ah
+        return cfg.multi == true and S.multiOff == nil and (b.bag == 0 or b.bag == P.CRAFT) and S.bag == b.bag and not b.ah
     end
 
     -- does a request with these words fit in one line - in the add-on channel packet when that is used (it carries
@@ -2367,15 +2476,15 @@ function C.new(deps)
 
         -- (2026-12-14, Hasuko / silenthill27 / Dugahst: "withdraw multiple stacks") Withdraw all: the item's trove rows,
         -- one take after the other, each exactly as a single Withdraw of that row would go
-        -- (2026-12-14, silenthill27 / Hurami: "auction house listing, cover any item") every row of the item goes up on
-        -- the auction house, one request per row, at the prices the player confirmed
+        -- (2026-12-14, silenthill27 / Hurami: "auction house listing, cover any item") what the player said yes to goes up on
+        -- the auction house, one request after the other, each at its item's prices
         if b.ah then
             if b.next <= #b.slots then
                 local row = b.slots[b.next]
                 b.next = b.next + 1
                 local id = new_reqid()
-                if begin_transfer({ reqid = id, op = 'list', itemId = b.itemId, qty = row.count, row = row.row, slot = 0, bag = 0,
-                                    args = { id, row.row, b.itemId, row.count, b.single, b.stack } }) then
+                if begin_transfer({ reqid = id, op = 'list', itemId = row.itemId, qty = row.count, row = row.row, slot = 0, bag = b.bag,
+                                    args = { id, row.row, row.itemId, row.count, row.single, row.stack } }) then
                     return
                 end
 
@@ -2400,7 +2509,7 @@ function C.new(deps)
                 end)
                 if record ~= nil then
                     local first = b.slots[record.batchFrom]
-                    record.itemId, record.row, record.slot, record.bag = head, first.row, 0, 0
+                    record.itemId, record.row, record.slot, record.bag = head, first.row, 0, b.bag
                     b.requests = (b.requests or 0) + 1
                     S.sel = nil
                     if begin_transfer(record) then
@@ -2443,7 +2552,7 @@ function C.new(deps)
                 local ok, item = pcall(deps.inventory.get, slot, b.src)
                 -- (0.6.3) a run of picked stacks reads again only the slots that were picked, with the item they held
                 if ok and plain_stack(item) and (b.itemId == nil or item.id == b.itemId) and (b.pick == nil or b.pick[slot] == item.id)
-                    and S.refused[item.id] == nil and not S.noDirect[direct_key(b.src, slot, item.id)] then
+                    and fits_place(item.id) and S.refused[item.id] == nil and not S.noDirect[direct_key(b.src, slot, item.id)] then
                     left[#left + 1] = { slot = slot, count = item.count, id = item.id }
                 end
             end
@@ -2465,7 +2574,7 @@ function C.new(deps)
             end)
             if record ~= nil then
                 local parts = C.parts(record)
-                record.itemId, record.slot, record.row, record.bag, record.src = parts[1].itemId, firstSlot, 0, 0, b.src
+                record.itemId, record.slot, record.row, record.bag, record.src = parts[1].itemId, firstSlot, 0, b.bag, b.src
                 b.requests = (b.requests or 0) + 1
                 S.sel = nil
                 if begin_transfer(record) then
@@ -2524,8 +2633,12 @@ function C.new(deps)
                 if row.signed or row.extra or row.unknown or row.corrupt or row.fresh or S.noDirect['t' .. tostring(row.id)] then
                     plan.skipped = plan.skipped + 1
                 else
-                    plan.slots[#plan.slots + 1] = { row = row.id, count = row.qty, flags = row.flags }
-                    plan.total = plan.total + (row.qty or 0)
+                    local pieces, more = row_pieces(row)
+                    plan.skipped = plan.skipped + more
+                    for _, one in ipairs(pieces) do
+                        plan.slots[#plan.slots + 1] = one
+                        plan.total = plan.total + one.count
+                    end
                 end
             end
         end
@@ -2654,7 +2767,7 @@ function C.new(deps)
         local picked, pick, skipped = {}, {}, 0
         for _, slot in ipairs(list) do
             local ok, item = pcall(deps.inventory.get, slot, src)
-            if ok and plain_stack(item) and S.refused[item.id] == nil and not S.noDirect[direct_key(src, slot, item.id)] then
+            if ok and plain_stack(item) and fits_place(item.id) and S.refused[item.id] == nil and not S.noDirect[direct_key(src, slot, item.id)] then
                 picked[#picked + 1] = { slot = slot, count = item.count, id = item.id }
                 pick[slot] = item.id
             else
@@ -2663,7 +2776,7 @@ function C.new(deps)
         end
 
         if #picked == 0 then
-            say('None of the picked stacks can go this way: only plain stacks are moved together.', 'muted')
+            say(in_craft() and 'None of the picked stacks is a plain crafting material.' or 'None of the picked stacks can go this way: only plain stacks are moved together.', 'muted')
             return false
         end
 
@@ -2709,7 +2822,11 @@ function C.new(deps)
                     end
 
                     local l = byItem[row.itemId]
-                    l[#l + 1] = { row = row.id, count = row.qty, flags = row.flags, itemId = row.itemId }
+                    local pieces, more = row_pieces(row)
+                    skipped = skipped + more
+                    for _, one in ipairs(pieces) do
+                        l[#l + 1] = one
+                    end
                 end
             end
         end
@@ -2750,29 +2867,166 @@ function C.new(deps)
                               bag = S.bag, merge = false, picked = true })
     end
 
-    -- (2026-12-14) Sell on the AH: every plain row of the selected trove item, after one question with the prices.
-    -- The server suggests them (its last sales, less a tenth); the player may change them before saying yes.
-    function M.ah_plan()
+    -- (0.7.0) the craft storage: the quantity chosen is more than one stack - it comes out as that many stacks, as one run
+    function M.withdraw_many()
         local sel = S.sel
-        local cat = S.cat
-        if sel == nil or sel.side ~= 'trove' or (S.bag or 0) ~= 0 then
+        local plan = M.withdraw_all_plan()
+        if plan == nil then
+            say('The list is still being read.', 'muted')
+            return false
+        elseif #plan.slots == 0 then
+            say(P.message('invfull'), 'bad')
+            return false
+        end
+
+        local want, slots = sel.qty, {}
+        for _, one in ipairs(plan.slots) do
+            if want > 0 then
+                slots[#slots + 1] = { row = one.row, count = math.min(want, one.count), flags = one.flags, itemId = one.itemId }
+                want = want - one.count
+            end
+        end
+
+        S.confirm, S.armed = nil, nil
+        S.batch = { take = true, itemId = plan.itemId, slots = slots, next = 1, stored = 0, qty = 0, skipped = want > 0 and math.ceil(want / stack_of(plan.itemId)) or 0,
+                    bag = S.bag, merge = false }
+        step_batch()
+        return true
+    end
+
+    -- How many materials there are, and which drops go to the trove by themselves. Asked once when nothing else waits; a
+    -- server from before the craft storage answers badreq: no Craft tab and no drop switches are shown then.
+    refresh_craft = function()
+        if S.avail ~= nil or S.craftOff ~= nil or S.char == nil then
+            return
+        end
+
+        enqueue('craft', {}, 'read', function(r)
+            if r.ok then
+                S.craft = { rows = r.rows, drops = r.drops }
+            elseif r.code == 'badreq' or r.code == 'nocraft' then
+                S.craft, S.craftOff = nil, r.code
+                if in_craft() then
+                    M.set_bag(0)
+                end
+            end
+        end)
+    end
+
+    -- the drop choice as the window shows it (the one on its way counts); nil: not offered
+    function M.drops()
+        if S.craft == nil then
             return nil
         end
 
+        return S.dropsWait or S.craft.drops
+    end
+
+    -- which: 'crystals', 'materials' or 'rest'. One change at a time; the server keeps it for this character.
+    function M.set_drop(which, on)
+        local bit, mask = P.DROPS[which], M.drops()
+        if bit == nil or mask == nil or S.dropsWait ~= nil then
+            return false
+        end
+
+        local is = math.floor(mask / bit) % 2 == 1
+        if is == (on == true) then
+            return false
+        end
+
+        local new = on and mask + bit or mask - bit
+        S.dropsWait = new
+        enqueue('drops', { new }, 'read', function(r)
+            S.dropsWait = nil
+            if r.ok and S.craft ~= nil then
+                S.craft.rows, S.craft.drops = r.rows, r.drops
+                say(r.drops == 0 and 'Drops go to your inventory.' or 'Saved. Those drops go straight to your trove from now on.', 'ok')
+            elseif not r.ok then
+                say(P.message(r.code), 'bad')
+            end
+        end, function()
+            S.dropsWait = nil
+            say('No answer from the server. The choice of drops was not changed for certain: press Refresh.', 'bad')
+        end)
+        return true
+    end
+
+    -- Every plain material of the ordinary trove into the craft storage: one request, one question first.
+    function M.fill()
+        local why = blocked()
+        if why then
+            say(why, 'bad')
+            return false
+        elseif S.craft == nil then
+            return false
+        end
+
+        S.sel, S.confirm, S.armed, S.allAsk, S.mergeAsk, S.takeAsk = nil, nil, nil, nil, nil, nil
+        S.fillAsk = true
+        return true
+    end
+
+    function M.cancel_fill()
+        S.fillAsk = nil
+    end
+
+    function M.confirm_fill()
+        local asked = S.fillAsk
+        S.fillAsk = nil
+        local why = blocked()
+        if not asked then
+            return false
+        elseif why then
+            say(why, 'bad')
+            return false
+        end
+
+        local id = new_reqid()
+        return begin_transfer({ reqid = id, op = 'fill', itemId = 0, qty = 0, row = 0, slot = 0, args = { id } })
+    end
+
+    -- (2026-12-14, silenthill27 / Hurami; several items and the craft storage: 2026-12-18, Discord Miraglyth) Sell on the AH:
+    -- one table with a line per item, its prices filled in by the server (its last sales, less a tenth) and changed by the
+    -- player, then one yes. From the trove every row goes up whole; from the craft storage any part of a total does.
+    --   S.sellAsk = { at = place, rows = { line... }, no = { item ids the auction house does not take }, skipped = rows left out }
+    --   line = { itemId, slots (trove rows), total, want, size, single, stack, state = 'ask' | 'ok' | 'lost' }
+    local LIST_MAX = 99  -- listings a request may make (the server's limit)
+    local SELL_MAX = 990 -- listings of one item in one sale
+
+    -- ids: the picked rows, or nil: every row of the selected item. nil: the list is still being read
+    function M.sell_plan(ids)
+        local cat, sel = S.cat, S.sel
         if not (cat.on and cat.loaded and not cat.loading and not cat.failed and cat.build == nil) or busy_with('cat') then
             return nil
         end
 
-        local plan = { itemId = sel.itemId, slots = {}, total = 0, skipped = 0 }
+        local want
+        if ids ~= nil then
+            want = {}
+            for _, id in ipairs(ids) do
+                want[id] = true
+            end
+        end
+
+        local plan, byItem = { at = S.bag, rows = {}, no = {}, skipped = 0 }, {}
         for _, row in ipairs(cat.rows) do
-            if row.itemId == sel.itemId then
+            local mine = want == nil and sel ~= nil and sel.side == 'trove' and row.itemId == sel.itemId
+            if mine or (want ~= nil and want[row.id]) then
                 -- (2026-12-15, Discord Jaymz) a row with data of its own may still go up when it is a charged item with every
                 -- charge left (a Mighty Ring at 50/50): only the server can read that, so it decides and refuses the rest
                 if row.signed or row.unknown or row.corrupt then
                     plan.skipped = plan.skipped + 1
                 else
-                    plan.slots[#plan.slots + 1] = { row = row.id, count = row.qty }
-                    plan.total = plan.total + (row.qty or 0)
+                    local line = byItem[row.itemId]
+                    if line == nil then
+                        line = { itemId = row.itemId, slots = {}, total = 0, size = 1, single = 0, stack = 0, state = 'ask' }
+                        byItem[row.itemId] = line
+                        plan.rows[#plan.rows + 1] = line
+                    end
+
+                    line.slots[#line.slots + 1] = { row = row.id, count = row.qty }
+                    line.total = line.total + (row.qty or 0)
+                    line.want = line.total
                 end
             end
         end
@@ -2780,38 +3034,85 @@ function C.new(deps)
         return plan
     end
 
-    function M.check_ah()
-        local sel = S.sel
-        if sel == nil or sel.side ~= 'trove' then
-            return 'off'
-        elseif (S.bag or 0) ~= 0 then
-            return 'off' -- (the trove only, not a squad bag)
+    function M.check_sell(ids)
+        if S.ahOff ~= nil or (S.bag ~= 0 and not in_craft()) or (ids == nil and (S.sel == nil or S.sel.side ~= 'trove')) then
+            return 'off' -- (the trove and the craft storage, not a squad bag)
         elseif S.batch ~= nil then
             return 'busy', 'A batch is under way.'
-        elseif S.ahOff ~= nil then
-            return 'off'
-        elseif S.ahAsk ~= nil or S.ahWait ~= nil then
+        elseif S.sellAsk ~= nil then
             return 'ask'
         end
 
-        local plan = M.ah_plan()
+        local plan = M.sell_plan(ids)
         if plan == nil then
             return 'none', 'The trove list is still being read.'
-        elseif #plan.slots == 0 then
+        elseif #plan.rows == 0 then
             return 'none', P.message('noauction'), plan
         end
 
         return 'ok', nil, plan
     end
 
-    function M.ah()
+    local function sell_line(itemId)
+        for i, line in ipairs(S.sellAsk ~= nil and S.sellAsk.rows or {}) do
+            if line.itemId == itemId then
+                return line, i
+            end
+        end
+    end
+
+    -- the table closes; the prices that were not asked for yet are not asked for any more
+    local function close_sell()
+        S.sellAsk = nil
+        local kept = {}
+        for _, q in ipairs(S.queue) do
+            if q.op ~= 'aprice' then
+                kept[#kept + 1] = q
+            end
+        end
+
+        S.queue = kept
+    end
+    M.cancel_sell = close_sell
+
+    -- (the line is looked up by its item when the answer comes: the table may have been closed and opened again meanwhile)
+    local function price_answer(itemId, r)
+        local plan = S.sellAsk
+        local line, at = sell_line(itemId)
+        if line == nil or line.state ~= 'ask' then
+            return
+        end
+
+        if r == nil then
+            line.state = 'lost'
+        elseif not r.ok then
+            close_sell()
+            if r.code == 'badreq' then
+                S.ahOff = true -- (a server from before this: not offered again this session)
+                say('This server cannot put items up on the auction house from the trove yet.', 'bad')
+            else
+                say(P.message(r.code), 'bad')
+            end
+        elseif not r.listable then
+            table.remove(plan.rows, at)
+            plan.no[#plan.no + 1] = itemId
+            if #plan.rows == 0 then
+                close_sell()
+                say(P.message('noauction'), 'bad')
+            end
+        else
+            line.state, line.size, line.single, line.stack = 'ok', math.max(1, r.size), r.single, r.size > 1 and r.stack or 0
+        end
+    end
+
+    function M.sell(ids)
         local why = blocked()
         if why then
             say(why, 'bad')
             return false
         end
 
-        local verdict, text, plan = M.check_ah()
+        local verdict, text, plan = M.check_sell(ids)
         if verdict ~= 'ok' then
             if text then
                 say(text, 'muted')
@@ -2820,118 +3121,141 @@ function C.new(deps)
             return false
         end
 
-        S.confirm, S.armed, S.mergeAsk, S.allAsk, S.takeAsk = nil, nil, nil, nil, nil
-        S.ahWait = plan
-        say('Asking the server for prices...', 'muted')
-        enqueue('aprice', { plan.itemId }, 'read', function(r)
-            if S.ahWait ~= plan then
-                return
-            end
+        S.confirm, S.armed, S.mergeAsk, S.allAsk, S.takeAsk, S.fillAsk = nil, nil, nil, nil, nil, nil
+        S.sellAsk = plan
+        say('', 'muted')
+        for _, line in ipairs(plan.rows) do
+            local itemId = line.itemId
+            enqueue('aprice', { itemId }, 'read', function(r) price_answer(itemId, r) end, function() price_answer(itemId, nil) end)
+        end
 
-            S.ahWait = nil
-            if not r.ok then
-                if r.code == 'badreq' then
-                    S.ahOff = true -- (a server from before this: not offered again this session)
-                    say('This server cannot put items up on the auction house from the trove yet.', 'bad')
-                else
-                    say(P.message(r.code), 'bad')
-                end
-
-                return
-            end
-
-            if not r.listable then
-                say(P.message('noauction'), 'bad')
-                return
-            end
-
-            plan.single, plan.stack, plan.size = r.single, r.stack, math.max(1, r.size)
-            plan.suggestSingle, plan.suggestStack = r.single, r.stack
-            S.ahAsk = plan
-        end, function()
-            if S.ahWait == plan then
-                S.ahWait = nil
-                say('No answer from the server about prices. Nothing was put up.', 'bad')
-            end
-        end)
         return true
     end
 
-    -- how the plan splits into listings at the prices now set: full stacks at the stack price, the rest one by one
-    function M.ah_split(plan)
-        plan = plan or S.ahAsk
-        if plan == nil then
-            return 0, 0
-        end
-
+    -- how a line splits into listings at its prices: full stacks at the stack price, the rest one by one; and the gil
+    function M.sell_split(line)
         local stacks, singles = 0, 0
-        for _, row in ipairs(plan.slots) do
-            local n = (plan.size > 1 and (plan.stack or 0) > 0) and math.floor(row.count / plan.size) or 0
-            stacks, singles = stacks + n, singles + (row.count - n * plan.size)
+        local function add(qty)
+            local n = (line.size > 1 and line.stack > 0) and math.floor(qty / line.size) or 0
+            stacks, singles = stacks + n, singles + (qty - n * line.size)
         end
 
-        return stacks, singles
-    end
-
-    function M.set_ah_price(which, value)
-        local plan = S.ahAsk
-        value = math.floor(tonumber(value) or 0)
-        if plan == nil then
-            return
-        end
-
-        value = math.max(0, math.min(999999999, value))
-        if which == 'stack' then
-            plan.stack = value
+        if S.sellAsk ~= nil and S.sellAsk.at == P.CRAFT then
+            add(line.want)
         else
-            plan.single = value
+            for _, row in ipairs(line.slots) do
+                add(row.count)
+            end
         end
+
+        return stacks, singles, stacks * line.stack + singles * line.single
     end
 
-    function M.ah_ready()
-        local plan = S.ahAsk
-        if plan == nil then
-            return false, nil
+    -- can this line go up as it stands? -> yes or no, and why not
+    function M.sell_ready(line)
+        if line.state == 'ask' then
+            return false, 'Asking for prices...'
+        elseif line.state == 'lost' then
+            return false, 'No answer from the server'
         end
 
-        local stacks, singles = M.ah_split(plan)
-        if singles > 0 and (plan.single or 0) < 1 then
-            return false, 'Set a price for single items.'
-        elseif stacks + singles == 0 then
-            return false, 'Nothing to put up.'
-        end
-
-        for _, row in ipairs(plan.slots) do
-            local n = (plan.size > 1 and (plan.stack or 0) > 0) and math.floor(row.count / plan.size) or 0
-            if n + (row.count - n * plan.size) > 99 then
-                return false, P.message('toomany')
-            end
+        local stacks, singles = M.sell_split(line)
+        if stacks + singles == 0 then
+            return false, 'Nothing to sell'
+        elseif singles > 0 and line.single < 1 then
+            return false, stacks > 0 and 'Set a price each' or 'Set a price'
+        elseif stacks + singles > SELL_MAX then
+            return false, string.format('%d listings: at most %d at once', stacks + singles, SELL_MAX)
         end
 
         return true, nil
     end
 
-    function M.cancel_ah()
-        S.ahAsk, S.ahWait = nil, nil
+    -- -> how many items can go up, the gil if everything sells, how many prices are still on their way
+    function M.sell_total()
+        local ready, gil, waiting = 0, 0, 0
+        for _, line in ipairs(S.sellAsk ~= nil and S.sellAsk.rows or {}) do
+            if M.sell_ready(line) then
+                ready, gil = ready + 1, gil + select(3, M.sell_split(line))
+            elseif line.state == 'ask' then
+                waiting = waiting + 1
+            end
+        end
+
+        return ready, gil, waiting
     end
 
-    function M.confirm_ah()
-        local plan = S.ahAsk
-        local ok = M.ah_ready()
-        if plan == nil or not ok then
+    -- which: 'single', 'stack' (prices) or 'want' (how many, from the craft storage)
+    function M.set_sell(itemId, which, value)
+        local line = sell_line(itemId)
+        value = math.floor(tonumber(value) or 0)
+        if line == nil then
+            return
+        elseif which == 'want' then
+            if S.sellAsk.at == P.CRAFT then
+                line.want = math.max(0, math.min(line.total, value))
+            end
+        elseif which == 'single' or (which == 'stack' and line.size > 1) then
+            line[which] = math.max(0, math.min(999999999, value))
+        end
+    end
+
+    function M.drop_sell(itemId)
+        local line, at = sell_line(itemId)
+        if line ~= nil then
+            table.remove(S.sellAsk.rows, at)
+            if #S.sellAsk.rows == 0 then
+                close_sell()
+            end
+        end
+    end
+
+    -- the requests a line becomes: one a trove row; a part of a craft total at most LIST_MAX listings at a time, the
+    -- full stacks first (what is left over is less than a stack, so the server splits each request the same way)
+    local function sell_requests(line, craft)
+        if not craft then
+            return line.slots
+        end
+
+        local out = {}
+        local stacks, singles = M.sell_split(line)
+        while stacks + singles > 0 do
+            local n = math.min(stacks, LIST_MAX)
+            local rest = stacks - n == 0 and math.min(singles, LIST_MAX - n) or 0
+            out[#out + 1] = { row = line.itemId, count = n * line.size + rest }
+            stacks, singles = stacks - n, singles - rest
+        end
+
+        return out
+    end
+
+    function M.confirm_sell()
+        local plan = S.sellAsk
+        local ready, _, waiting = M.sell_total()
+        if plan == nil or ready == 0 or waiting > 0 then
             return false
         end
 
-        S.ahAsk = nil
         local why = blocked()
         if why then
             say(why, 'bad')
             return false
         end
 
-        S.confirm, S.armed = nil, nil
-        S.batch = { ah = true, itemId = plan.itemId, slots = plan.slots, next = 1, stored = 0, qty = 0, skipped = plan.skipped,
-                    bag = S.bag, merge = false, single = plan.single or 0, stack = (plan.size > 1) and (plan.stack or 0) or 0 }
+        local slots = {}
+        for _, line in ipairs(plan.rows) do
+            if M.sell_ready(line) then
+                local requests = sell_requests(line, plan.at == P.CRAFT)
+                for i, one in ipairs(requests) do
+                    slots[#slots + 1] = { row = one.row, count = one.count, itemId = line.itemId, single = line.single, stack = line.stack, last = i == #requests }
+                end
+            end
+        end
+
+        close_sell()
+        S.sel, S.confirm, S.armed = nil, nil, nil
+        S.batch = { ah = true, itemId = ready == 1 and slots[1].itemId or nil, items = ready, slots = slots, next = 1, stored = 0, qty = 0,
+                    skipped = plan.skipped, bag = plan.at, merge = false }
         step_batch()
         return true
     end
@@ -3115,13 +3439,13 @@ function C.new(deps)
                     end
                 end
 
-                if S.bag ~= 0 and S.bagInfo == nil then
+                if S.bag ~= 0 and not in_craft() and S.bagInfo == nil then
                     M.set_bag(0) -- there is no mate in that slot (any more): back to the trove, and say so
                     say(P.message('nomate'), 'bad')
                 end
             elseif r.code == 'badreq' or r.code == 'nobags' then
                 S.bagsOff, S.bags = r.code, nil
-                if S.bag ~= 0 then
+                if S.bag ~= 0 and not in_craft() then
                     M.set_bag(0)
                 end
             end
@@ -3138,6 +3462,10 @@ function C.new(deps)
             return 0, 'Trove', S.info and S.info.used or nil, S.info and S.info.capacity or nil
         end
 
+        if in_craft() then
+            return S.bag, 'Craft', S.craft and S.craft.rows or nil, nil -- (no limit)
+        end
+
         local b = S.bagInfo
         local what = S.bag > P.OVERFLOW and '\'s squad bag' or '\'s bag'
         return S.bag, b and (b.name .. what) or ('Bag ' .. S.bag), b and b.used or nil, b and b.capacity or nil
@@ -3146,7 +3474,7 @@ function C.new(deps)
     -- Show another place. Refused while a transfer is being checked (its note names the place it was made for).
     function M.set_bag(slot)
         slot = math.floor(tonumber(slot) or -1)
-        if not P.isBag(slot) then -- (0.5.4: 0, 1-18, 101-118)
+        if not P.isPlace(slot) then -- (0.5.4: 0, 1-18, 101-118; 0.7.0: 200)
             return false
         end
 
@@ -3159,13 +3487,16 @@ function C.new(deps)
             return false
         end
 
-        if slot ~= 0 and S.bagsOff ~= nil then
+        if slot == P.CRAFT and S.craftOff ~= nil then
+            say(P.message('nocraft'), 'bad')
+            return false
+        elseif slot ~= 0 and slot ~= P.CRAFT and S.bagsOff ~= nil then
             say(P.message('nobags'), 'bad')
             return false
         end
 
         S.bag = slot
-        S.sel, S.confirm, S.armed, S.mergeAsk = nil, nil, nil, nil
+        S.sel, S.confirm, S.armed, S.mergeAsk, S.fillAsk, S.allAsk, S.takeAsk, S.sellAsk = nil, nil, nil, nil, nil, nil, nil, nil
         S.rows, S.more, S.pageRev, S.pages, S.pageLoaded = {}, false, nil, { 0 }, false
         S.cat.rows, S.cat.loaded, S.cat.loading, S.cat.failed, S.cat.build, S.cat.rev, S.cat.got = {}, false, false, false, nil, nil, 0
         S.noDirect = {}
@@ -3186,7 +3517,7 @@ function C.new(deps)
 
         S.queue = kept
         say('', 'muted')
-        if slot ~= 0 and S.bagInfo == nil then
+        if slot ~= 0 and slot ~= P.CRAFT and S.bagInfo == nil then
             refresh_bags() -- whose bag this is and how full
         end
 
@@ -3206,6 +3537,8 @@ function C.new(deps)
         to = tonumber(to)
         if S.bagsOff ~= nil then
             return 'off', P.message('nobags')
+        elseif in_craft() then
+            return 'off', 'Take it out first: only the Trove tab and the squad bags can be moved between.'
         elseif to == nil or to ~= math.floor(to) or not P.isBag(to) or to == S.bag then
             return 'wait', 'Choose where to move it.'
         end
@@ -3446,6 +3779,13 @@ function C.new(deps)
             end
         end
 
+        -- (0.7.0) is there a craft storage, and which drops go to the trove: asked once, when nothing else waits
+        if S.open and not S.craftAsked and S.info ~= nil and S.scopeFresh and S.avail == nil and S.pending == nil and S.cur == nil and #S.queue == 0
+            and type(deps.is_material) == 'function' then
+            S.craftAsked = true
+            refresh_craft()
+        end
+
         if deps.engaged then
             local okE, engaged = pcall(deps.engaged)
             engaged = okE and engaged == true
@@ -3463,6 +3803,10 @@ function C.new(deps)
 
         if S.mergeAfter ~= nil then
             merge_after()
+        end
+
+        if M.recipes_tick ~= nil then
+            M.recipes_tick()
         end
 
         yield_ready()
@@ -3728,6 +4072,14 @@ function C.new(deps)
         -- (0.6.4, owner's r186 screenshot: "lines sent 95" after a reset) the line counters start over too
         local st = S.stats
         st.sent, st.answers, st.spoiled, st.timeouts, st.refused, st.ignored = 0, 0, 0, 0, 0, 0
+    end
+
+    -- (0.8.0) the recipes and crafting out of the trove (recipes.lua): the functions M.recipe_* and M.craft_*
+    if deps.recipes ~= nil then
+        deps.recipes.attach(M, {
+            P = P, deps = deps, now = now, state = function() return S end, enqueue = enqueue, say = say, name_of = name_of, new_reqid = new_reqid,
+            refresh_info = function() refresh_info() end, scope_lost = function() scope_lost() end, is_material = is_material,
+        })
     end
 
     return M
