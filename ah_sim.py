@@ -484,13 +484,18 @@ def fetch_market(url, price_file, here=HERE, token=None, raw_name="ah_prices_raw
         with urllib.request.urlopen(request, timeout=120, context=_ssl_context()) as answer:
             raw = answer.read()
     except urllib.error.HTTPError as err:
+        try:                                            # PSXI's own reason: {"error": {"code": ..., "message": ...}}
+            why = json.loads(err.read().decode("utf-8")).get("error") or {}
+            why = f" ({why.get('code')}: {why.get('message')})" if why.get("code") else ""
+        except Exception:
+            why = ""
         if err.code == 401:
             raise SystemExit("PSXI wants a token (it has since 1 November 2026). Get a free one: sign in at psxi.gg, then "
                              "Settings > Account > API Access. Put it in config.json as \"psxi_token\" and run this again. "
                              "Nothing was changed.")
         if err.code == 429:
             raise SystemExit("PSXI says too many requests today (a free token gets 100 a day). Try again later. Nothing was changed.")
-        raise SystemExit(f"PSXI answered {err.code} for {url}. Nothing was changed.")
+        raise SystemExit(f"PSXI answered {err.code} for {url}{why}. Nothing was changed.")
     except urllib.error.URLError as err:
         raise SystemExit(f"Could not reach {url}: {err.reason}. Check the PC's date and time and the internet connection, "
                          "then run this again. Nothing was changed.")
@@ -514,6 +519,10 @@ def fetch_prices(settings, here=HERE):
 
 def fetch_all_prices(settings, here=HERE):
     token = psxi_token(here)
+    if token and (not token.startswith("psxi_") or any(not (33 <= ord(ch) < 127) for ch in token)):
+        # (2026-12-19, Hurami's PC: PSXI answered 400; a paste with Ctrl+V into the hidden prompt stores the Ctrl+V itself)
+        raise SystemExit("The PSXI token in config.json does not look like one (it should start with psxi_ and have no spaces). "
+                         "Copy it again from psxi.gg (Settings > Account > API Access) and save it again. Nothing was changed.")
     if not token:
         raise SystemExit("PSXI needs a token for its prices (since 1 November 2026). Get a free one: sign in at psxi.gg, then "
                          "Settings > Account > API Access. Put it in config.json as \"psxi_token\" and run this again. "

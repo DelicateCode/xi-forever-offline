@@ -122,6 +122,28 @@ try:
 finally:
     urllib.request.urlopen = real_open
 check(json.load(open(os.path.join(tmp, "ah_prices.json")))["items"]["1"] == [100, None], "and the old price file stays as it was")
+write("config.json", {"db_user": "x", "psxi_token": "\x16"})
+try:
+    ah_sim.fetch_all_prices(settings, tmp)
+    check(False, "a pasted Ctrl+V is no token")
+except SystemExit as stop:
+    check("does not look like one" in str(stop), "a token that is a pasted Ctrl+V: asks for it again, asks PSXI nothing")
+
+
+def bad_request(request, timeout=0, **kw):
+    body = io.BytesIO(b'{"error": {"code": "bad_request", "message": "Malformed header"}}')
+    raise urllib.error.HTTPError(request.full_url, 400, "Bad Request", {}, body)
+
+
+write("config.json", {"db_user": "x", "psxi_token": "psxi_abc"})
+urllib.request.urlopen = bad_request
+try:
+    try:
+        ah_sim.fetch_all_prices(settings, tmp)
+    except SystemExit as stop:
+        check("bad_request: Malformed header" in str(stop), f"another refusal shows PSXI's own reason ({stop})")
+finally:
+    urllib.request.urlopen = real_open
 write("config.json", {"db_user": "x"})
 try:
     ah_sim.fetch_all_prices(settings, tmp)
