@@ -160,7 +160,7 @@ def _restart_with(app, slot=None, name=None, mode=0, then=None, waited=0, perma=
     app.autologin_slot = slot
     app.autologin_name = name
     app.hardcore_mode = mode if mode in (1, 2, 3, 4, 6) else 0
-    app.hardcore_perma = bool(perma) and mode == 4      # (2026-12-01) its own rates (launcher_hardcore.session_rates)
+    app.hardcore_perma = bool(perma) and mode in (4, 6)  # (2026-12-01) its own rates (launcher_hardcore.session_rates); (2026-12-18) for Era: Era+
     app.start()
     if then:
         app.say(then)
@@ -271,7 +271,10 @@ def _second_after_main(app, slot, name, waited=0):
 KIND_CHOICES = [("normal", "Normal", ["Play by your own rules.", "Choose any job, any time."], "regular", None),
                 ("hardcore", "Hardcore", ["Iron, Steel or Silver", "Rates are fixed.", "Earn your own gear."], "steel", "hardcore"),
                 ("random", "Randomized", ["You choose the name.", "Fate chooses your looks,", "nation and jobs."], "random", None),
-                ("era", "Era", ["Level 75 cap at 1x rates", "No Trusts or trading.", "Era players and bots only."], "era", None)]
+                ("era", "Era", ["Level 75 cap, Era or Era+", "No Trusts.", "Era players and bots only."], "era", None)]
+# (2026-12-18, the user) Era+: Era's rules at 2x experience, gil and skills; it parties and trades with Era characters
+PLUS_CHOICES = [(False, "Era", ["Every rate at 1x,", "as it was.", "Auction house open."], "era", None),
+                (True, "Era+", ["2x experience, gil,", "skills, crafting, fishing.", "Drops stay 1x."], "era", "plus")]
 MODE_CHOICES = [(1, "Iron", ["No auction house", "or trading.", "Normal death penalties."], "iron", None),
                 (2, "Steel", ["A knockout resets", "your current job", "to level 1."], "steel", None),
                 (3, "Silver", ["PERMADEATH", "One knockout ends", "your journey for good."], "silver", None)]
@@ -361,6 +364,46 @@ class CardScreen(tk.Toplevel):
         self.show_list()
         threading.Thread(target=self.load_live, daemon=True).start()
         self.tick()
+        # (2026-12-18, Discord AntmanIV, with his patch: "the window defaults to opening on the far left of the screen
+        # near the top. It should open at the center of the monitor") Windows puts a new window where it likes; this
+        # one opens in the middle of the launcher's screen and stays centred while its size changes, until the player
+        # moves it. Anything that goes wrong here leaves the window where Windows put it.
+        self.spots = self.placed = None
+        if _os.name == "nt":
+            self.withdraw()  # hidden until it is in place
+            try:
+                self.update_idletasks()
+                least = self.minsize()
+                self.centre(max(self.winfo_reqwidth(), least[0]), max(self.winfo_reqheight(), least[1]))
+            except Exception:
+                self.spots = None
+            self.deiconify()
+            self.bind("<Configure>", self.recentre, add="+")
+
+    def centre(self, width, height):
+        """In the middle of the launcher's screen (without the taskbar)."""
+        import ctypes
+        user32, ptr = ctypes.WinDLL("user32"), ctypes.c_void_p
+        user32.MonitorFromWindow.restype = ptr
+        info = (ctypes.c_long * 10)(40)  # MONITORINFO: its size, the screen (4), the work area (4), flags
+        user32.GetMonitorInfoW(ptr(user32.MonitorFromWindow(ptr(self.app.winfo_id()), 2)), info)
+        left, top, right, bottom = info[5:9]
+        old = (self.winfo_x(), self.winfo_y())
+        edge, bar = (self.winfo_rootx() - old[0], self.winfo_rooty() - old[1]) if self.winfo_ismapped() else (8, 31)
+        new = (max(left, (left + right - width) // 2 - edge), max(top, (top + bottom - height - bar) // 2))
+        self.placed, self.spots = (width, height), (old, new)
+        self.geometry("+%d+%d" % new)
+
+    def recentre(self, event):
+        """Centred again when its size changes, until the player moves it."""
+        try:
+            if event.widget is self and self.spots and self.winfo_ismapped():
+                if self.state() != "normal" or (self.winfo_x(), self.winfo_y()) not in self.spots:
+                    self.spots = None
+                elif (event.width, event.height) != self.placed:
+                    self.centre(event.width, event.height)
+        except Exception:
+            self.spots = None
 
     # ------------------------------------------------------------ the list
     def load_live(self):
@@ -489,13 +532,14 @@ class CardScreen(tk.Toplevel):
             if _ask_restart(self, f"and log {c.get('name') or 'that character'} in"):
                 mode = int(c.get("hc") or 0)
                 self.close()
-                _restart_with(self.app, int(c["slot"]), c.get("name"), mode, perma=bool(c.get("perma")))
+                _restart_with(self.app, int(c["slot"]), c.get("name"), mode,
+                              perma=bool(c.get("plus")) if mode == 6 else bool(c.get("perma")))
             return
         self.app.autologin_slot = int(c["slot"])
         self.app.autologin_name = c.get("name")
         mode = int(c.get("hc") or 0)
         self.app.hardcore_mode = mode if mode in (1, 2, 3, 4, 6) else 0      # its mode's rules, as PLAY HARDCORE did
-        self.app.hardcore_perma = bool(c.get("perma")) and mode == 4     # (2026-12-01) permadeath Randomized: its own rates
+        self.app.hardcore_perma = (bool(c.get("perma")) and mode == 4) or (bool(c.get("plus")) and mode == 6)   # (2026-12-01) permadeath Randomized: its own rates; (2026-12-18) Era+
         second = self.second_pick
         if second is not None and self.mode_clash(second, self.app.hardcore_mode):
             second = self.second_pick = None
@@ -574,7 +618,7 @@ class CardScreen(tk.Toplevel):
                 self.go("perma")
             elif v == "era":
                 self.choice["mode"] = 6
-                self.go_window()
+                self.go("plus")
             else:
                 self.choice["mode"] = 0
                 self.go_window()
@@ -586,6 +630,13 @@ class CardScreen(tk.Toplevel):
             self.choice["perma"] = v == 3
             self.go_window()
         self.step("HARDCORE", "You can step down to an easier mode later. You can never step up.", MODE_CHOICES, chose)
+
+    def step_plus(self):
+        def chose(v):
+            self.choice["plus"] = bool(v)
+            self.go_window()
+        self.step("ERA OR ERA+?", "Both play by Era rules and can party and trade with each other. Era+ earns twice as fast.",
+                  PLUS_CHOICES, chose)
 
     def step_perma(self):
         def chose(v):
@@ -631,8 +682,11 @@ class CardScreen(tk.Toplevel):
         title = {1: "IRON", 2: "STEEL", 3: "SILVER", 4: "RANDOMIZED", 6: hc.ERA_LABEL.upper()}[mode]
         if mode == 4 and self.choice.get("perma"):
             title = "RANDOMIZED - PERMADEATH"
+        plus = mode == 6 and bool(self.choice.get("plus"))          # (2026-12-18) Era+
+        if plus:
+            title = hc.ERA_PLUS_LABEL.upper()
         self.heading.configure(text=title)
-        self.sub.configure(text="\n".join(hc.RULES[mode][:4]))
+        self.sub.configure(text="\n".join((hc.ERA_PLUS_RULES if plus else hc.RULES[mode])[:4]))
         form = tk.Frame(self.grid_box, bg=DARK)
         form.pack(pady=6)
         if self.choice.get("perma"):
@@ -692,8 +746,9 @@ class CardScreen(tk.Toplevel):
         if mode == 4:
             self.make_randomized(name, second, perma, rsquad)
             return
+        plus = mode == 6 and bool(self.choice.get("plus"))          # (2026-12-18) Era+: an Era character at its own rates
         try:
-            hc.add_pending(cc.HERE, self.app.cfg.get("server_dir"), name, mode)
+            hc.add_pending(cc.HERE, self.app.cfg.get("server_dir"), name, mode, plus=plus)
         except OSError as e:
             messagebox.showinfo("New character", f"Could not save it ({e}).", parent=self)
             return
@@ -701,7 +756,7 @@ class CardScreen(tk.Toplevel):
             if _ask_restart(self, f"with the {hc.MODES[mode]} rules, to make {name} on the character screen"):
                 self.close()
                 _restart_with(self.app, None, name, mode, f"Make {name} on the character screen: it becomes "
-                              f"{hc.MODES[mode]} the first time it logs in.")
+                              f"{hc.MODES[mode]} the first time it logs in.", perma=plus)
             else:
                 messagebox.showinfo("New character", f"{name} is saved: it becomes {hc.MODES[mode]} at its first log in, "
                                     "whenever you make it on the character screen.", parent=self)
@@ -713,6 +768,7 @@ class CardScreen(tk.Toplevel):
             return
         self.app.autologin_slot = None
         self.app.hardcore_mode = mode
+        self.app.hardcore_perma = plus          # (2026-12-18) "the mode's second build": this PLAY is Era+'s world
         self.close()
         self.app.start()
         self.app.say(f"Make {name} on the character screen: it becomes {hc.MODES[mode]} the first time it logs in.")
@@ -874,6 +930,42 @@ class CardScreen(tk.Toplevel):
             except Exception:
                 chars = None
             self._edit_done(chars, f"{was} is now {now}." + (" Its add-on settings moved with it." if moved else ""), True, c)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def ask_step_down(self, c):
+        """(2026-12-18, Discord Yumainai: "all I can do is right-click on a card, and the only options are to rename or
+        delete it"; CoronaCyrus) Steel or Silver down to Iron, Iron down to a regular character, from the card. The step
+        itself is launcher_hardcore.step_down, the one the Hardcore and Randomized characters list uses (it is
+        opened from SYSTEM > Logs > Characters and windows, where neither player found it). The character must be logged out; it can never go back up."""
+        if c is None or c.get("charid") is None:
+            return
+        import launcher_hardcore as hc
+        mode, name = int(c.get("hc") or 0), c.get("name") or ""
+        if mode not in (1, 2, 3):
+            return
+        lower = "a regular character" if mode == 1 else "Iron"
+        if not messagebox.askyesno("Step down", f"Step {name} down from {hc.MODES[mode]} to {lower}?\n\nThis can't be undone: "
+                                   "a character never goes back up to a harder mode.", parent=self):
+            return
+        self.sub.configure(text=f"Stepping {name} down...")
+        app, cfg = self.app, self.app.cfg
+
+        def work():
+            try:
+                conn = _open_db(app)
+                try:
+                    hc.step_down(conn, int(c["charid"]))
+                finally:
+                    conn.close()
+            except Exception as e:
+                self._edit_done(None, str(e), False, c)
+                return
+            try:
+                chars = cc.refresh(cc.HERE, cfg, lambda: _connect(app))
+            except Exception:
+                chars = None
+            self._edit_done(chars, f"{name} is now {'a regular character' if mode == 1 else 'an Iron character'}.", True, c)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -1044,6 +1136,11 @@ class Card:
         m = tk.Menu(self.canvas, tearoff=0, bg="#16131c", fg="#e8dcc8", activebackground="#3a2f22",
                     activeforeground="#ffe6b0")
         m.add_command(label="Rename...", command=lambda: self.screen.ask_rename(self.c))
+        # (2026-12-18, Discord Yumainai, CoronaCyrus) the card screen had no way to step a hardcore character down
+        step = {1: "Step down to a regular character...", 2: "Step down to Iron...", 3: "Step down to Iron..."}.get(
+            int((self.c or {}).get("hc") or 0))
+        if step:
+            m.add_command(label=step, command=lambda: self.screen.ask_step_down(self.c))
         m.add_separator()
         m.add_command(label="Delete...", command=lambda: self.screen.ask_delete(self.c))
         try:

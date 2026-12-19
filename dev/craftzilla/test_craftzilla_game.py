@@ -55,6 +55,7 @@ function T.player(o)
     function p:all(kind) local out = {}; for _, l in ipairs(self.lines) do if l:sub(1, #kind + 4) == 'cz|' .. kind .. '|' then out[#out + 1] = l end end
         return table.concat(out, ' ') end
     function p:getGil() return self.gil end
+    function p:getID() return o.id or 7 end
     function p:delGil(n) self.gil = self.gil - n end
     function p:addGil(n) self.gil = self.gil + n end
     function p:getContainerSize(loc) return self.bags[loc] and self.size or 0 end
@@ -304,7 +305,7 @@ class Game(unittest.TestCase):
             return hello, skills, bought, p:count(640), toomany, crafted, p:last(), made, only ~= nil
         """)
         self.assertEqual(r[7:], ("cz|stop|unsold 0", True))
-        self.assertEqual(r[0], "cz|hello|1|1|600|3200|0|1|1|0|0,1,2,3|1000|30")
+        self.assertEqual(r[0], "cz|hello|1|1|600|3200|0|1|1|0|0,1,2,3|1000|30|0")   # (the 13th: no XITrove in this world)
         self.assertEqual(r[1], "cz|skills|0,10,0,0,0,0,0,0|0,10,0,0,0,0,0,0")
         self.assertRegex(r[2], r"^cz\|bought\|640\|12\|\d+\|(shop|ah)\|\d+$")
         self.assertEqual(r[3], 21)                                             # 12 + 12 bought - 3 used
@@ -338,6 +339,225 @@ class Game(unittest.TestCase):
             return w.rate, w.ah, w.tags[3], w.tags[4]
         """)
         self.assertEqual(r, (3, False, True, False))
+
+
+# A stand-in for XITrove's Lua functions (xitrove.cpp): the craft storage (one number an item) and the trove's stacks.
+# X.install() puts them in place; until then the world has no XITrove. (craftzilla_window.py uses it too.)
+TROVE_STANDIN = r"""
+X = { craft = {}, rows = {}, calls = {}, log = {}, refuse = {}, nextRow = 100 }
+function X.row(item, qty, flags) X.nextRow = X.nextRow + 1; local r = { id = X.nextRow, itemId = item, qty = qty }
+    for k, v in pairs(flags or {}) do r[k] = v end; X.rows[#X.rows + 1] = r; return r.id end
+local function called(name) X.calls[name] = (X.calls[name] or 0) + 1 end
+local function no(code) return { ok = false, code = code } end
+function X.install()
+    XiTroveScope = function(p) return '0123456789abcdef' end
+    XiTroveStock = function(p)
+        called('stock')
+        if X.refuse.stock then return no(X.refuse.stock) end
+        local have = {}
+        for item, n in pairs(X.craft) do have[item] = { itemId = item, craft = n, trove = 0 } end
+        for _, r in ipairs(X.rows) do
+            if not r.signed and not r.extra then
+                have[r.itemId] = have[r.itemId] or { itemId = r.itemId, craft = 0, trove = 0 }
+                have[r.itemId].trove = have[r.itemId].trove + r.qty
+            end
+        end
+        local rows = {}
+        for _, h in pairs(have) do rows[#rows + 1] = h end
+        table.sort(rows, function(a, b) return a.itemId < b.itemId end)
+        return { ok = true, code = 'ok', rows = rows }
+    end
+    XiTrovePage = function(p, after, count)
+        called('page')
+        local sorted = {}
+        for _, r in ipairs(X.rows) do if r.id > after then sorted[#sorted + 1] = r end end
+        table.sort(sorted, function(a, b) return a.id < b.id end)
+        local rows = {}
+        for i = 1, math.min(count, #sorted) do rows[i] = sorted[i] end
+        return { ok = true, code = 'ok', rows = rows, count = #rows, more = #sorted > count }
+    end
+    local function out(p, scope, reqid, item, n)
+        if scope ~= '0123456789abcdef' then return no('epoch') end
+        if X.log[reqid] or not reqid:match('^[%w_-]+$') or #reqid > 32 then return no('badreq') end
+        if X.refuse.take then return no(X.refuse.take) end
+        if n > (D.items[item] and D.items[item][2] or 1) then return no('stack') end
+        if p:getFreeSlotsCount() < 1 then return no('invfull') end
+        X.log[reqid] = true
+        p:give(item, n)
+        return { ok = true, code = 'ok' }
+    end
+    XiTroveBagTake = function(p, mate, scope, reqid, row, item, n)
+        called('btake')
+        if mate ~= 4294967295 or row ~= item or (X.craft[item] or 0) < n then return no('gone') end
+        local r = out(p, scope, reqid, item, n)
+        if r.ok then X.craft[item] = X.craft[item] - n end
+        return r
+    end
+    XiTroveTake = function(p, scope, reqid, row, item, n)
+        called('take')
+        for i, r in ipairs(X.rows) do
+            if r.id == row then
+                if r.itemId ~= item or r.qty < n then return no('stale') end
+                local a = out(p, scope, reqid, item, n)
+                if a.ok then r.qty = r.qty - n; if r.qty == 0 then table.remove(X.rows, i) end end
+                return a
+            end
+        end
+        return no('gone')
+    end
+end
+function X.inTrove(item) local n = X.craft[item] or 0; for _, r in ipairs(X.rows) do if r.itemId == item then n = n + r.qty end end; return n end
+"""
+
+
+class Trove(unittest.TestCase):
+    """(2026-12-18, Hurami: "yes craftzilla should read the trove") XITrove behind !craftzilla, with a stand-in for its
+    Lua functions: the craft storage (one number an item) and the trove's stacks (rows)."""
+
+    def setUp(self):
+        self.lua = boot()
+        self.lua.execute("""
+            CZ = xi.craftzilla
+            -- 10002: 3 Copper Ore (640) + 1 Tin Ore (641), Fire Crystal (4096) -> Bronze Ingot (649), Smithing 2
+            function smith(o) local p = T.player(o); p.ranks[50] = 10; p.skills[50] = 10; return p end
+        """)
+        self.lua.execute(TROVE_STANDIN)
+
+    def run_(self, code):
+        return self.lua.execute(code)
+
+    def test_no_trove_is_as_before(self):
+        r = self.run_("""
+            local p = smith(); p:give(640, 3); p:give(641, 1)              -- no crystal anywhere, no XITrove
+            local ok, why = CZ.craft(p, 10002, false, T.fixed(0.5))
+            return ok, why, p:last(), p:count(640)
+        """)
+        self.assertEqual(r, (False, "materials", "cz|stop|materials", 3))
+
+    def test_bags_first_and_the_trove_is_not_asked(self):
+        r = self.run_("""
+            X.install(); X.craft[4096] = 50; X.craft[640] = 50
+            local p = smith(); p:give(640, 3); p:give(641, 1); p:give(4096, 1)
+            local ok, outcome = CZ.craft(p, 10002, false, T.fixed(0.5))
+            return ok, outcome, X.calls.stock or 0, X.craft[4096], X.craft[640], p:count(640), p:count(4096), p:count(649)
+        """)
+        self.assertEqual(r, (True, "nq", 0, 50, 50, 0, 0, 1))
+
+    def test_crystal_from_the_craft_storage(self):
+        r = self.run_("""
+            X.install(); X.craft[4096] = 50
+            local p = smith(); p:give(640, 3, 5); p:give(641, 1, 6)        -- the ores in the Mog Satchel and the Mog Sack
+            local ok, outcome = CZ.craft(p, 10002, false, T.fixed(0.5))
+            return ok, outcome, X.craft[4096], p:count(640), p:count(641), p:count(4096), p:count(649), p:line('result'), X.calls.btake, X.calls.page or 0
+        """)
+        self.assertEqual(r, (True, "nq", 49, 0, 0, 0, 1, "cz|result|10002|nq|649|1||1:1|0", 1, 0))
+
+    def test_everything_from_the_trove_smallest_stacks_first(self):
+        r = self.run_("""
+            X.install()
+            local big = X.row(640, 12); local small = X.row(640, 2); X.row(641, 5); X.row(4096, 1, { signed = true }); X.craft[4097] = 0
+            X.row(4096, 3); X.row(17000, 1)
+            local p = smith()
+            local ok, outcome = CZ.craft(p, 10002, false, T.fixed(0.5))
+            local left = {}
+            for _, r in ipairs(X.rows) do left[#left + 1] = r.itemId .. 'x' .. r.qty .. (r.signed and 's' or '') end
+            return ok, outcome, table.concat(left, ' '), p:count(640), p:count(641), p:count(4096), p:count(649), p:getFreeSlotsCount()
+        """)
+        # the stack of 2 went whole, then 1 of the 12; the signed crystal stayed; nothing is left over in the bags
+        self.assertEqual(r, (True, "nq", "640x11 641x4 4096x1s 4096x2 17000x1", 0, 0, 0, 1, 29))
+
+    def test_a_break_leaves_what_was_not_lost_in_the_inventory(self):
+        r = self.run_("""
+            X.install(); X.craft[640] = 9; X.craft[641] = 9; X.craft[4096] = 9
+            local p = smith(); p.skills[50] = 0; p.ranks[50] = 0
+            local ok, outcome = CZ.craft(p, 10002, false, T.fixed(0.99))
+            local lost = 0
+            for id in (p:line('result'):match('^cz|result|%d+|fail|%d+|%d+|([^|]*)|') or ''):gmatch('%d+') do lost = lost + 1 end
+            return ok, outcome, X.inTrove(4096) + p:count(4096), X.craft[640], X.craft[641], p:count(640) + p:count(641), 4 - lost
+        """)
+        self.assertEqual(r[:5], (True, "fail", 8, 6, 8))   # the crystal is gone; what the craft needed came out of the craft storage
+        self.assertEqual(r[5], r[6])                        # and what the break did not take is in the inventory, not lost
+
+    def test_rebuy_buys_only_what_bags_and_trove_lack(self):
+        r = self.run_("""
+            X.install(); X.craft[640] = 2
+            local p = smith({ gil = 100000 }); p:give(640, 1, 7)                       -- 1 in the Mog Case, 2 in the craft storage
+            local ok, outcome = CZ.craft(p, 10002, true, T.fixed(0.5))
+            return ok, outcome, (p:all('bought'):gsub('|%d+|%a+|%d+', '')), X.craft[640], p:count(640), p:count(649)
+        """)
+        self.assertEqual(r[:2], (True, "nq"))
+        self.assertEqual(r[2], "cz|bought|641|1 cz|bought|4096|1")                      # no Copper Ore was bought
+        self.assertEqual(r[3:], (0, 0, 1))                                              # the 2 in the craft storage were used
+
+    def test_without_rebuy_nothing_leaves_the_trove_when_it_is_not_enough(self):
+        r = self.run_("""
+            X.install(); X.craft[640] = 2; X.craft[4096] = 5
+            local p = smith(); p:give(641, 1)
+            local ok, why = CZ.craft(p, 10002, false, T.fixed(0.5))
+            return ok, why, X.craft[640], X.craft[4096], X.calls.btake or 0, p:count(640)
+        """)
+        self.assertEqual(r, (False, "materials", 2, 5, 0, 0))
+
+    def test_a_full_inventory(self):
+        r = self.run_("""
+            X.install(); X.craft[4096] = 5
+            local p = smith({ size = 3 }); p:give(640, 3); p:give(641, 1); p:give(17000, 1)
+            local ok, why = CZ.craft(p, 10002, false, T.fixed(0.5))
+            return ok, why, X.craft[4096], p:count(640)
+        """)
+        self.assertEqual(r, (False, "full", 5, 3))
+
+    def test_a_refusal(self):
+        r = self.run_("""
+            X.install(); X.craft[4096] = 5; X.refuse.stock = 'visitor'
+            local p = smith(); p:give(640, 3); p:give(641, 1)
+            local a, why = CZ.craft(p, 10002, false, T.fixed(0.5))              -- XITrove does not answer this character: as before
+            X.refuse.stock = nil; X.refuse.take = 'busy'
+            local b, why2 = CZ.craft(p, 10002, false, T.fixed(0.5))             -- it answers, then does not hand it out
+            X.refuse.take = 'rare'
+            local c, why3 = CZ.craft(p, 10002, false, T.fixed(0.5))
+            p:setLocalVar('[CZ]next', 0)
+            X.refuse.take = nil
+            local d, outcome = CZ.craft(p, 10002, false, T.fixed(0.5))
+            return a, why, b, why2, c, why3, d, outcome, X.craft[4096], p:count(640)
+        """)
+        self.assertEqual(r, (False, "materials", False, "trove", False, "rare", True, "nq", 4, 0))
+
+    def test_stock_counts_the_trove(self):
+        r = self.run_("""
+            X.install(); X.craft[640] = 36; X.craft[641] = 12; X.craft[4096] = 12
+            local p = smith({ gil = 100000 })
+            local a, why = CZ.stock(p, 10002, 12)
+            X.craft[641] = 2
+            local b = CZ.stock(p, 10002, 12)
+            return a, why, b, p:count(641), p:count(640), p:count(4096)
+        """)
+        self.assertEqual(r, (False, "enough", True, 10, 0, 0))
+
+    def test_what_the_window_is_told(self):
+        r = self.run_("""
+            local go = T.commands.craftzilla.onTrigger
+            local p = smith({ gil = 1000 })
+            go(p, 'trove', '10002'); local none = p:last()
+            X.install(); X.craft[4096] = 7; X.row(640, 12); X.row(640, 2); X.row(4096 + R.HQ_CRYSTAL_STEP, 3); X.row(641, 1, { signed = true })
+            go(p, 'trove', '10002'); local some = p:last()
+            go(p, 'hello'); local hello = p:line('hello')
+            go(p, 'trove', '9999999'); local bad = p:last()
+            return none, some, hello, bad, 4096 + R.HQ_CRYSTAL_STEP
+        """)
+        self.assertEqual(r[:4], ("cz|trove|10002|-", "cz|trove|10002|640:14,4096:7,%d:3" % r[4], "cz|hello|1|1|600|3200|0|1|1|0|0,1,2,3|1000|30|1",
+                                 "cz|stop|recipe"))
+
+    def test_hq_crystal_in_the_trove_when_it_is_the_only_one(self):
+        r = self.run_("""
+            X.install()
+            local p = smith(); p:give(640, 3); p:give(641, 1)
+            local step = R.HQ_CRYSTAL_STEP
+            X.craft[4096 + step] = 2
+            local ok, outcome = CZ.craft(p, 10002, false, T.fixed(0.5))
+            return ok, outcome, X.craft[4096 + step], p:count(649)
+        """)
+        self.assertEqual(r, (True, "nq", 1, 1))
 
 
 class Copies(unittest.TestCase):

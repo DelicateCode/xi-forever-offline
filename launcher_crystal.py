@@ -1542,7 +1542,7 @@ RULES = [
         ("Moogles", ["main.EPHEMERAL_MOOGLES", "main.ANCESTRY_MOOGLES"])]),
     ("Squad", "Calling your squad mates, their gear and how they behave.", [
         ("Squadmates", ["main.SQUAD_BODIES"]),
-        ("Calling", ["squad_call_cooldown", "main.SQUAD_FALLEN_RECALL", "main.SQUAD_MATES_RAISABLE"]),
+        ("Calling", ["squad_call_cooldown", "main.SQUAD_MATES_RAISABLE"]),
         ("Gear and spells", ["squad_gear", "squad_keep_gear", "spell_scrolls"]),
         ("In the field", ["squad_aggro", "training_dummies", "main.QUIET_CHATTER", "main.SQUAD_ALLIANCES"]),
         (st.SQUAD_PERKS_SECTION, ["squad_perk_" + name for name in (

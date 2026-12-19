@@ -21,21 +21,39 @@ P.VERSION   = 2
 P.PREFIX    = 'XT1'
 P.SCOPED    = { put = true, take = true, stat = true, void = true, rows = true, merge = true, list = true, -- requests that must carry the scope
                 putm = true, takem = true, statm = true, voidm = true, -- (0.6.2) several stacks in one request
-                brows = true, bput = true, btake = true, bmove = true }
+                brows = true, bput = true, btake = true, bmove = true,
+                cputm = true, ctakem = true, cfill = true, -- (0.7.0) the craft storage
+                have = true, synth = true } -- (0.8.0) the recipes
 -- Squad bags: the same four requests, asked about the bag of the squad mate in a slot (1-18) instead of the trove.
 -- The client keeps asking "rows", "item", "put" and "take"; P.wire names the request that goes out.
 P.BAG_OPS   = { rows = 'brows', item = 'bitem', put = 'bput', take = 'btake' }
 P.BAG_BACK  = { bput = 'put', btake = 'take', bmove = 'move' } -- how the answers name them, in the client's words
+-- (0.7.0, owner 2026-12-18) the craft storage: crafting materials and crystals of the account, one row per item with its
+-- total and no limit. It is read and moved with the bag requests as place 200 (a row's id is its item id); several
+-- stacks at a time have names of their own. The server's half: "Craft storage" in its xitrove.lua.
+P.CRAFT     = 200
+P.CRAFT_OPS = { putm = 'cputm', takem = 'ctakem', fill = 'cfill' }
 -- (0.5.4, 18 squad slots) 1-18 a mate's bag (an enlisted mate's: its recruit's own bags), 101-118 the squad bag beside
 -- it (0.5.3: 1-9 and 11-19; slots 10-18 are mates now)
 P.MAX_SLOT  = 18
 P.OVERFLOW  = 100 -- 100 + n: the squad bag of the enlisted mate in slot n (what did not fit in its own bags)
 P.MAX_BAG   = P.OVERFLOW + P.MAX_SLOT
 
--- a bag number: 1-18 or 101-118 (0, the trove, too when withTrove)
+-- a bag number: 1-18 or 101-118 (0, the trove, too when withTrove). The craft storage is no bag: P.isPlace.
 function P.isBag(n, withTrove)
     n = tonumber(n)
     return n ~= nil and ((withTrove ~= false and n == 0) or (n >= 1 and n <= P.MAX_SLOT) or (n > P.OVERFLOW and n <= P.MAX_BAG))
+end
+
+-- a place the window can show: the trove, a bag, or the craft storage
+function P.isPlace(n)
+    return P.isBag(n) or tonumber(n) == P.CRAFT
+end
+
+-- the place a request `op` is about, when the list shows `bag` (0: it names no place, or the trove)
+function P.place_of(op, bag)
+    bag = tonumber(bag) or 0
+    return (P.BAG_OPS[op] ~= nil or (bag == P.CRAFT and (P.CRAFT_OPS[op] ~= nil or op == 'list'))) and bag or 0
 end
 
 -- the mate's slot of a bag number (12 -> 12, 112 -> 12) and whether it is the squad bag beside an enlisted mate
@@ -132,6 +150,18 @@ function P.wire(op, args, bag)
     bag = tonumber(bag) or 0
     if op == 'move' then
         return 'bmove', args
+    elseif op == 'fill' then
+        return 'cfill', args
+    elseif bag == P.CRAFT and P.CRAFT_OPS[op] ~= nil then
+        return P.CRAFT_OPS[op], args -- (the same words, another name)
+    elseif bag == P.CRAFT and op == 'list' then
+        local out = {} -- (up on the auction house from the craft storage: the same words, then the place)
+        for i, a in ipairs(args or {}) do
+            out[i] = a
+        end
+
+        out[#out + 1] = P.CRAFT
+        return op, out
     end
 
     if bag == 0 or P.BAG_OPS[op] == nil then
@@ -400,6 +430,17 @@ end
 
 local decode = {}
 
+-- (0.8.0) recipes.lua brings the answers and the messages of its own requests
+function P.extend(decoders, messages)
+    for op, fn in pairs(decoders or {}) do
+        decode[op] = fn
+    end
+
+    for code, text in pairs(messages or {}) do
+        P.MESSAGES[code] = text
+    end
+end
+
 decode.info = function(lines)
     local f = lines[1] and lines[1].fields
     -- (2026-12-03 evening) a ninth field: 1/0 = this world has squad bags (level 3 of the launcher's choice). A server
@@ -591,7 +632,7 @@ decode.put, decode.take, decode.move = transfer, transfer, transfer
 
 -- (2026-12-14) the auction house from the trove
 --   aprice|itemId|single|stack|stack size|listable 0/1      (suggested prices; 0 = no sale known)
---   ok|list|reqid|row|0|qty|0|rev|replay  then  listed|stacks|singles
+--   ok|list|reqid|row|0|qty|left|rev|replay  then  listed|stacks|singles   (left: 0, or what stays in the craft storage)
 decode.aprice = function(lines)
     local f = lines[1] and lines[1].fields
     if #lines ~= 1 or lines[1].kind ~= 'aprice' or #f ~= 5 then
@@ -685,6 +726,42 @@ decode.merge = function(lines)
                 rev = num(f[6]), replay = bit(f[7]) }
     if not P.valid_reqid(r.reqid) or r.freed == nil or r.items == nil or r.before == nil or r.after == nil or r.rev == nil or r.replay == nil
         or r.after ~= r.before - r.freed or r.items > r.after then
+        return nil
+    end
+
+    return r
+end
+
+-- (0.7.0) the craft storage: craft|kinds of material in it|drops. drops: which drops go to the trove by themselves, a sum
+-- of P.DROPS (this character's own choice). "drops <sum>" changes it and is answered the same way.
+P.DROPS = { crystals = 1, materials = 2, rest = 4 }
+decode.craft = function(lines)
+    local f = lines[1] and lines[1].fields
+    if #lines ~= 1 or lines[1].kind ~= 'craft' or #f ~= 2 then
+        return nil
+    end
+
+    local r = { ok = true, rows = num(f[1], 0), drops = num(f[2], 0, 7) }
+    if r.rows == nil or r.drops == nil then
+        return nil
+    end
+
+    return r
+end
+
+decode.drops = decode.craft
+
+-- every plain material of the trove moved over: cfill|reqid|stacks moved|kinds|pieces|stacks left in the trove|rev|replay
+decode.fill = function(lines)
+    local f = lines[1] and lines[1].fields
+    if #lines ~= 1 or lines[1].kind ~= 'cfill' or #f ~= 7 then
+        return nil
+    end
+
+    local r = { ok = true, op = 'fill', reqid = f[1], freed = num(f[2], 1), items = num(f[3], 1), qty = num(f[4], 1), left = num(f[5], 0),
+                rev = num(f[6]), replay = bit(f[7]) }
+    if not P.valid_reqid(r.reqid) or r.freed == nil or r.items == nil or r.qty == nil or r.left == nil or r.rev == nil or r.replay == nil
+        or r.items > r.freed or r.freed > r.qty then
         return nil
     end
 
@@ -933,6 +1010,8 @@ P.MESSAGES = {
     worn       = 'That squad mate wears this piece. Take it off first (Squads menu -> Gear). Nothing was moved.',
     out        = 'That squad mate is out (called). Dismiss it first: its own bags can only be changed while it is away. Nothing was moved.',
     norecruit  = 'That squad mate\'s own bags cannot be reached now. Nothing was moved.',
+    notcraft   = 'Only crafting materials and crystals go here, unsigned ones. Use the Trove tab for everything else.',
+    nocraft    = 'This world has no craft storage yet (its database has to be updated first). Nothing was moved.',
     version    = 'This XITrove addon and the server speak different versions. Update both.',
     toolong    = 'The server\'s answer did not fit. Nothing was moved.',
     internal   = 'The server had a problem with that request.',

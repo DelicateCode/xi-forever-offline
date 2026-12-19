@@ -99,6 +99,7 @@
 !/launcher_game.py
 !/launcher_gamefiles.py
 !/launcher_percent.py
+!/launcher_ports.py
 !/launcher_client.py
 # co-op (experimental): the CO-OP page, the service two launchers talk through, and character passports
 !/launcher_coop_gui.py
@@ -185,6 +186,8 @@
 # the market prices the auction house simulator lists at (HorizonXI, from "python ah_sim.py prices"); without it every
 # item fell back to a vendor-price guess (Leaping Boots for 700 gil)
 !/ah_prices.json
+# (2026-12-19) PhoenixXI's market prices, beside Horizon's (ah_sim.json prices.follow says whose the auction house uses)
+!/ah_prices_phoenix.json
 # (2026-11-27) NPC shop prices (dev/ah/make_npc_prices.py) and famous items' prices: ah_sim.py caps and fills with them
 !/ah_npc_prices.json
 !/ah_famous_prices.json
@@ -373,3 +376,6 @@ drawdistance.json
 # weapon package ships its model files too; without them the launcher skips the weapon, item name and icon included
 !/weapons/*/payload/models/*.DAT
 !/weapons/*/payload/models/*.dat
+
+# (2026-12-18) dev scans of the running game (a copy of the game program, never for the repo)
+/dev/markpatch/out/

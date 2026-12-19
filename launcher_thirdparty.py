@@ -531,6 +531,19 @@ def stream_to_file(url, path, sha256=None, mismatch="The download does not match
     return actual
 
 
+def newest_matching(source, fetch=_get):
+    """(2026-12-18, VanaCore) "tag_match": a repository that publishes more than one thing (VanaCore's v0.9.68 beside
+    its app's app-v0.1.22) has a "latest" that can be the other one. The newest published release whose tag fits the
+    pattern, pre-releases left out unless "prereleases" is set; None when there is none among the last 30."""
+    pattern = re.compile(source["tag_match"])
+    for release in json.loads(fetch(API + source["repo"] + "/releases?per_page=30")):
+        if release.get("draft") or (release.get("prerelease") and not source.get("prereleases")):
+            continue
+        if pattern.search(str(release.get("tag_name") or "")):
+            return release
+    return None
+
+
 def resolve(item, fetch=_get):
     """What to download: {"version", "url", "name", "sha256" (or None)}. Raises ValueError for a page-only item."""
     source = item["source"]
@@ -548,6 +561,10 @@ def resolve(item, fetch=_get):
                     or (tag != "latest" and tag != release.get("tag_name"))):
                 raise RuntimeError("No matching Mac server and launcher have been published yet.")
             source = dict(source, asset="^" + re.escape(launcher_macos.names(release["tag_name"])[1]) + "$")
+        elif tag == "latest" and source.get("tag_match"):
+            release = newest_matching(source, fetch)
+            if not release:
+                raise RuntimeError(f"{item['name']}: no release published yet.")
         elif tag == "latest" and (source.get("prereleases") or channel_of(item) == "beta"):
             # GitHub's releases/latest skips pre-releases: take the newest published one, test builds included
             releases = [r for r in json.loads(fetch(API + source["repo"] + "/releases?per_page=20")) if not r.get("draft")]
@@ -1322,6 +1339,9 @@ def latest_version(item, fetch=_get, strict=False):
     if source.get("tag", "latest") != "latest":       # pinned to a tested version: nothing newer to offer
         return None
     try:
+        if source.get("tag_match"):
+            release = newest_matching(source, fetch)
+            return release.get("tag_name") if release else None
         if source.get("prereleases") or channel_of(item) == "beta":
             releases = [r for r in json.loads(fetch(API + source["repo"] + "/releases?per_page=20")) if not r.get("draft")]
             return releases[0]["tag_name"] if releases else None

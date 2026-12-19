@@ -49,6 +49,8 @@ jobs:
         # (2026-11-29) this runs right after the kit's Linux release, but the release's Linux server is built in the
         # server repo and arrives about 40 minutes later; until then the setup stops with "still being built".
         # Wait for it (every 5 minutes, up to 90 minutes) instead of failing every release.
+        # (2026-12-19) The same wait when GitHub is limiting the runner's address ("limiting this connection": 60
+        # requests an hour without signing in, shared by everyone on that address): v0.5.1 failed on its 5th try so.
         timeout-minutes: 100
         run: |
           for try in $(seq 1 18); do
@@ -58,11 +60,11 @@ jobs:
             code=${PIPESTATUS[0]}
             set -e
             if [ "$code" = 0 ]; then exit 0; fi
-            if ! grep -q "still being built" install.txt; then exit "$code"; fi
-            echo "The Linux server for $TAG is not out yet (try $try of 18); waiting 5 minutes."
+            if ! grep -q -e "still being built" -e "limiting this connection" install.txt; then exit "$code"; fi
+            echo "The Linux server for $TAG is not out yet, or GitHub is limiting this runner (try $try of 18); waiting 5 minutes."
             sleep 300
           done
-          echo "The Linux server for $TAG never arrived."; exit 1
+          echo "The Linux server for $TAG never arrived (or GitHub kept limiting this runner)."; exit 1
 
       - name: It is up, as a service, as its own user
         run: |

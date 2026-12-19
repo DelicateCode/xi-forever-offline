@@ -56,8 +56,23 @@ try:
           and p[6]["main.ENABLE_TRUST_QUESTS"] == 0, "Era profile: every rate 1x, level cap 75, no Trust quests")
     era = hc.session_rates(tmp, dict(mine, **{"main.MAX_LEVEL": 99, "main.ENABLE_TRUST_QUESTS": 1, "map.DROP_RATE_MULTIPLIER": 4.0}), 6)
     check(era["map.EXP_RATE"] == 1.0 and era["map.DROP_RATE_MULTIPLIER"] == 1.0 and era["main.MAX_LEVEL"] == 75
-          and era["main.ENABLE_TRUST_QUESTS"] == 0 and era["ah_sim"] is False and era["bots_online"] == 42 and era["own_thing"] == 7,
-          "PLAY ERA: 1x, cap 75, no Trust quests, auction house simulator off; your bot choices and other rules kept")
+          and era["main.ENABLE_TRUST_QUESTS"] == 0 and era.get("ah_sim") == mine.get("ah_sim") and era["bots_online"] == 42 and era["own_thing"] == 7,
+          "PLAY ERA: 1x, cap 75, no Trust quests, the auction house simulator is your own switch (2026-12-18: the auction "
+          "house is open to Era); your bot choices and other rules kept")
+    # (2026-12-18, the user) Era+: Era's world at 2x for what you earn by doing; drops, HQ chance and fame stay 1x
+    plus = hc.session_rates(tmp, dict(mine, **{"main.MAX_LEVEL": 99, "map.DROP_RATE_MULTIPLIER": 4.0}), 6, True)
+    check(all(plus[k] == 2.0 for k in ("map.EXP_RATE", "main.EXP_RATE", "main.BOOK_EXP_RATE", "map.MOB_GIL_MULTIPLIER", "main.GIL_RATE",
+                                       "map.CRAFT_CHANCE_MULTIPLIER", "map.FISHING_SKILL_MULTIPLIER", "map.SKILLUP_CHANCE_MULTIPLIER"))
+          and plus["map.DROP_RATE_MULTIPLIER"] == 1.0 and plus["map.CRAFT_HQ_CHANCE_MULTIPLIER"] == 1.0 and plus["main.FAME_RATE"] == 1.0
+          and plus["main.MAX_LEVEL"] == 75 and plus["main.HOMEPOINT_TELEPORT"] == 0 and plus["main.ENABLE_TRUST_QUESTS"] == 0,
+          "PLAY ERA+: 2x experience, page experience, gil, skills, crafting and fishing; drops, HQ and fame 1x; the rest is Era")
+    check(hc.session_rates(tmp, dict(mine), 1)["ah_sim"] is False, "Iron still has the auction house simulator off")
+    hc.add_pending(tmp, None, "Plusy", 6, plus=True)
+    hc.add_pending(tmp, None, "Plainy", 6)
+    lua = hc.pending_lua(tmp)
+    check("name = 'Plusy', mode = 6, plus = 1" in lua and "name = 'Plainy', mode = 6 }" in lua,
+          "a waiting Era+ character is written with plus = 1, a plain Era one without")
+    hc.save_settings(tmp, dict(hc.settings(tmp), pending=[e for e in hc.settings(tmp)["pending"] if e.get("name") not in ("Plusy", "Plainy")]))
     ek2 = os.path.join(tmp, "erakit")
     os.makedirs(ek2)
     with open(os.path.join(ek2, "hardcore_profiles.json"), "w") as f:
@@ -208,17 +223,27 @@ try:
         handle.write(other + chunk + other)
     first = lc.mode_marks(tmp, game)
     data = open(os.path.join(game, "ROM", "0", "1.DAT"), "rb").read()
-    marks = json.load(open(os.path.join(KIT, "client-patches", "mode_marks.json")))["cells"]
+    sheet = json.load(open(os.path.join(KIT, "client-patches", "mode_marks.json")))
+    marks = sheet["cells"]
     start = len(other) + 85
-    iron = [m for m in marks if m["name"] == "iron"][0]
-    offs = lc._cell_offsets(start, iron["row"], iron["col"])
-    check(first and b"".join(data[o:o + 16] for o in offs) == bytes.fromhex(iron["dxt3"]) and data[:len(other)] == other
-          and data[-len(other):] == other, "mode marks: the Iron shield lands in the leaf's cell, nothing else moves")
+    mark = [m for m in marks if m["name"] == "newplayer"][0]
+    offs = lc._cell_offsets(start, mark["row"], mark["col"])
+    check(first and b"".join(data[o:o + 16] for o in offs) == bytes.fromhex(mark["dxt3"]) and data[:len(other)] == other
+          and data[-len(other):] == other, "mode marks: the new-player mark lands in the ?'s cell, nothing else moves")
     check(lc.mode_marks(tmp, game) is None, "mode marks: nothing to do the second time")
-    check(len(marks) == 7 and {m["name"] for m in marks} == {"iron", "steel", "silver", "random", "newplayer", "random_perma", "era"},
-          "mode marks: six shields (the cursed Randomized one since 2026-12-01, Era since 2026-12-15) and the new-player mark")
-    era = [m for m in marks if m["name"] == "era"][0]
-    check((era["row"], era["col"]) == (0, 1), "mode marks: the Era shield goes in the link-dead mark's cell")
+    # (2026-12-18) the six shields have cells and letters of their own; the cells they borrowed are given back
+    check([m["name"] for m in marks] == ["newplayer"] and [m["name"] for m in sheet["hd"]["cells"]] == ["newplayer"],
+          "mode marks: only the new-player mark is still painted over one of the game's own")
+    shields = {"iron", "steel", "silver", "random", "random_perma", "era"}
+    check({m["name"] for m in sheet["lent"]} == shields and {m["name"] for m in sheet["hd"]["lent"]} == shields
+          and all(m["was"] and all(len(h) == 40 for h in m["was"]) for m in sheet["lent"] + sheet["hd"]["lent"]),
+          "mode marks: the six borrowed cells of each sheet are listed to be given back, each with what the shields looked like")
+    lent = {m["name"]: (m["row"], m["col"]) for m in sheet["lent"]}
+    check(lent["era"] == (0, 1) and lent["random_perma"] == (0, 2) and lent["silver"] == (2, 5),
+          "mode marks: link-dead, away and mentor are among the cells given back")
+    check(shields <= {m["name"] for m in sheet["hd"]["own"]} and not {(m["row"], m["col"]) for m in sheet["hd"]["own"]}
+          & {(m["row"], m["col"]) for m in sheet["hd"]["lent"] + sheet["hd"]["cells"]},
+          "mode marks: every shield has a cell of its own, none of them a borrowed one")
     import random as _random
     rolls = [hc.roll_randomized(_random.Random(n)) for n in range(200)]
     check(all(1 <= r["race"] <= 8 and 0 <= r["face"] <= 15 and 0 <= r["size"] <= 2 and r["zone"] in hc.START_ZONES[r["nation"]] for r in rolls)

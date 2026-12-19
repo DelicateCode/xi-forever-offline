@@ -107,6 +107,34 @@ class CraftzillaWindow(unittest.TestCase):
         self.assertEqual(len(self.crafts_sent()), 1)                        # one craft was asked for, one was made
         self.assertIn("Craft", self.w.texts())
 
+    def test_the_trove(self):
+        """(2026-12-18, Hurami: "yes craftzilla should read the trove") Crystals in XITrove's craft storage, ores partly in
+        the bags and partly in the trove: the window counts both, and the crafts draw on both."""
+        self.server.trove(craft={4096: 2}, rows=[(640, 4), (641, 2)])
+        self.server.give(640, 2)                                            # 2 Copper Ore in the inventory, 4 in the trove
+        self.open_on_bronze()
+        self.w.run(6)
+        self.assertEqual([c for c in self.w.sent if " trove " in c], [f"/say !craftzilla trove {BRONZE}"])
+        self.assertTrue(any(t.startswith("have 6 (4 in XITrove) / need 3") for t in self.w.texts()), self.w.texts())
+        self.assertTrue(any(t.startswith("have 2 (2 in XITrove) / need 1") for t in self.w.texts()))
+        self.assertFalse(any(t.startswith("missing") for t in self.w.texts()))
+        self.w.press("Auto-craft")
+        self.w.run(200)
+        self.assertEqual(len(self.crafts_sent()), 3)                        # two crafts and the one that found nothing left
+        self.assertEqual((self.server.count(4096), self.server.in_trove(4096), self.server.in_trove(641)), (0, 0, 0))
+        self.assertTrue(any(t.startswith("2 crafted") for t in self.w.texts()))
+        self.assertTrue(any("the materials ran out" in t for t in self.w.texts()))
+        self.assertTrue(any(t.startswith("have 0 / need 1") for t in self.w.texts()))       # the window saw the trove empty out
+        self.assertLessEqual(len([c for c in self.w.sent if " trove " in c]), 5)            # asked again after each craft, no more
+
+    def test_no_trove_nothing_is_asked(self):
+        self.stock()
+        self.open_on_bronze()
+        self.w.press("Craft")
+        self.w.run(40)
+        self.assertEqual([c for c in self.w.sent if " trove " in c], [])
+        self.assertFalse(any("XITrove" in t for t in self.w.texts()))
+
     def test_stop_before_the_end_uses_nothing(self):
         self.stock()
         self.open_on_bronze()

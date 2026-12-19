@@ -78,7 +78,7 @@ class CrystalBoy:
     def _save(self, owner):
         path = self._path(owner)
         with open(path + ".part", "w", encoding="utf-8") as handle:
-            json.dump(self.cache[owner], handle)
+            handle.write(json.dumps(self.cache[owner]))
         os.replace(path + ".part", path)
 
     # ------------------------------------------------------------ launcher

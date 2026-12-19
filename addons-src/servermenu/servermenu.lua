@@ -328,6 +328,9 @@ local S = {
             -- had no default here, so it was saved but not read back after a reload: only keys listed here are read)
             launcher_gambits = 'true', camp_compact = 'false',
             launcher_trove = 'true',   -- (1.82b) the launcher's Trove half (Options > Show Trove shortcut), shown while XITrove is loaded
+            -- (2026-12-18, Discord Quaiton: "i disabled the new pictures and after restart, they appeared again") the bar's
+            -- right-click choice Names only / Pictures over the names had no default here, so it was saved but never read back
+            launcher_icons = 'true',
             mates_page = '6',       -- (1.75) mates on a page of the Squad tab: 5, 6 or all
             own_colors = 'false',   -- (1.66) "This window only": the menu keeps its own theme (not "..._theme": a test reads the file for "theme=")
             theme = '' },   -- (1.27) classic | squad | crimson; '' = not decided yet (see the load event)
@@ -3586,14 +3589,14 @@ function X.mateCard(mate)
             if wait > 0 then
                 imgui.SameLine(0, 8);
                 colorText(C.faint, string.format('recall in %d:%02d', math.floor(wait / 60), wait % 60));
-                tooltip('If you dismiss this mate now, the call timer lets you call them again after this');
+                tooltip('If you dismiss this mate now, the call/death timer lets you call them again after this (no wait in towns). Iron, Steel, Silver and permadeath Randomized characters still wait 2 minutes after a fall, in towns too.');
             end
         elseif calling then
             button('Call', 'call' .. slot, 70, 0, 'busy');   -- (there, greyed and not clickable: it was pressed)
             tooltip('Already called: waiting for the server to say that this mate is out.');
         elseif wait > 0 then
             colorText(C.faint, string.format('ready in %d:%02d', math.floor(wait / 60), wait % 60));
-            tooltip('The call timer: this mate can be called again then (the launcher\'s Rates tab sets how long)');
+            tooltip('The call/death timer: this mate can come again then, counted from its last call or its fall (the launcher\'s RULES > Squad sets how long; no wait in towns). Iron, Steel, Silver and permadeath Randomized characters still wait 2 minutes after a fall, in towns too.');
         else
             if button('Call', 'call' .. slot, 70, 0) then
                 enqueue('/say !squad call ' .. slot); ask(3);

@@ -58,6 +58,17 @@ def present(cur):
         return False
 
 
+def craft_present(cur):
+    """(2026-12-18) warehouse_craft exists: XITrove's craft storage, one row per crafting material with its total."""
+    try:
+        if _sqlite(cur):
+            return bool(_rows(cur, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'warehouse_craft'"))
+        return int(_rows(cur, "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() "
+                              "AND TABLE_NAME = 'warehouse_craft'")[0][0]) == 1
+    except Exception:
+        return False
+
+
 def account_and_owner(cur, charid):
     """(accid, owner text) of a character's trove, or None."""
     row = _rows(cur, "SELECT accid, timecreated FROM chars WHERE charid = ?", (charid,))
@@ -90,7 +101,8 @@ def _usable(cur, charid):
 
 
 def counts(cur, charid, wanted=None):
-    """{item id: how many} of the plain stacks in this character's trove (wanted: only these ids). {} = nothing usable."""
+    """{item id: how many} of the plain stacks in this character's trove and its craft storage (wanted: only these ids).
+    {} = nothing usable."""
     who = _usable(cur, charid)
     if who is None:
         return {}
@@ -99,11 +111,41 @@ def counts(cur, charid, wanted=None):
         item = int(item)
         if (wanted is None or item in wanted) and _plain(sig, extra):
             out[item] = out.get(item, 0) + int(qty)
+    if craft_present(cur):
+        for item, qty in _rows(cur, "SELECT itemid, quantity FROM warehouse_craft WHERE accid = ? AND owner = ?", who):
+            if wanted is None or int(item) in wanted:
+                out[int(item)] = out.get(int(item), 0) + int(qty)
     return out
 
 
+def _take_craft(cur, accid, owner, charid, item, count, reqid):
+    """Up to `count` of a material out of the craft storage (the account row is locked by the caller). Returns how many,
+    None = this report already took from it (then it takes nothing from the stacks either)."""
+    have = _rows(cur, "SELECT quantity FROM warehouse_craft WHERE accid = ? AND owner = ? AND itemid = ?", (accid, owner, item))
+    if _rows(cur, "SELECT 1 FROM warehouse_log WHERE accid = ? AND reqid = ?", (accid, reqid)):
+        return None
+    if not have:
+        return 0
+    qty = int(have[0][0])
+    part = min(count, qty)
+    if part >= qty:
+        cur.execute("DELETE FROM warehouse_craft WHERE accid = ? AND owner = ? AND itemid = ? AND quantity = ?", (accid, owner, item, qty))
+    else:
+        cur.execute("UPDATE warehouse_craft SET quantity = ? WHERE accid = ? AND owner = ? AND itemid = ? AND quantity = ?",
+                    (qty - part, accid, owner, item, qty))
+    if cur.rowcount != 1:
+        return 0
+    cur.execute("UPDATE warehouse_account SET rev = rev + 1 WHERE accid = ?", (accid,))
+    rev = int(_rows(cur, "SELECT rev FROM warehouse_account WHERE accid = ?", (accid,))[0][0])
+    cur.execute("INSERT INTO warehouse_log (accid, actor_charid, reqid, op, params, result, item_row, inv_slot, itemid, quantity, "
+                "signature, extra, gen, rev) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, '', NULL, 0, ?)",
+                (accid, charid, reqid, OP, f"char={charid}|bag=craft|item={item}|qty={part}|src=xifo-app",
+                 f"row=0|qty={part}|left={qty - part}|rev={rev}", item, part, rev))
+    return part
+
+
 def take(cur, charid, item, count, report_id, seq):
-    """Takes up to `count` of a plain item out of this character's trove. Returns how many were taken.
+    """Takes up to `count` of a plain item out of this character's trove, the craft storage first. Returns how many were taken.
     report_id + seq make the warehouse_log request ids (unique per account: the same report is never taken twice)."""
     if count <= 0:
         return 0
@@ -116,7 +158,9 @@ def take(cur, charid, item, count, report_id, seq):
     if not lock or (lock[0][0] or ""):
         return 0
     base = "app" + hashlib.sha1(str(report_id).encode("utf-8")).hexdigest()[:16]
-    taken = 0
+    taken = _take_craft(cur, accid, owner, charid, int(item), count, f"{base}-{seq}-c"[:32]) if craft_present(cur) else 0
+    if taken is None:
+        return 0
     rows = _rows(cur, "SELECT id, quantity, signature, extra FROM warehouse_item WHERE accid = ? AND owner = ? AND itemid = ? "
                       "ORDER BY quantity, id", (accid, owner, int(item)))
     for n, (row_id, qty, sig, extra) in enumerate(rows):

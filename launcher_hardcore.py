@@ -35,7 +35,8 @@ MODES = {1: "Iron", 2: "Steel", 3: "Silver", 4: "Randomized", 6: "Era"}
 KEYS = {1: "iron", 2: "steel", 3: "silver", 4: "random", 6: "era"}
 # (2026-12-14, Era mode step P1) Era = 6: 5 is taken, it is the rates row of a Randomized permadeath character in
 # hardcore_profiles.lua. An Era character plays by the era's rules (level cap 75, 1x rates, no Trusts, no auction house,
-# bazaars, trades or delivery box, nothing from bot players, parties only with Era characters and bot players).
+# bazaars or delivery box, trades only with other Era characters (2026-12-18), nothing from bot players, parties only
+# with Era characters and bot players).
 # (2026-12-17, the team) a mode like Iron, Steel and Silver: its own shield and title.
 ERA = 6
 ERA_LABEL = "Era rules"   # (2026-12-17, the team) a mode like the others: no "(self-reported)"
@@ -44,7 +45,13 @@ ERA_LABEL = "Era rules"   # (2026-12-17, the team) a mode like the others: no "(
 # it, the Randomized one
 PERMA_KEY = "random_perma"
 HARDCORE = (1, 2, 3)                 # 4 = Randomized is not hardcore (auction house, trades, normal deaths)
-NO_TRADE = HARDCORE + (ERA,)         # no auction house, bazaars, trades or delivery box (Era is not hardcore: normal deaths)
+NO_TRADE = HARDCORE + (ERA,)         # no bazaars or delivery box (Era is not hardcore: normal deaths)
+# (2026-12-18, the user) Era+: an Era character ([HC]Mode 6) with [HC]Plus = 1, as a Randomized permadeath character is a
+# Randomized one with [HC]Perma. Same rules as Era (it parties and trades with Era characters), its own rates: 2x for what
+# you earn by doing (experience, page experience, gil, skills, crafting, fishing), 1x drops and HQ chance. The server
+# holds the character's rates (late/hardcore.lua, row 7); ERA_PLUS_RATES below is the world a PLAY from an Era+ card
+# starts. Where a function here takes `perma`, it is "the mode's second build": permadeath for Randomized, Era+ for Era.
+ERA_PLUS_LABEL = "Era+"
 LOCK_DAYS = 7
 NAME_RE = re.compile(r"^[A-Za-z]{3,15}$")
 JOB_COLUMNS = ("war", "mnk", "whm", "blm", "rdm", "thf", "pld", "drk", "bst", "brd", "rng", "sam", "nin", "drg", "smn",
@@ -62,7 +69,7 @@ CHAR_KEYS = ("map.EXP_RATE", "map.DROP_RATE_MULTIPLIER", "map.MOB_GIL_MULTIPLIER
 OWN_CHOICES = ("bots", "bots_roster", "bots_online", "bots_growth", "bots_pass_loot", "bot_social", "bot_memory", "bot_story",
                "bot_gates", "bot_signet", "crowds", "crowds_per_zone", "crowds_chat", "crowds_chat_amount", "crowds_chat_ai", "crowds_field",
                "crowds_field_parties", "crowd_gates", "crowd_meet", "events", "event_harvest", "event_starlight",
-               "event_egg_hunt", "event_horro", "event_doll",
+               "event_egg_hunt", "event_horro", "event_doll", "event_new_year",
                # (2026-12-14, CoronaCyrus ticket: an Iron character froze on every kill, his own one didn't) the profiles
                # were built with squad chat on, so PLAY HARDCORE switched the AI squad chat on over a player's "off",
                # and the local model took the graphics card's memory from the game
@@ -121,11 +128,21 @@ ERA_PROFILE = {
     "main.SQUAD_MATES_RAISABLE": 1, "squad_call_cooldown": 3, "training_dummies": False,
 }
 FIXED[ERA] = ERA_PROFILE
+ERA_PLUS_RATES = {"map.EXP_RATE": 2.0, "main.EXP_RATE": 2.0, "main.BOOK_EXP_RATE": 2.0, "map.MOB_GIL_MULTIPLIER": 2.0,
+                  "main.GIL_RATE": 2.0, "main.TABS_RATE": 2.0, "map.SKILLUP_CHANCE_MULTIPLIER": 2.0,
+                  "map.BLUE_LEARN_MULTIPLIER": 2.0, "map.CRAFT_CHANCE_MULTIPLIER": 2.0, "map.FISHING_SKILL_MULTIPLIER": 2.0,
+                  "main.DIG_SKILL_RATE": 2.0}
+ERA_PLUS_RULES = [ERA_PLUS_LABEL + ": Era rules at 2x experience, page experience, gil, skills, crafting and fishing; drops stay 1x",
+                  "Everything else as Era: level cap 75, the 75 era's world, no Trusts",
+                  "Parties and trades with Era and Era+ characters (and parties with bot players)",
+                  "Auction house open; no bazaars or delivery box", "Its own shield"]
 
 # (2026-12-11, Hurami) settings added to the launcher after the mode profiles were built, so no profile names them and
 # a PLAY HARDCORE session kept the player's own value. Decided per mode; a key not listed for a mode stays the player's
-# choice there (XITrove and squad bags, squad chat without AI; for Randomized also calling fallen mates and Dynamis
-# currency on the auction house). "perma" = a Randomized character with permadeath.
+# choice there (XITrove and squad bags, squad chat without AI; for Randomized also Dynamis currency on the auction
+# house). "perma" = a Randomized character with permadeath. (2026-12-19) "Call fallen mates anytime"
+# (main.SQUAD_FALLEN_RECALL) is gone from the launcher, folded into the call/death timer (squad_call_cooldown, set by the
+# profiles); the server keeps the 2-minute fall wait of Iron, Steel and Silver whatever the timer says.
 SESSION_EXTRAS = {
     "all": {"map.CRYSTAL_DROP_RATE": 1.0, "main.MOB_RESPAWN_RATE": 1.0, "main.FOV_RETAIL_EXP": 0, "map.MERIT_CAPS_EXPANDED": 0,
             "gear_scaling_sync": False, "main.JEUNO_OP_WARP": 1,
@@ -134,14 +151,14 @@ SESSION_EXTRAS = {
                 "supplies", "spells", "maxSkills", "keepLevel", "callBack", "fastRest", "noShare", "ownerMerits",
                 "ownerProgress", "jobAnywhere", "levelLimit", "noAfflictor")},
             "defense_skillups_always": False},          # (2026-12-14) the era's defensive skill-ups in every mode
-    1: {"main.SQUAD_FALLEN_RECALL": 0, "main.AF_UPGRADE_MIDNIGHT": 0, "dyna_currency_ah": False},
-    2: {"main.SQUAD_FALLEN_RECALL": 0, "main.AF_UPGRADE_MIDNIGHT": 1, "dyna_currency_ah": False},
-    3: {"main.SQUAD_FALLEN_RECALL": 0, "main.AF_UPGRADE_MIDNIGHT": 1, "dyna_currency_ah": False},
+    1: {"main.AF_UPGRADE_MIDNIGHT": 0, "dyna_currency_ah": False},
+    2: {"main.AF_UPGRADE_MIDNIGHT": 1, "dyna_currency_ah": False},
+    3: {"main.AF_UPGRADE_MIDNIGHT": 1, "dyna_currency_ah": False},
     4: {"main.AF_UPGRADE_MIDNIGHT": 1},
-    "perma": {"main.SQUAD_FALLEN_RECALL": 0, "main.AF_UPGRADE_MIDNIGHT": 1},
+    "perma": {"main.AF_UPGRADE_MIDNIGHT": 1},
     # Era: no outpost warper in Jeuno (the era), and bot players lot on drops like players: they hand an Era character
     # nothing (the world's "Bots pass all loot" is a bot choice, so it is set here, not in the profile)
-    ERA: {"main.SQUAD_FALLEN_RECALL": 0, "main.AF_UPGRADE_MIDNIGHT": 0, "dyna_currency_ah": False, "main.JEUNO_OP_WARP": 0,
+    ERA: {"main.AF_UPGRADE_MIDNIGHT": 0, "dyna_currency_ah": False, "main.JEUNO_OP_WARP": 0,
           "bots_pass_loot": False},
 }
 
@@ -164,8 +181,9 @@ RULES = {
     ERA: [ERA_LABEL + ": level cap 75 and every rate at 1x, in every world",
           "The 75 era's world: no mounts, Home Point warps, full bags or modern stacks",
           "No Trusts: your squad mates come as characters, and bot players fill the party",
-          "Parties only with other Era characters and bot players, in every world",
-          "No auction house, bazaars, trades or delivery box", "Bot players hand you no items or gil", "Normal deaths",
+          "Parties only with other Era and Era+ characters and bot players, in every world",
+          "Auction house open; no bazaars or delivery box; trades only with other Era and Era+ characters",
+          "Bot players hand you no items or gil", "Normal deaths",
           "Its own shield and the title Keeper of the Bygone Age (lost if the character is edited or played with mods, as in the other modes)"],
 }
 
@@ -279,6 +297,8 @@ def session_rates(kit, rates, mode, perma=False):
     profile = profiles(kit)[mode]
     if mode == 4 and perma:
         profile = perma_profile(kit) or profile
+    if mode == ERA and perma:                 # (2026-12-18) an Era+ card: Era's world at Era+'s rates
+        profile = dict(profile, **ERA_PLUS_RATES)
     for key, value in profile.items():
         if key not in OWN_CHOICES and key not in CHAR_RULES:
             out[key] = value
@@ -287,8 +307,9 @@ def session_rates(kit, rates, mode, perma=False):
         out[key] = value
     for key, value in SESSION_EXTRAS.get("perma" if (mode == 4 and perma) else mode, {}).items():
         out[key] = value
-    if mode in NO_TRADE:
-        out["ah_sim"] = False                 # nobody here may use the auction house anyway (Randomized may: it keeps it)
+    if mode in HARDCORE:
+        out["ah_sim"] = False                 # nobody here may use the auction house anyway (Randomized may: it keeps it;
+        #                                       2026-12-18, the user: Era and Era+ may too, so theirs is your own switch)
     return out
 
 
@@ -344,7 +365,8 @@ def pending_lua(kit):
     entries = [e for e in settings(kit)["pending"] if isinstance(e, dict) and NAME_RE.match(str(e.get("name", "")))
                and e.get("mode") in MODES]
     body = ", ".join(f"{{ name = {_lua_string(e['name'])}, mode = {int(e['mode'])}"
-                     + (", perma = 1" if e.get("perma") else "") + (", rsquad = 1" if e.get("rsquad") else "") + " }"
+                     + (", perma = 1" if e.get("perma") else "") + (", rsquad = 1" if e.get("rsquad") else "")
+                     + (", plus = 1" if e.get("plus") else "") + " }"
                      for e in entries)
     return ("-- Written by the XI: Forever Offline launcher (HARDCORE menu). These characters become hardcore the first time they\n"
             "-- log in, if they have not gained a level yet. Do not edit.\n"
@@ -379,9 +401,10 @@ def write_server_files(kit, server_dir, is_open=False, world_name="", session=No
     return problems
 
 
-def add_pending(kit, server_dir, name, mode, charid=None, perma=False, rsquad=False):
+def add_pending(kit, server_dir, name, mode, charid=None, perma=False, rsquad=False, plus=False):
     """perma / rsquad (2026-11-25, the user): a Randomized character made with permadeath (it falls like Silver) and with
-    its squad randomized from the start. The server reads both at the character's first log in."""
+    its squad randomized from the start. plus (2026-12-18): an Era character made as Era+. The server reads them at the
+    character's first log in."""
     s = settings(kit)
     s["pending"] = [e for e in s["pending"] if isinstance(e, dict) and str(e.get("name", "")).lower() != name.lower()]
     entry = {"name": name, "mode": int(mode), "at": int(time.time())}
@@ -391,6 +414,8 @@ def add_pending(kit, server_dir, name, mode, charid=None, perma=False, rsquad=Fa
         entry["perma"] = 1
     if int(mode) == 4 and rsquad:
         entry["rsquad"] = 1
+    if int(mode) == ERA and plus:
+        entry["plus"] = 1
     s["pending"].append(entry)
     save_settings(kit, s)
     if server_dir:
@@ -508,6 +533,7 @@ def characters(conn, bot_base=21000000, now=None):
                         "resets": v.get("[HC]Resets", 0), "milestones": milestones, "online": online,
                         "random_squad": mode == 4,      # (2026-12-02) always, for a Randomized character
                         "perma": mode == 3 or (mode == 4 and bool(v.get("[HC]Perma", 0))),
+                        "plus": mode == ERA and bool(v.get("[HC]Plus", 0)),      # (2026-12-18) Era+
                         "left": max(0, LOCK_DAYS * 86400 - (now - dead))
                         if ((mode == 3 or (mode == 4 and v.get("[HC]Perma", 0))) and dead) else None})
         out.sort(key=lambda e: -e["start"])
@@ -632,6 +658,14 @@ def _release_own_trove(cur, charid):
         return
     cur.execute("UPDATE warehouse_item w JOIN chars c ON c.charid = ? SET w.owner = '' "
                 "WHERE w.accid = c.accid AND w.owner = CONCAT(c.charid, ':', CAST(UNIX_TIMESTAMP(c.timecreated) AS UNSIGNED))", (charid,))
+    # (2026-12-18) its craft storage too: one total per item, so what it had is added to what the account has
+    if "itemid" in _columns(cur, "warehouse_craft"):
+        own = ("FROM warehouse_craft w JOIN chars c ON c.charid = ? AND w.accid = c.accid "
+               "AND w.owner = CONCAT(c.charid, ':', CAST(UNIX_TIMESTAMP(c.timecreated) AS UNSIGNED))")
+        cur.execute("INSERT INTO warehouse_craft (accid, owner, itemid, quantity, stored_at) "
+                    "SELECT t.accid, '', t.itemid, t.quantity, t.stored_at FROM (SELECT w.accid, w.itemid, w.quantity, w.stored_at " + own + ") t "
+                    "ON DUPLICATE KEY UPDATE warehouse_craft.quantity = warehouse_craft.quantity + VALUES(quantity)", (charid,))
+        cur.execute("DELETE w " + own, (charid,))
 
 
 def step_down(conn, charid):

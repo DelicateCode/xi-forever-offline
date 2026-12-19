@@ -60,11 +60,17 @@ MERGE_TABLE = "warehouse_merge"
 # with the merge table: a world from before squad bags has no such table and is complete without it; where it exists it
 # must be InnoDB, and backups and the whole-world restore carry it like every table.
 BAG_TABLE = "warehouse_squad_item"
-OPTIONAL_TABLES = (MERGE_TABLE, BAG_TABLE)
+# Craft storage (2026-12-18): the crafting materials of an account, one row per item with its total. As the two above: a
+# world from before it is complete without it, and where it exists backups and the whole-world restore carry it. Its
+# transfers are written to warehouse_log as a squad bag's are (bput, btake, bmove, badd), with "bag=craft" in params.
+CRAFT_TABLE = "warehouse_craft"
+OPTIONAL_TABLES = (MERGE_TABLE, BAG_TABLE, CRAFT_TABLE)
 # The kinds of row the map server writes to warehouse_log. A transfer moves an item between a character's inventory and
 # storage (the trove: put, take; a squad mate's bag: bput, btake) and draws that character's token anew. The others
 # change stored rows only: merge (Merge Stacks), bmove (between the trove and a bag), use (a mate ate, drank or took a
 # medicine), badd (a trade to a mate, or what it carried before bag mode), brescue (stacks of a removed mate, to the trove).
+# synth (a craft out of storage, 2026-12-19) is either: it carries a token (gen > 0) when a material came from the
+# inventory or the result went there, and none when everything stayed in storage.
 TRANSFER_OPS = ("put", "take", "bput", "btake")
 BAG_OPS = ("bput", "btake", "bmove", "use", "badd", "brescue")
 GEN_VAR = "[WH]gen"
@@ -3083,6 +3089,8 @@ def inspect(q, accid, kit=None):
     out["items"] = _int(q("SELECT COUNT(*) FROM warehouse_item WHERE accid = ?", (accid,))[0][0])
     if has_table(q, BAG_TABLE):
         out["bag_items"] = _int(q(f"SELECT COUNT(*) FROM {BAG_TABLE} WHERE accid = ?", (accid,))[0][0])
+    if has_table(q, CRAFT_TABLE):
+        out["craft_items"] = _int(q(f"SELECT COUNT(*) FROM {CRAFT_TABLE} WHERE accid = ?", (accid,))[0][0])
     # the transfers a "restored" character's copy does not know of: its log rows AFTER the row that carries the token
     # the character has now (tokens are not ordered - the order is the log's id)
     for issue in out["issues"]:
@@ -3090,15 +3098,18 @@ def inspect(q, accid, kit=None):
             continue
         after = 0
         if issue["var"] is not None:
-            hit = q("SELECT MAX(id) FROM warehouse_log WHERE accid = ? AND actor_charid = ? AND gen = ? AND op IN ('put', 'take', 'bput', 'btake')",
+            hit = q("SELECT MAX(id) FROM warehouse_log WHERE accid = ? AND actor_charid = ? AND gen = ? AND op IN ('put', 'take', 'bput', 'btake', 'synth')",
                     (accid, issue["charid"], issue["var"]))
             after = _int(hit[0][0]) if hit and hit[0][0] is not None else 0
-        for r in q("SELECT id, op, reqid, itemid, quantity, item_row, inv_slot, created_at FROM warehouse_log "
-                   "WHERE accid = ? AND actor_charid = ? AND op IN ('put', 'take', 'bput', 'btake') AND id > ? ORDER BY id", (accid, issue["charid"], after)):
+        for r in q("SELECT id, op, reqid, itemid, quantity, item_row, inv_slot, created_at, params FROM warehouse_log "
+                   "WHERE accid = ? AND actor_charid = ? AND (op IN ('put', 'take', 'bput', 'btake') OR (op = 'synth' AND gen > 0)) AND id > ? ORDER BY id", (accid, issue["charid"], after)):
             means = {"put": "duplicate candidate (in the trove; the restored copy may hold it too)",
                      "bput": "duplicate candidate (in a squad mate's bag; the restored copy may hold it too)",
                      "take": "loss candidate (taken out; the restored copy does not hold it)",
-                     "btake": "loss candidate (taken out of a squad mate's bag; the restored copy does not hold it)"}[str(r[1])]
+                     "btake": "loss candidate (taken out of a squad mate's bag; the restored copy does not hold it)",
+                     "synth": "crafted partly with the inventory (the restored copy holds the materials it gave and not a result it got)"}[str(r[1])]
+            if "|bag=craft|" in str(r[8] or ""):
+                means = means.replace("a squad mate's bag", "the craft storage")
             out["undone"].append({"charid": issue["charid"], "name": issue["name"], "log_id": _int(r[0]), "op": r[1], "reqid": r[2],
                                   "itemid": _int(r[3]), "quantity": _int(r[4]), "row": _int(r[5]), "slot": _int(r[6]), "at": _when(r[7]),
                                   "means": means})
@@ -3141,7 +3152,8 @@ def report(info):
         lines.append(f"  revision {a['rev']}; stored stacks {info['items']}; log: {info['log']['put']} put, {info['log']['take']} take, "
                      f"{info['log'].get('merge', 0)} merge, {info['log']['void']} void"
                      + "".join(f", {info['log'][op]} {op}" for op in BAG_OPS if info["log"].get(op))
-                     + (f"; stacks in squad bags {info['bag_items']}" if info.get("bag_items") else ""))
+                     + (f"; stacks in squad bags {info['bag_items']}" if info.get("bag_items") else "")
+                     + (f"; materials in the craft storage {info['craft_items']}" if info.get("craft_items") else ""))
     lines.append("  characters:")
     for c in info["chars"]:
         lines.append(f"    {c['charid']} {c['name']}: carries {c['var']}, record {c['token']}"

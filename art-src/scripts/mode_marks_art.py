@@ -4,27 +4,32 @@
     python art-src/scripts/mode_marks_art.py           -> native nameplates from existing launcher PNGs
 
 mode_marks.json holds each picture already compressed (DXT3, the game's format) with the cell of the game's icon
-sheet it goes in ("ustats" in ROM/0/1.DAT, 128x64, 16x16 cells); launcher_client.py writes them at PLAY.
-Cells: iron = the trial-account leaf (row 3, col 1), steel = the PlayOnline orb (0, 0), silver = the mentor globe
-(2, 5), random = the "accepting party requests" goblet (0, 3), newplayer = the "?" (1, 1), era = the link-dead mark
-(0, 1).
+sheet it goes in; launcher_client.py writes them at PLAY. Since 2026-12-18 the six shields have cells of their own
+in "ustatshd" ("own", with the letter of the name font that draws each), and only the new-player "?" is painted
+over one of the game's own marks.
 """
 import argparse, json, os, struct
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageChops
 
 KIT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-CELLS = {"iron": (3, 1), "steel": (0, 0), "silver": (2, 5), "random": (0, 3), "newplayer": (1, 1),
-         # (2026-12-01, the user) Randomized with permadeath: the away mark (the white disc with blue dots; /away is
-         # switched off on the server), drawn as hc_icon_random_perma.png
-         "random_perma": (0, 2),
-         # (2026-12-15) Era: the link-dead mark (the red circle with a white bar; the server shows it only on Era
-         # characters), drawn as hc_icon_era.png
-         "era": (0, 1)}
-# (2026-11-24) the game's high-resolution copy "ustatshd" (256x256, 32x32 cells; the large nameplates draw from it, so
-# the goblet kept showing): the same five marks, and its top-left 128x64 holds the 16x16 sheet again (CELLS)
-HD_CELLS = {"iron": (2, 5), "steel": (1, 7), "silver": (3, 2), "random": (2, 2), "newplayer": (0, 7), "random_perma": (2, 3),
-            "era": (3, 0)}
+# (2026-12-18) The six shields no longer sit in the game's own marks' cells: they have cells and letters of their own
+# (OWN_CELLS below), and the launcher gives the borrowed cells back ("lent" in mode_marks.json: each cell with the
+# hashes of every shield picture that was ever shipped for it, kept as they are by this script). Until then:
+# iron = the trial-account leaf (3, 1), steel = the PlayOnline orb (0, 0), silver = the mentor globe (2, 5),
+# random = the "accepting party requests" goblet (0, 3), random_perma = the away mark (0, 2), era = the link-dead
+# mark (0, 1); in "ustatshd" (2, 5), (1, 7), (3, 2), (2, 2), (2, 3), (3, 0).
+# Still painted over the game's own: the new-player "?" (1, 1), and (0, 7) in the high-resolution sheet "ustatshd"
+# (256x256, 32x32 cells; its top-left 128x64 holds the 16x16 sheet again).
+CELLS = {"newplayer": (1, 1)}
+HD_CELLS = {"newplayer": (0, 7)}
+# (2026-12-18) cells of the marks' own: "ustatshd" has 22 empty 32x32 cells (row 5 from column 2, rows 6 and 7), and
+# launcher_client.py adds one letter of the name font for each (0xB2 to 0xC7, MARK_LETTER_CELLS, in this order). The
+# six shields take the first six; the rest are free for new marks. Written as "own" under "hd", with the letter.
+OWN_CELLS = [(5, col) for col in range(2, 8)] + [(6, col) for col in range(8)] + [(7, col) for col in range(8)]
+OWN_FIRST_LETTER = 0xB2
+# (2026-12-18) era_plus: the Era+ shield (assets/ui/hc_icon_era_plus.png from era_plus_art.py), letter 0xB8
+OWN_MARKS = ("iron", "steel", "silver", "random", "random_perma", "era", "era_plus")
 
 
 def export_atlas():
@@ -189,8 +194,12 @@ def main():
         export_atlas()
     out_dir = os.path.join(KIT, "art-src", "marks")
     os.makedirs(out_dir, exist_ok=True)
-    data = {"texture": "ustats", "file": "ROM/0/1.DAT", "size": [128, 64], "cells": []}
-    data["hd"] = {"texture": "ustatshd", "size": [256, 256], "cells": []}
+    target = os.path.join(KIT, "client-patches", "mode_marks.json")
+    with open(target, encoding="utf-8") as handle:
+        before = json.load(handle)
+    # "lent" is history (what the borrowed cells held), not something to draw again: it is carried over as it is
+    data = {"texture": "ustats", "file": "ROM/0/1.DAT", "size": [128, 64], "cells": [], "lent": before.get("lent", [])}
+    data["hd"] = {"texture": "ustatshd", "size": [256, 256], "cells": [], "lent": before.get("hd", {}).get("lent", [])}
     for size, positions, sheet in ((16, CELLS, data), (32, HD_CELLS, data["hd"])):
         for name, (row, col) in positions.items():
             path = Path(out_dir) / f"{name}{size}.png"
@@ -204,9 +213,15 @@ def main():
             if img.size != (size, size):
                 raise ValueError(f"Wrong size for {path}")
             sheet["cells"].append({"name": name, "row": row, "col": col, "dxt3": dxt3_encode(img).hex()})
-    with open(os.path.join(KIT, "client-patches", "mode_marks.json"), "w", encoding="utf-8", newline="\n") as handle:
+    data["hd"]["own"] = []
+    for i, name in enumerate(OWN_MARKS):
+        img = shield(name, 32)
+        img.save(Path(out_dir) / f"{name}32.png")
+        data["hd"]["own"].append({"name": name, "letter": OWN_FIRST_LETTER + i, "row": OWN_CELLS[i][0], "col": OWN_CELLS[i][1],
+                                  "dxt3": dxt3_encode(img).hex()})
+    with open(target, "w", encoding="utf-8", newline="\n") as handle:
         json.dump(data, handle, indent=1)
-    print("written", len(data["cells"]), "marks")
+    print("written", len(data["cells"]) + len(data["hd"]["own"]), "marks")
 
 
 if __name__ == "__main__":

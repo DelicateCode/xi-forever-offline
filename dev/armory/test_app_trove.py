@@ -81,6 +81,25 @@ class AppTrove(unittest.TestCase):
                          [(640, 25), (4096, 8), (17386, 1), (17396, 14)])
         self.assertEqual(q("SELECT COUNT(*) FROM warehouse_log WHERE op = 'app'"), [(4,)])
 
+    def test_craft_results_go_to_the_trove(self):
+        """(2026-12-18, Miraglyth) what Craftzilla made or sent home: XITrove first, as the catches."""
+        conn = world()
+        before = conn.execute("SELECT IFNULL(SUM(quantity), 0) FROM warehouse_item WHERE itemid = 640 AND owner = '' AND signature = ''").fetchone()[0]
+        said = []
+        rep = {"id": "t-5", "char": "Hurami", "catches": [{"item": 640, "count": 3}], "skill": 0, "gil": 0, "gilFound": 0, "bait": [],
+               "craft": {"n": 1, "used": [], "made": [{"item": 640, "count": 8}]}}
+        self.assertEqual(L.apply_reports(conn, [rep], said.append, trove=True), ["t-5"])
+        after = conn.execute("SELECT IFNULL(SUM(quantity), 0) FROM warehouse_item WHERE itemid = 640 AND owner = '' AND signature = ''").fetchone()[0]
+        self.assertEqual(after - before, 11)              # the catch (3) and what was made (8): both, though the same item
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM delivery_box WHERE itemid = 640").fetchone()[0], 0)
+        self.assertTrue(any("8 in XITrove" in line for line in said), said)
+        # switched off: the Mog House storage and the delivery box, as before
+        conn = world()
+        rep["id"] = "t-6"
+        L.apply_reports(conn, [rep], lambda s: None)
+        left = conn.execute("SELECT IFNULL(SUM(quantity), 0) FROM warehouse_item WHERE itemid = 640 AND owner = '' AND signature = ''").fetchone()[0]
+        self.assertEqual(left, before)
+
     def test_trove_off_leaves_it_alone(self):
         conn = world()
         rep = {"id": "t-2", "char": "Hurami", "bait": [{"item": 17396, "count": 15}], "craft": {"n": 1, "used": [{"item": 640, "count": 70}]}}
@@ -233,6 +252,40 @@ class AppTroveExtraBytes(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM warehouse_item WHERE itemid IN (4401, 4402) AND extra IS NULL").fetchone(), (0,))
         self.assertIn("2 stacks", said[0])
         self.assertEqual(T.repair_world(Z.world(), said.append), 0)          # no XITrove tables: nothing, no error
+
+
+class AppTroveCraft(unittest.TestCase):
+    """(2026-12-18) the craft storage (warehouse_craft): the app's crafting counts it and uses it first."""
+
+    def stocked(self, mode=0, lock=""):
+        conn = world(mode, lock)
+        conn.execute("CREATE TABLE warehouse_craft (accid INTEGER, owner TEXT, itemid INTEGER, quantity INTEGER, PRIMARY KEY (accid, owner, itemid))")
+        conn.executemany("INSERT INTO warehouse_craft VALUES (1000, ?, ?, ?)", [("", 640, 500), ("", 4098, 7), ("1:5", 640, 11)])
+        conn.commit()
+        return conn
+
+    def test_counts_both(self):
+        cur = self.stocked().cursor()
+        self.assertEqual(T.counts(cur, 1), {640: 535, 4096: 12, 17396: 20, 17386: 1, 4098: 7})
+        self.assertEqual(T.counts(cur, 1, {4098}), {4098: 7})
+        self.assertEqual(T.counts(self.stocked(mode=1).cursor(), 1), {640: 110})             # Iron: its own trove and its own craft storage
+        self.assertEqual(T.counts(self.stocked(lock="locked").cursor(), 1), {})
+
+    def test_take_uses_it_first_and_logs(self):
+        cur = self.stocked().cursor()
+        self.assertEqual(T.take(cur, 1, 640, 40, "rep-1", "c0"), 40)
+        self.assertEqual(cur.execute("SELECT quantity FROM warehouse_craft WHERE owner = '' AND itemid = 640").fetchone(), (460,))
+        self.assertEqual(T.take(cur, 1, 640, 40, "rep-1", "c0"), 0)                           # the same report again: nothing, not from the stacks either
+        self.assertEqual(cur.execute("SELECT quantity FROM warehouse_craft WHERE owner = '' AND itemid = 640").fetchone(), (460,))
+
+    def test_take_more_than_it_has(self):
+        cur = self.stocked().cursor()
+        self.assertEqual(T.take(cur, 1, 640, 510, "rep-2", "c0"), 510)
+        self.assertEqual(cur.execute("SELECT COUNT(*) FROM warehouse_craft WHERE owner = '' AND itemid = 640").fetchone(), (0,))
+        log = cur.execute("SELECT op, itemid, quantity, rev, params FROM warehouse_log ORDER BY id").fetchall()
+        self.assertEqual([r[:4] for r in log], [("app", 640, 500, 8), ("app", 640, 5, 9), ("app", 640, 5, 10)])
+        self.assertIn("bag=craft", log[0][4])
+        self.assertEqual(cur.execute("SELECT quantity FROM warehouse_craft WHERE owner = '1:5'").fetchone(), (11,))
 
 
 if __name__ == "__main__":

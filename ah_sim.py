@@ -6,7 +6,9 @@
   python ah_sim.py run      keep running: restock, and buy what you list at fair prices (the launcher starts this)
   python ah_sim.py clear    remove everything the simulator listed
   python ah_sim.py status   count the simulator's listings and check the game can see them - changes nothing
-  python ah_sim.py prices   download current HorizonXI auction prices from PSXI (psxi.gg) into ah_prices.json
+  python ah_sim.py prices   download current HorizonXI and PhoenixXI auction prices from PSXI (psxi.gg) into ah_prices.json
+                            and ah_prices_phoenix.json (needs a free PSXI token: config.json "psxi_token")
+  python ah_sim.py audit    compare every item's auction house price with HorizonXI and PhoenixXI, into ah-audit.csv - changes nothing
   python ah_sim.py unhide   put every item hidden from the auction house menus back (undo for browse.hide_above_level)
 
 Settings live in ah_sim.json (created on first run). The era filter, prices, stock depth and buying rules are all there.
@@ -49,6 +51,17 @@ LATER_GEAR_IDS = frozenset({
     16178, 16275, 16344,         # Avalon Shield, Ancient Torque, Oily Trousers
     16767, 17751,                # Triple Dagger, Fragarach
     19212, 19213,                # Black Tathlum, White Tathlum
+    # (2026-12-18, Xen Light: Armiger's Lace on the auction house with "Out of era items" off; its monster, Tococo, is
+    # switched off here) the same rule from the other side: gear that drops only from monsters the server's own data
+    # tags as Wings of the Goddess content (data/zones/*/mobs.yaml, content: wotg: the notorious monsters that were
+    # added to the old areas later), has an auction house category, no recipe, and a number inside the era's ranges.
+    15052,                       # Guerilla Gloves (Qu'Vho Deathhurler)
+    15941, 15945,                # Headlong Belt (Chonchon), Volant Belt (Prankster Maverix)
+    16014, 16015, 16016, 16017, 16018, 16019, 16020, 16021, 16022, 16023,   # Stormer, Esse, Chary, Ardent, Ataraxy, Forte, Survivor, Brawn, Fidelity, Mystique Earring
+    16024, 16025, 16026, 16027, 16028, 16030, 16031, 16032, 16033,          # Impetus, Rathe, Elan, Seeker, Psyche, Soarer, Affinity, Muffle, Sylph Earring
+    16185, 16186,                # Pelte (Duke Decapod), Spellcaster's Ecu (Mucoid Mass)
+    16296,                       # Armiger's Lace (Tococo)
+    17967,                       # Felling Axe (Barbastelle)
 })
 LATER_AUTOMATON_IDS = frozenset({
     2413, 2414,  # Coiler, Steam Jacket (Ob, June 2008)
@@ -92,6 +105,12 @@ DEFAULTS = {
         "use_price_file": True,              # price items from ah_prices.json (HorizonXI market data) when it exists
         "price_file": "ah_prices.json",
         "psxi_url": "https://www.psxi.gg/api/v1/market/horizonxi",
+        # (2026-12-19, Hurami: "i want them to match pheonix/horizon") PhoenixXI's market, from the same site
+        "phoenix_price_file": "ah_prices_phoenix.json",
+        "phoenix_psxi_url": "https://www.psxi.gg/api/v1/market/phoenixxi",
+        # whose prices the auction house follows: "horizon", "phoenix", "horizon+phoenix" (Horizon's, and Phoenix's for
+        # the items Horizon has none for) or "phoenix+horizon" (the other way round)
+        "follow": "horizon",
     },
     "stock": {
         "cheap_below": 200, "mid_below": 2000, "pricey_below": 20000,
@@ -259,9 +278,11 @@ NPC_PRICE_FILE = "ah_npc_prices.json"         # dev/ah/make_npc_prices.py: the l
 # whose HorizonXI market price stands even where an NPC shop sells the item for less: 61 = Others > Automaton (the
 # Puppetmaster attachments). The shop cap below still holds when Horizon has no price for one.
 MARKET_OVER_NPC_AH = (61,)
+MARKET_SOURCES = ("horizon", "phoenix")       # an item priced straight from a server's market file
 FAMOUS_PRICE_FILE = "ah_famous_prices.json"   # famous era items Horizon's market has no price for (edit freely); its "instead" part: hand prices used instead of the market's
 CRAFT_PRICE_FILE = "ah_craft_prices.json"     # dev/ah/make_craft_prices.py: prices that close the gap where a recipe's result sold for far more than its materials
-PRICE_RULES = "npc2+dyna10k+hqera+cursed+stacks+hqall+craft+herald+nmgear+hqrecipe+pupmarket"   # part of the price stamp: a change restocks at the new prices (dyna10k: the 10,000 pieces, ah_famous_prices.json; herald, nmgear: Herald's Gaiters and other rare NM drops priced by hand, same file; cursed, hqall, hqrecipe: hq_floor; stacks: market_pair; craft: ah_craft_prices.json)
+# (pupcraft, 2026-12-19: the craft file no longer lowers a PUP attachment's market price)
+PRICE_RULES = "npc2+dyna10k+hqera+cursed+stacks+hqall+craft+herald+nmgear+hqrecipe+pupmarket+pupcraft"   # part of the price stamp: a change restocks at the new prices (dyna10k: the 10,000 pieces, ah_famous_prices.json; herald, nmgear: Herald's Gaiters and other rare NM drops priced by hand, same file; cursed, hqall, hqrecipe: hq_floor; stacks: market_pair; craft: ah_craft_prices.json)
 
 
 def load_id_prices(name, here=HERE):
@@ -407,36 +428,177 @@ def thin_sides(payload):
     return out
 
 
-def fetch_prices(settings, here=HERE):
+def psxi_token(here=HERE):
+    """(2026-12-19) PSXI answers its market data only with a token since 2026-11-01 (before that, without one: the old
+    "python ah_sim.py prices" now gets 401). A free token: sign in at psxi.gg, Settings > Account > API Access. It goes in
+    config.json as "psxi_token" (that file is never shared), or in the PSXI_TOKEN environment variable."""
+    token = os.environ.get("PSXI_TOKEN", "").strip()
+    if token:
+        return token
+    try:
+        with open(os.path.join(here, "config.json"), "r", encoding="utf-8-sig") as f:
+            return str(json.load(f).get("psxi_token") or "").strip()
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def volumes(payload):
+    """{itemid: [single sales in the last 7 days, stack sales]} from a PSXI snapshot (for "python ah_sim.py audit")."""
+    rows = payload.get("data") if isinstance(payload, dict) else payload
+    out = {}
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or row.get("itemId") is None:
+            continue
+        ah = row.get("ah") or {}
+        single, stack = ah.get("single") or {}, ah.get("stack") or {}
+        if _pick(single) or _pick(stack):
+            out[str(int(row["itemId"]))] = [int(single.get("volume") or 0), int(stack.get("volume") or 0)]
+    return out
+
+
+def _ssl_context():
+    """(2026-12-19, Hurami's PC: "certificate verify failed: certificate has expired" from psxi.gg) Python on Windows checks
+    certificates against Windows' own list, which can lack a current root and end on an expired one. certifi's list (or the
+    copy inside pip, which every Python install has) is used first; Windows' list only when neither is there."""
+    import importlib
+    import ssl
+
+    for name in ("certifi", "pip._vendor.certifi"):
+        try:
+            return ssl.create_default_context(cafile=importlib.import_module(name).where())
+        except Exception:
+            continue
+    return ssl.create_default_context()
+
+
+def fetch_market(url, price_file, here=HERE, token=None, raw_name="ah_prices_raw.json"):
+    """One server's PSXI market snapshot into price_file: {"source", "fetched", "items", "thin", "volume"}."""
+    import urllib.error
     import urllib.request
 
-    url = settings["prices"]["psxi_url"]
-    request = urllib.request.Request(url, headers={"User-Agent": "FFXI-Offline-ah_sim/1.0 (single-player private server)",
-                                                   "Accept": "application/json"})
-    with urllib.request.urlopen(request, timeout=60) as answer:
-        raw = answer.read()
-    with open(os.path.join(here, "ah_prices_raw.json"), "wb") as f:
+    headers = {"User-Agent": "FFXI-Offline-ah_sim/1.0 (single-player private server)", "Accept": "application/json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=120, context=_ssl_context()) as answer:
+            raw = answer.read()
+    except urllib.error.HTTPError as err:
+        try:                                            # PSXI's own reason: {"error": {"code": ..., "message": ...}}
+            why = json.loads(err.read().decode("utf-8")).get("error") or {}
+            why = f" ({why.get('code')}: {why.get('message')})" if why.get("code") else ""
+        except Exception:
+            why = ""
+        if err.code == 401:
+            raise SystemExit("PSXI wants a token (it has since 1 November 2026). Get a free one: sign in at psxi.gg, then "
+                             "Settings > Account > API Access. Put it in config.json as \"psxi_token\" and run this again. "
+                             "Nothing was changed.")
+        if err.code == 429:
+            raise SystemExit("PSXI says too many requests today (a free token gets 100 a day). Try again later. Nothing was changed.")
+        raise SystemExit(f"PSXI answered {err.code} for {url}{why}. Nothing was changed.")
+    except urllib.error.URLError as err:
+        raise SystemExit(f"Could not reach {url}: {err.reason}. Check the PC's date and time and the internet connection, "
+                         "then run this again. Nothing was changed.")
+    with open(os.path.join(here, raw_name), "wb") as f:
         f.write(raw)  # kept for checking, if the format ever changes
     payload = json.loads(raw.decode("utf-8"))
     prices = parse_psxi(payload)
     if not prices:
-        raise SystemExit("PSXI answered but no prices were found in it. The answer is saved in ah_prices_raw.json - send it to Claude.")
-    data = {"source": url, "fetched": int(time.time()), "items": {str(k): v for k, v in sorted(prices.items())},
-            "thin": thin_sides(payload)}
-    with open(os.path.join(here, settings["prices"]["price_file"]), "w", encoding="utf-8") as f:
+        raise SystemExit(f"PSXI answered but no prices were found in it. The answer is saved in {raw_name} - send it to Claude.")
+    # (2026-12-19) an item the last download priced and this one leaves out keeps its last price (Hurami's Dec 18
+    # download had about 175 fewer items than Oct 26's; without this they fell back to the vendor-price estimate)
+    carried = {}
+    old = _read_price_file(os.path.join(here, price_file))
+    if old and old.get("source") == url:
+        carried = {str(k): v for k, v in old["items"].items() if int(k) not in prices}
+        carried.update({str(k): v for k, v in (old.get("carried") or {}).items() if int(k) not in prices})
+    items = {str(k): v for k, v in prices.items()}
+    items.update(carried)
+    data = {"source": url, "fetched": int(time.time()), "items": dict(sorted(items.items(), key=lambda kv: int(kv[0]))),
+            "thin": thin_sides(payload), "volume": volumes(payload), "carried": {k: carried[k] for k in sorted(carried, key=int)}}
+    with open(os.path.join(here, price_file), "w", encoding="utf-8") as f:
         json.dump(data, f)
     return data
 
 
-def load_price_file(settings, here=HERE):
-    if not settings["prices"]["use_price_file"]:
-        return None
-    path = os.path.join(here, settings["prices"]["price_file"])
+def fetch_prices(settings, here=HERE):
+    """HorizonXI's prices into ah_prices.json (and, with "python ah_sim.py prices", PhoenixXI's: fetch_all_prices)."""
+    return fetch_market(settings["prices"]["psxi_url"], settings["prices"]["price_file"], here, psxi_token(here))
+
+
+def fetch_all_prices(settings, here=HERE):
+    token = psxi_token(here)
+    if token and (not token.startswith("psxi_") or any(not (33 <= ord(ch) < 127) for ch in token)):
+        # (2026-12-19, Hurami's PC: PSXI answered 400; a paste with Ctrl+V into the hidden prompt stores the Ctrl+V itself)
+        raise SystemExit("The PSXI token in config.json does not look like one (it should start with psxi_ and have no spaces). "
+                         "Copy it again from psxi.gg (Settings > Account > API Access) and save it again. Nothing was changed.")
+    if not token:
+        raise SystemExit("PSXI needs a token for its prices (since 1 November 2026). Get a free one: sign in at psxi.gg, then "
+                         "Settings > Account > API Access. Put it in config.json as \"psxi_token\" and run this again. "
+                         "Nothing was changed.")
+    p = settings["prices"]
+    horizon = fetch_market(p["psxi_url"], p["price_file"], here, token)
+    try:
+        phoenix = fetch_market(p["phoenix_psxi_url"], p["phoenix_price_file"], here, token, raw_name="ah_prices_phoenix_raw.json")
+    except SystemExit as stop:
+        # (2026-12-19: PSXI stopped collecting PhoenixXI's market at Phoenix staff's request, 410 scanning_disabled)
+        # Horizon's prices are saved all the same
+        print(f"PhoenixXI's prices were not downloaded: {stop}")
+        phoenix = None
+    return horizon, phoenix
+
+
+def _read_price_file(path):
     if not os.path.exists(path):
         return None
     with open(path, "r", encoding="utf-8-sig") as f:
         data = json.load(f)
     data["items"] = {int(k): v for k, v in data.get("items", {}).items()}
+    return data
+
+
+FOLLOW = ("horizon", "phoenix", "horizon+phoenix", "phoenix+horizon")
+
+
+def load_price_file(settings, here=HERE):
+    """The market prices the auction house follows (settings prices.follow): one server's, or one server's with the other's
+    for the items the first has none for. Items taken from the second server are listed in "origin" as "phoenix" or
+    "horizon"; the rest come from the first."""
+    p = settings["prices"]
+    if not p["use_price_file"]:
+        return None
+    follow = str(p.get("follow") or "horizon").lower()
+    if follow not in FOLLOW:
+        follow = "horizon"
+    files = {"horizon": os.path.join(here, p["price_file"]),
+             "phoenix": os.path.join(here, p.get("phoenix_price_file", "ah_prices_phoenix.json"))}
+    order = follow.split("+")
+    loaded = [(name, _read_price_file(files[name])) for name in order]
+    loaded = [(name, data) for name, data in loaded if data]
+    if not loaded:
+        return None
+    if len(loaded) == 1 and loaded[0][0] == "horizon":
+        return loaded[0][1]                               # (as before this change: Horizon's file alone)
+    first_name, data = loaded[0]
+    data = dict(data, items=dict(data["items"]), origin={})
+    thin = data.get("thin") if isinstance(data.get("thin"), dict) else {"single": [], "stack": []}
+    thin = {"single": list(thin.get("single") or []), "stack": list(thin.get("stack") or [])}
+    if first_name != "horizon":
+        data["origin"] = {i: first_name for i in data["items"]}
+    for name, extra in loaded[1:]:
+        extra_thin = extra.get("thin") if isinstance(extra.get("thin"), dict) else {}
+        extra_thin = {side: {int(i) for i in extra_thin.get(side) or ()} for side in ("single", "stack")}
+        for itemid, pair in extra["items"].items():
+            if itemid in data["items"]:
+                continue
+            data["items"][itemid] = pair
+            data["origin"][itemid] = name
+            for side in ("single", "stack"):
+                if itemid in extra_thin[side]:
+                    thin[side].append(itemid)
+    data["thin"] = thin
+    data["source"] = "+".join(f"{name}:{d.get('fetched')}" for name, d in loaded)
+    data["fetched"] = max(int(d.get("fetched") or 0) for _n, d in loaded)
     return data
 
 
@@ -554,6 +716,7 @@ def eligible_items(conn, settings, price_data=None):
     instead, craft = load_id_prices(FAMOUS_PRICE_FILE + "#instead"), load_id_prices(CRAFT_PRICE_FILE)
     thin = (price_data or {}).get("thin")
     thin_single = frozenset(int(i) for i in (thin.get("single") or ())) if isinstance(thin, dict) else frozenset()
+    origin = (price_data or {}).get("origin") or {}     # (2026-12-19) items priced from PhoenixXI's market: "phoenix"
     items = {}
     for itemid, name, stack_size, basesell, equipment, level in era_rows:
         single, stack = (market.get(itemid) or [None, None])[:2]
@@ -564,11 +727,11 @@ def eligible_items(conn, settings, price_data=None):
         if itemid in instead:
             fair, source = max(instead[itemid], basesell + 1), "famous"
         elif single:
-            fair, source = max(int(single), basesell + 1), "horizon"
+            fair, source = max(int(single), basesell + 1), origin.get(itemid, "horizon")
         elif itemid in famous:
             fair, source = max(famous[itemid], basesell + 1), "famous"
         elif stack_fair:
-            fair, source = max(stack_fair // stack_size, basesell + 1), "horizon"
+            fair, source = max(stack_fair // stack_size, basesell + 1), origin.get(itemid, "horizon")
         elif basesell > 0:
             fair, source = (estimate(basesell, equipment, level, ratios, settings["prices"]) if market
                             else fair_price(basesell, level, equipment, settings["prices"])), ("estimate" if market else "formula")
@@ -579,7 +742,9 @@ def eligible_items(conn, settings, price_data=None):
             if equipment:
                 fair = max(fair, level * 100)
             source = "fallback"
-        if itemid in craft and source != "famous":
+        # (2026-12-19) a PUP attachment keeps its market price (2026-12-14, Hurami: "let's match Horizon"); the craft
+        # file had been taking Armor Plate II from Horizon's 380,000 to 6,048 and Strobe from 33,000 to 4,488
+        if itemid in craft and source != "famous" and not (itemid in market_over_npc and source in MARKET_SOURCES):
             fair, source = max(craft[itemid], basesell + 1), "craft"
         if rate != 1.0:
             fair = max(int(fair * rate), basesell + 1)
@@ -588,7 +753,7 @@ def eligible_items(conn, settings, price_data=None):
         # an item an NPC sells: never above the shop's price, whatever the market file or the price rate says (the
         # shop's price is only trusted when it is above what an NPC pays for the item)
         cap = npc.get(itemid)
-        if itemid in market_over_npc and source == "horizon":
+        if itemid in market_over_npc and source in MARKET_SOURCES:
             cap = None                           # (2026-12-14) the market's price, not the shop's
         if cap is not None and cap > basesell:
             if fair > cap:
@@ -648,7 +813,7 @@ def recipe_hq_pairs(conn, items):
 
 def hq_floor(items, jitter=0.15, hq_pairs=()):
     by_name = {it.name: it for it in items.values()}
-    own = ("horizon", "famous", "npc", "craft")
+    own = ("horizon", "phoenix", "famous", "npc", "craft")
     spread = (1.0 + jitter) / (1.0 - jitter) if 0.0 <= jitter < 0.9 else 1.0
 
     def lift(it, floor):
@@ -1033,7 +1198,7 @@ def report(items, settings):
     sources = {}
     for it in items.values():
         sources[it.source] = sources.get(it.source, 0) + 1
-    names = {"horizon": "HorizonXI market price", "estimate": "estimated from similar items' Horizon prices",
+    names = {"horizon": "HorizonXI market price", "phoenix": "PhoenixXI market price (Horizon has none)", "craft": "crafting gap price (ah_craft_prices.json)", "estimate": "estimated from similar items' Horizon prices",
              "npc": "an NPC shop's price (the market price was higher)", "famous": "famous item price (ah_famous_prices.json)",
              "formula": "vendor-price formula (no price file)", "hq": "twice the price of the item one quality step down", "fallback": "fallback price (no vendor or market price)"}
     lines = [f"Items that would be stocked: {len(items)}"]
@@ -1052,6 +1217,89 @@ def report(items, settings):
             lines.append(f"  oldest: #{it.itemid} {it.name}  price {it.fair}  [{it.source}]")
     total = sum(1 for it in items.values() if target_depth(it, settings["stock"]) > 0)
     lines.append(f"\nItems that get listings at the current stock settings: {total}")
+    return "\n".join(lines)
+
+
+AUDIT_FILE = "ah-audit.csv"
+AUDIT_MATCH = 0.05       # within 5% of a server's price counts as matching it (listings vary by up to 15% around the price)
+AUDIT_DISAGREE = 2.0     # Horizon and Phoenix "disagree" when one's price is this many times the other's
+WHY = {"horizon": "HorizonXI market price", "phoenix": "PhoenixXI market price (Horizon has none)",
+       "famous": "hand price (ah_famous_prices.json)", "npc": "capped at an NPC shop's price", "craft": "crafting gap price (ah_craft_prices.json)",
+       "hq": "raised so an HQ is never under the piece below it", "estimate": "estimated from the vendor price (no market price)",
+       "formula": "vendor-price formula (no price file)", "fallback": "flat fallback (no vendor or market price)"}
+
+
+def audit(items, settings, here=HERE):
+    """(2026-12-19, Hurami: "can u go through the entire AH and compare it to pheonix/horizon") every item the simulator
+    stocks, its price here next to HorizonXI's and PhoenixXI's (both price files, whatever prices.follow says), into
+    ah-audit.csv; returns the summary text. Changes nothing."""
+    import csv
+
+    p = settings["prices"]
+    servers = {"horizon": _read_price_file(os.path.join(here, p["price_file"])),
+               "phoenix": _read_price_file(os.path.join(here, p.get("phoenix_price_file", "ah_prices_phoenix.json")))}
+
+    def unit(data, it):
+        """A server's price for one of the item (its stack price / stack size where it has no single price)."""
+        if not data:
+            return None, None, 0
+        single, stack = (data["items"].get(it.itemid) or [None, None])[:2]
+        vol = sum((data.get("volume") or {}).get(str(it.itemid)) or [0])
+        if single:
+            return int(single), stack, vol
+        if stack and it.stack_size > 1:
+            return max(1, int(stack) // it.stack_size), stack, vol
+        return None, stack, vol
+
+    def compare(ours, theirs):
+        if not theirs:
+            return None, "no data"
+        pct = (ours - theirs) / theirs
+        return round(pct * 100, 1), ("match" if abs(pct) <= AUDIT_MATCH else ("higher" if pct > 0 else "lower"))
+
+    rows, counts, gaps = [], {}, []
+    for it in sorted(items.values(), key=lambda i: i.itemid):
+        h, h_stack, h_vol = unit(servers["horizon"], it)
+        x, x_stack, x_vol = unit(servers["phoenix"], it)
+        h_pct, h_state = compare(it.fair, h)
+        x_pct, x_state = compare(it.fair, x)
+        notes = []
+        if h and x and max(h, x) >= AUDIT_DISAGREE * min(h, x):
+            notes.append("Horizon and Phoenix disagree")
+        if (h and h_vol == 0 and servers["horizon"] and servers["horizon"].get("volume")) or \
+           (x and x_vol == 0 and servers["phoenix"] and servers["phoenix"].get("volume")):
+            notes.append("no sales in the last 7 days on a server (its price is its last sale)")
+        state = h_state if h else x_state
+        counts[state] = counts.get(state, 0) + 1
+        ref = h or x
+        if ref and state != "match":
+            gaps.append((abs(it.fair - ref), it, ref, "Horizon" if h else "Phoenix"))
+        rows.append({"item_id": it.itemid, "name": (it.name or "").replace("_", " "), "price_here": it.fair,
+                     "stack_size": it.stack_size, "stack_price_here": it.stack_fair or "",
+                     "priced_by": WHY.get(it.source, it.source),
+                     "horizon": h or "", "horizon_stack": h_stack or "", "horizon_sales_7d": h_vol if h else "",
+                     "vs_horizon_pct": "" if h_pct is None else h_pct, "vs_horizon": h_state,
+                     "phoenix": x or "", "phoenix_stack": x_stack or "", "phoenix_sales_7d": x_vol if x else "",
+                     "vs_phoenix_pct": "" if x_pct is None else x_pct, "vs_phoenix": x_state, "note": "; ".join(notes)})
+    with open(os.path.join(here, AUDIT_FILE), "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]) if rows else ["item_id"])
+        writer.writeheader()
+        writer.writerows(rows)
+
+    def when(data):
+        return time.strftime("%Y-%m-%d", time.localtime(data.get("fetched", 0))) if data else "missing (python ah_sim.py prices)"
+    lines = [f"Items on the auction house: {len(items)}",
+             f"HorizonXI prices from {when(servers['horizon'])}, PhoenixXI prices from {when(servers['phoenix'])}",
+             f"(compared with Horizon where it has a price, else Phoenix; within {int(AUDIT_MATCH * 100)}% is a match)"]
+    for key in ("match", "higher", "lower", "no data"):
+        lines.append(f"  {key}: {counts.get(key, 0)}")
+    both = sum(1 for r in rows if r["horizon"] and r["phoenix"])
+    lines.append(f"Items both servers price: {both}; they disagree by {AUDIT_DISAGREE:g}x or more on "
+                 f"{sum(1 for r in rows if 'disagree' in r['note'])}")
+    lines.append("Biggest gaps:")
+    for _gap, it, ref, who in sorted(gaps, key=lambda g: -g[0])[:20]:
+        lines.append(f"  #{it.itemid} {it.name}: {it.fair:,} here, {ref:,} on {who}  [{WHY.get(it.source, it.source)}]")
+    lines.append(f"Every item is in {AUDIT_FILE}.")
     return "\n".join(lines)
 
 
@@ -1099,12 +1347,16 @@ def status(conn):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("mode", choices=["report", "seed", "run", "tick", "clear", "status", "unhide", "prices"])
+    parser.add_argument("mode", choices=["report", "seed", "run", "tick", "clear", "status", "unhide", "prices", "audit"])
     args = parser.parse_args()
     settings = load_settings()
     if args.mode == "prices":
-        data = fetch_prices(settings)
-        print(f"Saved prices for {len(data['items'])} items from {data['source']}.")
+        horizon, phoenix = fetch_all_prices(settings)
+        kept = len(horizon.get("carried") or {})
+        print(f"Saved prices for {len(horizon['items'])} items from HorizonXI"
+              + (f" ({kept} of them kept from the last download, which priced them and this one did not)" if kept else "")
+              + (f" and {len(phoenix['items'])} from PhoenixXI." if phoenix else "."))
+        print(f"The auction house follows: {settings['prices'].get('follow', 'horizon')} (prices.follow in ah_sim.json).")
         print("They are used the next time the simulator starts (STOP, then PLAY). Its old listings are replaced at the new prices.")
         return
     conn = connect()
@@ -1126,6 +1378,9 @@ def main():
 
     price_data = load_price_file(settings)
     items = eligible_items(conn, settings, price_data)
+    if args.mode == "audit":
+        print(audit(items, settings))
+        return
     if args.mode == "report":
         text = report(items, settings)
         print(text)
@@ -1141,8 +1396,10 @@ def main():
 
     print(f"Auction house simulator running: {len(items)} items. Press Ctrl+C to stop.", flush=True)
     if price_data:
-        print(f"Prices: HorizonXI market data from {time.strftime('%Y-%m-%d', time.localtime(price_data.get('fetched', 0)))}"
-              f" ({sum(1 for i in items.values() if i.source == 'horizon')} items priced directly).", flush=True)
+        follow = settings["prices"].get("follow", "horizon")
+        print(f"Prices: market data ({follow}) from {time.strftime('%Y-%m-%d', time.localtime(price_data.get('fetched', 0)))}"
+              f" ({sum(1 for i in items.values() if i.source == 'horizon')} items priced from HorizonXI,"
+              f" {sum(1 for i in items.values() if i.source == 'phoenix')} from PhoenixXI).", flush=True)
     else:
         print("Prices: vendor-price formula (run 'python ah_sim.py prices' to use HorizonXI prices).", flush=True)
     if reprice_if_needed(conn, price_data):

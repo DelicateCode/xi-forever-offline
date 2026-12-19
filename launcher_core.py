@@ -392,9 +392,16 @@ def explain_start_error(problem):
         # (2026-11-22, Tetazos: xi_profile "bind: An attempt was made to access a socket in a way forbidden by its
         # access permissions") Windows hands blocks of ports to Hyper-V, WSL and Docker, and one of them covers a port
         # the server listens on. Restarting the service that holds them (winnat) gives them back.
-        return (text + "\n\nWhat this means: Windows has set aside the network port this server needs (Hyper-V, WSL "
-                "or Docker do that). To free it, open PowerShell as administrator and run these two lines, then press "
-                "PLAY again:\n\n    net stop winnat\n    net start winnat")
+        # (2026-12-18, Hurami: the same words for xi_connect, and port 54001 was held by another program's outgoing
+        # connection) Windows lends 49152-65535 to every program's connections, and that covers 54001-54231; the
+        # launcher offers at PLAY to move that range above the game's ports (launcher_ports.apply_range_fix).
+        return (text + "\n\nWhat this means: Windows gave the network port this server needs to something else. "
+                "Usually that is another program's internet connection (a browser, Discord, Steam...): Windows lends "
+                "ports 49152-65535 to them, and the game's ports are in that range. Press PLAY again and say Yes when "
+                "the launcher offers to move that range above the game's ports, or run these in PowerShell as "
+                "administrator:\n\n    " + "\n    ".join(_range_fix_lines()) + "\n\nIf it still happens, Hyper-V, "
+                "WSL or Docker may have set the port aside: in PowerShell as administrator run\n\n    net stop "
+                "winnat\n    net start winnat")
     if "Injection failed" in text or "Failed to install Ashita into the remote process" in text:
         # (2026-11-22, Telunian: "[E] Failed to install Ashita into the remote process! [E] Injection failed!") Ashita
         # starts the game loader and then puts itself into it. When that second step is refused, it is nearly always
@@ -406,10 +413,35 @@ def explain_start_error(problem):
                 "see whether that is it, then press PLAY again. Windows' Smart App Control (Windows Security > App & "
                 "browser control) blocks it the same way.")
     if "Only one usage of each socket address" in text:
-        return (text + "\n\nWhat this means: another program is already using the network port this server needs, "
-                "usually another FFXI server or a second copy of this one. Close it (or restart the PC) and press PLAY "
-                "again.")
+        return (text + "\n\nWhat this means: another program is already using the network port this server needs: "
+                "another FFXI server, a second copy of this one, or another program's internet connection that Windows "
+                "lent the port to. Close it (or wait a minute) and press PLAY again. The launcher offers at PLAY to keep "
+                "Windows from lending the game's ports.")
+    if "Address already in use" in text and not IS_WINDOWS:
+        # (2026-12-18, a Steam Deck tester: xi_profile) Linux lends 32768-60999 to outgoing connections, which covers
+        # every game port; reserving them keeps them free
+        return (text + "\n\nWhat this means: another program is using the network port this server needs, often "
+                "another program's internet connection that the system lent the port to. Wait a minute and press PLAY "
+                "again. To keep the system from lending the game's ports, run this in a terminal (once per start-up of "
+                "the computer):\n\n    " + _linux_fix_line())
     return text
+
+
+def _range_fix_lines():
+    try:
+        import launcher_ports
+        return launcher_ports.range_fix_lines()
+    except Exception:
+        return [f"netsh int {ip} set dynamicport {p} start=55000 num=10536"
+                for ip, p in (("ipv4", "tcp"), ("ipv4", "udp"), ("ipv6", "tcp"), ("ipv6", "udp"))]
+
+
+def _linux_fix_line():
+    try:
+        import launcher_ports
+        return launcher_ports.linux_fix_line()
+    except Exception:
+        return "sudo sysctl -w net.ipv4.ip_local_reserved_ports=51220,51240,54001,54002,54003,54230,54231"
 
 
 def loader_log_since(since, appdata=None):
@@ -1089,7 +1121,10 @@ RATE_FIELDS = [
     ("main.TREASURE_WAIT_MULTIPLIER",   "main.lua", "TREASURE_WAIT_MULTIPLIER",    "Chest and coffer wait (1 = the era, 0 = none)", 1.0, 0.0, 2.0, "float"),
     ("main.EPHEMERAL_MOOGLES",          "main.lua", "EPHEMERAL_MOOGLES",           "Ephemeral Moogles keep your crystals (1 = on)", 1, 0, 1, "int"),
     # (2026-11-23, Meli; the user: mates can be raised) server: trust_entity.cpp Die, squad.lua xi.squad.onRaised
-    ("main.SQUAD_FALLEN_RECALL",        "main.lua", "SQUAD_FALLEN_RECALL",         "Call fallen squad mates anytime (1 = on)", 0, 0, 1, "int"),
+    # (2026-12-19) main.SQUAD_FALLEN_RECALL ("Call fallen mates anytime") is no longer written: folded into the call/death
+    # timer (squad_call_cooldown, 0 = no wait). The server keeps the key at its default for Classic squadmates only; a
+    # main.lua written with it on goes back to the default at the next PLAY (it was the launcher's value, not a hand edit).
+    # FALLEN_RECALL_MERGED below moves a player who had it on to a timer of 0, once.
     # (2026-12-11, Tetsu) server: squad.lua xi.squad.quiet (squad lines) and xi.squad.quietBots (BotChat, BotEmote)
     ("main.QUIET_CHATTER",              "main.lua", "QUIET_CHATTER",               "No squad or bot chatter (1 = on)", 0, 0, 1, "int"),
     ("main.SQUAD_MATES_RAISABLE",       "main.lua", "SQUAD_MATES_RAISABLE",        "Fallen squad mates can be Raised (1 = on)", 1, 0, 1, "int"),
@@ -1201,11 +1236,13 @@ RATE_DEFAULTS.update({"short_quest_waits": True})   # Chocobo's Wounds 1 minute,
 RATE_DEFAULTS.update({"dyna_currency_ah": False})   # (2026-12-08, Torvo) on = Dynamis currency can go on the auction house (dyna_ah.py clears NoAuction in the game's item file)
 RATE_DEFAULTS.update({"defense_skillups_always": False})   # (2026-12-14, Darkroot) on = parry, shield and guard skill up on every hit (map.DEFENSIVE_OLD_SKILLUP_STYLE false); off = the era: only when it happens
 RATE_DEFAULTS.update({"gear_scaling_sync": False})   # (2026-12-07, UnNamedKiller) on = gear above your synced level stays on, its stats scaled down (map.DISABLE_GEAR_SCALING false)
-RATE_DEFAULTS.update({"event_harvest": True, "event_starlight": True, "event_egg_hunt": True, "event_horro": True, "event_doll": True})   # one switch per seasonal event (events_mode.lua)
+RATE_DEFAULTS.update({"event_harvest": True, "event_starlight": True, "event_egg_hunt": True, "event_horro": True, "event_doll": True, "event_new_year": True})   # one switch per seasonal event (events_mode.lua)
 RATE_DEFAULTS.update({"events": "date"})   # seasonal events: "date" (their own dates), "on" (all year), "off" (events_mode.lua)
 RATE_DEFAULTS.update({"modern_stacks": True})   # item stacks as in today's game (12 / 99); off = Phoenix's era stacks (stack_mode.py)
 RATE_DEFAULTS.update({"full_bags": True})   # every bag (inventory, Mog Safe, Satchel, Sack, Case, Wardrobes) at 80 from the start (crystalboy_quests.lua)
-RATE_DEFAULTS.update({"squad_call_cooldown": 5})   # minutes before a squad mate can be called again (squad.lua)   # bots grow while you are away (bots_growth.lua)
+RATE_DEFAULTS.update({"squad_call_cooldown": 5})   # the call/death timer: minutes before a squadmate or bot player can come after its call or its fall (squad_config.lua call_cooldown_min)
+FALLEN_RECALL_MERGED = "fallen_recall_merged"   # (2026-12-19) every rates.json this launcher writes says the Q8 move has run (fallen_recall_was_on)
+RATE_DEFAULTS[FALLEN_RECALL_MERGED] = True
 RATE_DEFAULTS.update({"squad_chat": True, "squad_chat_written": False})   # squad mates answer in party chat with the local AI (squad-chat/squad_chat.py)
 
 # ---------- the world: install-time choice, also on the Rates tab ----------
@@ -1431,9 +1468,9 @@ def write_crowds_config(server_dir, rates):
         f.write("return { short = %s }\n" % ("true" if rates.get("short_quest_waits", True) else "false"))
     with open(os.path.join(module_dir, "events_config.lua"), "w", encoding="utf-8", newline="\n") as f:
         f.write("-- Written by the XI: Forever Offline launcher (Rates tab). Do not edit: it is rewritten every launch.\n")
-        f.write("return { mode = '%s', harvest = %s, starlight = %s, egg_hunt = %s, horro = %s, doll_festival = %s }\n" % (
+        f.write("return { mode = '%s', harvest = %s, starlight = %s, egg_hunt = %s, horro = %s, doll_festival = %s, new_year = %s }\n" % (
             clean_events(rates.get("events", "date")),
-            *("true" if rates.get(k, True) else "false" for k in ("event_harvest", "event_starlight", "event_egg_hunt", "event_horro", "event_doll"))))
+            *("true" if rates.get(k, True) else "false" for k in ("event_harvest", "event_starlight", "event_egg_hunt", "event_horro", "event_doll", "event_new_year"))))
 
 
 EVENTS_MODES = ("date", "on", "off")
@@ -1445,11 +1482,25 @@ def clean_events(value):
 
 
 def clean_call_cooldown(value):
-    """Squad call timer: minutes before a mate can be called again, 0-30 (anything else falls back to 5)."""
+    """The call/death timer: minutes before a squadmate or bot player can come to you after its last call or its fall,
+    0-30 (anything else falls back to 5). Written as squad_config.lua call_cooldown_min."""
     try:
         return max(0, min(30, int(round(float(str(value).strip().replace(",", "."))))))
     except ValueError:
         return 5
+
+
+def fallen_recall_was_on(saved):
+    """(2026-12-19, the owner, Q8) "Call fallen mates anytime" (main.SQUAD_FALLEN_RECALL) is folded into the call/death
+    timer: a player who had it on gets the timer at 0. True only for settings written before that change (a rates.json
+    or a rate profile without FALLEN_RECALL_MERGED) that have the comfort on. Every rates.json this launcher writes has
+    FALLEN_RECALL_MERGED and no longer the old key, so the move happens once."""
+    if not isinstance(saved, dict) or saved.get(FALLEN_RECALL_MERGED):
+        return False
+    try:
+        return int(float(saved.get("main.SQUAD_FALLEN_RECALL", 0) or 0)) == 1
+    except (TypeError, ValueError, OverflowError):     # ("1e999", Infinity, NaN: not on)
+        return False
 
 
 _SETTING_LINE = re.compile(r"""(?m)^(\s*)([A-Z][A-Z0-9_]*)(\s*=\s*)(-?\d[\d.]*|true|false|'[^'\n]*'|"[^"\n]*")""")
@@ -1568,6 +1619,8 @@ def load_rates(here):
                 rates[key] = bool(saved[key])
         if "squad_call_cooldown" in saved:
             rates["squad_call_cooldown"] = clean_call_cooldown(saved["squad_call_cooldown"])
+        if fallen_recall_was_on(saved):
+            rates["squad_call_cooldown"] = 0     # (Q8) the comfort they had: no wait once the fight is over
         if "full_bags" in saved:
             rates["full_bags"] = bool(saved["full_bags"])
         if "modern_stacks" in saved:
@@ -1605,7 +1658,7 @@ def load_rates(here):
             rates["pankration"] = bool(saved["pankration"])
         if "events" in saved:
             rates["events"] = clean_events(saved["events"])
-        for k in ("event_harvest", "event_starlight", "event_egg_hunt", "event_horro", "event_doll"):
+        for k in ("event_harvest", "event_starlight", "event_egg_hunt", "event_horro", "event_doll", "event_new_year"):
             if k in saved:
                 rates[k] = bool(saved[k])
         for key, lo, hi in (("bots_roster", 0, BOTS_ROSTER_MAX), ("bots_online", 0, BOTS_ONLINE_MAX)):
@@ -1626,7 +1679,7 @@ def save_rates(here, rates):
 
 # --- Rate profiles (2026-11-18): save the Rates tab under a name, load it later, share it as a .txt file -----------
 PROFILE_DIR = "rate-profiles"
-PROFILE_SKIP = {"bots_head_start", "bots_head_start_done", "defaults_version", "training_dummies_explicit",   # (this PC's own one-time state)
+PROFILE_SKIP = {"bots_head_start", "bots_head_start_done", "defaults_version", "training_dummies_explicit", FALLEN_RECALL_MERGED,   # (this PC's own one-time state)
                 "main.SQUAD_BODIES",                                                          # (2026-12-16: how this world's squadmates come is not a rate)
                 "main.SQUAD_ALLIANCES",                                                       # (2026-12-17: nor is whether it has alliances)
                 "xitrove", "xitrove_ok", "xitrove_squad_bags"}                    # (XITrove is switched on per PC, never by a shared profile)
@@ -1679,6 +1732,8 @@ def parse_profile(text):
         elif isinstance(default, str) and isinstance(value, str):
             rates[key] = value[:20]
     rates.update(old_squad_perks(raw))
+    if fallen_recall_was_on(raw):
+        rates["squad_call_cooldown"] = 0     # (Q8) a build saved with "Call fallen mates anytime" on
     return name, rates
 
 
@@ -1718,7 +1773,7 @@ def apply_preset(rates, name):
                          ("squad_call_cooldown", 5), ("full_bags", True), ("modern_stacks", True), ("spell_scrolls", False), ("squad_keep_gear", False), ("training_dummies", False), ("training_dummies_explicit", False), ("bots_pass_loot", True), ("squad_all_gear", False),
                          ("xitrove", False),      # (a preset never switches XITrove on or off: it keeps what this PC has)
                          ("xitrove_squad_bags", False),
-                         ("short_quest_waits", True), ("gear_scaling_sync", False), ("defense_skillups_always", False), ("dyna_currency_ah", False), ("weddings", True), ("pankration", True), ("events", "date"), ("event_harvest", True), ("event_starlight", True), ("event_egg_hunt", True), ("event_horro", True), ("event_doll", True)):
+                         ("short_quest_waits", True), ("gear_scaling_sync", False), ("defense_skillups_always", False), ("dyna_currency_ah", False), ("weddings", True), ("pankration", True), ("events", "date"), ("event_harvest", True), ("event_starlight", True), ("event_egg_hunt", True), ("event_horro", True), ("event_doll", True), ("event_new_year", True)):
         out[key] = rates.get(key, default)
     out["crowds_per_zone"] = rates.get("crowds_per_zone", 15)
     if out["buff_range"] not in BUFF_RANGES:

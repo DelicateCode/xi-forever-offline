@@ -93,6 +93,7 @@ S("event_starlight", "world", "Seasonal events", SWITCH, "Starlight Celebration"
 S("event_egg_hunt", "world", "Seasonal events", SWITCH, "Egg Hunt")
 S("event_horro", "world", "Seasonal events", SWITCH, "Horro's Visit")
 S("event_doll", "world", "Seasonal events", SWITCH, "Doll Festival")
+S("event_new_year", "world", "Seasonal events", SWITCH, "New Year")
 
 # (2026-12-04, D10) settings the server does not use with Squad bags (squad.lua). The Rules page greys
 # their switches while Squad bags is on; their saved values stay and count again without it.
@@ -115,7 +116,7 @@ SECTION_NOTES = {
     "Conquest": "On: imaginary players of the three nations and the beastmen keep fighting while you are away, on top "
                 "of you and the bot players. Off: only you and the bot players (with Bots get Signet) count, and "
                 "regions nobody fights in turn Neutral.",
-    "Seasonal events": "Harvest Festival, Starlight, Egg Hunt, Horro's Visit.",
+    "Seasonal events": "Harvest Festival, Starlight, Egg Hunt, Horro's Visit, Doll Festival, New Year.",
     "Battle": "Out of era. 1x and half are the era's values; the lines marked experimental have not been tried much.",
     "Damage": "Out of era and experimental. 1x is the era. Plain melee hits have no line of their own: to hit harder "
               "across the board, lower the monster HP under Battle (half the HP is double the damage).",
@@ -230,10 +231,6 @@ S("main.FOV_RETAIL_EXP", "rules", "Comforts", FLAG, "Retail page EXP",
       "page worth 1,000 gives 1,000 EXP; more when \"Experience from Fields/Grounds pages\" is above 1x). Off = the era "
       "cap (the default): a page gives about one monster's worth, at most 200 / 250 / 300 by level. Iron, Steel and "
       "Silver characters always keep the cap.")
-S("main.SQUAD_FALLEN_RECALL", "rules", "Comforts", FLAG, "Call fallen mates anytime",
-  tip="On = a squad mate that fell can be called back right away, even in the middle of a fight (how it worked "
-      "before v0.4.19). Off = the default: a fallen mate can't be called back until the fight is over and a short "
-      "wait has passed; a Raise still brings it back at once. Iron, Steel and Silver characters always wait.")
 S("main.QUIET_CHATTER", "rules", "Comforts", FLAG, "No squad or bot chatter",
   tip="On = squad mates and bot players stay silent: no greetings when called, no fight, idle or camp lines, no AI "
       "chat, and bot players neither talk (say, shout, party, linkshell) nor emote. They play exactly as before. A "
@@ -418,8 +415,14 @@ S("main.SQUAD_BODIES", "rules", "Squadmates", CHOICE, "Squadmates", options=(("2
   note="With Classic your squadmates cannot join an alliance, there are no plans, and a recruited bot's own merits "
        "and the Squad perks do not count. "
        "A change counts after you close the game and PLAY again.")
-S("squad_call_cooldown", "rules", "Squad", COUNT, "Call timer (min)", lo=0, hi=30, step=1,
-  tip="Minutes before a squad mate can be called again. 0-30.")
+# (2026-12-19, the owner) one wait for calling and falling: "Call fallen mates anytime" (main.SQUAD_FALLEN_RECALL) is
+# folded into it (0 = no wait once the fight is over). The server key stays squad_config.lua call_cooldown_min.
+S("squad_call_cooldown", "rules", "Squad", COUNT, "Call/death timer (min)", lo=0, hi=30, step=1,
+  tip="Minutes before a squadmate or bot player can come to you after you called it or it fell. A fallen one never "
+      "comes back while you, your party or your alliance fight; a Raise brings it back at once. A bot player you "
+      "invite in the field takes this long to arrive; one already in your area walks over with no wait. No wait in "
+      "towns, and entering a town ends every timer. 0 = no wait once the fight is over. Iron, Steel, Silver and "
+      "permadeath Randomized characters always wait 2 minutes after a fall, in towns too. 0-30.")
 S("spell_scrolls", "rules", "Squad", SWITCH, "Spells from scrolls",
   tip="Spells of level 18 and up must be bought and given to your squad once (trade the scroll to a mate, or "
       "!squad give). Blue magic from 18 is learned from monsters you defeat with a squad Blue Mage out. "
@@ -478,7 +481,8 @@ for _name, _label, _tip in (
         ("maxSkills", "Skills at maximum", "Combat and magic skills are always at the cap for their level. Off = they skill up as they fight."),
         ("keepLevel", "Never lose a level", "When a squad mate falls it can lose experience, but never a level. Off = it can lose a level, "
          "as you can."),
-        ("callBack", "Call back after a fall", "A squad mate that fell comes back when you call it. Off = a Raise brings it back, or it "
+        ("callBack", "Call back after a fall", "A squad mate that fell comes back when you call it, after the fight and the "
+         "Call/death timer. Off = a Raise brings it back, or it "
          "returns to its Home Point and waits there, as bot players do."),
         ("fastRest", "Fast resting", "They get HP and MP back faster while they rest. Off = they rest as slowly as a player."),
         ("noShare", "No share of gil and drops", "They take no part of the gil or the treasure. Off = they keep their share of the gil, "
@@ -543,7 +547,8 @@ SQUAD_BODIES_OWN_NOTE = ("Each character keeps its own choice from the Squads me
                          "to set it here for everyone.")
 
 # keys collect() returns that are not settings a person picks
-INTERNAL = {"bots_head_start_done", "claim_shield", "defaults_version", "training_dummies_explicit"}
+INTERNAL = {"bots_head_start_done", "claim_shield", "defaults_version", "training_dummies_explicit",
+            "fallen_recall_merged"}   # (2026-12-19: launcher_core.FALLEN_RECALL_MERGED)
 
 
 def covered_keys():

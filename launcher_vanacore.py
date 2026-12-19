@@ -19,9 +19,26 @@ prepare(), before each start:
   - every Ashita add-on folder, and each add-on's settings folder, is joined into VanaCore (addons\\ashita and
     config\\addons) as a folder junction, so both clients run the same files and save the same settings;
   - scripts\\boot.txt is written from the Ashita script the Addons page keeps, without what VanaCore does itself;
-  - vanacore.ini gets the login, the bootloader, the window size and the controller from the boot file. VanaCore's own
-    Discord status is switched off the first time only (it shows another server's name, and our discordpresence add-on
-    shows XI: Forever Offline); a player who turns it back on in /vana keeps it.
+  - vanacore.ini gets the login, the bootloader, the window size and the controller from the boot file, and
+    (2026-12-18) the game's own folders ([client] pol= and ffxi=). VanaCore's own Discord status is switched off the
+    first time only (it shows another server's name, and our discordpresence add-on shows XI: Forever Offline); a
+    player who turns it back on in /vana keeps it.
+
+(2026-12-18, Discord CoronaCyrus, Euthice, Momo, krazy: "after install and toggle on game doesn't launch") Nobody's game
+started. VanaCore never lets the game or the loader read Windows' own PlayOnline keys: it answers for them itself, and
+the install folders it answers with are [client] pol= and ffxi=. Without those two, xiloader found "no viewer folder"
+and closed in a second (logs\\vanacore.log said so), and since xiloader had started, the launcher took that for a game
+that ran and closed: no Ashita in its place. Now the two folders are written (the ones Ashita's Sandbox is given), what
+else the boot file's command line carries goes to the loader as well (--lang EU for a European game), and a game that
+closes within 20 seconds of a VanaCore start is started again through Ashita (launcher_gui.launch_ashita).
+
+Updates (2026-12-18, Hurami: "have it auto updated as well (if players opt in)"): thirdparty.json no longer names one
+release and its checksum, because VanaCore's team replaced the v0.9.67 file a day after it came out and every install
+was refused from then on. Install takes the newest release, checked against GitHub's own record of the file. A player
+who has it keeps the version he installed (the Downloads row offers the newer one) unless he turns on "Updates by
+itself" on that row: config.json "vanacore_auto_update": true, and PLAY then installs a newer release before it starts
+the game (update_due). unjoin_all() takes the joined folders out first, so nothing is ever unpacked through a link into
+Ashita's own folders; the next prepare() joins them again.
 
 Changed from redhairss's module: no hook on subprocess.Popen (the launcher calls this itself), VanaCore lives in the kit
 folder, junctions in place of symlinks (Windows refuses symlinks without Developer Mode, and a copy would go stale at the
@@ -38,6 +55,8 @@ import stat
 import subprocess
 
 KEY = "game_client"                     # config.json: "vanacore" = PLAY starts VanaCore; anything else = Ashita
+AUTO_KEY = "vanacore_auto_update"       # config.json: true = PLAY installs a newer VanaCore release first (opt-in)
+QUICK_CLOSE = 20                        # a game that closes this soon after a VanaCore start is started through Ashita
 FOLDER = "VanaCore"                     # inside the kit folder (thirdparty.json puts it there)
 SKIP_ADDONS = {"fps", "drawdistance", "aspect", "autologin", "dlss5"}   # VanaCore does these itself; dlss5 is the launcher's own DLSS 5 window (dgVoodoo)
 PLUGINS = {"minimap"}                   # the Ashita plugins VanaCore is given (plugins\ashita)
@@ -58,6 +77,21 @@ def installed(kit):
 
 def switched_on(cfg):
     return str((cfg or {}).get(KEY) or "").strip().lower() == "vanacore"
+
+
+def auto_update_on(cfg):
+    return bool((cfg or {}).get(AUTO_KEY))
+
+
+def update_due(installed_version, latest, cfg, newer=None):
+    """The release to install before this start, or None: only for a player who opted in, and only a newer one.
+    `newer(tag, have)` is launcher_thirdparty.is_newer."""
+    if not auto_update_on(cfg) or not latest:
+        return None
+    if newer is None:
+        import launcher_thirdparty
+        newer = launcher_thirdparty.is_newer
+    return latest if newer(latest, installed_version) else None
 
 
 def use(kit, cfg, main_game=True, windows=None):
@@ -187,6 +221,48 @@ def join_folders(here, there, skip=("libs",)):
     return joined, copied
 
 
+def unjoin_all(kit):
+    """Before VanaCore is installed again or updated: every folder prepare() joined in from Ashita is taken out (the
+    link only, never what it points at), so an archive is never unpacked through a link into Ashita's folders. The
+    next prepare() joins them again. Returns how many were taken out."""
+    vc, taken = folder(kit), 0
+    spots = [os.path.join(vc, "addons", "ashita"), os.path.join(vc, "config", "addons"), os.path.join(vc, "config")]
+    for spot in spots:
+        if not os.path.isdir(spot) or is_link(spot):
+            continue
+        for name in os.listdir(spot):
+            path = os.path.join(spot, name)
+            if is_link(path) and unjoin(path):
+                taken += 1
+    return taken
+
+
+def game_folders(cfg):
+    """(PlayOnline's viewer folder, the FINAL FANTASY XI folder) of this install, for [client] pol= and ffxi=: the two
+    Ashita's Sandbox is given (launcher_game.set_windows_sandbox). Raises when one can't be found (Ashita then starts)."""
+    cfg = cfg or {}
+    ffxi = str(cfg.get("ffxi_client_dir") or "").strip()
+    if not ffxi:
+        raise RuntimeError("the game folder is not set (ffxi_client_dir)")
+    ffxi = os.path.normpath(ffxi)
+    if not os.path.isdir(ffxi):
+        raise RuntimeError(f"the game folder was not found ({ffxi})")
+    pol = str(cfg.get("pol_dir") or "").strip()
+    if not pol or not os.path.isdir(pol):
+        pol = ""
+        try:
+            import launcher_game
+            pol = launcher_game.viewer_dir(cfg) or ""
+        except Exception:
+            pol = ""
+        if not pol or not os.path.isdir(pol):
+            pol = os.path.join(os.path.dirname(ffxi), "PlayOnlineViewer")
+    pol = os.path.normpath(pol)
+    if not os.path.isdir(pol):
+        raise RuntimeError(f"PlayOnline's folder was not found ({pol})")
+    return pol, ffxi
+
+
 def same_file(a, b):
     try:
         return os.path.getsize(a) == os.path.getsize(b) and int(os.path.getmtime(a)) == int(os.path.getmtime(b))
@@ -243,6 +319,26 @@ def login(command):
     return out
 
 
+def extra_arguments(command):
+    """What the boot file's command line carries besides the login (--lang EU, --hairpin): VanaCore hands whatever it
+    is started with on to the loader. The login itself is vanacore.ini's ([server]), so it is left out here."""
+    words, out, skip = shlex.split(command or "", posix=False), [], False
+    for word in words:
+        if skip:
+            skip = False
+        elif word.lower() in ("--server", "--user", "--username", "--pass", "--password"):
+            skip = True
+        else:
+            out.append(word.strip('"'))
+    while out and not out[0].startswith("--"):      # (VanaCore takes a first word that is no option for a program to start)
+        out.pop(0)
+    return out
+
+
+def boot_command(ashita, boot):
+    return read_sections(os.path.join(ashita, "config", "boot", boot)).get("ashita.boot", {}).get("command", "")
+
+
 def prepare(kit, ashita, boot, cfg=None):
     """Everything VanaCore needs from Ashita's side, made again before each start. Returns lines for the launcher's log.
     Raises when a part VanaCore can't start without is missing (the caller then starts Ashita)."""
@@ -291,8 +387,9 @@ def prepare(kit, ashita, boot, cfg=None):
     who = login(ini.get("ashita.boot", {}).get("command", ""))
     if not who.get("user") or not who.get("password"):
         raise RuntimeError(f"no login was found in the boot file {boot}")
+    pol, ffxi_folder = game_folders(cfg)             # (2026-12-18) without them the loader finds no game and closes
     values = {
-        "client": {"bootloader": r"bootloader\xiloader.exe", "autoclose": "1"},
+        "client": {"bootloader": r"bootloader\xiloader.exe", "autoclose": "1", "pol": pol, "ffxi": ffxi_folder},
         "server": who,
         "addons": {"boot.follow": "0"},
         "ffxi": ffxi,
@@ -305,11 +402,11 @@ def prepare(kit, ashita, boot, cfg=None):
     return said
 
 
-def start(kit, log_handle=None, popen=None, flags=0):
-    """Starts VanaCore.exe in its own folder; what it prints goes to log_handle."""
+def start(kit, log_handle=None, popen=None, flags=0, arguments=()):
+    """Starts VanaCore.exe in its own folder; what it prints goes to log_handle. `arguments` go on to the loader."""
     kwargs = {"cwd": folder(kit)}
     if log_handle is not None:
         kwargs.update(stdout=log_handle, stderr=subprocess.STDOUT)
     if flags:
         kwargs["creationflags"] = flags
-    return (popen or subprocess.Popen)([exe(kit)], **kwargs)
+    return (popen or subprocess.Popen)([exe(kit)] + list(arguments), **kwargs)

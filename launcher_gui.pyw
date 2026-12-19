@@ -1778,7 +1778,7 @@ class RatesTab(tk.Frame):
             ttk.Spinbox(inner, from_=field[5], to=field[6], increment=1 if field[7] == "int" else 0.25,
                         textvariable=var, width=8).grid(row=row, column=1, padx=6, pady=2)
             row += 1
-        for k in (2, 41, 20, 18, 25, 23, 0, 24, 30, 31, 32, 33, 42):   # (41: weddings, dev only)    # era exp tables, fast travel, full bags, item stacks, short quest waits, all crafts, seasonal events
+        for k in (2, 41, 20, 18, 25, 23, 0, 24, 30, 31, 32, 33, 42, 45):   # (41: weddings, dev only; 45: New Year)    # era exp tables, fast travel, full bags, item stacks, short quest waits, all crafts, seasonal events
             R[k], row = row, row + 1
         row = header("World", row)
         # (34-35: crowd members through the gates / stopping for each other; 36-39: bot players' emotes, death memory,
@@ -1898,7 +1898,7 @@ class RatesTab(tk.Frame):
         tk.Checkbutton(inner, text="Squad mates talk: they answer you in party chat with the local AI (Ollama), each with their own personality",
                        variable=self.squad_chat, bg=BG, fg=FG, selectcolor=PANEL, activebackground=BG, activeforeground=FG,
                        wraplength=520, justify="left").grid(row=R[15], column=0, columnspan=2, sticky="w", padx=6, pady=2)
-        tk.Label(inner, text="Squad call timer (minutes, 0-30)", bg=BG, fg=FG, anchor="w", width=38).grid(row=R[16], column=0, sticky="w", padx=6, pady=2)
+        tk.Label(inner, text="Call/death timer (minutes, 0-30)", bg=BG, fg=FG, anchor="w", width=38).grid(row=R[16], column=0, sticky="w", padx=6, pady=2)
         self.squad_call_cooldown = tk.StringVar(value=str(rates.get("squad_call_cooldown", 5)))
         ttk.Spinbox(inner, from_=0, to=30, increment=1, textvariable=self.squad_call_cooldown, width=8).grid(
             row=R[16], column=1, padx=6, pady=2)
@@ -1998,7 +1998,7 @@ class RatesTab(tk.Frame):
                        variable=self.short_quest_waits, bg=BG, fg=FG, selectcolor=PANEL, activebackground=BG, activeforeground=FG,
                        wraplength=520, justify="left").grid(row=R[23], column=0, columnspan=2, sticky="w", padx=6, pady=2)
         # (2026-11-18) seasonal events: by their dates (default), all year, or none (events_mode.lua)
-        tk.Label(inner, text="Seasonal events (Harvest Festival, Starlight, Egg Hunt, Horro's Visit, Doll Festival)", bg=BG, fg=FG,
+        tk.Label(inner, text="Seasonal events (Harvest Festival, Starlight, Egg Hunt, Horro's Visit, Doll Festival, New Year)", bg=BG, fg=FG,
                  anchor="w", width=38, wraplength=300, justify="left").grid(row=R[24], column=0, sticky="w", padx=6, pady=2)
         self.events = tk.StringVar(value=self.EVENTS_LABELS[core.clean_events(rates.get("events", "date"))])
         ttk.Combobox(inner, values=list(self.EVENTS_LABELS.values()), state="readonly", textvariable=self.events,
@@ -2006,7 +2006,7 @@ class RatesTab(tk.Frame):
         # (2026-11-20) one switch per event: on = it runs on its dates (or all year with "Always on"), off = never
         for slot, key, name in ((30, "event_harvest", "Harvest Festival"), (31, "event_starlight", "Starlight Celebration"),
                                 (32, "event_egg_hunt", "Egg Hunt"), (33, "event_horro", "Horro's Visit"),
-                                (42, "event_doll", "Doll Festival")):
+                                (42, "event_doll", "Doll Festival"), (45, "event_new_year", "New Year")):
             var = tk.BooleanVar(value=rates.get(key, True))
             setattr(self, key, var)
             tk.Checkbutton(inner, text="   " + name, variable=var, bg=BG, fg=FG, selectcolor=PANEL, activebackground=BG,
@@ -2121,7 +2121,7 @@ class RatesTab(tk.Frame):
 
     BOOL_KEYS = ("all_crafts", "ah_sim", "era_exp", "conquest_sim", "crowds", "crowds_chat", "crowds_chat_ai", "crowds_field",
                  "bots", "squad_chat", "full_bags", "modern_stacks", "spell_scrolls", "squad_keep_gear", "training_dummies", "bots_pass_loot", "squad_all_gear", "short_quest_waits", "gear_scaling_sync", "defense_skillups_always", "dyna_currency_ah", "weddings",
-                 "event_harvest", "event_starlight", "event_egg_hunt", "event_horro", "event_doll", "squad_aggro", "squad_chat_written") + tuple(core.EXTRAS_KEYS) + tuple(core.SQUAD_PERK_KEYS)
+                 "event_harvest", "event_starlight", "event_egg_hunt", "event_horro", "event_doll", "event_new_year", "squad_aggro", "squad_chat_written") + tuple(core.EXTRAS_KEYS) + tuple(core.SQUAD_PERK_KEYS)
     TEXT_KEYS = (("crowds_per_zone", "crowds_size"), ("crowds_chat_amount", "crowds_chat_amount"),
                  ("crowds_field_parties", "crowds_field_parties"), ("bots_roster", "bots_roster"), ("bots_online", "bots_online"),
                  ("bots_growth", "bots_growth"), ("buff_range", "buff_range"),
@@ -2257,7 +2257,7 @@ class RatesTab(tk.Frame):
         rates["weddings"] = bool(self.weddings.get())
         rates["pankration"] = bool(self.pankration.get())   # (2026-12-12) set on the Rules page
         rates["events"] = self.events_value()
-        for k in ("event_harvest", "event_starlight", "event_egg_hunt", "event_horro", "event_doll"):
+        for k in ("event_harvest", "event_starlight", "event_egg_hunt", "event_horro", "event_doll", "event_new_year"):
             rates[k] = bool(getattr(self, k).get())
         rates["bots_head_start"] = bool(self.bots_head_start.get()) and not self.head_start_done
         rates["bots_head_start_done"] = self.head_start_done
@@ -4633,6 +4633,11 @@ class App(tk.Tk):
                 tk.Button(self.dl_rows, text=("On - turn off" if on else "Off - turn on"), relief="flat",
                           bg=PANEL, fg=GREEN if on else FG, padx=10,
                           command=lambda v=not on: self.toggle_vanacore(v)).grid(row=row * 2 + 1, column=2, sticky="w")
+                auto = bool(self.cfg.get("vanacore_auto_update"))      # (2026-12-18) opt-in: PLAY installs a newer release first
+                tk.Button(self.dl_rows, text=("Updates by itself: on - turn off" if auto else "Updates by itself: off - turn on"),
+                          relief="flat", bg=PANEL, fg=GREEN if auto else FG, padx=10,
+                          command=lambda v=not auto: self.toggle_vanacore_updates(v)).grid(
+                    row=row * 2 + 1, column=3, columnspan=2, sticky="w", padx=10)
             if item.get("patch") and installed:
                 tk.Button(self.dl_rows, text="Apply era edits", relief="flat", bg=PANEL, fg=FG, padx=10,
                           command=lambda i=item: self.apply_download_patch(i)).grid(row=row * 2 + 1, column=2, sticky="w")
@@ -4769,6 +4774,12 @@ class App(tk.Tk):
         def work():
             # (Altair 2026-11-19: Reinstall / update showed nothing, its lines only went to the LOGS panel on the Play page)
             try:
+                if item["id"] == "vanacore":     # (2026-12-18) nothing is unpacked through a folder joined in from Ashita
+                    try:
+                        import launcher_vanacore
+                        launcher_vanacore.unjoin_all(HERE)
+                    except Exception:
+                        pass
                 version = tp.install(item, HERE, self.ashita, log=self.say, server=self.cfg.get("server_dir"),
                                      keep_download=bool(self.cfg.get("keep_downloads", False)),
                                      remove_old=bool(self.cfg.get("remove_old_files", True)))
@@ -4942,6 +4953,26 @@ class App(tk.Tk):
         except Exception:
             pass
 
+    @staticmethod
+    def write_launcher_log(text):
+        """(2026-11-28) players have no LOGS button: the launcher's lines go to logs\\launcher.log too, so SYSTEM >
+        About > Open logs folder shows what the launcher did (kept under 1 MB: the older half is dropped). A text of
+        several lines keeps its first line on the time stamp and the others indented under it."""
+        try:
+            path = os.path.join(LOGS, "launcher.log")
+            if os.path.exists(path) and os.path.getsize(path) > 1_000_000:
+                with open(path, "rb") as old:
+                    old.seek(-500_000, os.SEEK_END)
+                    keep = old.read()
+                with open(path, "wb") as new:
+                    new.write(keep[keep.find(b"\n") + 1:])
+            lines = str(text).splitlines() or [""]
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(time.strftime("%Y-%m-%d %H:%M:%S  ") + lines[0] + "\n")
+                f.writelines(("    " + line if line.strip() else "") + "\n" for line in lines[1:])
+        except OSError:
+            pass
+
     def pump(self):
         try:
             while True:
@@ -4959,22 +4990,15 @@ class App(tk.Tk):
                     self.log.insert("end", time.strftime("%H:%M:%S  ") + val + "\n")
                     self.log.see("end")
                     self.log.configure(state="disabled")
-                    # (2026-11-28) players have no LOGS button: the same lines go to logs\launcher.log too, so SYSTEM >
-                    # About > Open logs folder shows what the launcher did (kept under 1 MB: the older half is dropped)
-                    try:
-                        path = os.path.join(LOGS, "launcher.log")
-                        if os.path.exists(path) and os.path.getsize(path) > 1_000_000:
-                            with open(path, "rb") as old:
-                                old.seek(-500_000, os.SEEK_END)
-                                keep = old.read()
-                            with open(path, "wb") as new:
-                                new.write(keep[keep.find(b"\n") + 1:])
-                        with open(path, "a", encoding="utf-8") as f:
-                            f.write(time.strftime("%Y-%m-%d %H:%M:%S  ") + str(val) + "\n")
-                    except OSError:
-                        pass
+                    self.write_launcher_log(val)
                 elif kind == "error":
+                    # (2026-12-18, Steam Deck tester) the box's text was not kept anywhere: a log bundle only said
+                    # "Failed - see the message", and the reason ("xi_profile ... Address already in use") had to come
+                    # from a photo of the screen. The whole text goes to launcher.log now, before the box opens.
+                    self.write_launcher_log("Error box:\n" + str(val))
                     messagebox.showerror("Launcher", val)
+                elif kind == "logfile":                   # (launcher.log only, not the window's list)
+                    self.write_launcher_log(val)
                 elif kind == "done":
                     if getattr(self, "launch_pct", None) is not None:
                         self.launch_pct.stop()
@@ -5134,6 +5158,40 @@ class App(tk.Tk):
             self.autologin_slot = None
             self.start()
 
+    def offer_port_range_fix(self):
+        """(2026-12-18, Hurami: xi_connect could not open 54001, which Windows had lent to another program's outgoing
+        connection) Windows lends ports 49152-65535 to every program's connections, and the game's 54001-54231 are in
+        that range. On Windows, PLAY offers once to move the range to 55000-65535 (Windows asks for administrator
+        rights). No = not asked again until a server cannot open its port."""
+        if not IS_WINDOWS or self.cfg.get("port_range_fix") == "declined":
+            return
+        try:
+            import launcher_ports
+            server_dir = self.cfg.get("server_dir", "")
+            lent = launcher_ports.lent_game_ports(server_dir)
+            if not lent:
+                return
+            ports = sorted({p for *_, inside in lent for p in inside})
+            if not messagebox.askyesno(
+                    "Keep the game's ports free",
+                    "Windows lends the network ports 49152-65535 to other programs' internet connections (a browser, "
+                    "Discord, Steam...). The game's servers need ports in that range (" + ", ".join(map(str, ports))
+                    + "), so now and then one is taken and PLAY fails with \"bind: ... forbidden by its access "
+                    "permissions\".\n\nMove Windows' range to 55000-65535 so this cannot happen? Windows asks for "
+                    "administrator rights once; nothing else changes.\n\nNo = keep it as it is.", parent=self):
+                self.cfg["port_range_fix"] = "declined"
+                save_config_value("port_range_fix", "declined")
+                return
+            if launcher_ports.apply_range_fix(server_dir):
+                self.cfg["port_range_fix"] = "done"
+                save_config_value("port_range_fix", "done")
+                self.say("Windows no longer lends the game's ports to other programs (range moved to 55000-65535).")
+            else:
+                self.say("The port range was not changed (administrator rights refused?). To do it yourself, run in "
+                         "PowerShell as administrator: " + " ; ".join(launcher_ports.range_fix_lines()))
+        except Exception as e:
+            self.say(f"Port range check: {e}")
+
     def start(self):
         if self.running:
             return
@@ -5209,6 +5267,7 @@ class App(tk.Tk):
                 self.say("XIPivot was looking for its packs in a folder that is gone (the game folder moved): fixed.")
         except Exception:
             pass
+        self.offer_port_range_fix()
         self.running, self.stop_requested = True, False
         self.file_progress = None
         self.pending_visit = visit
@@ -5537,7 +5596,31 @@ class App(tk.Tk):
         except Cancelled:
             self.say("Stopped.")
         except Exception as e:
-            self.q.put(("error", core.explain_start_error(e)))
+            text = core.explain_start_error(e)
+            try:                                  # (2026-12-18) a busy port: name the program holding it in the box,
+                import launcher_ports             # and ask about Windows' port range again at the next PLAY
+                hint = launcher_ports.box_hint(str(e), self.cfg.get("server_dir", ""))
+                if launcher_ports.failed_server(str(e)):
+                    if hint and "What this means:" in text:
+                        text = text.replace("What this means:", hint.strip() + "\n\nWhat this means:", 1)
+                    elif hint:
+                        text += hint
+                    if self.cfg.get("port_range_fix") == "declined":
+                        self.cfg.pop("port_range_fix", None)
+                        save_config_value("port_range_fix", None)
+            except Exception:
+                pass
+            self.q.put(("error", text))
+            # (2026-12-18, Steam Deck tester: xi_profile "bind: Address already in use") a server that could not open
+            # its port: which port it was and what holds it go to launcher.log, looked at now, before the other
+            # servers are stopped (one of their connections can be what sits on it)
+            try:
+                import launcher_ports
+                report = launcher_ports.busy_report(str(e), self.cfg.get("server_dir", ""))
+                if report:
+                    self.q.put(("logfile", "\n".join(report)))
+            except Exception:
+                pass
             self.say("Failed - see the message.")
         finally:
             self.cleanup()
@@ -6029,22 +6112,40 @@ class App(tk.Tk):
                      "through Ashita instead.")
             core.kill("VanaCore")
             vana = False
-        if not vana:
+        def through_ashita():
             self.say("Starting the game through Ashita...")
             subprocess.Popen([cli, boot], cwd=self.ashita, stdout=alog,
                              stderr=subprocess.STDOUT, creationflags=core.NO_WINDOW)
             if not self.loader_started():
                 raise RuntimeError("The game loader never started.\n\nAshita said:\n"
                                    + core.tail(os.path.join(LOGS, "ashita.log")))
-        self.say("Game is running in your friend's world." if getattr(self, "visit_mode", False)
-                 else "Game is running. Closing it will stop the servers.")
-        began = time.time()
-        while core.is_running("xiloader"):
-            self.check()
-            time.sleep(2)
-        self.say("Game closed.")
+
+        def play():
+            self.say("Game is running in your friend's world." if getattr(self, "visit_mode", False)
+                     else "Game is running. Closing it will stop the servers.")
+            started = time.time()
+            while core.is_running("xiloader"):
+                self.check()
+                time.sleep(2)
+            self.say("Game closed.")
+            return started
+
+        if not vana:
+            through_ashita()
+        began = play()
         if vana:                # Ashita's Sandbox is no answer to a VanaCore start that closed early
-            if time.time() - began <= 75 and not self.stop_requested:
+            seconds = time.time() - began
+            # (2026-12-18, Discord CoronaCyrus: "the launcher goes back to play and nothing happens") a loader that
+            # starts and closes at once is VanaCore not getting the game started: Ashita starts it, as the switch says
+            if seconds <= self.vanacore_quick_close() and not self.stop_requested:
+                for line in self.vanacore_said():
+                    self.say("VanaCore: " + line)
+                self.say("The game closed %d seconds after starting through VanaCore - starting it through Ashita "
+                         "instead. OPTIONS > Downloads > VanaCore switches back to Ashita for good." % int(seconds))
+                core.kill("VanaCore")
+                through_ashita()
+                self.explain_quick_close(play())
+            elif seconds <= 75 and not self.stop_requested:
                 self.say("The game closed within about a minute of starting through VanaCore. logs\\vanacore.log and "
                          "VanaCore\\logs say why; OPTIONS > Downloads > VanaCore switches back to Ashita.")
         else:
@@ -6071,16 +6172,89 @@ class App(tk.Tk):
             main = boot == self.cfg.get("ashita_boot", core.DEFAULT_BOOT) and not getattr(self, "visit_mode", False)
             if not vc.use(HERE, self.cfg, main):
                 return False
+            self.update_vanacore(vc)             # (only for a player who turned "Updates by itself" on)
             for line in vc.prepare(HERE, self.ashita, boot, self.cfg):
                 self.say("VanaCore: " + line)
             vlog = open(os.path.join(LOGS, "vanacore.log"), "wb")
             self.logfiles.append(vlog)
             self.say("Starting the game through VanaCore (experimental; OPTIONS > Downloads switches back to Ashita)...")
-            vc.start(HERE, vlog, flags=core.NO_WINDOW)
+            vc.start(HERE, vlog, flags=core.NO_WINDOW, arguments=vc.extra_arguments(vc.boot_command(self.ashita, boot)))
             return True
         except Exception as e:
             self.say(f"VanaCore could not be started ({e}) - starting the game through Ashita instead.")
             return False
+
+    def vanacore_quick_close(self):
+        try:
+            import launcher_vanacore as vc
+            return vc.QUICK_CLOSE
+        except Exception:
+            return 20
+
+    def vanacore_said(self):
+        """Why a VanaCore start ended at once: the lines of logs\\vanacore.log that say what failed (the loader's)."""
+        import re
+        out = []
+        try:
+            with open(os.path.join(LOGS, "vanacore.log"), encoding="utf-8", errors="replace") as handle:
+                lines = [line.strip() for line in handle.read().splitlines()]
+            for at, line in enumerate(lines):
+                if "[fail]" in line or "[error]" in line.lower():
+                    out.append(re.sub(r"^\[[^\]]*\]\s*", "", line))
+                    if at + 1 < len(lines) and re.match(r"^\[[^\]]*\]\s{3,}\S", lines[at + 1]):
+                        out.append(re.sub(r"^\[[^\]]*\]\s*", "", lines[at + 1]))
+        except Exception:
+            pass
+        return out[:4]
+
+    def update_vanacore(self, vc):
+        """(2026-12-18, Hurami: "have it auto updated as well (if players opt in)") Before a VanaCore start, for a player
+        who turned "Updates by itself" on (config.json "vanacore_auto_update"): a newer release is installed first.
+        GitHub is asked at most once an hour; anything that goes wrong is said and the installed one starts."""
+        if not vc.auto_update_on(self.cfg):
+            return
+        if time.time() - getattr(self, "vanacore_asked", 0) < 3600:
+            return
+        self.vanacore_asked = time.time()
+        try:
+            item = next((i for i in tp.load_manifest(HERE) if i["id"] == "vanacore"), None)
+            if item is None:
+                return
+            _installed, have = tp.status(item, HERE, self.ashita, server=self.cfg.get("server_dir"))
+            latest = tp.latest_version(item, fetch=lambda url, timeout=60: tp._get(url, 10))
+            due = vc.update_due(have, latest, self.cfg)
+            if not due:
+                return
+            self.say(f"VanaCore: {due} is out (you have {have or 'an older one'}) - updating first, as you chose...")
+            vc.unjoin_all(HERE)
+            tp.install(item, HERE, self.ashita, log=self.say, server=self.cfg.get("server_dir"),
+                       keep_download=bool(self.cfg.get("keep_downloads", False)),
+                       remove_old=bool(self.cfg.get("remove_old_files", True)))
+            self.say(f"VanaCore {due} is ready.")
+        except Exception as e:
+            self.say(f"VanaCore could not be updated ({e}) - starting the one you have.")
+
+    def toggle_vanacore_updates(self, on):
+        """(2026-12-18) "Updates by itself" on the VanaCore download's row: config.json "vanacore_auto_update". Off by
+        default: the version the player installed stays until he presses Reinstall / update."""
+        if on and not messagebox.askyesno(
+                "VanaCore", "Let the launcher update VanaCore by itself?\n\nWith this on, PLAY looks for a newer VanaCore "
+                "release (at most once an hour) and installs it before the game starts: about 100 MB each time, and "
+                "VanaCore's team often puts out several a day. A new release can also bring new problems; if the game "
+                "doesn't start with it, Ashita starts as usual.\n\nOff, you keep the version you installed until you "
+                "press Reinstall / update yourself. You can switch this back here at any time."):
+            return
+        try:
+            save_config_value("vanacore_auto_update", True if on else None)
+            if on:
+                self.cfg["vanacore_auto_update"] = True
+            else:
+                self.cfg.pop("vanacore_auto_update", None)
+            self.say("VanaCore now updates by itself before PLAY." if on
+                     else "VanaCore stays at the version you installed (Reinstall / update gets the newest).")
+        except Exception as e:
+            self.say(f"Could not change how VanaCore updates ({e}).")
+        self.show_downloads()
 
     def toggle_vanacore(self, on):
         """(2026-12-17) The game client switch on the VanaCore download's row: config.json "game_client". Off = Ashita."""

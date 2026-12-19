@@ -59,7 +59,7 @@ class Ventures:
     # ---------------------------------------------------------------- storage
     def _write(self, path, data):
         with open(path + ".part", "w", encoding="utf-8") as f:
-            json.dump(data, f, separators=(",", ":"))
+            f.write(json.dumps(data, separators=(",", ":")))
         os.replace(path + ".part", path)
 
     def save(self):

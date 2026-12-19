@@ -33,6 +33,36 @@ and what each timeout was.
 (0.6.4) While picked stacks are dragged, the details below the lists say how many go; `/trove perf reset` also starts
 the line counters over.
 
+(0.7.0) **Craft tab.** Beside the ordinary Trove tab there is a Craft tab for crafting materials and crystals, shared by the
+account like the trove. Each material is one row with its total, and it takes no room in the trove: the only ceiling is
+4,294,967,295 of one material. A symbol per craft shows what that craft uses (a material used by several is under each of
+them, and once under All). **Store all materials** stores every material in your inventory; **Move materials from the
+Trove tab** moves those already in the trove. Signed or augmented items, weapons, armor and furnishings are not kept there.
+
+(0.7.0) **Sell several items at once**, from the Trove tab or the Craft tab: pick them (Ctrl+click, Shift+click) and press
+**Sell on AH**. A table takes the place of the lists, with a line per item and its prices filled in from recent sales; change
+them, leave items out with **x**, then **Put up**. From Craft you choose how many of each; from the Trove the picked stacks go
+whole. An item without a price is not put up, and what the auction house does not take stays where it is. **Stop** ends a sale
+under way. At most 990 listings of one item go up in one sale.
+
+(0.7.0) **Auto-store drops**, off until you switch it on, per character: **Crystals** and **Craft materials** go to the
+Craft tab, **Everything else** to the ordinary Trove tab. Who gets a drop does not change: only the drops you win go there.
+It works in combat, with a full inventory, and for a Rare item you already have. What cannot be stored (the trove is
+full, the item has charges) goes to your inventory as always.
+
+(0.8.0) **Recipes.** The button beside Trove and Craft shows every synthesis and desynthesis recipe of the world, and makes
+them straight out of storage: nothing has to be taken out first. **Can craft now** lists what your materials (Craft, Trove
+and inventory together) and your skill allow, with how many; **Missing materials** and **Show all** list the rest. The row of
+pictures picks a craft and shows your skill; the search finds results and materials. A recipe shows what it needs and where
+that lies, the chance to succeed, the chance of high quality and whether it can still raise your skill. Choose how many and
+press **Craft**: one craft every 30 seconds, as by hand. You can walk, change area and close the window meanwhile; **Stop**
+ends it after the craft under way. Skill-ups, breaks and lost materials follow the world's own rules.
+Materials are taken from Craft first, then the Trove, then your inventory. Equipment a recipe uses up is named, and only
+plain pieces are used: nothing worn, signed, augmented or in your bazaar. The result goes to Craft (a material) or the Trove,
+or to your inventory when you untick it. Guild support, the support of rings and gear and key items count as in the game.
+
+(0.7.0) The part below the lists grows with what it asks (Store all, Merge stacks), so its buttons are in view.
+
 - **Left:** your inventory. **Right:** your whole trove (it is read from the server when the window opens; a large
   trove takes a moment, and the list says how far it is).
 - Select an item, set the quantity, press **Deposit** or **Withdraw**.
@@ -85,7 +115,12 @@ the line counters over.
 | `protocol.lua` | the chat protocol (reference: the server's `modules/custom/lua/xitrove.lua`) |
 | `ui.lua` | the window |
 | `view.lua` | search, categories, order, stacks shown as one line (no game or ImGui code: tested on its own) |
-| `icons.lua` | the game's item pictures, made once and kept |
+| `craftlist.lua` | which crafts use which item, made from the server's recipes by `dev/make_xitrove_craftlist.py` |
+| `recipes.lua` | recipes, what can be made, and a run of crafts (no game or ImGui code: tested on its own) |
+| `recipes_ui.lua` | the Recipes view of the window |
+| `recipelist.lua` | the server's recipes, made by `dev/make_xitrove_recipes.py` |
+| `icons.lua` | the game's item pictures and XITrove's own, made once and kept |
+| `icons/` | the crafts' pictures, made by `dev/make_xitrove_craft_icons.py` |
 | `theme.lua` | pushes the theme for XITrove's own window |
 | `xifo_ui.lua` | the shared look of the XI: Forever Offline windows: XITrove's own identical copy of the file in the Squads menu and Gambits, so XITrove loads alone |
 
