@@ -77,14 +77,25 @@ def _read_marker(kit):
         return {}
 
 
-def _write_marker(kit, manifest, pack):
+def _write_marker(kit, manifest, pack, build=None):
     path = os.path.join(kit, MARKER)
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as handle:
-            json.dump({"pack": manifest[pack]["commit"], "stats": _stats(kit, manifest)}, handle)
+            # (2026-12-19) with the game's build: the same files can be right for one game version and not another
+            json.dump({"pack": manifest[pack]["commit"], "stats": _stats(kit, manifest),
+                       "build": list(build) if build else None}, handle)
     except OSError:
         pass                                   # only saves the next PLAY a look at the files
+
+
+def _december_build(kit):
+    """The build the December table is for (its min_build), or None."""
+    try:
+        with open(os.path.join(kit, "era_npc_shift_december.json"), encoding="utf-8") as handle:
+            return tuple(json.load(handle).get("min_build") or ()) or None
+    except (OSError, ValueError, TypeError):
+        return None
 
 
 def _december_shas(kit):
@@ -101,10 +112,14 @@ def _december_shas(kit):
         return {}
 
 
-def wrong_files(kit, pack, manifest):
-    """The files of the kit's era copy that are not the wanted set's, in the list's order."""
+def wrong_files(kit, pack, manifest, build=None):
+    """The files of the kit's era copy that are not the wanted set's, in the list's order. `build`: the game's (year,
+    month, day), when known; a file renumbered for the December game update is the set's only on such a game."""
     files, own = manifest["files"], set(manifest.get("launcher_changes", ()))
     renumbered = _december_shas(kit) if pack == "new" else {}
+    december = _december_build(kit)
+    if build and december and tuple(build) < december:
+        renumbered = {}                        # (2026-12-19, review) a November game: the renumbered files are not its
     wrong, late = [], []
     for rel, versions in files.items():
         path = _kit_file(kit, rel)
@@ -206,11 +221,12 @@ def apply(kit, game, log=print, fetch=None, build=None, manifest=None):
     if pack is None:
         return None
     marker = _read_marker(kit)
-    if marker.get("pack") == manifest[pack]["commit"] and marker.get("stats") == _stats(kit, manifest):
+    if (marker.get("pack") == manifest[pack]["commit"] and marker.get("stats") == _stats(kit, manifest)
+            and marker.get("build") == list(build)):
         return None                            # looked at before, and not touched since
-    wrong = wrong_files(kit, pack, manifest)
+    wrong = wrong_files(kit, pack, manifest, build=build)
     if not wrong:
-        _write_marker(kit, manifest, pack)
+        _write_marker(kit, manifest, pack, build)
         return None
     other = "old" if pack == "new" else "new"
     megabytes = sum(manifest["files"][rel][pack][0] for rel in wrong) / 2**20
@@ -233,7 +249,7 @@ def apply(kit, game, log=print, fetch=None, build=None, manifest=None):
             launcher_era_shift.fix_folder(where, log=log, december=december)
     except Exception as problem:
         log(f"Era files: the NPC numbers could not be matched to your game yet ({problem}); this is done at the next PLAY.")
-    _write_marker(kit, manifest, pack)
+    _write_marker(kit, manifest, pack, build)
     return (f"Era files: {count} file(s) replaced with the set for the {manifest[pack]['game']} game version. "
             "Menus and Home Points match your game again.")
 

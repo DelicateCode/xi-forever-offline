@@ -221,12 +221,61 @@ class CutsceneNumbers(unittest.TestCase):
         self.assertEqual(S.fix_folder(self.folder, log=lines.append, december=True), 0)
         self.assertEqual(self.got(), other)
 
+    def test_from_v050_in_one_play(self):
+        # v0.5.0 also moved the area's own entry (0x7FFFFFF0 -> 0x7FFFFFF1): put right, then the cutscenes, one PLAY
+        bad = bytearray(self.headed)
+        struct.pack_into("<I", bad, S._entries(self.headed)[2][0], 2147483633)
+        bad = bytes(bad)
+        ids = [struct.unpack_from("<I", bad, s)[0] for s, _ in S._entries(bad)]
+        self.info.update(bad_ids=S._ids_hash(ids), repair=[[2147483633, 2147483632]], bad_december_sha=P.blob_sha(bad))
+        self.write_table()
+        self.put(bad)
+        lines = []
+        self.assertEqual(S.fix_folder(self.folder, log=lines.append, december=True), 1)
+        self.assertEqual(self.got(), self.full)
+        self.assertEqual(len(lines), 2, lines)                              # put right, then the cutscenes
+        self.assertEqual(S.fix_folder(self.folder, log=lambda _l: None, december=True), 0)
+
+    def test_dialog_lines_only(self):
+        # a file whose only change is dialog lines is still done
+        full = bytearray(self.headed)
+        struct.pack_into("<I", full, self.text[0][0], 16101)
+        self.info.update(code=[], full_sha=P.blob_sha(bytes(full)))
+        self.write_table()
+        self.put(self.headed)
+        self.assertEqual(S.fix_folder(self.folder, log=lambda _l: None, december=True), 1)
+        self.assertEqual(self.got(), bytes(full))
+
     def test_era_pack_takes_the_fully_renumbered_file_as_the_set(self):
         manifest = {"files": {self.rel: {"new": [0, P.blob_sha(self.pack)], "old": [0, "x"]}}}
         self.put(self.pack)
         S.fix_folder(self.folder, log=lambda _l: None, december=True)
         self.assertEqual(self.got(), self.full)
         self.assertEqual(P.wrong_files(self.kit, "new", manifest), [])                  # not downloaded again
+        self.assertEqual(P.wrong_files(self.kit, "new", manifest, build=(2026, 12, 3)), [])
+        # (review) on a game before the December update the renumbered file is not its set: brought back
+        self.assertEqual(P.wrong_files(self.kit, "new", manifest, build=(2026, 11, 2)), [self.rel])
+
+    def test_marker_knows_the_game_build(self):
+        manifest = {"repo": "x/y", "new": {"commit": "c" * 40, "from_build": [2026, 10, 26], "game": "November 2026"},
+                    "old": {"commit": "d" * 40, "from_build": [2026, 1, 1], "game": "October 2026"},
+                    "files": {self.rel: {"new": [len(self.pack), P.blob_sha(self.pack)], "old": [0, "x"]}}}
+        os.makedirs(os.path.join(self.kit, "dat-backup"))
+        game = os.path.join(self.kit, "game")
+        os.makedirs(game)
+        self.put(self.full)
+        self.assertIsNone(P.apply(self.kit, game, log=lambda _l: None, build=(2026, 12, 3), manifest=manifest))
+        with open(os.path.join(self.kit, P.MARKER), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)["build"], [2026, 12, 3])
+        fetched = []
+
+        def fetch(url):
+            fetched.append(url)
+            return self.pack
+        # the same files with a November game: looked at again, and the November set's file is brought back
+        P.apply(self.kit, game, log=lambda _l: None, build=(2026, 11, 2), manifest=manifest, fetch=fetch)
+        self.assertEqual(len(fetched), 1)
+        self.assertEqual(self.got(), self.pack)
 
     def test_shipped_table(self):
         with open(os.path.join(KIT, "era_npc_shift_december.json"), encoding="utf-8") as handle:
@@ -240,6 +289,39 @@ class CutsceneNumbers(unittest.TestCase):
                 self.assertTrue(1 <= new - old <= 4 and new < 0x10000, rel)
                 self.assertFalse(any(c <= at < c + 4 or at <= c < at + 4 for c in code), rel)
         self.assertEqual([rel for rel, info in table["files"].items() if info.get("text")], ["ROM/21/52.DAT"])
+
+    def test_generator(self):
+        sys.path.insert(0, os.path.join(KIT, "dev", "client"))
+        import make_era_code_numbers as make
+        mapping = {17199695: 17199696, 17199696: 17199697}
+        game = self.full                                              # the December game's own file, for this test
+        places, text, notes = make.code_places(self.headed, game, mapping)
+        self.assertEqual((places, text, notes), (self.places, self.text, []))
+        # the era pack's own entry (not the game's) that still names an old number: stops
+        own = coded_file([entry(17199696), entry(17199697),
+                          entry(2147483632, refs=(7000, 16100), code=b"\x07" + struct.pack("<I", 17199695) + b"\x00" * 9)])
+        with self.assertRaises(ValueError):
+            make.code_places(own, game, mapping)
+        # and one without such a number is left alone, said
+        clean = coded_file([entry(17199696), entry(17199697), entry(2147483632, code=b"\x00" * 17)])
+        places, text, notes = make.code_places(clean, game, mapping)
+        self.assertEqual((places, text, len(notes)), ([], [], 1))
+        # make: the table from the pack and the game; dialog lines only where the pack leaves the area's dialog file
+        pack_dir, game_dir = os.path.join(self.kit, "pack"), os.path.join(self.kit, "gamefiles")
+        for folder, data in ((pack_dir, self.pack), (game_dir, game)):
+            os.makedirs(os.path.join(folder, "ROM", "20"))
+            with open(os.path.join(folder, *self.rel.split("/")), "wb") as handle:
+                handle.write(data)
+        for key in ("code", "text", "full_sha"):
+            self.info.pop(key)
+        self.write_table()
+        made = make.make(pack_dir, game_dir, S.DECEMBER, log=lambda _l: None, numbers={self.rel: [5923]})
+        info = made["files"][self.rel]
+        self.assertEqual((info["code"], info["text"], info["full_sha"]), (self.places, self.text, P.blob_sha(self.full)))
+        self.assertEqual(S.load(S.DECEMBER)["files"][self.rel]["code"], self.places)     # written as made
+        with self.assertRaises(ValueError):                                              # Valkurm's dialog file is in the pack
+            make.make(pack_dir, game_dir, S.DECEMBER, log=lambda _l: None,
+                      numbers={self.rel: [5923], "ROM/24/40.DAT": [6523]})
 
     @unittest.skipUnless(os.environ.get("XIFO_ERA_PACK") and os.environ.get("XIFO_DECEMBER_GAME"),
                          "XIFO_ERA_PACK (Phoenix's Era-DATs, November set) and XIFO_DECEMBER_GAME (a December game folder)")

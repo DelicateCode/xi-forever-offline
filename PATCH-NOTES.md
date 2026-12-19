@@ -2,11 +2,6 @@
 
 Newest first. The launcher shows this file on SYSTEM > Patch notes; the same notes go to #patch-notes on Discord.
 
-## v0.5.2 · next update
-
-### Fixes
-• Cutscenes that closed the game in 16 areas, such as the Bard quest scene at the Song Runes in Valkurm Dunes: v0.5.1 brought the scenes back, but inside them the NPCs were still named by their numbers from before the December game update, so a scene could move the wrong one (the Song Runes instead of the bard) and the game closed. PLAY now renumbers those too, checked against the December game's own files, with no new download. The areas: West Ronfaure, Valkurm Dunes, Jugner Forest, North Gustaberg, Pashhow Marshlands, Beaucedine Glacier, Xarcabard, Eastern Altepa Desert, West Sarutabaruta, Buburimu Peninsula, Meriphataud Mountains, the Sanctuary of Zi'Tah, Yuhtunga Jungle, Yhoator Jungle, Qufim Island and Ru'Lude Gardens. Thanks Sky.
-
 ## v0.5.1 · 18 December 2026
 
 ### New

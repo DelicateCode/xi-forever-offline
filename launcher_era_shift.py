@@ -112,7 +112,7 @@ def _fix_code(folder, table, log):
     changed = set()
     for rel, info in table.get("files", {}).items():
         places, full = info.get("code"), info.get("full_sha")
-        if not places or not full:
+        if not (places or info.get("text")) or not full:
             continue
         path = os.path.join(folder, *rel.split("/"))
         if not os.path.isfile(path):

@@ -64,6 +64,12 @@ def _refs(entry):
     return (at + 4, refs) if at + 4 + 4 * refs <= len(entry) else (at + 4, 0)
 
 
+def stale_numbers(entry, mapping):
+    """How many 4-byte places after the head of an entry hold an NPC number `mapping` moves. In an entry that is the era
+    pack's own (never renumbered) each of them is an old number."""
+    return sum(1 for at in range(4, len(entry) - 3) if struct.unpack_from("<I", entry, at)[0] in mapping)
+
+
 def code_places(era, game, mapping):
     """(places, text, notes): the offsets of NPC numbers to renumber in `era` (heads already renumbered); the dialog
     lines its reference tables name that the game's own dialog file moved ([offset, era number, game number]: the
@@ -74,6 +80,10 @@ def code_places(era, game, mapping):
     for number, (start, size) in sorted(_blocks(era).items(), key=lambda item: item[1][0]):
         other = theirs.get(number)
         if other is None or other[1] != size:
+            if stale_numbers(era[start:start + size], mapping):
+                raise ValueError(f"entry {number} is the era pack's own (not in the game's file at this size) and names "
+                                 f"{stale_numbers(era[start:start + size], mapping)} NPC numbers the table moves: "
+                                 "look at it by hand")
             notes.append(f"entry {number}: not in the game's file at this size (the era pack's own)")
             continue
         mine, its = era[start:start + size], game[other[0]:other[0] + size]
@@ -94,9 +104,9 @@ def code_places(era, game, mapping):
         if bytes(fixed) == its:
             places.extend(start + at for at in found)
             text.extend([start + at, x, y] for at, x, y in lines)
-        elif found:
+        elif found or stale_numbers(mine, mapping):
             raise ValueError(f"entry {number} differs from the game's beyond NPC numbers and dialog lines and still "
-                             f"names {len(found)} NPC numbers: look at it by hand")
+                             f"names {max(len(found), stale_numbers(mine, mapping))} NPC numbers: look at it by hand")
         else:
             notes.append(f"entry {number}: the era pack's own change (no NPC number of the table in it)")
     return places, text, notes
@@ -128,9 +138,20 @@ def headed(pack_file_data, rel, table):
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def make(pack_dir, game_dir, table_path, log=print):
+EVENTS, DIALOG = 5820, 6420     # an area's event file and English dialog file: these numbers + the area's number
+
+
+def _pack_numbers(kit=KIT):
+    """{pack file: [the game's file numbers]} from client-patches/era_file_ids.json."""
+    with open(os.path.join(kit, "client-patches", "era_file_ids.json"), encoding="utf-8") as handle:
+        return json.load(handle)["files"]
+
+
+def make(pack_dir, game_dir, table_path, log=print, numbers=None):
     with open(table_path, encoding="utf-8") as handle:
         table = json.load(handle)
+    numbers = numbers if numbers is not None else _pack_numbers()
+    in_pack = {n for ns in numbers.values() for n in ns}
     total = 0
     for rel, info in table["files"].items():
         with open(os.path.join(pack_dir, *rel.split("/")), "rb") as handle:
@@ -144,6 +165,13 @@ def make(pack_dir, game_dir, table_path, log=print):
             raise ValueError(f"{rel}: the heads did not come out as the table's december_sha")
         mapping = {int(old): int(new) for old, new in info["ids"]}
         places, text, notes = code_places(era, game, mapping)
+        if text:
+            # a dialog line is moved only where the game reads its own dialog file: one the era pack replaces goes
+            # with the era event file as it is
+            own = [n - EVENTS for n in numbers.get(rel, ()) if EVENTS <= n < EVENTS + 300]
+            if len(own) != 1 or DIALOG + own[0] in in_pack:
+                raise ValueError(f"{rel}: dialog lines differ from the game's, but the era pack replaces this area's "
+                                 "dialog file (or the area is not known): look at it by hand")
         info["code"] = places
         if text:
             info["text"] = text
@@ -170,8 +198,16 @@ def _moved(a, b, at):
     return x != y and 0x01000000 <= x < 0x02000000 and (x >> 12) == (y >> 12) and abs(y - x) <= 8
 
 
-def check(era_dir, game_dir, log=print):
-    """Era event files whose entries still differ from the game's by moved NPC numbers. Returns the problem count."""
+def check(era_dir, game_dir, log=print, table=None):
+    """Era event files whose entries still differ from the game's by moved NPC numbers. Returns the problem count.
+    With the December table (the default), the era pack's own entries of its files are looked at too: any number the
+    table moves in them is an old one."""
+    if table is None:
+        try:
+            table = S.load(S.DECEMBER)
+        except (OSError, ValueError):
+            table = {"files": {}}
+    moves = {rel: {int(old) for old, _new in info["ids"]} for rel, info in table.get("files", {}).items()}
     problems = 0
     for root, _dirs, names in os.walk(era_dir):
         for name in sorted(names):
@@ -186,10 +222,12 @@ def check(era_dir, game_dir, log=print):
             if era == game or S._entries(era) is None or S._entries(game) is None:
                 continue
             mine, its = _blocks(era), _blocks(game)
-            stale = lines = 0
+            stale = lines = own = 0
             for number, (start, size) in mine.items():
                 other = its.get(number)
                 if other is None or other[1] != size:
+                    if rel in moves:
+                        own += stale_numbers(era[start:start + size], moves[rel])
                     continue
                 a, b = era[start:start + size], game[other[0]:other[0] + size]
                 moved = [at for at in range(4, size - 3) if _moved(a, b, at)]
@@ -208,13 +246,15 @@ def check(era_dir, game_dir, log=print):
                         fixed[at:at + 4] = b[at:at + 4]
                 if shifted and bytes(fixed) == b:
                     lines += len(shifted)
+                elif bytes(fixed) != b and rel in moves:
+                    own += stale_numbers(a, moves[rel])
             # an entry head the game has one or two further on is a renumbering not made at all
             heads = sum(1 for number in mine if number not in its and 0x01000000 <= number < 0x02000000
                         and (number + 1 in its or number + 2 in its))
-            if stale or heads or lines:
+            if stale or heads or lines or own:
                 problems += 1
                 log(f"{rel}: {stale} NPC number(s) inside the code, {heads} entry head(s) and {lines} dialog line(s) "
-                    "differ from the game's by a renumbering")
+                    f"differ from the game's by a renumbering; {own} old NPC number(s) in the era pack's own entries")
     log("Era NPC numbers: all era event files name the game's NPCs." if not problems else
         f"Era NPC numbers: {problems} file(s) do not match the game's numbers.")
     return problems
