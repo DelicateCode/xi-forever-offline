@@ -364,6 +364,46 @@ class CardScreen(tk.Toplevel):
         self.show_list()
         threading.Thread(target=self.load_live, daemon=True).start()
         self.tick()
+        # (2026-12-18, Discord AntmanIV, with his patch: "the window defaults to opening on the far left of the screen
+        # near the top. It should open at the center of the monitor") Windows puts a new window where it likes; this
+        # one opens in the middle of the launcher's screen and stays centred while its size changes, until the player
+        # moves it. Anything that goes wrong here leaves the window where Windows put it.
+        self.spots = self.placed = None
+        if _os.name == "nt":
+            self.withdraw()  # hidden until it is in place
+            try:
+                self.update_idletasks()
+                least = self.minsize()
+                self.centre(max(self.winfo_reqwidth(), least[0]), max(self.winfo_reqheight(), least[1]))
+            except Exception:
+                self.spots = None
+            self.deiconify()
+            self.bind("<Configure>", self.recentre, add="+")
+
+    def centre(self, width, height):
+        """In the middle of the launcher's screen (without the taskbar)."""
+        import ctypes
+        user32, ptr = ctypes.WinDLL("user32"), ctypes.c_void_p
+        user32.MonitorFromWindow.restype = ptr
+        info = (ctypes.c_long * 10)(40)  # MONITORINFO: its size, the screen (4), the work area (4), flags
+        user32.GetMonitorInfoW(ptr(user32.MonitorFromWindow(ptr(self.app.winfo_id()), 2)), info)
+        left, top, right, bottom = info[5:9]
+        old = (self.winfo_x(), self.winfo_y())
+        edge, bar = (self.winfo_rootx() - old[0], self.winfo_rooty() - old[1]) if self.winfo_ismapped() else (8, 31)
+        new = (max(left, (left + right - width) // 2 - edge), max(top, (top + bottom - height - bar) // 2))
+        self.placed, self.spots = (width, height), (old, new)
+        self.geometry("+%d+%d" % new)
+
+    def recentre(self, event):
+        """Centred again when its size changes, until the player moves it."""
+        try:
+            if event.widget is self and self.spots and self.winfo_ismapped():
+                if self.state() != "normal" or (self.winfo_x(), self.winfo_y()) not in self.spots:
+                    self.spots = None
+                elif (event.width, event.height) != self.placed:
+                    self.centre(event.width, event.height)
+        except Exception:
+            self.spots = None
 
     # ------------------------------------------------------------ the list
     def load_live(self):
