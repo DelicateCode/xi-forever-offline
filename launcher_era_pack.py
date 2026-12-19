@@ -88,14 +88,14 @@ def _write_marker(kit, manifest, pack):
 
 
 def _december_shas(kit):
-    """{file: (the November set's blob sha, the same file renumbered for the December game update)} from
+    """{file: (the November set's blob sha, the same file renumbered for the December game update, ...)} from
     era_npc_shift_december.json; {} when there is none."""
     try:
         with open(os.path.join(kit, "era_npc_shift_december.json"), encoding="utf-8") as handle:
             table = json.load(handle)
         # (2026-12-18) third: the file as the first December table left it (launcher_era_shift puts it right in place),
-        # so it is not downloaded again first
-        return {rel: (info["pack_sha"], info["december_sha"], info.get("bad_december_sha", ""))
+        # so it is not downloaded again first; (2026-12-19) fourth: with the NPC numbers inside its cutscenes renumbered too
+        return {rel: (info["pack_sha"], info["december_sha"], info.get("bad_december_sha", ""), info.get("full_sha", ""))
                 for rel, info in table.get("files", {}).items()}
     except (OSError, ValueError, KeyError, TypeError):
         return {}
@@ -114,7 +114,7 @@ def wrong_files(kit, pack, manifest):
             sha = blob_sha(handle.read())
         # (2026-12-16) a November-set file that launcher_era_shift renumbered for the December game update is the set's
         # file too (else it was downloaded again at every PLAY and renumbered again)
-        same = sha == versions[pack][1] or (sha in renumbered.get(rel, ("", "", ""))[1:] and versions[pack][1] == renumbered[rel][0])
+        same = sha == versions[pack][1] or (sha in renumbered.get(rel, ("", "", "", ""))[1:] and versions[pack][1] == renumbered[rel][0])
         if same:
             continue
         (late if rel in own else wrong).append(rel)

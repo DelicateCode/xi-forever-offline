@@ -112,5 +112,153 @@ class December(unittest.TestCase):
         self.assertEqual(self.ids(), bad)
 
 
+def coded_file(entries):
+    """An event file of whole entries (bytes, each starting with its number)."""
+    return struct.pack("<I", len(entries)) + b"".join(struct.pack("<I", len(e)) for e in entries) + b"".join(entries)
+
+
+def entry(head, refs=(), code=b""):
+    """head, one event (offset 0, number 1), the reference table, then the code."""
+    return (struct.pack("<II", head, 1) + struct.pack("<HH", 0, 1) + struct.pack("<I", len(refs))
+            + b"".join(struct.pack("<I", r) for r in refs) + struct.pack("<I", len(code)) + code)
+
+
+class CutsceneNumbers(unittest.TestCase):
+    """(2026-12-19, Sky: the Bard quest scene at the Song Runes) the NPC numbers inside the cutscene code."""
+
+    def setUp(self):
+        self.kit = tempfile.mkdtemp()
+        self.rel = "ROM/20/40.DAT"
+        self.folder = os.path.join(self.kit, "Era-DATs")
+        os.makedirs(os.path.join(self.folder, "ROM", "20"))
+        # the area's own entry names the Song Runes (17199695) and the bard (17199696) in its code, and a dialog line
+        code = b"\x1d" + struct.pack("<I", 17199695) + b"\x02" + struct.pack("<I", 17199696) + b"\x00\x00\x00"
+        self.pack = coded_file([entry(17199695), entry(17199696), entry(2147483632, refs=(7000, 16100), code=code)])
+        mapping = {17199695: 17199696, 17199696: 17199697}
+        headed = bytearray(self.pack)
+        for start, _size in S._entries(self.pack):
+            number = struct.unpack_from("<I", headed, start)[0]
+            if number in mapping:
+                struct.pack_into("<I", headed, start, mapping[number])
+        self.headed = bytes(headed)
+        area = S._entries(self.pack)[2][0]
+        refs_at = area + 4 + 4 + 4 + 4
+        code_at = refs_at + 8 + 4
+        self.places = [code_at + 1, code_at + 6]
+        self.text = [[refs_at + 4, 16100, 16101]]
+        full = bytearray(self.headed)
+        struct.pack_into("<I", full, code_at + 1, 17199696)
+        struct.pack_into("<I", full, code_at + 6, 17199697)
+        struct.pack_into("<I", full, refs_at + 4, 16101)
+        self.full = bytes(full)
+        ids = lambda data: [struct.unpack_from("<I", data, s)[0] for s, _ in S._entries(data)]  # noqa: E731
+        self.info = {"zone": "valkurm_dunes", "ids": [[17199695, 17199696], [17199696, 17199697]],
+                     "era_ids": S._ids_hash(ids(self.pack)), "fixed_ids": S._ids_hash(ids(self.headed)),
+                     "pack_sha": P.blob_sha(self.pack), "december_sha": P.blob_sha(self.headed),
+                     "code": self.places, "text": self.text, "full_sha": P.blob_sha(self.full)}
+        with open(os.path.join(self.kit, "era_npc_shift.json"), "w") as handle:
+            json.dump({"files": {}}, handle)
+        self.saved = S.DATA, S.DECEMBER
+        S.DATA, S.DECEMBER = os.path.join(self.kit, "era_npc_shift.json"), os.path.join(self.kit, "era_npc_shift_december.json")
+        self.write_table()
+
+    def tearDown(self):
+        S.DATA, S.DECEMBER = self.saved
+        shutil.rmtree(self.kit, ignore_errors=True)
+
+    def write_table(self):
+        with open(S.DECEMBER, "w", encoding="utf-8") as handle:
+            json.dump({"min_build": [2026, 12, 3], "files": {self.rel: self.info}}, handle)
+
+    def put(self, data):
+        with open(os.path.join(self.folder, *self.rel.split("/")), "wb") as handle:
+            handle.write(data)
+
+    def got(self):
+        with open(os.path.join(self.folder, *self.rel.split("/")), "rb") as handle:
+            return handle.read()
+
+    def test_from_the_pack_and_from_v051(self):
+        for start in (self.pack, self.headed):                       # a new install, and a file v0.5.1 renumbered
+            self.put(start)
+            lines = []
+            self.assertEqual(S.fix_folder(self.folder, log=lines.append, december=True), 1)   # one file, counted once
+            self.assertEqual(self.got(), self.full)
+            self.assertTrue(any("cutscenes name the December NPCs" in line for line in lines), lines)
+            lines = []
+            self.assertEqual(S.fix_folder(self.folder, log=lines.append, december=True), 0)   # once, then quiet
+            self.assertEqual(lines, [])
+            self.assertEqual(self.got(), self.full)
+
+    def test_not_for_a_november_game(self):
+        self.put(self.pack)
+        self.assertEqual(S.fix_folder(self.folder, log=lambda _l: None, december=False), 0)
+        self.assertEqual(self.got(), self.pack)
+
+    def test_an_unexpected_file_is_left_alone(self):
+        # a place that does not hold a number the table moves: nothing written, said once
+        self.info["code"] = self.places + [4]
+        self.write_table()
+        self.put(self.headed)
+        lines = []
+        self.assertEqual(S.fix_folder(self.folder, log=lines.append, december=True), 0)
+        self.assertEqual(self.got(), self.headed)
+        self.assertTrue(len(lines) == 1 and "left as they are" in lines[0], lines)
+        # a result that is not the expected file: nothing written either
+        self.info["code"], self.info["full_sha"] = self.places, "0" * 40
+        self.write_table()
+        self.assertEqual(S.fix_folder(self.folder, log=lambda _l: None, december=True), 0)
+        self.assertEqual(self.got(), self.headed)
+        # a dialog line that is not the era number: nothing written
+        self.info["full_sha"], self.info["text"] = P.blob_sha(self.full), [[self.text[0][0], 16099, 16101]]
+        self.write_table()
+        self.assertEqual(S.fix_folder(self.folder, log=lambda _l: None, december=True), 0)
+        self.assertEqual(self.got(), self.headed)
+        # any other file (Phoenix's own December set one day) is not touched at all
+        other = self.full[:-1] + b"\x01"
+        self.put(other)
+        lines = []
+        self.assertEqual(S.fix_folder(self.folder, log=lines.append, december=True), 0)
+        self.assertEqual(self.got(), other)
+
+    def test_era_pack_takes_the_fully_renumbered_file_as_the_set(self):
+        manifest = {"files": {self.rel: {"new": [0, P.blob_sha(self.pack)], "old": [0, "x"]}}}
+        self.put(self.pack)
+        S.fix_folder(self.folder, log=lambda _l: None, december=True)
+        self.assertEqual(self.got(), self.full)
+        self.assertEqual(P.wrong_files(self.kit, "new", manifest), [])                  # not downloaded again
+
+    def test_shipped_table(self):
+        with open(os.path.join(KIT, "era_npc_shift_december.json"), encoding="utf-8") as handle:
+            table = json.load(handle)
+        for rel, info in table["files"].items():
+            code = info["code"]
+            self.assertTrue(code and code == sorted(set(code)), rel)
+            self.assertTrue(all(b - a >= 4 for a, b in zip(code, code[1:])), rel)          # places never overlap
+            self.assertEqual(len(info["full_sha"]), 40, rel)
+            for at, old, new in info.get("text", ()):
+                self.assertTrue(1 <= new - old <= 4 and new < 0x10000, rel)
+                self.assertFalse(any(c <= at < c + 4 or at <= c < at + 4 for c in code), rel)
+        self.assertEqual([rel for rel, info in table["files"].items() if info.get("text")], ["ROM/21/52.DAT"])
+
+    @unittest.skipUnless(os.environ.get("XIFO_ERA_PACK") and os.environ.get("XIFO_DECEMBER_GAME"),
+                         "XIFO_ERA_PACK (Phoenix's Era-DATs, November set) and XIFO_DECEMBER_GAME (a December game folder)")
+    def test_real_files(self):
+        """Every file of the table, from the pack: comes out as full_sha and names the December game's NPCs."""
+        sys.path.insert(0, os.path.join(KIT, "dev", "client"))
+        import make_era_code_numbers as make
+        S.DATA, S.DECEMBER = self.saved
+        table = S.load(S.DECEMBER)
+        for rel in table["files"]:
+            os.makedirs(os.path.dirname(os.path.join(self.folder, *rel.split("/"))), exist_ok=True)
+            shutil.copyfile(os.path.join(os.environ["XIFO_ERA_PACK"], *rel.split("/")),
+                            os.path.join(self.folder, *rel.split("/")))
+        self.assertEqual(S.fix_folder(self.folder, log=lambda _l: None, december=True), len(table["files"]))
+        for rel, info in table["files"].items():
+            with open(os.path.join(self.folder, *rel.split("/")), "rb") as handle:
+                self.assertEqual(P.blob_sha(handle.read()), info["full_sha"], rel)
+        self.assertEqual(make.check(self.folder, os.environ["XIFO_DECEMBER_GAME"], log=lambda _l: None), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
