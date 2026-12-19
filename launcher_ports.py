@@ -274,3 +274,95 @@ def busy_report(text, server_dir="", find=holders):
         return lines
     except Exception as e:
         return [f"Could not look at the ports ({type(e).__name__}: {e})."]
+
+
+# ----- (2026-12-18, Hurami: xi_connect "bind: ... forbidden by its access permissions", port 54001 held by another
+# program) keeping the game's ports out of the range the system lends to other programs' outgoing connections -----
+# Windows lends ports 49152-65535 by default, so a browser's, Discord's or any app's connection can sit on 54001,
+# 54002, 54003, 54230 or 54231 when PLAY is pressed. Moving that range to 55000-65535 (Windows' own netsh setting,
+# kept across restarts) leaves the game's ports to the servers. Linux lends 32768-60999; the kernel's
+# ip_local_reserved_ports keeps ports out of it.
+SAFE_START, SAFE_COUNT = 55000, 10536            # 55000-65535
+RANGES = (("ipv4", "tcp"), ("ipv4", "udp"), ("ipv6", "tcp"), ("ipv6", "udp"))
+
+
+def game_ports(server_dir=""):
+    """{(protocol, port)} every server listens on."""
+    return {(proto, port) for items in server_ports(server_dir).values() for proto, port, _ in items}
+
+
+def parse_dynamicport(text):
+    """(start, count) from `netsh int ipv4 show dynamicport tcp`, or None. Only the numbers are read: the words around
+    them are in Windows' own language."""
+    numbers = re.findall(r":\s*(\d+)", text or "")
+    return (int(numbers[0]), int(numbers[1])) if len(numbers) >= 2 else None
+
+
+def lent_game_ports(server_dir="", run=_run):
+    """Windows: [(ip, proto, start, count, [ports])] for each lending range that covers one of the game's ports.
+    [] elsewhere, when all is well, or when netsh cannot be asked."""
+    if not IS_WINDOWS and run is _run:
+        return []
+    wanted = game_ports(server_dir)
+    found = []
+    for ip, proto in RANGES:
+        try:
+            span = parse_dynamicport(run(["netsh", "int", ip, "show", "dynamicport", proto]))
+        except Exception:
+            span = None
+        if not span:
+            continue
+        start, count = span
+        inside = sorted(port for p, port in wanted if p.lower() == proto and start <= port < start + count)
+        if inside:
+            found.append((ip, proto, start, count, inside))
+    return found
+
+
+def range_fix_lines():
+    """The netsh lines that move the lending range above the game's ports (for an administrator PowerShell)."""
+    return [f"netsh int {ip} set dynamicport {proto} start={SAFE_START} num={SAFE_COUNT}" for ip, proto in RANGES]
+
+
+def linux_fix_line(server_dir=""):
+    ports = sorted({port for _, port in game_ports(server_dir)})
+    return "sudo sysctl -w net.ipv4.ip_local_reserved_ports=" + ",".join(str(p) for p in ports)
+
+
+def apply_range_fix(server_dir="", run=_run, elevate=None):
+    """Windows: runs the netsh lines as administrator (Windows asks the player first), then looks again. True when no
+    range covers a game port any more."""
+    if elevate is None:
+        def elevate(lines):
+            joined = " & ".join(lines)
+            ps = ("Start-Process -FilePath cmd.exe -Verb RunAs -Wait -WindowStyle Hidden "
+                  f"-ArgumentList '/c {joined}'")
+            subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+                           capture_output=True, timeout=180, creationflags=NO_WINDOW)
+    try:
+        elevate(range_fix_lines())
+    except Exception:
+        pass
+    return not lent_game_ports(server_dir, run=run)
+
+
+def box_hint(text, server_dir="", find=holders):
+    """A few lines for the error box when a server could not open its port: which program holds it now (not one of
+    the game's own servers). '' for any other error."""
+    try:
+        name = failed_server(text)
+        if not name:
+            return ""
+        lines = []
+        for proto, port, what in server_ports(server_dir).get(name, []):
+            for row in find(proto, port):
+                program = (row.get("program") or "").lower()
+                if program.startswith("xi_") or not row.get("pid"):
+                    continue
+                lines.append(f"Port {port} ({what}) is held by {describe(row)}")
+        if not lines:
+            return ""
+        return ("\n\n" + "\n".join(lines[:4]) + "\n\nThat is another program's connection that the system happened to "
+                "give one of the game's ports. Closing that program (or waiting a minute) frees it.")
+    except Exception:
+        return ""

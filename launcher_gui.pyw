@@ -5158,6 +5158,40 @@ class App(tk.Tk):
             self.autologin_slot = None
             self.start()
 
+    def offer_port_range_fix(self):
+        """(2026-12-18, Hurami: xi_connect could not open 54001, which Windows had lent to another program's outgoing
+        connection) Windows lends ports 49152-65535 to every program's connections, and the game's 54001-54231 are in
+        that range. On Windows, PLAY offers once to move the range to 55000-65535 (Windows asks for administrator
+        rights). No = not asked again until a server cannot open its port."""
+        if not IS_WINDOWS or self.cfg.get("port_range_fix") == "declined":
+            return
+        try:
+            import launcher_ports
+            server_dir = self.cfg.get("server_dir", "")
+            lent = launcher_ports.lent_game_ports(server_dir)
+            if not lent:
+                return
+            ports = sorted({p for *_, inside in lent for p in inside})
+            if not messagebox.askyesno(
+                    "Keep the game's ports free",
+                    "Windows lends the network ports 49152-65535 to other programs' internet connections (a browser, "
+                    "Discord, Steam...). The game's servers need ports in that range (" + ", ".join(map(str, ports))
+                    + "), so now and then one is taken and PLAY fails with \"bind: ... forbidden by its access "
+                    "permissions\".\n\nMove Windows' range to 55000-65535 so this cannot happen? Windows asks for "
+                    "administrator rights once; nothing else changes.\n\nNo = keep it as it is.", parent=self):
+                self.cfg["port_range_fix"] = "declined"
+                save_config_value("port_range_fix", "declined")
+                return
+            if launcher_ports.apply_range_fix(server_dir):
+                self.cfg["port_range_fix"] = "done"
+                save_config_value("port_range_fix", "done")
+                self.say("Windows no longer lends the game's ports to other programs (range moved to 55000-65535).")
+            else:
+                self.say("The port range was not changed (administrator rights refused?). To do it yourself, run in "
+                         "PowerShell as administrator: " + " ; ".join(launcher_ports.range_fix_lines()))
+        except Exception as e:
+            self.say(f"Port range check: {e}")
+
     def start(self):
         if self.running:
             return
@@ -5233,6 +5267,7 @@ class App(tk.Tk):
                 self.say("XIPivot was looking for its packs in a folder that is gone (the game folder moved): fixed.")
         except Exception:
             pass
+        self.offer_port_range_fix()
         self.running, self.stop_requested = True, False
         self.file_progress = None
         self.pending_visit = visit
@@ -5561,7 +5596,21 @@ class App(tk.Tk):
         except Cancelled:
             self.say("Stopped.")
         except Exception as e:
-            self.q.put(("error", core.explain_start_error(e)))
+            text = core.explain_start_error(e)
+            try:                                  # (2026-12-18) a busy port: name the program holding it in the box,
+                import launcher_ports             # and ask about Windows' port range again at the next PLAY
+                hint = launcher_ports.box_hint(str(e), self.cfg.get("server_dir", ""))
+                if launcher_ports.failed_server(str(e)):
+                    if hint and "What this means:" in text:
+                        text = text.replace("What this means:", hint.strip() + "\n\nWhat this means:", 1)
+                    elif hint:
+                        text += hint
+                    if self.cfg.get("port_range_fix") == "declined":
+                        self.cfg.pop("port_range_fix", None)
+                        save_config_value("port_range_fix", None)
+            except Exception:
+                pass
+            self.q.put(("error", text))
             # (2026-12-18, Steam Deck tester: xi_profile "bind: Address already in use") a server that could not open
             # its port: which port it was and what holds it go to launcher.log, looked at now, before the other
             # servers are stopped (one of their connections can be what sits on it)

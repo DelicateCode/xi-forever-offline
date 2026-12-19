@@ -392,9 +392,16 @@ def explain_start_error(problem):
         # (2026-11-22, Tetazos: xi_profile "bind: An attempt was made to access a socket in a way forbidden by its
         # access permissions") Windows hands blocks of ports to Hyper-V, WSL and Docker, and one of them covers a port
         # the server listens on. Restarting the service that holds them (winnat) gives them back.
-        return (text + "\n\nWhat this means: Windows has set aside the network port this server needs (Hyper-V, WSL "
-                "or Docker do that). To free it, open PowerShell as administrator and run these two lines, then press "
-                "PLAY again:\n\n    net stop winnat\n    net start winnat")
+        # (2026-12-18, Hurami: the same words for xi_connect, and port 54001 was held by another program's outgoing
+        # connection) Windows lends 49152-65535 to every program's connections, and that covers 54001-54231; the
+        # launcher offers at PLAY to move that range above the game's ports (launcher_ports.apply_range_fix).
+        return (text + "\n\nWhat this means: Windows gave the network port this server needs to something else. "
+                "Usually that is another program's internet connection (a browser, Discord, Steam...): Windows lends "
+                "ports 49152-65535 to them, and the game's ports are in that range. Press PLAY again and say Yes when "
+                "the launcher offers to move that range above the game's ports, or run these in PowerShell as "
+                "administrator:\n\n    " + "\n    ".join(_range_fix_lines()) + "\n\nIf it still happens, Hyper-V, "
+                "WSL or Docker may have set the port aside: in PowerShell as administrator run\n\n    net stop "
+                "winnat\n    net start winnat")
     if "Injection failed" in text or "Failed to install Ashita into the remote process" in text:
         # (2026-11-22, Telunian: "[E] Failed to install Ashita into the remote process! [E] Injection failed!") Ashita
         # starts the game loader and then puts itself into it. When that second step is refused, it is nearly always
@@ -406,10 +413,35 @@ def explain_start_error(problem):
                 "see whether that is it, then press PLAY again. Windows' Smart App Control (Windows Security > App & "
                 "browser control) blocks it the same way.")
     if "Only one usage of each socket address" in text:
-        return (text + "\n\nWhat this means: another program is already using the network port this server needs, "
-                "usually another FFXI server or a second copy of this one. Close it (or restart the PC) and press PLAY "
-                "again.")
+        return (text + "\n\nWhat this means: another program is already using the network port this server needs: "
+                "another FFXI server, a second copy of this one, or another program's internet connection that Windows "
+                "lent the port to. Close it (or wait a minute) and press PLAY again. The launcher offers at PLAY to keep "
+                "Windows from lending the game's ports.")
+    if "Address already in use" in text and not IS_WINDOWS:
+        # (2026-12-18, a Steam Deck tester: xi_profile) Linux lends 32768-60999 to outgoing connections, which covers
+        # every game port; reserving them keeps them free
+        return (text + "\n\nWhat this means: another program is using the network port this server needs, often "
+                "another program's internet connection that the system lent the port to. Wait a minute and press PLAY "
+                "again. To keep the system from lending the game's ports, run this in a terminal (once per start-up of "
+                "the computer):\n\n    " + _linux_fix_line())
     return text
+
+
+def _range_fix_lines():
+    try:
+        import launcher_ports
+        return launcher_ports.range_fix_lines()
+    except Exception:
+        return [f"netsh int {ip} set dynamicport {p} start=55000 num=10536"
+                for ip, p in (("ipv4", "tcp"), ("ipv4", "udp"), ("ipv6", "tcp"), ("ipv6", "udp"))]
+
+
+def _linux_fix_line():
+    try:
+        import launcher_ports
+        return launcher_ports.linux_fix_line()
+    except Exception:
+        return "sudo sysctl -w net.ipv4.ip_local_reserved_ports=51220,51240,54001,54002,54003,54230,54231"
 
 
 def loader_log_since(since, appdata=None):

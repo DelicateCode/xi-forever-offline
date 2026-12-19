@@ -161,5 +161,53 @@ class Report(unittest.TestCase):
         self.assertIn("just closed", closed[0]["program"])
 
 
+NETSH_EN = "\nProtocol tcp Dynamic Port Range\n---------------------------------\nStart Port      : 49152\nNumber of Ports : 16384\n"
+NETSH_DE = "\nProtokoll tcp Dynamischer Portbereich\n---------------------------------\nStartport       : 55000\nAnzahl der Ports : 10536\n"
+
+
+class PortRange(unittest.TestCase):
+    """(2026-12-18) Windows lends 49152-65535 to other programs' connections; PLAY offers to move it above the game's
+    ports."""
+    def test_reads_netsh_in_any_language(self):
+        self.assertEqual(P.parse_dynamicport(NETSH_EN), (49152, 16384))
+        self.assertEqual(P.parse_dynamicport(NETSH_DE), (55000, 10536))
+        self.assertIsNone(P.parse_dynamicport("The requested operation requires elevation."))
+
+    def test_default_range_covers_the_game_ports(self):
+        lent = P.lent_game_ports(run=lambda cmd: NETSH_EN)
+        self.assertEqual(len(lent), 4)                         # ipv4/ipv6, tcp/udp
+        tcp = [x for x in lent if x[1] == "tcp"][0]
+        self.assertEqual(tcp[4], [51220, 51240, 54001, 54002, 54003, 54230, 54231])
+        self.assertEqual([x for x in lent if x[1] == "udp"][0][4], [54230])
+
+    def test_moved_range_is_fine(self):
+        self.assertEqual(P.lent_game_ports(run=lambda cmd: NETSH_DE), [])
+        self.assertGreater(P.SAFE_START, max(port for _, port in P.game_ports()))
+        self.assertEqual(P.SAFE_START + P.SAFE_COUNT - 1, 65535)
+
+    def test_apply_runs_every_line_then_looks_again(self):
+        state = {"text": NETSH_EN}
+        ran = []
+
+        def elevate(lines):
+            ran.extend(lines)
+            state["text"] = NETSH_DE
+        self.assertTrue(P.apply_range_fix(run=lambda cmd: state["text"], elevate=elevate))
+        self.assertEqual(len(ran), 4)
+        self.assertTrue(all("start=55000 num=10536" in line for line in ran))
+        self.assertFalse(P.apply_range_fix(run=lambda cmd: NETSH_EN, elevate=lambda lines: None))   # refused
+
+    def test_box_names_the_program_not_our_servers(self):
+        text = ("xi_connect stopped unexpectedly.\n\nbind: An attempt was made to access a socket in a way forbidden "
+                "by its access permissions.")
+        rows = {54001: [{"local": "192.168.1.5:54001", "remote": "160.79.104.10:443", "state": "ESTABLISHED",
+                         "pid": 30548, "program": "claude.exe"}],
+                54230: [{"local": "0.0.0.0:54230", "remote": "*:*", "state": "", "pid": 900, "program": "xi_map.exe"}]}
+        hint = P.box_hint(text, find=lambda proto, port: rows.get(port, []))
+        self.assertIn("Port 54001 (lobby view) is held by claude.exe (PID 30548)", hint)
+        self.assertNotIn("xi_map", hint)
+        self.assertEqual(P.box_hint("xi_map stopped unexpectedly.\n\nSegmentation fault"), "")
+
+
 if __name__ == "__main__":
     unittest.main()
