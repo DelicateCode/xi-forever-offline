@@ -83,7 +83,7 @@
     "Quests, missions and fame": ["cnation", "completerecord", "rse", "skip", "skipmissions", "resetmissions"],
     "Monsters and battle": ["petgodmode", "pettp", "provokeall", "rdyna"],
     "World, time and weather": ["bots", "crowd", "extras", "addtime"],
-    "Games and events": ["tm", "tmgive", "tmshop", "date", "dollpeek", "spin", "treants", "naga", "fafnir", "cbdl", "cbfame",
+    "Games and events": ["tm", "tmgive", "tmshop", "date", "dollpeek", "newyear", "spin", "treants", "naga", "fafnir", "cbdl", "cbfame",
                          "cbfinish", "extracasket", "minigame"],
     "Moderation and accounts": ["afkcheck", "logoff", "yell", "breaklinkshell"],
     "Server and debug": ["animatenpc", "animatesubnpc", "cansee", "cs2", "inject", "injectaction", "inwater", "menu",
@@ -214,6 +214,11 @@
     "dollpeek": {
       "what": "Checks the Doll Festival decorations in this area.",
       "how": [["!dollpeek", "status"]],
+      "effect": "A helper for the seasonal event. Changes nothing unless told to."
+    },
+    "newyear": {
+      "what": "The New Year celebration (December 31 to January 16): whether it is on and which zodiac family is out.",
+      "how": [["!newyear", "status"], ["!newyear on | off | auto", "turn it on or off until the server restarts, or back to its dates"], ["!newyear animal <name|auto>", "pick another year's family"], ["!newyear where", "where the family walks in this area"], ["!newyear soil", "the nearest card-hunt soil"]],
       "effect": "A helper for the seasonal event. Changes nothing unless told to."
     },
     "sandbox": {
