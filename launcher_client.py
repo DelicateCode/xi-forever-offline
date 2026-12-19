@@ -620,6 +620,9 @@ def restore_mode_titles(kit, game):
 # Randomized the "accepting party requests" goblet, Era (2026-12-15) the link-dead mark; and every new character's
 # "?" becomes XI: Forever's own.
 # client-patches\mode_marks.json holds the five pictures already in the game's format (art-src\scripts\mode_marks_art.py).
+# (2026-12-18) The six shields no longer borrow those marks: they have letters and cells of their own (section 8b,
+# "own" in mode_marks.json), the server leaves the game's marks alone, and the borrowed cells get the game's own
+# pictures back ("lent" in mode_marks.json, _lent_cells). Only the new-player "?" is still painted over the game's.
 MARKS_FILES = (("ROM", "0", "1.DAT"), ("ROM", "0", "13.DAT"), ("ROM", "118", "111.DAT"), ("ROM", "280", "15.DAT"))
 # the high-resolution copy "ustatshd" (256x256): large nameplates draw from it. Its 32x32 cells get mode_marks.json's
 # "hd" pictures, and its top-left 128x64 is the 16x16 sheet again, which gets the 16x16 ones.
@@ -656,14 +659,114 @@ def _keep_name(parts):
     return (parts[-1] if parts[1] == "0" else "-".join(parts)) + ".original"
 
 
-def _mark_one(kit, game, parts, marks, hd=None):
+# ----- 8b. Marks with letters and cells of their own -----
+# (2026-12-18) The marks beside a name are letters of the name font. The game's own routine picks a letter (0x8E to
+# 0xB1) from a character's flags, and the table "font    fontshp " (a type 0x31 block) says what each letter draws:
+# for a mark, a 32x32 cell of "ustatshd". The game loads the table with 0x92 letters (ROM\119\51.DAT and
+# ROM\91\15.DAT; read from the running game). "ustatshd" has 22 empty cells, so 22 letters are added after the
+# game's own, 0xB2 to 0xC7, one for each empty cell; mode_marks.json's "own" pictures go in those cells. The hcicons
+# add-on has the game show them, and only when the table in the game's memory holds all of them.
+MARK_FONT_FILES = (("ROM", "119", "51.DAT"), ("ROM", "91", "15.DAT"))
+MARK_FONT_STOCK = 0x92                          # the game's own letters, 0x20 to 0xB1
+MARK_LETTER_FIRST = 0xB2
+MARK_LETTER_CELLS = tuple([(5, col) for col in range(2, 8)] + [(6, col) for col in range(8)] + [(7, col) for col in range(8)])
+# one part of a letter: four corners, the cell's width and height, where it is on the sheet; a zero; four colours;
+# three settings; the sheet's name
+_MARK_PART = struct.Struct("<12hB16sHBB16s")
+
+
+def _font_table(data):
+    """The name font's letter table: (block start, block size, where the count is, the count, where the letters end),
+    or None when the file is not laid out as expected."""
+    at = 0
+    while at + 16 <= len(data):
+        packed = int.from_bytes(data[at + 4:at + 8], "little")
+        block = ((packed >> 7) & 0x7FFFF) * 16
+        if block <= 0 or at + block > len(data):
+            return None
+        if packed & 0x7F == 0x31 and bytes(data[at + 16:at + 32]) == b"font    fontshp ":
+            stop = at + block
+            where = at + 33 + 16 * data[at + 32]
+            if where + 2 > stop:
+                return None
+            count = int.from_bytes(data[where:where + 2], "little")
+            spot = where + 2
+            for _letter in range(count):
+                if spot >= stop:
+                    return None
+                parts = data[spot]
+                spot += 1 + parts * _MARK_PART.size
+                if not 1 <= parts <= 4 or spot > stop:
+                    return None
+            if any(data[spot:stop]):
+                return None
+            return at, block, where, count, spot
+        at += block
+    return None
+
+
+def _mark_letter(row, col):
+    """One added letter, drawn like the game's own marks: 16x16 beside the name, from the 32x32 cell (row, col)."""
+    return b"\x01" + _MARK_PART.pack(0, -2, 16, -2, 0, 14, 16, 14, 32, 32, col * 32, row * 32, 0, b"\x7f" * 16, 1, 1, 1,
+                                     b"MENU    ustatsHD")
+
+
+def _grow_mark_letters(data):
+    """The file with the added letters (a bytearray), None when it has them already, or a message."""
+    found = _font_table(data)
+    if found is None:
+        return "its letter table is not laid out as expected"
+    at, block, where, count, spot = found
+    extra = b"".join(_mark_letter(row, col) for row, col in MARK_LETTER_CELLS)
+    if count == MARK_FONT_STOCK + len(MARK_LETTER_CELLS):
+        return None if bytes(data[spot - len(extra):spot]) == extra else "its added letters are not the expected ones"
+    if count != MARK_FONT_STOCK:
+        return "its letter table has %d letters, not %d" % (count, MARK_FONT_STOCK)
+    body = bytes(data[at:spot]) + extra
+    body += bytes(-len(body) % 16)
+    if len(body) // 16 > 0x7FFFF:
+        return "its letter table would get too big"
+    packed = int.from_bytes(body[4:8], "little")
+    packed = (packed & ~(0x7FFFF << 7)) | ((len(body) // 16) << 7)
+    grown = bytearray(data[:at]) + bytearray(body) + bytearray(data[at + block:])
+    grown[at + 4:at + 8] = packed.to_bytes(4, "little")
+    grown[where:where + 2] = (count + len(MARK_LETTER_CELLS)).to_bytes(2, "little")
+    return grown
+
+
+def _lent_cells(data, start, width, cell, lent, old, old_start):
+    """(2026-12-18) The cells the shields used to borrow that still hold one of our shield pictures, each with the
+    game's own picture for it from this file's backup: [(None, blocks, offsets)]. A cell holding anything else (the
+    game's own picture already, or a picture a later game version put there) is left alone."""
+    import hashlib
+    back = []
+    for mark in lent:
+        offsets = _cell_offsets(start, mark["row"], mark["col"], width, cell)
+        now = b"".join(bytes(data[o:o + 16]) for o in offsets)
+        if hashlib.sha1(now).hexdigest() not in mark["was"]:
+            continue
+        source = _cell_offsets(old_start, mark["row"], mark["col"], width, cell)
+        blocks = b"".join(bytes(old[o:o + 16]) for o in source)
+        if len(blocks) == len(now) and blocks != now and hashlib.sha1(blocks).hexdigest() not in mark["was"]:
+            back.append((None, blocks, offsets))
+    return back
+
+
+def _mark_one(kit, game, parts, marks, hd=None, lent=(), hd_lent=()):
     """Draws the marks into one copy of the icon sheet (hd: the "hd" pictures for a "ustatshd" copy): True when
-    changed, None when already done, else a message."""
+    changed, None when already done, else a message. lent / hd_lent: the cells the shields borrowed until
+    2026-12-18, which get the game's own pictures back from this file's backup."""
     path = os.path.join(game, *parts)
     if not os.path.exists(path):
         return "missing"
     with open(path, "rb") as handle:
         data = bytearray(handle.read())
+    untouched, letters = data, None
+    if hd is not None and tuple(parts) in MARK_FONT_FILES:
+        # (2026-12-18) the added letters first: they move everything after them in the file
+        letters = _grow_mark_letters(data)
+        if isinstance(letters, bytearray):
+            data = letters
     if hd is None:
         start = _marks_texture(data)
         jobs = [(mark, 128, 16) for mark in marks]
@@ -680,13 +783,28 @@ def _mark_one(kit, game, parts, marks, hd=None):
             return "the marks file is damaged"
         if any(bytes(data[o:o + 16]) != blocks[i * 16:(i + 1) * 16] for i, o in enumerate(offsets)):
             todo.append((mark, blocks, offsets))
-    if not todo:
-        return None
+    grown = data is not untouched
     keep = os.path.join(kit, "backups", "mode-marks-dat", _keep_name(parts))
+    if (lent or hd_lent) and os.path.exists(keep):
+        # (2026-12-18) the shields have cells of their own now: the cells they borrowed get the game's pictures back.
+        # Only the backup's pictures for those cells are used, never the whole file (it can be from an older game).
+        with open(keep, "rb") as handle:
+            old = handle.read()
+        if hd is None:
+            old_start = _marks_texture(old)
+            if old_start is not None:
+                todo += _lent_cells(data, start, 128, 16, lent, old, old_start)
+        else:
+            old_start = _marks_texture(old, b"ustatshd", (256, 256))
+            if old_start is not None:
+                todo += _lent_cells(data, start, 256, 16, lent, old, old_start)
+                todo += _lent_cells(data, start, 256, 32, hd_lent, old, old_start)
+    if not todo and not grown:
+        return ("the name font: " + letters) if isinstance(letters, str) else None
     if not os.path.exists(keep):
         os.makedirs(os.path.dirname(keep), exist_ok=True)
         with open(keep, "wb") as handle:
-            handle.write(data)
+            handle.write(untouched)
     for _mark, blocks, offsets in todo:
         for i, o in enumerate(offsets):
             data[o:o + 16] = blocks[i * 16:(i + 1) * 16]
@@ -698,6 +816,8 @@ def _mark_one(kit, game, parts, marks, hd=None):
         back = handle.read()
     if any(back[o:o + 16] != blocks[i * 16:(i + 1) * 16] for _m, blocks, offsets in todo for i, o in enumerate(offsets)):
         return "did not read back as written; restore it from %s" % keep
+    if grown and _grow_mark_letters(back) is not None:
+        return "the added letters did not read back as written; restore it from %s" % keep
     return True
 
 
@@ -708,12 +828,18 @@ def mode_marks(kit, game, log=print):
     with open(os.path.join(kit, "client-patches", "mode_marks.json"), encoding="utf-8") as handle:
         sheet = json.load(handle)
     marks, hd = sheet["cells"], sheet.get("hd", {}).get("cells", [])
+    # (2026-12-18) "own": the marks' pictures again, in the empty cells the added letters draw (MARK_LETTER_CELLS)
+    hd = hd + sheet.get("hd", {}).get("own", []) if hd else hd
+    # (2026-12-18) "lent": the cells the six shields borrowed from the game's own marks until now (the trial leaf,
+    # the PlayOnline orb, the mentor globe, the party goblet, the away and link-dead marks). The server no longer
+    # lends those marks, so the cells get the game's pictures back (from each file's backup, cell by cell).
+    lent, hd_lent = sheet.get("lent", []), sheet.get("hd", {}).get("lent", [])
     changed, problems, found = False, [], 0
     for parts, pictures in [(p, None) for p in MARKS_FILES] + [(p, hd) for p in (MARKS_HD_FILES if hd else ())]:
         if not os.path.exists(os.path.join(game, *parts)):
             continue                            # not every game has every copy (an older one has no high-resolution sheet)
         found += 1
-        result = _mark_one(kit, game, parts, marks, pictures)
+        result = _mark_one(kit, game, parts, marks, pictures, lent, hd_lent)
         if result is True:
             changed = True
         elif result is not None:
@@ -725,7 +851,8 @@ def mode_marks(kit, game, log=print):
     if not changed:
         return None
     note = (" (%s)" % "; ".join(problems)) if problems else ""
-    return "Mode marks: the hardcore, Randomized and Era shields and the new-player mark are in the game's icon sheet." + note
+    return ("Mode marks: the hardcore, Randomized and Era shields have cells of their own in the game's icon sheet, "
+            "the new-player mark is ours, and the game's own marks are as they were.") + note
 
 
 def restore_mode_marks(kit, game):

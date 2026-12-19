@@ -208,17 +208,27 @@ try:
         handle.write(other + chunk + other)
     first = lc.mode_marks(tmp, game)
     data = open(os.path.join(game, "ROM", "0", "1.DAT"), "rb").read()
-    marks = json.load(open(os.path.join(KIT, "client-patches", "mode_marks.json")))["cells"]
+    sheet = json.load(open(os.path.join(KIT, "client-patches", "mode_marks.json")))
+    marks = sheet["cells"]
     start = len(other) + 85
-    iron = [m for m in marks if m["name"] == "iron"][0]
-    offs = lc._cell_offsets(start, iron["row"], iron["col"])
-    check(first and b"".join(data[o:o + 16] for o in offs) == bytes.fromhex(iron["dxt3"]) and data[:len(other)] == other
-          and data[-len(other):] == other, "mode marks: the Iron shield lands in the leaf's cell, nothing else moves")
+    mark = [m for m in marks if m["name"] == "newplayer"][0]
+    offs = lc._cell_offsets(start, mark["row"], mark["col"])
+    check(first and b"".join(data[o:o + 16] for o in offs) == bytes.fromhex(mark["dxt3"]) and data[:len(other)] == other
+          and data[-len(other):] == other, "mode marks: the new-player mark lands in the ?'s cell, nothing else moves")
     check(lc.mode_marks(tmp, game) is None, "mode marks: nothing to do the second time")
-    check(len(marks) == 7 and {m["name"] for m in marks} == {"iron", "steel", "silver", "random", "newplayer", "random_perma", "era"},
-          "mode marks: six shields (the cursed Randomized one since 2026-12-01, Era since 2026-12-15) and the new-player mark")
-    era = [m for m in marks if m["name"] == "era"][0]
-    check((era["row"], era["col"]) == (0, 1), "mode marks: the Era shield goes in the link-dead mark's cell")
+    # (2026-12-18) the six shields have cells and letters of their own; the cells they borrowed are given back
+    check([m["name"] for m in marks] == ["newplayer"] and [m["name"] for m in sheet["hd"]["cells"]] == ["newplayer"],
+          "mode marks: only the new-player mark is still painted over one of the game's own")
+    shields = {"iron", "steel", "silver", "random", "random_perma", "era"}
+    check({m["name"] for m in sheet["lent"]} == shields and {m["name"] for m in sheet["hd"]["lent"]} == shields
+          and all(m["was"] and all(len(h) == 40 for h in m["was"]) for m in sheet["lent"] + sheet["hd"]["lent"]),
+          "mode marks: the six borrowed cells of each sheet are listed to be given back, each with what the shields looked like")
+    lent = {m["name"]: (m["row"], m["col"]) for m in sheet["lent"]}
+    check(lent["era"] == (0, 1) and lent["random_perma"] == (0, 2) and lent["silver"] == (2, 5),
+          "mode marks: link-dead, away and mentor are among the cells given back")
+    check(shields <= {m["name"] for m in sheet["hd"]["own"]} and not {(m["row"], m["col"]) for m in sheet["hd"]["own"]}
+          & {(m["row"], m["col"]) for m in sheet["hd"]["lent"] + sheet["hd"]["cells"]},
+          "mode marks: every shield has a cell of its own, none of them a borrowed one")
     import random as _random
     rolls = [hc.roll_randomized(_random.Random(n)) for n in range(200)]
     check(all(1 <= r["race"] <= 8 and 0 <= r["face"] <= 15 and 0 <= r["size"] <= 2 and r["zone"] in hc.START_ZONES[r["nation"]] for r in rolls)

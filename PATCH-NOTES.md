@@ -4,6 +4,9 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 
 ## v0.5.1 · 18 December 2026
 
+### New
+• The mode shields have a place of their own beside a name. Until now each shield stood in one of the game's own marks' places; now the game's marks mean what they say again (mentor, seeking party, away, the red link-dead mark), /away works again, and a bazaar bag and a shield show side by side. The game still draws the shields itself. There is room for more marks later. In a world that is still on an older version than yours (or the other way round) shields can be missing until both are up to date.
+
 ### Fixes
 • Black screens after cutscenes and the Mog House lift in Ru'Lude Gardens: v0.5.0's December game update renumbered the area's own entry in the event files of 14 areas, so their own events did not play (Maat's Limit Break scenes, the rank 5 audience, the lift). PLAY puts those files right by itself, with no new download. The areas: Ru'Lude Gardens, North Gustaberg, West Sarutabaruta, Valkurm Dunes, Buburimu Peninsula, Jugner Forest, Pashhow Marshlands, Meriphataud Mountains, Beaucedine Glacier, Xarcabard, the Sanctuary of Zi'Tah, Eastern Altepa Desert, Yuhtunga Jungle and Yhoator Jungle. Thanks Dexee, Hexblood, Hasuko, Meli, Albe, Mushruum and Podo.
 • VanaCore: the launcher now tells it where the game is (without that it closed after a second and nothing started), passes on a European or Japanese game's language, and starts the game through Ashita by itself when a VanaCore start closes within 20 seconds. Installing works again and takes VanaCore's newest release. New on its row under Downloads: Updates by itself, off by default; with it on, PLAY installs a newer VanaCore release first. Thanks CoronaCyrus, Ken Z., Euthice, Momo and krazy.

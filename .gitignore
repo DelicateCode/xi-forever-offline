@@ -373,3 +373,6 @@ drawdistance.json
 # weapon package ships its model files too; without them the launcher skips the weapon, item name and icon included
 !/weapons/*/payload/models/*.DAT
 !/weapons/*/payload/models/*.dat
+
+# (2026-12-18) dev scans of the running game (a copy of the game program, never for the repo)
+/dev/markpatch/out/

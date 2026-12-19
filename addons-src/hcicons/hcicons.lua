@@ -1,6 +1,18 @@
 --[[
-hcicons 1.8  (XI: Forever Offline, 2026-11-23; 1.6 2026-11-24: the game's own copy of "!hcicons" is hidden too;
+hcicons 1.9  (XI: Forever Offline, 2026-11-23; 1.6 2026-11-24: the game's own copy of "!hcicons" is hidden too;
 1.8 2026-12-15: Era characters too: the game draws their hourglass shield in the link-dead mark's place)
+
+1.9 (2026-12-18): the shields get letters of their own. The marks beside a name are letters of the game's name font,
+and the launcher now adds 22 letters to it (0xB2 to 0xC7), each drawing an empty cell of the game's icon sheet; the
+six shields are painted in the first six. One routine of the game picks the letter for a character. When the server
+says it no longer lends the game's own marks to the modes (its list starts "~own~"), this add-on puts five bytes at
+the start of that routine that jump to a few instructions of its own: for a character in the list below, the mode's
+letter is the name plate's second mark (the game's own rule leaves that one empty, so a bazaar bag and a shield show
+together), and the one mark wherever the game shows a single mark and has none of its own. Everyone else, and
+everything else, goes through the game's routine unchanged. It only does this when the routine is found by its
+pattern, starts with the expected bytes, and the name font in the game's memory holds all the added letters;
+otherwise nothing is touched and it says why once. Unloading the add-on puts the five bytes back.
+"/hcicons marks" says whether the game is drawing the shields this way.
 Since 1.5 the game itself draws the mode's shield beside the name (the launcher puts the shields in the game's own
 icon sheet, and the server shows them like the bazaar mark), so this add-on no longer draws over names by default.
 It keeps the party-list column below, and "/hcicons names plate" or "/hcicons names float" brings back its own
@@ -18,6 +30,7 @@ character arrives later, the server sends another. Those lines are never shown i
 
   /hcicons            on / off (for this session)
   /hcicons list       the hardcore characters this add-on knows about here
+  /hcicons marks      (1.9) whether the game is drawing the shields from letters of their own, or why not
   /hcicons names off | plate | float    the add-on's own marks over names: none (default since 1.5), beside the name, or over the head
   /hcicons size N     the name-plate icon's size in px (default 18)
   /hcicons nudge N    move the name-plate icon up (negative) or down in px, to line it up with the name
@@ -37,7 +50,7 @@ Nothing is sent anywhere but your own world's server.
 
 addon.name    = 'hcicons';
 addon.author  = 'XI: Forever Offline';
-addon.version = '1.8';
+addon.version = '1.9';
 addon.desc    = 'Icons over the heads of Iron, Steel, Silver, Randomized and Era characters.';
 addon.link    = 'https://xiforever.com';
 
@@ -58,9 +71,11 @@ local MODES = {
     [2] = { text = 'STEEL',  fill = { 0.16, 0.30, 0.52, 0.92 }, edge = { 0.60, 0.76, 0.96, 1.0 } },
     [3] = { text = 'SILVER', fill = { 0.46, 0.06, 0.08, 0.92 }, edge = { 0.94, 0.94, 0.98, 1.0 } },
     [4] = { text = 'RANDOM', fill = { 0.30, 0.16, 0.56, 0.92 }, edge = { 0.86, 0.76, 1.00, 1.0 } },
+    -- (1.9) 5: Randomized with permadeath, once the server lists it apart; the party column shows Randomized's shield
+    [5] = { text = 'RANDOM', fill = { 0.30, 0.16, 0.56, 0.92 }, edge = { 0.86, 0.76, 1.00, 1.0 } },
     [6] = { text = 'ERA',    fill = { 0.36, 0.20, 0.08, 0.92 }, edge = { 0.98, 0.82, 0.48, 1.0 } },
 };
-local FILES = { [1] = 'iron', [2] = 'steel', [3] = 'silver', [4] = 'random', [6] = 'era' };
+local FILES = { [1] = 'iron', [2] = 'steel', [3] = 'silver', [4] = 'random', [5] = 'random', [6] = 'era' };
 -- (1.8, 2026-12-15) how high the name sits for each race, against a Hume's (S.height): a Tarutaru's shield floated
 -- far above its name. Measured on a Tarutaru (0.42); the others from the races' heights.
 -- 1 Hume m, 2 Hume f, 3 Elvaan m, 4 Elvaan f, 5 Tarutaru m, 6 Tarutaru f, 7 Mithra, 8 Galka
@@ -68,6 +83,7 @@ local RACE_HEIGHT = { [1] = 1.0, [2] = 0.94, [3] = 1.12, [4] = 1.06, [5] = 0.42,
 local ICON_SIZE = 34;
 
 local S = { on = true, known = {}, ask_at = 0, height = 2.4, warned = false, range = 45,
+            own = false,          -- (1.9) the server no longer lends the game's marks: the shields are letters of their own
             names = 'off',        -- the add-on's own marks over names (1.5: the game draws the mode's mark itself)
                                   -- 'plate': a small icon beside the name; 'float': a bigger glowing icon over the head
             plate = 18,           -- the icon's size in plate style (px)
@@ -125,11 +141,13 @@ local function read_line(text)
     if reset then
         S.known = {};
         body = body:sub(2);
+        S.own = body:sub(1, 5) == '~own~';          -- (1.9) a server that leaves the game's own marks alone says so
     end
     for name, mode in body:gmatch('([A-Za-z]+)=(%d)') do
         mode = tonumber(mode);
         S.known[name:lower()] = mode and MODES[mode] ~= nil and mode or nil;
     end
+    S.list_changed = true;                          -- (1.9) the letters follow at the next frame
     return true;
 end
 
@@ -147,7 +165,9 @@ end);
 
 ashita.events.register('packet_in', 'hcicons_packet_in', function(e)
     if e.id == 0x00A then                           -- arrived in an area: ask what hardcore characters are here
-        S.known = {};
+        -- (1.9) with letters of their own the list is what shows the shields, so it stays until the new area's list
+        -- arrives a few seconds later (which replaces it): your own shield and your party's are there at once
+        if not S.own then S.known = {}; end
         ask_soon(5);
     end
 end);
@@ -156,6 +176,174 @@ ashita.events.register('load', 'hcicons_load', function()
     load_settings();
     ask_soon(3);
 end);
+
+ashita.events.register('unload', 'hcicons_unload', function()
+    if S.native_remove then pcall(S.native_remove); end    -- (1.9) the game's mark routine as it was
+end);
+
+-----------------------------------------------------------------------
+-- 1.9: the shields as letters of their own, drawn by the game
+-----------------------------------------------------------------------
+pcall(ffi.cdef, 'void* VirtualAlloc(void* addr, uint32_t size, uint32_t kind, uint32_t protect);');
+pcall(ffi.cdef, 'int VirtualProtect(void* addr, uint32_t size, uint32_t protect, uint32_t* old);');
+
+local LETTERS = { [1] = 0xB2, [2] = 0xB3, [3] = 0xB4, [4] = 0xB5, [5] = 0xB6, [6] = 0xB7 };   -- mode -> its letter
+local PICKER_PATTERN = '8B4424045685C00F85????????8BB124010000F7C600000004';   -- the routine that picks a mark
+local PICKER_START   = { 0x8B, 0x44, 0x24, 0x04, 0x56 };                        -- mov eax,[esp+4] / push esi
+local PLATE_PATTERN  = '8A4434108BCD5056E8????????84C08807';                    -- the name plate asking for its marks
+local FONT_PATTERN   = '8B44240485C07C0D83F8127D088B0485';                      -- the routine that hands out the fonts
+local FONT_LETTERS   = 0x92 + 22;                   -- the game's own letters and the launcher's 22
+local LIST_AT, LIST_SIZE = 0x100, 0x900;            -- one byte per character index, after the instructions
+
+local N = { ok = false, never = false, why = 'the server shows the shields the old way', picker = 0, cave = 0,
+            next_try = 0, tick = 0, dirty = true, filled = false, force = false, told = false };
+
+--BUILD-BEGIN
+local function le32(value)
+    value = value % 4294967296;
+    local b0 = value % 256; value = (value - b0) / 256;
+    local b1 = value % 256; value = (value - b1) / 256;
+    local b2 = value % 256; value = (value - b2) / 256;
+    return string.char(b0, b1, b2, value % 256);
+end
+
+-- The instructions the game's mark routine jumps to, and the five bytes that make it jump.
+--   cave: where they go; list: the byte-per-character list; picker: the game's routine;
+--   plate: where the routine returns to when the name plate asks for its first mark.
+local function build(cave, list, picker, plate)
+    local code = string.char(
+        0x8B, 0x44, 0x24, 0x04,                 -- 00 mov eax,[esp+4]      which mark is asked for
+        0x83, 0xF8, 0x01,                       -- 04 cmp eax,1
+        0x74, 0x37,                             -- 07 je second            the name plate's second mark: ours
+        0x85, 0xC0,                             -- 09 test eax,eax
+        0x75, 0x4B,                             -- 0B jne game
+        0x81, 0x3C, 0x24) .. le32(plate) ..     -- 0D cmp [esp],plate      the name plate's first mark:
+        string.char(
+        0x74, 0x42,                             -- 14 je game              the game's own
+        0x51,                                   -- 16 push ecx             anywhere else one mark is shown:
+        0xFF, 0x74, 0x24, 0x0C,                 -- 17 push [esp+0xC]       the game's own first
+        0x6A, 0x00,                             -- 1B push 0
+        0xE8, 0x36, 0x00, 0x00, 0x00,           -- 1D call game
+        0x59,                                   -- 22 pop ecx
+        0x84, 0xC0,                             -- 23 test al,al
+        0x75, 0x11,                             -- 25 jne done
+        0x8B, 0x41, 0x74,                       -- 27 mov eax,[ecx+0x74]   and ours when it has none
+        0x3D, 0x00, 0x09, 0x00, 0x00,           -- 2A cmp eax,0x900
+        0x73, 0x0A,                             -- 2F jae none
+        0x0F, 0xB6, 0x80) .. le32(list) ..      -- 31 movzx eax,byte [eax+list]
+        string.char(
+        0xC2, 0x08, 0x00,                       -- 38 done: ret 8
+        0x33, 0xC0,                             -- 3B none: xor eax,eax
+        0xC2, 0x08, 0x00,                       -- 3D ret 8
+        0x8B, 0x41, 0x74,                       -- 40 second: mov eax,[ecx+0x74]
+        0x3D, 0x00, 0x09, 0x00, 0x00,           -- 43 cmp eax,0x900
+        0x73, 0x0E,                             -- 48 jae game
+        0x0F, 0xB6, 0x80) .. le32(list) ..      -- 4A movzx eax,byte [eax+list]
+        string.char(
+        0x84, 0xC0,                             -- 51 test al,al
+        0x74, 0x03,                             -- 53 je game
+        0xC2, 0x08, 0x00,                       -- 55 ret 8
+        0x8B, 0x44, 0x24, 0x04,                 -- 58 game: the two instructions the jump replaced
+        0x56,
+        0xE9) .. le32((picker + 5) - (cave + 0x62));   -- 5D jmp back into the game's routine
+    local hook = string.char(0xE9) .. le32(cave - (picker + 5));
+    return code, hook;
+end
+--BUILD-END
+
+local function write_code(address, bytes)
+    local old = ffi.new('uint32_t[1]');
+    ffi.C.VirtualProtect(ffi.cast('void*', address), #bytes, 0x40, old);
+    ffi.copy(ffi.cast('uint8_t*', address), bytes, #bytes);
+    ffi.C.VirtualProtect(ffi.cast('void*', address), #bytes, old[0], old);
+end
+
+local function list_ptr()
+    return ffi.cast('uint8_t*', N.cave + LIST_AT);
+end
+
+-- 'ok', 'later' (the game is still starting) or 'never' (not this game: N.why says what)
+local function native_install()
+    local hit = ashita.memory.find('FFXiMain.dll', 0, FONT_PATTERN, 0x10, 0);
+    if hit == nil or hit == 0 then N.why = 'this game version hands out its fonts another way'; return 'never'; end
+    local fonts = ashita.memory.read_uint32(hit);
+    local font = fonts ~= 0 and ashita.memory.read_uint32(fonts) or 0;
+    if font == nil or font == 0 then N.why = 'the game has not loaded its name font yet'; return 'later'; end
+    if ashita.memory.read_uint32(font + 4) ~= 0x746E6F66 then N.why = 'the name font is not where it is expected'; return 'never'; end
+    local letters = ashita.memory.read_uint32(font + 0x1C);
+    if letters ~= FONT_LETTERS then
+        N.why = string.format('the name font has %d letters, not %d (the launcher adds the missing ones at PLAY)', letters, FONT_LETTERS);
+        return 'never';
+    end
+    local picker = ashita.memory.find('FFXiMain.dll', 0, PICKER_PATTERN, 0, 0);
+    if picker == nil or picker == 0 then N.why = 'the routine that picks a mark was not found in this game version'; return 'never'; end
+    for i = 1, #PICKER_START do
+        if ashita.memory.read_uint8(picker + i - 1) ~= PICKER_START[i] then
+            N.why = 'the routine that picks a mark does not start as expected';
+            return 'never';
+        end
+    end
+    local plate = ashita.memory.find('FFXiMain.dll', 0, PLATE_PATTERN, 13, 0);
+    if plate == nil or plate == 0 then N.why = 'the name plate was not found in this game version'; return 'never'; end
+    local memory = ffi.C.VirtualAlloc(nil, 0x2000, 0x3000, 0x40);
+    if memory == nil then N.why = 'no memory for the patch'; return 'never'; end
+    N.cave = tonumber(ffi.cast('uintptr_t', memory));
+    N.picker = picker;
+    local code, hook = build(N.cave, N.cave + LIST_AT, picker, plate);
+    if #code > LIST_AT or #hook ~= #PICKER_START then N.why = 'the patch is not the expected size'; return 'never'; end
+    ffi.copy(ffi.cast('uint8_t*', N.cave), code, #code);
+    write_code(picker, hook);
+    N.why = '';
+    return 'ok';
+end
+
+local function native_remove()
+    if not N.ok then return; end
+    local bytes = '';
+    for i = 1, #PICKER_START do bytes = bytes .. string.char(PICKER_START[i]); end
+    write_code(N.picker, bytes);
+    N.ok = false;
+end
+
+-- Called every frame: keeps the list in step with who is here. Cheap: the walk over the characters runs when the
+-- server's list changed, and otherwise every tenth frame (people coming into view).
+local function native_frame()
+    local want = S.on and (S.own or N.force);
+    if want and not N.ok and not N.never and os.clock() >= N.next_try then
+        local done, result = pcall(native_install);
+        if not done then N.why = tostring(result); result = 'never'; end
+        N.ok, N.never = result == 'ok', result == 'never';
+        N.next_try = os.clock() + 2;
+        N.dirty = true;
+        if N.never and not N.told then
+            N.told = true;
+            say('The shields beside names are off: ' .. N.why .. '.');
+        end
+    end
+    if not N.ok then return; end
+    if not want then
+        if N.filled then ffi.fill(list_ptr(), LIST_SIZE, 0); N.filled = false; end
+        return;
+    end
+    N.tick = N.tick + 1;
+    if not N.dirty and N.tick % 10 ~= 0 then return; end
+    N.dirty = false;
+    local ent = mem():GetEntity();
+    local list = list_ptr();
+    local any = false;
+    for index = 0x400, 0x6FF do                     -- the player characters
+        local letter = 0;
+        if ent:GetRenderFlags0(index) ~= 0 then
+            local name = ent:GetName(index);
+            local mode = name ~= nil and name ~= '' and S.known[name:lower()] or nil;
+            letter = mode ~= nil and LETTERS[mode] or 0;
+        end
+        list[index] = letter;
+        if letter ~= 0 then any = true; end
+    end
+    N.filled = any;
+end
+S.native_remove = native_remove;
 
 -----------------------------------------------------------------------
 -- where a point of the world is on the screen
@@ -238,7 +426,7 @@ end
 
 -- the icon: a soft glow in the mode's colour, a shadow, the shield, a slow float. Closer = bigger; far away it fades.
 local GLOW = { [1] = { 0.80, 0.82, 0.88 }, [2] = { 0.45, 0.70, 1.00 }, [3] = { 1.00, 0.30, 0.32 }, [4] = { 0.85, 0.60, 1.00 },
-               [6] = { 0.98, 0.80, 0.42 } };
+               [5] = { 0.85, 0.60, 1.00 }, [6] = { 0.98, 0.80, 0.42 } };
 
 local function icon(list, x, y, mode, size, alpha, targeted)
     local tex = texture(mode);
@@ -379,6 +567,13 @@ local function draw_party(list)
 end
 
 ashita.events.register('d3d_present', 'hcicons_present', function()
+    -- (1.9) the letters of their own: before anything else, also with nobody in a mode here (the list empties)
+    if S.list_changed then S.list_changed = false; N.dirty = true; end
+    local nativeOk, nativeProblem = pcall(native_frame);
+    if not nativeOk and not N.told then
+        N.told = true;
+        say('Could not keep the shields beside names up to date (' .. tostring(nativeProblem) .. ').');
+    end
     if S.ask_at > 0 and os.clock() >= S.ask_at then
         S.ask_at = 0;
         -- (1.7, 2026-11-30, Meli) said, not typed into the chat mode that was last used: from party chat with no
@@ -450,6 +645,19 @@ ashita.events.register('command', 'hcicons_command', function(e)
         say(S.names == 'off' and 'The game shows the marks beside names; the add-on draws none.' or
             (S.names == 'plate' and 'The add-on also draws icons beside the name.' or 'The add-on also draws icons over the head.'));
         save_settings();
+    elseif what == 'marks' then
+        -- (1.9) how the shields beside names are shown here
+        if (args[3] or ''):lower() == 'force' then      -- for testing: letters of their own on a server that lends marks
+            N.force = not N.force;
+            N.dirty = true;
+            say(N.force and 'Testing: the shields are shown as letters of their own here too.' or 'Testing off.');
+        elseif N.ok and (S.own or N.force) then
+            say('The game draws the shields from letters of their own (the game\'s own marks are left alone).');
+        elseif S.own or N.force then
+            say('The shields beside names are off: ' .. N.why .. '.');
+        else
+            say('This server shows the shields the old way, in place of some of the game\'s own marks.');
+        end
     elseif what == 'size' and tonumber(args[3]) then
         S.plate = math.max(10, math.min(40, tonumber(args[3])));
         say('Name-plate icons are now ' .. S.plate .. ' px.');
@@ -483,6 +691,7 @@ ashita.events.register('command', 'hcicons_command', function(e)
         save_settings();
     else
         S.on = not S.on;
+        N.dirty = true;
         say(S.on and 'Badges on.' or 'Badges off.');
         if S.on then ask_soon(0.5); end
     end
