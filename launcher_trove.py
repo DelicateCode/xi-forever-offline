@@ -1400,8 +1400,21 @@ def _describe(q, schema):
             if r[0] in tables:
                 tables[r[0]][key] = r[1] or ""
     names = sorted(tables)
-    for start in range(0, len(names), 40):
-        for r in q("CHECKSUM TABLE " + ", ".join(f"{_name(schema)}.{_name(t)}" for t in names[start:start + 40])):
+    # (2026-12-19) a table with a generated column: MariaDB's CHECKSUM TABLE over it is not the same before and after a
+    # restart (audit_gil's VIRTUAL txn_id: 3912080915, then 629050306, rows unchanged), so a good backup was refused
+    # about one restore in three ("not the verified world in: audit_gil"). Its sum is made from its stored columns
+    # instead; the generated ones follow from them, so nothing is checked less.
+    generated = {r[0] for r in q("SELECT DISTINCT table_name FROM information_schema.columns WHERE table_schema = ? "
+                                 "AND extra LIKE '%GENERATED%'", (schema,))} & set(names)
+    for name in sorted(generated):
+        stored = [r[0] for r in q("SELECT column_name FROM information_schema.columns WHERE table_schema = ? AND table_name = ? "
+                                  "AND extra NOT LIKE '%GENERATED%' ORDER BY ordinal_position", (schema, name))]
+        row = ", ".join(f"IFNULL(HEX({_name(c)}), '~')" for c in stored)
+        for r in q(f"SELECT COUNT(*), IFNULL(BIT_XOR(CRC32(CONCAT_WS('|', {row}))), 0) FROM {_name(schema)}.{_name(name)}"):
+            tables[name]["sum"] = f"rows {r[0]}, crc {r[1]}"
+    plain = [t for t in names if t not in generated]
+    for start in range(0, len(plain), 40):
+        for r in q("CHECKSUM TABLE " + ", ".join(f"{_name(schema)}.{_name(t)}" for t in plain[start:start + 40])):
             name = str(r[0]).split(".", 1)[-1]
             if name in tables:
                 tables[name]["sum"] = r[1]
