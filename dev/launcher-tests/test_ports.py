@@ -48,6 +48,22 @@ LSOF = """COMMAND   PID  USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
 Python  4321  meli   12u  IPv4 0x1234567890abcdef      0t0  TCP 127.0.0.1:51240->127.0.0.1:3306 (ESTABLISHED)
 """
 
+# (2026-12-19) /proc/net/tcp6 with a wildcard listener, ::1 and an IPv4-mapped connection, all on 54230
+PROC_TCP6_PLAY = """  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 00000000000000000000000000000000:D3D6 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 900 1 0000000000000000 20 4 30 10 -1
+   1: 00000000000000000000000001000000:D3D6 00000000000000000000000001000000:CB20 01 00000000:00000000 00:00000000 00000000  1000        0 901 1 0000000000000000 20 4 30 10 -1
+   2: 0000000000000000FFFF00000100007F:D3D6 0000000000000000FFFF00000100007F:CB21 01 00000000:00000000 00:00000000 00000000  1000        0 902 1 0000000000000000 20 4 30 10 -1
+"""
+# lsof -nP -iTCP:54230 on a Mac: IPv4 and IPv6 wildcard listeners, ::1, a mapped one, and a connection whose FAR end is
+# 54230 (its own port is 61000)
+LSOF_PLAY = """COMMAND   PID  USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
+nginx      70  meli    6u  IPv4 0x1               0t0  TCP *:54230 (LISTEN)
+nginx      70  meli    7u  IPv6 0x2               0t0  TCP *:54230 (LISTEN)
+ssh        71  meli    3u  IPv6 0x3               0t0  TCP [::1]:54230 (LISTEN)
+java       72  meli    9u  IPv6 0x4               0t0  TCP [::ffff:127.0.0.1]:54230->[::ffff:127.0.0.1]:3306 (ESTABLISHED)
+curl       73  meli    5u  IPv4 0x5               0t0  TCP 127.0.0.1:61000->127.0.0.1:54230 (ESTABLISHED)
+"""
+
 
 class Reading(unittest.TestCase):
     def test_failed_server_only_for_a_busy_port(self):
@@ -209,6 +225,18 @@ Start Port    End Port
 """
 
 
+# (2026-12-19) IPv6 sockets on the game's ports: never in the way of the servers' IPv4 ones on Windows
+PLAY_TCP6 = """
+  Proto  Local Address          Foreign Address        State           PID
+  TCP    [::]:54003             [::]:0                 LISTENING       6060
+  TCP    [::1]:24230            [::1]:52000            ESTABLISHED     6061
+"""
+PLAY_UDP6 = """
+  Proto  Local Address          Foreign Address        State           PID
+  UDP    [::]:54230             *:*                                    6062
+"""
+
+
 def windows_run(calls=None):
     def run(cmd):
         if calls is not None:
@@ -216,7 +244,7 @@ def windows_run(calls=None):
         if cmd[0] == "tasklist":
             return TASKS.get(int(cmd[2].split()[-1]), "INFO: No tasks are running which match the specified criteria.\r\n")
         if cmd[0] == "netstat":
-            return {"TCP": PLAY_TCP, "UDP": PLAY_UDP}.get(cmd[-1], "")
+            return {"TCP": PLAY_TCP, "UDP": PLAY_UDP, "TCPv6": PLAY_TCP6, "UDPv6": PLAY_UDP6}.get(cmd[-1], "")
         return ""
     return run
 
@@ -231,7 +259,7 @@ class PlayCheck(unittest.TestCase):
 
     def check(self, excluded=None, calls=None, **kw):
         return P.check_ports(TMP, find=P.snapshot_finder(run=windows_run(calls)), own_pid=777,
-                             excluded=excluded or (lambda proto: []), path_of=PATHS.get, **kw)
+                             excluded=excluded or (lambda proto: []), path_of=PATHS.get, windows=True, **kw)
 
     def test_kinds(self):
         found = {item["port"]: item for item in self.check()}
@@ -244,6 +272,8 @@ class PlayCheck(unittest.TestCase):
         self.assertEqual(udp["rows"][0]["path"], PATHS[9100])
         self.assertEqual(found[54001]["servers"], ["xi_connect"])
         self.assertNotIn(3307, found)                                            # (the other side of a connection)
+        self.assertNotIn(54003, found)                                           # (IPv6 only: Windows keeps them apart)
+        self.assertEqual(len(found[54230]["rows"]), 1)                           # (the UDPv6 [::]:54230 does not count)
 
     def test_classify(self):
         self.assertEqual(P.classify({"pid": 0, "program": "no program (a connection that was just closed)",
@@ -262,6 +292,17 @@ class PlayCheck(unittest.TestCase):
         open(os.path.join(server, "xi_map.exe"), "w").close()
         self.assertEqual(P.classify({"pid": 53, "program": "soak_map.exe", "path": os.path.join(server, "soak_map.exe")}),
                          "game")
+        # this install's own server, still running (e.g. an elevated one taskkill could not end)
+        own = {"pid": 54, "program": "xi_map.exe", "path": os.path.join(server, "xi_map.exe")}
+        self.assertEqual(P.classify(own, server_dir=server), "own")
+        self.assertEqual(P.classify(own, server_dir=os.path.join(TMP, "other")), "game")
+        own["kind"] = "own"
+        self.assertIn("the game's own server from an earlier start", P.advice(own))
+        self.assertIn("(xi_map.exe, process 54)", P.advice(own))
+        system = {"pid": 4, "program": "System", "kind": "system"}
+        self.assertIn("Windows or a system service holds it (System). It is often freed within a minute",
+                      P.advice(system))
+        self.assertIn("otherwise restart the PC", P.advice(system))
 
     def test_netstat_asked_once_per_check(self):
         calls = []
@@ -271,10 +312,11 @@ class PlayCheck(unittest.TestCase):
         self.assertLessEqual(len(netstats), 4)
 
     def test_excluded_range(self):
-        self.assertEqual(P.parse_excluded(EXCLUDED), [(5357, 5357), (54200, 54299), (50000, 50059)])
+        self.assertEqual(P.parse_excluded(EXCLUDED), [(5357, 5357, False), (54200, 54299, False), (50000, 50059, True)])
         self.assertEqual(P.parse_excluded("The requested operation requires elevation."), [])
         spans = P.excluded_ranges("TCP", run=lambda cmd: EXCLUDED if cmd[2] == "ipv4" else "")
         self.assertIn((54200, 54299), spans)
+        self.assertNotIn((50000, 50059), spans)          # (added by an administrator, '*': a program's own bind still works)
         found = {i["port"]: i for i in self.check(excluded=lambda proto: [(54200, 54299)] if proto == "TCP" else [])}
         self.assertEqual(found[54231]["reserved"], (54200, 54299))               # nothing holds it, Windows set it aside
         self.assertEqual(found[54231]["rows"], [])
@@ -302,13 +344,14 @@ class PlayCheck(unittest.TestCase):
         self.assertIn("Held by Discord.exe (process 4120), C:\\Users\\me\\AppData\\Local\\Discord\\app-1.0", text)
         self.assertIn("Close Discord, then press Try again.", text)
         self.assertIn("another copy of the game's servers (in C:\\XI Forever Offline Test\\server)", text)
-        self.assertIn("a part of the system (System)", text)
-        self.assertIn("Restarting the PC usually frees it", text)
+        self.assertIn("Windows or a system service holds it (System)", text)
         self.assertIn("this launcher's own connections", text)
+        self.assertIn("Start anyway goes on", text)
         self.assertNotIn("54231", text)
         world = P.window_text(self.check(), world=True)
         self.assertNotIn("Try again", world)
-        self.assertIn("the world was not started", world)
+        self.assertIn("The world starts anyway", world)
+        self.assertIn("Close Discord.", world)
 
     def test_closed_message(self):
         row = {"pid": 0, "program": "no program", "state": "TIME_WAIT", "kind": "closed"}
@@ -323,6 +366,46 @@ class PlayCheck(unittest.TestCase):
         self.assertEqual(P.classify(rows[0]), "program")
         self.assertEqual(P.classify(P.holders_linux("TCP", 51220, proc=proc)[0]), "closed")
         self.assertEqual(P.classify(P.parse_lsof(LSOF)[0]), "program")
+
+    def test_ipv6_on_linux(self):
+        """Only a wildcard IPv6 listener (it takes IPv4 too unless IPv6-only) and an IPv4-mapped address count."""
+        proc = os.path.join(TMP, "proc")
+        os.makedirs(os.path.join(proc, "net"))
+        with open(os.path.join(proc, "net", "tcp6"), "w") as f:
+            f.write(PROC_TCP6_PLAY)
+        rows = {r["local"]: r for r in P.holders_linux("TCP", 54230, proc=proc)}
+        wildcard = "[0000:0000:0000:0000:0000:0000:0000:0000]:54230"
+        self.assertTrue(P.blocks_ipv4(rows[wildcard], windows=False, v6only=False))
+        self.assertFalse(P.blocks_ipv4(rows[wildcard], windows=False, v6only=True))
+        self.assertFalse(P.blocks_ipv4(rows["[0000:0000:0000:0000:0000:0000:0000:0001]:54230"], windows=False))
+        self.assertTrue(P.blocks_ipv4(rows["127.0.0.1:54230"], windows=False))          # (::ffff:127.0.0.1)
+        self.assertFalse(P.blocks_ipv4(rows[wildcard], windows=True))
+
+    def test_mac_local_side_and_ipv6(self):
+        rows = P.parse_lsof(LSOF_PLAY, 54230)
+        self.assertEqual([r["local"] for r in rows], ["*:54230", "*:54230", "[::1]:54230", "[::ffff:127.0.0.1]:54230"])
+        counted = [r["local"] for r in rows if P.blocks_ipv4(r, windows=False, v6only=False)]
+        self.assertEqual(counted, ["*:54230", "*:54230", "[::ffff:127.0.0.1]:54230"])
+        far = P.holders_mac("TCP", 54230, run=lambda cmd: LSOF_PLAY)
+        self.assertNotIn("127.0.0.1:61000", [r["local"] for r in far])       # (its far end is 54230, not its own port)
+
+    def test_a_hung_netstat_fails_the_check_once(self):
+        import subprocess
+        calls = []
+
+        def run(cmd):
+            calls.append(cmd[0])
+            raise subprocess.TimeoutExpired(cmd, 10)
+        with self.assertRaises(P.CheckFailed) as said:
+            P.check_ports(TMP, find=P.snapshot_finder(run=run), excluded=lambda proto: [], windows=True)
+        self.assertIn("did not answer", str(said.exception))
+        self.assertEqual(calls, ["netstat"])                      # (not asked again for every port)
+        logged = []
+        self.assertTrue(P.wait_until_free(TMP, ask=lambda t: "stop", log=logged.append,
+                                          check=lambda: P.check_ports(TMP, find=P.snapshot_finder(run=run),
+                                                                      excluded=lambda proto: [], windows=True)))
+        self.assertIn("starting anyway", logged[0])
+        self.assertIn("port TCP", logged[0])                      # (the port it could not look at is named)
 
 
 class TryAgainAndStop(unittest.TestCase):
@@ -348,11 +431,17 @@ class TryAgainAndStop(unittest.TestCase):
     def test_stop(self):
         self.assertFalse(P.wait_until_free(ask=lambda text: "stop", check=lambda: self.BUSY, log=lambda t: None))
 
-    def test_nobody_to_ask(self):
+    def test_start_anyway(self):
         logged = []
-        self.assertFalse(P.wait_until_free(ask=None, check=lambda: self.BUSY, log=logged.append))
+        self.assertTrue(P.wait_until_free(ask=lambda text: "anyway", check=lambda: self.BUSY, log=logged.append))
+        self.assertIn("started anyway", logged[-1])
+
+    def test_nobody_to_ask_warns_and_goes_on(self):
+        """A world: never refuses (a service manager restarting it would only loop)."""
+        logged = []
+        self.assertTrue(P.wait_until_free(ask=None, check=lambda: self.BUSY, log=logged.append))
         self.assertTrue(any("Discord.exe (PID 4120)" in line for line in logged))
-        self.assertTrue(any("the world was not started" in line for line in logged))
+        self.assertTrue(any(line.startswith("Warning: ") and "The world starts anyway" in line for line in logged))
 
     def test_a_failing_check_lets_play_go_on(self):
         logged = []
@@ -388,7 +477,19 @@ class Play(unittest.TestCase):
         class Cancelled(Exception):
             pass
         cls.Cancelled = Cancelled
-        space = {"threading": threading, "Cancelled": Cancelled, "core": None, "dialogs": None, "messagebox": None}
+        class Dialogs:                                   # the launcher's dialogs: records each window shown
+            shown = []
+
+            @classmethod
+            def ask(cls, title, text, buttons, **kw):
+                cls.shown.append((title, [label for label, _answer in buttons]))
+                return "retry"
+
+            @staticmethod
+            def _game_mode():
+                return False
+        cls.Dialogs = Dialogs
+        space = {"threading": threading, "Cancelled": Cancelled, "core": None, "dialogs": Dialogs, "messagebox": None}
         for text in cls.methods.values():
             exec(text, space)
         cls.space, cls.queue = space, queue
@@ -409,16 +510,22 @@ class Play(unittest.TestCase):
             def check(self):
                 if self.stop_requested:
                     raise test.Cancelled()
-        for name in ("ports_free", "ask_ports"):
+        for name in ("ports_free", "ask_ports", "show_ports_window"):
             setattr(App, name, self.space[name])
         app = App()
+        app.boxes = []
 
         def window():                                    # the window's thread: answers each question in turn
             while True:
                 kind, val = app.q.get()
                 if kind == "ask_ports":
                     text, box = val
-                    box["answer"] = answers.pop(0)
+                    app.boxes.append(box)
+                    answer = answers.pop(0)
+                    if answer == "STOP-BUTTON":          # the launcher's STOP instead of an answer in the window
+                        app.stop_requested = True
+                        continue
+                    box["answer"] = answer
                     box["event"].set()
                 elif kind == "stop":
                     return
@@ -456,11 +563,38 @@ class Play(unittest.TestCase):
             self.run_play(app, [TryAgainAndStop.BUSY])
         self.assertEqual(app.procs, {})
 
+    def test_start_anyway_starts_the_servers(self):
+        app = self.app(["anyway"])
+        started = self.run_play(app, [TryAgainAndStop.BUSY])
+        self.assertEqual(started, ["xi_connect", "xi_search", "xi_map"])
+        self.assertIn("Checking the game's ports...", app.said)
+
     def test_launchers_stop_button_while_asking(self):
-        app = self.app([])                               # nobody answers: the launcher's STOP is pressed instead
-        app.stop_requested = True
+        app = self.app(["STOP-BUTTON"])                  # the window is up; the launcher's STOP is pressed instead
         with self.assertRaises(self.Cancelled):
             self.run_play(app, [TryAgainAndStop.BUSY])
+        self.assertEqual(len(app.boxes), 1)              # (the question did reach the window's thread)
+        self.assertTrue(app.boxes[0]["abandoned"])
+        self.Dialogs.shown.clear()
+        app.stop_requested = False
+        app.show_ports_window("text", app.boxes[0])      # the window's thread gets to it late: nothing is shown
+        self.assertEqual(self.Dialogs.shown, [])
+        self.assertEqual(app.boxes[0]["answer"], "stop")
+        self.assertTrue(app.boxes[0]["event"].is_set())
+
+    def test_window_buttons(self):
+        import threading
+        app = self.app([])
+        app.write_launcher_log = lambda text: None
+        box = {"event": threading.Event(), "answer": "stop", "abandoned": False}
+        self.Dialogs.shown.clear()
+        app.show_ports_window("text", box)
+        self.assertEqual(self.Dialogs.shown, [("Ports in use", ["Stop", "Start anyway", "Try again"])])
+        self.assertEqual(box["answer"], "retry")
+        app.stop_requested = True                        # STOP already pressed: not shown
+        app.show_ports_window("text", {"event": threading.Event(), "answer": "stop", "abandoned": False})
+        self.assertEqual(len(self.Dialogs.shown), 1)
+        app.q.put(("stop", None))
 
     def test_order_in_launch(self):
         with open(os.path.join(KIT, "launcher_gui.pyw"), encoding="utf-8") as f:
@@ -472,7 +606,7 @@ class Play(unittest.TestCase):
 
 
 class HeadlessWorld(unittest.TestCase):
-    """A world (launcher_world.py) with a busy port logs the plain message and starts nothing."""
+    """A world (launcher_world.py) with a busy port logs the plain message as a warning and starts all the same."""
     def setUp(self):
         shutil.rmtree(TMP, ignore_errors=True)
         os.makedirs(os.path.join(TMP, "server", "settings"))
@@ -501,17 +635,18 @@ class HeadlessWorld(unittest.TestCase):
         world.steps = []
         return world, lines, Done, wd
 
-    def test_busy_port_stops_the_start(self):
-        world, lines, _done, wd = self.world()
+    def test_busy_port_warns_and_goes_on(self):
+        world, lines, done, _wd = self.world()
         real = P.check_ports
         P.check_ports = lambda server_dir, servers=None: TryAgainAndStop.BUSY
         try:
-            with self.assertRaises(wd.WorldError):
+            with self.assertRaises(done):
                 world.start()
         finally:
             P.check_ports = real
-        self.assertEqual(world.steps, ["clean up"])                 # no database, no server
+        self.assertEqual(world.steps, ["clean up", "database"])     # (no WorldError: no restart loop)
         self.assertTrue(any("Discord.exe (PID 4120)" in line for line in lines))
+        self.assertTrue(any(line.startswith("Warning: ") for line in lines))
 
     def test_free_ports_go_on(self):
         world, _lines, done, _wd = self.world()

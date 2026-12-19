@@ -96,7 +96,8 @@ def parse_proc_net(text, proto, port):
             continue
         state = TCP_STATES.get(cols[3].upper(), cols[3]) if proto == "TCP" else ""
         rows.append({"local": f"{local[0]}:{local[1]}", "remote": f"{remote[0]}:{remote[1]}", "state": state,
-                     "uid": int(cols[7]) if cols[7].isdigit() else None, "inode": cols[9]})
+                     "uid": int(cols[7]) if cols[7].isdigit() else None, "inode": cols[9],
+                     "family": "6" if local[0].startswith("[") else "4"})    # (an IPv4-mapped one reads as IPv4)
     return rows
 
 
@@ -181,7 +182,7 @@ def parse_netstat(text, proto, port):
         state = cols[3] if proto == "TCP" and len(cols) >= 5 else ""
         pid = cols[-1] if cols[-1].isdigit() else None
         rows.append({"local": local, "remote": remote, "state": state, "pid": int(pid) if pid else None,
-                     "program": None})
+                     "program": None, "family": "6" if local.startswith("[") else "4"})
     return rows
 
 
@@ -214,7 +215,9 @@ def holders_windows(proto, port, run=_run):
 
 
 # ----- macOS: lsof -----
-def parse_lsof(text):
+def parse_lsof(text, port=None):
+    """Rows of `lsof -nP -i...`. port: only sockets whose LOCAL port it is (lsof -iTCP:N also lists connections whose
+    far end is N, 2026-12-19)."""
     rows = []
     for line in text.splitlines()[1:]:
         cols = line.split()
@@ -223,13 +226,16 @@ def parse_lsof(text):
         name = " ".join(cols[8:])
         state = name[name.find("(") + 1:name.find(")")] if "(" in name else ""
         local, _, remote = name.split(" ")[0].partition("->")
+        if port is not None and local.rsplit(":", 1)[-1] != str(port):
+            continue
         rows.append({"local": local, "remote": remote, "state": state,
-                     "pid": int(cols[1]) if cols[1].isdigit() else None, "program": cols[0]})
+                     "pid": int(cols[1]) if cols[1].isdigit() else None, "program": cols[0],
+                     "family": "6" if cols[4].upper() == "IPV6" else "4"})
     return rows
 
 
 def holders_mac(proto, port, run=_run):
-    return parse_lsof(run(["lsof", "-nP", f"-i{proto}:{port}"]))
+    return parse_lsof(run(["lsof", "-nP", f"-i{proto}:{port}"]), port)
 
 
 def holders(proto, port):
@@ -284,26 +290,37 @@ def busy_report(text, server_dir="", find=holders):
 # app's connection sits on one of them when PLAY is pressed, and a server then stops with "bind: ...". The launcher no
 # longer changes the system's range (the netsh prompt of 2026-12-18 is gone: the launcher never changes OS settings).
 # Before the servers start, PLAY looks at every port they are about to open and, when one is taken, names the program
-# holding it, says what to do, and waits for Try again or Stop. Nothing is changed or stopped here: it only looks.
+# holding it, says what to do, and waits for Try again, Start anyway or Stop. Nothing is changed or stopped here: it
+# only looks.
 #
-# What counts: any socket of this computer whose LOCAL port is a game port (a listener, an outgoing connection's own
-# port, UDP), except a connection that has just closed and has no program any more (TIME_WAIT, process 0 on Windows,
-# inode 0 on Linux). Those never stop the servers: every server opens its port with SO_REUSEADDR (asio's acceptor
-# default, set by hand in login and search; ZeroMQ sets it too), and Windows lets a listener open a port in TIME_WAIT
-# even without it (tried on 2026-12-19). Counting them would hold PLAY for up to two minutes after every quick restart.
-# Windows can also set whole blocks of ports aside for Hyper-V, WSL or Docker ("excluded port ranges"): no program holds
-# them and netstat shows nothing, so that list is read too (netsh ... show excludedportrange: read only).
+# What counts: a socket of this computer whose LOCAL port is a game port (a listener, an outgoing connection's own
+# port, UDP) and that can stand in the way of the servers, which open IPv4 sockets only:
+#   - not a connection that has just closed and has no program any more (TIME_WAIT, process 0 on Windows, inode 0 on
+#     Linux). The login, search and profile servers open their ports with SO_REUSEADDR (asio's acceptor default, set by
+#     hand in login and search), the map server's port is UDP (no TIME_WAIT), and ZeroMQ uses SO_REUSEADDR on Linux and
+#     macOS and SO_EXCLUSIVEADDRUSE on Windows; on Windows a listener opens a port in TIME_WAIT all the same (tried on
+#     2026-12-19, with and without either option). Counting them would hold PLAY for up to two minutes after every
+#     quick restart.
+#   - not an IPv6 socket: on Windows one never blocks an IPv4 bind (tried on this PC, 2026-12-19); on Linux and macOS
+#     only a wildcard listener ([::] or *, which takes IPv4 too unless IPv6-only) and an IPv4-mapped address (::ffff:)
+#     do.
+# Windows can also set whole blocks of ports aside for Hyper-V, WSL or Docker ("excluded port ranges", from WinNAT): no
+# program holds them and netstat shows nothing, so that list is read too (netsh ... show excludedportrange: read only).
+# A range an administrator added by hand (marked '*') does not stop a program's own bind, so only unmarked ones count.
+# A false alarm never stops play: the window has Start anyway, and a world only warns.
 
 # What the window says for each kind of holder (with the program's name and folder filled in)
 KIND_ADVICE = {
     "program": "Close {program}, then press Try again.",
     "game": ("That is another copy of the game's servers{where}, such as a test install or another launcher's world. "
              "Close that copy (its launcher or its world) first, then press Try again."),
+    "own": ("That is the game's own server from an earlier start, still running. End it in {monitor} ({program}, "
+            "process {pid}), then press Try again."),
     "launcher": ("That is another XI: Forever Offline launcher{where}. Close it, then press Try again."),
     "self": ("That is one of this launcher's own connections. It closes by itself within a minute: press Try again "
              "then."),
-    "system": ("That is a part of the system ({program}), not a program you can simply close. Restarting the PC "
-               "usually frees it."),
+    "system": ("Windows or a system service holds it ({program}). It is often freed within a minute (press Try again "
+               "then); otherwise restart the PC."),
     "closed": ("A connection that just closed is still holding this port. The system frees it within about two "
                "minutes; then press Try again."),
     "reserved": ("Windows has set this port aside (Hyper-V, WSL or Docker reserve blocks of ports: {span}). Nothing "
@@ -316,6 +333,10 @@ SYSTEM_PROGRAMS = {"system", "svchost.exe", "services.exe", "lsass.exe", "winini
                    "systemd-resolved", "systemd-networkd", "avahi-daemon", "mDNSResponder", "mdnsresponder"}
 LAUNCHER_NAMES = ("xi forever offline", "xi-forever-offline")
 CLOSED_STATES = {"TIME_WAIT", "TIME-WAIT", "TIMEWAIT", "CLOSED", "CLOSE"}
+
+
+class CheckFailed(Exception):
+    """The ports could not be looked at (netstat, lsof or /proc failed or hung): PLAY goes on without the check."""
 
 
 def program_path(pid):
@@ -358,8 +379,16 @@ def _in_server_folder(path):
     return any(os.path.isfile(os.path.join(folder, name)) for name in ("xi_map.exe", "xi_map"))
 
 
-def classify(row, own_pid=None):
-    """What holds a port, for the window: 'closed', 'self', 'game', 'launcher', 'system' or 'program'."""
+def _same_folder(a, b):
+    try:
+        return bool(a and b) and os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+    except Exception:
+        return False
+
+
+def classify(row, own_pid=None, server_dir=None):
+    """What holds a port, for the window: 'closed', 'self', 'own' (this install's own server, still running), 'game',
+    'launcher', 'system' or 'program'."""
     program = str(row.get("program") or "")
     low = program.lower()
     pid = row.get("pid")
@@ -370,7 +399,7 @@ def classify(row, own_pid=None):
     path = str(row.get("path") or "")
     base = os.path.basename(path).lower() or low
     if base.startswith("xi_") or low.startswith("xi_") or _in_server_folder(path):
-        return "game"
+        return "own" if server_dir and _same_folder(os.path.dirname(path), server_dir) else "game"
     if any(name in base or name in low for name in LAUNCHER_NAMES):
         return "launcher"
     if pid == 4 or low in SYSTEM_PROGRAMS or base in SYSTEM_PROGRAMS or "of the user 'root'" in low:
@@ -378,31 +407,85 @@ def classify(row, own_pid=None):
     return "program"
 
 
+def _ipv6_only_default():
+    """Linux: whether a wildcard IPv6 listener leaves IPv4 alone (net.ipv6.bindv6only, 0 on every common system)."""
+    try:
+        with open("/proc/sys/net/ipv6/bindv6only", encoding="ascii") as handle:
+            return handle.read().strip() == "1"
+    except OSError:
+        return False
+
+
+def blocks_ipv4(row, windows=None, v6only=None):
+    """Whether a socket can stand in the way of the servers' IPv4 sockets (see above)."""
+    windows = IS_WINDOWS if windows is None else windows
+    local = str(row.get("local") or "")
+    host = local.rsplit(":", 1)[0] if ":" in local else local
+    six = row.get("family") == "6" or host.startswith("[") or host.count(":") >= 2
+    if not six:
+        return True
+    if windows:
+        return False
+    host = host.strip("[]").lower()
+    if host.startswith("::ffff:") and "." in host:
+        return True                                              # an IPv4 address through an IPv6 socket
+    if host in ("*", "::", "0:0:0:0:0:0:0:0") or re.fullmatch(r"(0000:){7}0000", host):
+        return not (_ipv6_only_default() if v6only is None else v6only)
+    return False
+
+
 def parse_excluded(text):
-    """[(start, end)] from `netsh int ipv4 show excludedportrange protocol=tcp`. Only lines of two numbers are read (the
-    words around them are in Windows' own language; an administered range ends in '*')."""
+    """[(start, end, administered)] from `netsh int ipv4 show excludedportrange protocol=tcp`. Only lines of two numbers
+    are read (the words around them are in Windows' own language); administered: the range ends in '*' (added by hand
+    with add excludedportrange)."""
     spans = []
     for line in (text or "").splitlines():
-        found = re.match(r"\s*(\d+)\s+(\d+)\s*\*?\s*$", line)
+        found = re.match(r"\s*(\d+)\s+(\d+)\s*(\*?)\s*$", line)
         if found:
             start, end = int(found.group(1)), int(found.group(2))
             if 0 < start <= end <= 65535:
-                spans.append((start, end))
+                spans.append((start, end, bool(found.group(3))))
     return spans
 
 
 def excluded_ranges(proto, run=_run):
-    """Windows: the port ranges the system has set aside for `proto` (IPv4 and IPv6 together). [] elsewhere or when netsh
-    cannot be asked. Read only."""
+    """Windows: the port ranges the system (WinNAT: Hyper-V, WSL, Docker) has set aside for `proto` (IPv4 and IPv6
+    together), [(start, end)]. A range an administrator added ('*') is left out: it does not stop a program's own bind.
+    [] elsewhere or when netsh cannot be asked. Read only."""
     if not IS_WINDOWS and run is _run:
         return []
     spans = []
     for ip in ("ipv4", "ipv6"):
         try:
-            spans += parse_excluded(run(["netsh", "int", ip, "show", "excludedportrange", "protocol=" + proto.lower()]))
+            spans += [(a, b) for a, b, by_hand in parse_excluded(run(["netsh", "int", ip, "show", "excludedportrange",
+                                                                         "protocol=" + proto.lower()])) if not by_hand]
         except Exception:
             pass
     return sorted(set(spans))
+
+
+def _once(run):
+    """run() for one check: each question asked once; one that failed or hung is not asked again, and after a hang
+    nothing more is asked (each would wait as long)."""
+    asked, state = {}, {"hung": None}
+
+    def once(cmd):
+        key = tuple(cmd)
+        if state["hung"] is not None:
+            raise CheckFailed(f"{' '.join(state['hung'])} did not answer")
+        if key not in asked:
+            try:
+                asked[key] = ("ok", run(cmd))
+            except subprocess.TimeoutExpired:
+                state["hung"] = key
+                asked[key] = ("failed", CheckFailed(f"{' '.join(key)} did not answer"))
+            except Exception as e:
+                asked[key] = ("failed", CheckFailed(f"{' '.join(key)}: {type(e).__name__}: {e}"))
+        kind, value = asked[key]
+        if kind == "failed":
+            raise value
+        return value
+    return once
 
 
 def snapshot_finder(run=_run):
@@ -410,21 +493,15 @@ def snapshot_finder(run=_run):
     per port took seconds), elsewhere as holders()."""
     if not IS_WINDOWS and run is _run:
         return holders
-    asked = {}
-
-    def once(cmd):
-        key = tuple(cmd)
-        if key not in asked:
-            asked[key] = run(cmd)
-        return asked[key]
+    once = _once(run)
     return lambda proto, port: holders_windows(proto, port, run=once)
 
 
-def check_ports(server_dir="", servers=None, find=None, excluded=None, own_pid=None, path_of=None):
+def check_ports(server_dir="", servers=None, find=None, excluded=None, own_pid=None, path_of=None, windows=None):
     """Every game port of this install (settings/network.lua) that something holds now, for the servers about to start:
     [{"proto", "port", "what", "servers", "rows": [row + "kind", "path"], "reserved": (start, end) or None}].
-    [] when all are free. Connections that just closed are left out (they never stop a server), and so is a port that
-    cannot be looked at (the server's own message stays the fallback)."""
+    [] when all are free. Connections that just closed and IPv6 sockets that leave IPv4 alone are left out. A port that
+    cannot be looked at raises CheckFailed (naming it): PLAY then goes on without the check."""
     find = find or snapshot_finder()
     path_of = path_of or program_path
     own_pid = os.getpid() if own_pid is None else own_pid
@@ -441,23 +518,23 @@ def check_ports(server_dir="", servers=None, find=None, excluded=None, own_pid=N
     for (proto, port), entry in sorted(ports.items(), key=lambda kv: (kv[0][1], kv[0][0])):
         try:
             rows = list(find(proto, port))
-        except Exception:
-            rows = []
+        except Exception as e:
+            raise CheckFailed(f"port {proto} {port} could not be looked at ({type(e).__name__}: {e})") from e
         busy = []
         for row in rows:
             row = dict(row)
-            if classify(row, own_pid) == "closed":
+            if classify(row, own_pid) == "closed" or not blocks_ipv4(row, windows):
                 continue
             if row.get("pid") and not row.get("path"):
                 row["path"] = path_of(row["pid"])
-            row["kind"] = classify(row, own_pid)
+            row["kind"] = classify(row, own_pid, server_dir)
             busy.append(row)
         if proto not in spans_cache:
             try:
                 spans_cache[proto] = spans_of(proto)
             except Exception:
                 spans_cache[proto] = []
-        reserved = next(((a, b) for a, b in spans_cache[proto] if a <= port <= b), None)
+        reserved = next(((a, b) for a, b, *_rest in spans_cache[proto] if a <= port <= b), None)
         if busy or reserved:
             found.append(dict(entry, rows=busy, reserved=reserved))
     return found
@@ -479,7 +556,9 @@ def advice(row, reserved=None):
     name = row.get("program") or "that program"
     if name.lower().endswith(".exe") and row["kind"] == "program":
         name = name[:-4]
-    return KIND_ADVICE.get(row["kind"], KIND_ADVICE["program"]).format(program=name, where=where)
+    monitor = "Task Manager" if IS_WINDOWS else ("Activity Monitor" if IS_MAC else "your system monitor")
+    return KIND_ADVICE.get(row["kind"], KIND_ADVICE["program"]).format(program=name, where=where, pid=row.get("pid"),
+                                                                        monitor=monitor)
 
 
 def window_text(found, world=False):
@@ -504,10 +583,12 @@ def window_text(found, world=False):
             parts.append(advice(None, item["reserved"]))
         parts.append("")
     if world:
-        parts.append("The game's servers need these ports free, so the world was not started. Start it again once "
-                     "they are (a world run as a service is started again by itself).")
-        return "\n".join(parts).replace("press Try again", "start the world again")
-    parts.append("The game's servers need these ports free. Try again checks them all again; Stop ends PLAY "
+        parts.append("The game's servers need these ports free. The world starts anyway: if a server cannot open its "
+                     "port, the log says which program holds it.")
+        return "\n".join(parts).replace(", then press Try again", "").replace(" (press Try again then)", "") \
+            .replace(": press Try again then", "").replace("; then press Try again", "")
+    parts.append("The game's servers need these ports free. Try again checks them all again. Start anyway goes on (if "
+                 "a server then cannot open its port, the launcher says which program holds it). Stop ends PLAY "
                  "(nothing has been started).")
     return "\n".join(parts)
 
@@ -525,10 +606,10 @@ def log_lines(found):
 
 
 def wait_until_free(server_dir="", ask=None, log=print, servers=None, check=None):
-    """PLAY's check before the servers start. True when every port is free (now, or after Try again). With ask (the
-    window: ask(text) -> 'retry' or anything else), it asks until the ports are free or the player stops; without one (a
-    world with nobody to answer) it logs the plain message and gives False. Never raises: a check that fails lets
-    PLAY go on (the server's own message stays the fallback)."""
+    """PLAY's check before the servers start. True when PLAY goes on: every port is free (now, or after Try again), the
+    player chose Start anyway, or the check could not be made. With ask (the window: ask(text) -> 'retry', 'anyway' or
+    anything else for Stop) it asks until one of those; without one (a world with nobody to answer) it logs the plain
+    message as a warning and goes on. False only for Stop. Never raises."""
     check = check or (lambda: check_ports(server_dir, servers=servers))
     try:
         found = check()
@@ -538,9 +619,13 @@ def wait_until_free(server_dir="", ask=None, log=print, servers=None, check=None
     while found:
         log("\n".join(log_lines(found)))
         if ask is None:
-            log(window_text(found, world=True))
-            return False
-        if ask(window_text(found)) != "retry":
+            log("Warning: " + window_text(found, world=True))
+            return True
+        answer = ask(window_text(found))
+        if answer == "anyway":
+            log("Ports in use: started anyway, as the player chose.")
+            return True
+        if answer != "retry":
             return False
         try:
             found = check()

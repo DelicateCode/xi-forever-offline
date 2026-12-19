@@ -5000,7 +5000,6 @@ class App(tk.Tk):
                 elif kind == "logfile":                   # (launcher.log only, not the window's list)
                     self.write_launcher_log(val)
                 elif kind == "ask_ports":                 # (2026-12-19) PLAY's port check waits for this answer
-                    self.write_launcher_log("Ports in use:\n" + str(val[0]))
                     self.show_ports_window(*val)
                 elif kind == "done":
                     if getattr(self, "launch_pct", None) is not None:
@@ -5625,31 +5624,40 @@ class App(tk.Tk):
         """(2026-12-19, the owner: "a port availability check when play is pressed, and if there is a port conflict it
         asks the player to close the program that has the port") Before the servers start: every port they open
         (settings/network.lua) is looked at. One that another program holds brings up a window that names the program
-        and says what to do, with Try again and Stop. Runs on PLAY's own thread; the window is shown by the window's
-        thread (pump) and this thread waits for its answer. Stop (or the launcher's STOP) raises Cancelled, so nothing
-        is started and PLAY ends as it does when stopped."""
+        and says what to do, with Try again, Start anyway and Stop. Runs on PLAY's own thread; the window is shown by
+        the window's thread (pump) and this thread waits for its answer. Stop (or the launcher's STOP) raises Cancelled,
+        so nothing is started and PLAY ends as it does when stopped. A check that cannot be made lets PLAY go on."""
         import launcher_ports
+        self.say("Checking the game's ports...")
         servers = set(core.SERVERS)
         if not launcher_ports.wait_until_free(cfg.get("server_dir", ""), ask=self.ask_ports, servers=servers,
                                               log=lambda text: self.q.put(("logfile", text))):
             raise Cancelled()
 
     def ask_ports(self, text):
-        """The busy-port window, asked from PLAY's thread: 'retry' or 'stop'."""
+        """The busy-port window, asked from PLAY's thread: 'retry', 'anyway' or 'stop'. When the launcher's STOP comes
+        first, the question is marked abandoned, so the window's thread never shows it after "Stopped."."""
         self.say("A port the game needs is in use - see the window.")
-        box = {"event": threading.Event(), "answer": "stop"}
+        box = {"event": threading.Event(), "answer": "stop", "abandoned": False}
         self.q.put(("ask_ports", (text, box)))
         while not box["event"].wait(0.2):
             if self.stop_requested:
+                box["abandoned"] = True
                 return "stop"
         if box["answer"] == "retry":
             self.say("Checking the ports again...")
         return box["answer"]
 
     def show_ports_window(self, text, box):
-        """(the window's thread) The busy-port window in the launcher's own style; its answer goes back to PLAY."""
+        """(the window's thread) The busy-port window in the launcher's own style; its answer goes back to PLAY. A
+        question PLAY no longer waits for (STOP was pressed) is not shown."""
         try:
-            box["answer"] = dialogs.ask("Ports in use", text, [("Stop", "stop"), ("Try again", "retry")],
+            if box.get("abandoned") or self.stop_requested:
+                box["answer"] = "stop"
+                return
+            self.write_launcher_log("Ports in use:\n" + str(text))
+            box["answer"] = dialogs.ask("Ports in use", text, [("Stop", "stop"), ("Start anyway", "anyway"),
+                                                               ("Try again", "retry")],
                                         kind="warning", default="retry", cancel="stop", parent=self,
                                         heading="A port the game needs is in use", inside=dialogs._game_mode())
         except Exception:
