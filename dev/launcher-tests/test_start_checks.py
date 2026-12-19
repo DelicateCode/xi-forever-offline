@@ -152,6 +152,7 @@ class StartTests(unittest.TestCase):
                                                         "access a socket in a way forbidden by its access permissions."))
         self.assertTrue(blocked.startswith("xi_profile stopped unexpectedly."))
         self.assertIn("net stop winnat", blocked)
+        self.assertNotIn("dynamicport", blocked)              # (2026-12-19) Windows' port range is never changed
         self.assertIn("another program", core.explain_start_error(RuntimeError("bind: Only one usage of each socket address")))
         # (2026-11-22, Telunian) Ashita could not attach to the game loader: say that it is security software
         stopped = core.explain_start_error(RuntimeError("The game loader never started.\n\nAshita said:\n[E] Failed to install "
