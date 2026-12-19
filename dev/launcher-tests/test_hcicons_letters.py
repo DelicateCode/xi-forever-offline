@@ -150,6 +150,21 @@ w.frame(200)
 check(not hooked(w) and (w.allocs or 0) == 0 and sum("146 letters" in text for text in w.said.values()) == 1,
       "a game without the added letters is not patched, and the reason is said once")
 
+# (2026-12-19, hcicons 1.9.1) the count is two bytes; the two beside it were 0xFFFF on Hurami's PC, and 1.9 read all four
+w = world(letters=0xFFFF00A8)
+w.char(0x400, "Yurami")
+w.line("[HC-ICONS] !~own~Yurami=1")
+w.frame(200)
+check(hooked(w) and w.list(0x400) == 0xB2 and len(w.said) == 0,
+      "168 letters with other bytes beside the count (4294901928 read as four bytes): the patch goes in, nothing is said")
+
+w = world(letters=0xFFFF0092)
+w.char(0x400, "Yurami")
+w.line("[HC-ICONS] !~own~Yurami=1")
+w.frame(200)
+check(not hooked(w) and sum("146 letters" in text for text in w.said.values()) == 1,
+      "146 letters with other bytes beside the count: not patched, and the message gives the real number")
+
 w = world(font=False)
 w.char(0x400, "Yurami")
 w.line("[HC-ICONS] !~own~Yurami=1")

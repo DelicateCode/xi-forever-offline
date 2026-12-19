@@ -1,6 +1,10 @@
 --[[
-hcicons 1.9  (XI: Forever Offline, 2026-11-23; 1.6 2026-11-24: the game's own copy of "!hcicons" is hidden too;
+hcicons 1.9.1  (XI: Forever Offline, 2026-11-23; 1.6 2026-11-24: the game's own copy of "!hcicons" is hidden too;
 1.8 2026-12-15: Era characters too: the game draws their hourglass shield in the link-dead mark's place)
+
+1.9.1 (2026-12-19): the number of letters in the name font is two bytes in the game's memory. 1.9 read four, and the
+two beside it are not always zero (0xFFFF on Hurami's PC: "4294901928 letters, not 168"), so the shields were switched
+off although the font had every letter. Only the two bytes are compared now.
 
 1.9 (2026-12-18): the shields get letters of their own. The marks beside a name are letters of the game's name font,
 and the launcher now adds 22 letters to it (0xB2 to 0xC7), each drawing an empty cell of the game's icon sheet; the
@@ -50,7 +54,7 @@ Nothing is sent anywhere but your own world's server.
 
 addon.name    = 'hcicons';
 addon.author  = 'XI: Forever Offline';
-addon.version = '1.9';
+addon.version = '1.9.1';
 addon.desc    = 'Icons over the heads of Iron, Steel, Silver, Randomized and Era characters.';
 addon.link    = 'https://xiforever.com';
 
@@ -272,7 +276,7 @@ local function native_install()
     local font = fonts ~= 0 and ashita.memory.read_uint32(fonts) or 0;
     if font == nil or font == 0 then N.why = 'the game has not loaded its name font yet'; return 'later'; end
     if ashita.memory.read_uint32(font + 4) ~= 0x746E6F66 then N.why = 'the name font is not where it is expected'; return 'never'; end
-    local letters = ashita.memory.read_uint32(font + 0x1C);
+    local letters = ashita.memory.read_uint32(font + 0x1C) % 0x10000;   -- (1.9.1) the count is the low two bytes
     if letters ~= FONT_LETTERS then
         N.why = string.format('the name font has %d letters, not %d (the launcher adds the missing ones at PLAY)', letters, FONT_LETTERS);
         return 'never';
