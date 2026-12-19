@@ -5624,7 +5624,7 @@ class App(tk.Tk):
         """(2026-12-19, the owner: "a port availability check when play is pressed, and if there is a port conflict it
         asks the player to close the program that has the port") Before the servers start: every port they open
         (settings/network.lua) is looked at. One that another program holds brings up a window that names the program
-        and says what to do, with Try again, Start anyway and Stop. Runs on PLAY's own thread; the window is shown by
+        and says what to do, with Try again and Stop. Runs on PLAY's own thread; the window is shown by
         the window's thread (pump) and this thread waits for its answer. Stop (or the launcher's STOP) raises Cancelled,
         so nothing is started and PLAY ends as it does when stopped. A check that cannot be made lets PLAY go on."""
         import launcher_ports
@@ -5635,7 +5635,7 @@ class App(tk.Tk):
             raise Cancelled()
 
     def ask_ports(self, text):
-        """The busy-port window, asked from PLAY's thread: 'retry', 'anyway' or 'stop'. When the launcher's STOP comes
+        """The busy-port window, asked from PLAY's thread: 'retry' or 'stop'. When the launcher's STOP comes
         first, the question is marked abandoned, so the window's thread never shows it after "Stopped."."""
         self.say("A port the game needs is in use - see the window.")
         box = {"event": threading.Event(), "answer": "stop", "abandoned": False}
@@ -5656,8 +5656,7 @@ class App(tk.Tk):
                 box["answer"] = "stop"
                 return
             self.write_launcher_log("Ports in use:\n" + str(text))
-            box["answer"] = dialogs.ask("Ports in use", text, [("Stop", "stop"), ("Start anyway", "anyway"),
-                                                               ("Try again", "retry")],
+            box["answer"] = dialogs.ask("Ports in use", text, [("Stop", "stop"), ("Try again", "retry")],
                                         kind="warning", default="retry", cancel="stop", parent=self,
                                         heading="A port the game needs is in use", inside=dialogs._game_mode())
         except Exception:

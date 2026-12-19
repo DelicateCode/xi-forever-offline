@@ -296,7 +296,7 @@ def busy_report(text, server_dir="", find=holders):
 # app's connection sits on one of them when PLAY is pressed, and a server then stops with "bind: ...". The launcher no
 # longer changes the system's range (the netsh prompt of 2026-12-18 is gone: the launcher never changes OS settings).
 # Before the servers start, PLAY looks at every port they are about to open and, when one is taken, names the program
-# holding it, says what to do, and waits for Try again, Start anyway or Stop. Nothing is changed or stopped here: it
+# holding it, says what to do, and waits for Try again or Stop. Nothing is changed or stopped here: it
 # only looks.
 #
 # What counts: a socket of this computer whose LOCAL port is a game port (a listener, an outgoing connection's own
@@ -314,7 +314,8 @@ def busy_report(text, server_dir="", find=holders):
 # Windows can also set whole blocks of ports aside for Hyper-V, WSL or Docker ("excluded port ranges", from WinNAT): no
 # program holds them and netstat shows nothing, so that list is read too (netsh ... show excludedportrange: read only).
 # A range an administrator added by hand (marked '*') does not stop a program's own bind, so only unmarked ones count.
-# A false alarm never stops play: the window has Start anyway, and a world only warns.
+# (2026-12-19, the owner) no Start anyway: a port in use stops the servers' bind, so starting would only fail later.
+# A world (nobody to answer) only warns, and a check that cannot be made lets PLAY go on.
 
 # What the window says for each kind of holder (with the program's name and folder filled in)
 KIND_ADVICE = {
@@ -603,9 +604,8 @@ def window_text(found, world=False):
                      "port, the log says which program holds it.")
         return "\n".join(parts).replace(", then press Try again", "").replace(" (press Try again then)", "") \
             .replace(": press Try again then", "").replace("; then press Try again", "")
-    parts.append("The game's servers need these ports free. Try again checks them all again. Start anyway goes on (if "
-                 "a server then cannot open its port, the launcher says which program holds it). Stop ends PLAY "
-                 "(nothing has been started).")
+    parts.append("The game's servers cannot start while another program holds one of these ports. Try again checks "
+                 "them all again. Stop ends PLAY (nothing has been started).")
     return "\n".join(parts)
 
 
@@ -622,9 +622,9 @@ def log_lines(found):
 
 
 def wait_until_free(server_dir="", ask=None, log=print, servers=None, check=None):
-    """PLAY's check before the servers start. True when PLAY goes on: every port is free (now, or after Try again), the
-    player chose Start anyway, or the check could not be made. With ask (the window: ask(text) -> 'retry', 'anyway' or
-    anything else for Stop) it asks until one of those; without one (a world with nobody to answer) it logs the plain
+    """PLAY's check before the servers start. True when PLAY goes on: every port is free (now, or after Try again), or
+    the check could not be made. With ask (the window: ask(text) -> 'retry', or anything else for Stop) it asks until
+    one of those; without one (a world with nobody to answer) it logs the plain
     message as a warning and goes on. False only for Stop. Never raises."""
     check = check or (lambda: check_ports(server_dir, servers=servers))
     try:
@@ -637,11 +637,7 @@ def wait_until_free(server_dir="", ask=None, log=print, servers=None, check=None
         if ask is None:
             log("Warning: " + window_text(found, world=True))
             return True
-        answer = ask(window_text(found))
-        if answer == "anyway":
-            log("Ports in use: started anyway, as the player chose.")
-            return True
-        if answer != "retry":
+        if ask(window_text(found)) != "retry":
             return False
         try:
             found = check()

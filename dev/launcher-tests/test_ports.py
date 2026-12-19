@@ -350,7 +350,8 @@ class PlayCheck(unittest.TestCase):
         self.assertIn("another copy of the game's servers (in C:\\XI Forever Offline Test\\server)", text)
         self.assertIn("Windows or a system service holds it (System)", text)
         self.assertIn("this launcher's own connections", text)
-        self.assertIn("Start anyway goes on", text)
+        self.assertIn("Try again checks them all again. Stop ends PLAY", text)
+        self.assertNotIn("anyway", text)                      # (2026-12-19, the owner) no Start anyway
         self.assertNotIn("54231", text)
         world = P.window_text(self.check(), world=True)
         self.assertNotIn("Try again", world)
@@ -478,10 +479,9 @@ class TryAgainAndStop(unittest.TestCase):
     def test_stop(self):
         self.assertFalse(P.wait_until_free(ask=lambda text: "stop", check=lambda: self.BUSY, log=lambda t: None))
 
-    def test_start_anyway(self):
-        logged = []
-        self.assertTrue(P.wait_until_free(ask=lambda text: "anyway", check=lambda: self.BUSY, log=logged.append))
-        self.assertIn("started anyway", logged[-1])
+    def test_no_start_anyway(self):
+        """(2026-12-19, the owner) a busy port never lets PLAY go on from the window: only Try again or Stop."""
+        self.assertFalse(P.wait_until_free(ask=lambda text: "anyway", check=lambda: self.BUSY, log=lambda t: None))
 
     def test_nobody_to_ask_warns_and_goes_on(self):
         """A world: never refuses (a service manager restarting it would only loop)."""
@@ -610,10 +610,9 @@ class Play(unittest.TestCase):
             self.run_play(app, [TryAgainAndStop.BUSY])
         self.assertEqual(app.procs, {})
 
-    def test_start_anyway_starts_the_servers(self):
-        app = self.app(["anyway"])
-        started = self.run_play(app, [TryAgainAndStop.BUSY])
-        self.assertEqual(started, ["xi_connect", "xi_search", "xi_map"])
+    def test_busy_then_free_says_it_checks(self):
+        app = self.app(["retry"])
+        self.run_play(app, [TryAgainAndStop.BUSY, []])
         self.assertIn("Checking the game's ports...", app.said)
 
     def test_launchers_stop_button_while_asking(self):
@@ -636,7 +635,7 @@ class Play(unittest.TestCase):
         box = {"event": threading.Event(), "answer": "stop", "abandoned": False}
         self.Dialogs.shown.clear()
         app.show_ports_window("text", box)
-        self.assertEqual(self.Dialogs.shown, [("Ports in use", ["Stop", "Start anyway", "Try again"])])
+        self.assertEqual(self.Dialogs.shown, [("Ports in use", ["Stop", "Try again"])])
         self.assertEqual(box["answer"], "retry")
         app.stop_requested = True                        # STOP already pressed: not shown
         app.show_ports_window("text", {"event": threading.Event(), "answer": "stop", "abandoned": False})
