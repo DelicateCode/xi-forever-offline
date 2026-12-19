@@ -395,13 +395,13 @@ def explain_start_error(problem):
         # (2026-12-18, Hurami: the same words for xi_connect, and port 54001 was held by another program's outgoing
         # connection) Windows lends 49152-65535 to every program's connections, and that covers the game's ports.
         # (2026-12-19, the owner) the launcher never changes Windows' settings: PLAY checks the ports before the servers
-        # start (launcher_ports.check_ports) and names what holds one; this is for a port taken after that check.
+        # start (launcher_ports.check_ports) and names what holds one; this is for a port taken after that check. Nor
+        # does it tell the player to change them (no "net stop winnat"): a restart of the PC is the advice.
         return (text + "\n\nWhat this means: Windows gave the network port this server needs to something else. "
                 "Usually that is another program's internet connection (a browser, Discord, Steam...), which lets it "
                 "go within a minute or two: press PLAY again then, and the launcher shows which program holds it if "
                 "it is still taken. If it keeps happening, Hyper-V, WSL or Docker may have set the port aside: "
-                "restarting the PC usually clears that, or in PowerShell as administrator run\n\n    net stop "
-                "winnat\n    net start winnat")
+                "restarting the PC usually clears that.")
     if "Injection failed" in text or "Failed to install Ashita into the remote process" in text:
         # (2026-11-22, Telunian: "[E] Failed to install Ashita into the remote process! [E] Injection failed!") Ashita
         # starts the game loader and then puts itself into it. When that second step is refused, it is nearly always
