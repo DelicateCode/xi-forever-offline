@@ -74,10 +74,10 @@ local MODES = {
     -- (1.9) 5: Randomized with permadeath, once the server lists it apart; the party column shows Randomized's shield
     [5] = { text = 'RANDOM', fill = { 0.30, 0.16, 0.56, 0.92 }, edge = { 0.86, 0.76, 1.00, 1.0 } },
     [6] = { text = 'ERA',    fill = { 0.36, 0.20, 0.08, 0.92 }, edge = { 0.98, 0.82, 0.48, 1.0 } },
-    -- (2026-12-18, Hurami) 7: Era+, an Era character at 2x rates (the server lists it apart; the party column shows Era's shield)
+    -- (2026-12-18, Hurami) 7: Era+, an Era character at 2x rates (the server lists it apart; its own shield, icons\\era_plus.png)
     [7] = { text = 'ERA+',   fill = { 0.40, 0.24, 0.06, 0.92 }, edge = { 1.00, 0.90, 0.56, 1.0 } },
 };
-local FILES = { [1] = 'iron', [2] = 'steel', [3] = 'silver', [4] = 'random', [5] = 'random', [6] = 'era', [7] = 'era' };
+local FILES = { [1] = 'iron', [2] = 'steel', [3] = 'silver', [4] = 'random', [5] = 'random', [6] = 'era', [7] = 'era_plus' };
 -- (1.8, 2026-12-15) how high the name sits for each race, against a Hume's (S.height): a Tarutaru's shield floated
 -- far above its name. Measured on a Tarutaru (0.42); the others from the races' heights.
 -- 1 Hume m, 2 Hume f, 3 Elvaan m, 4 Elvaan f, 5 Tarutaru m, 6 Tarutaru f, 7 Mithra, 8 Galka

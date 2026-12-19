@@ -773,7 +773,8 @@ def _seal(kind, mark, look):
             d.line((x - 40, y - 23, x + 40, y - 23), fill="#abc7f8")
             _crystal(d, x, y + 4, 21)
     elif kind != "regular":
-        icon = _icon("random" if mark == "skull" else kind, look, 112, perma=mark == "skull")
+        # ("plus", 2026-12-18: the Era+ shield on the "Era or Era+?" step)
+        icon = _icon("random" if mark == "skull" else kind, look, 112, perma=mark in ("skull", "plus"))
         if icon is not None:
             seal.alpha_composite(icon, (34, 17))
     if not seal.getbbox():

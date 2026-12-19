@@ -274,7 +274,7 @@ KIND_CHOICES = [("normal", "Normal", ["Play by your own rules.", "Choose any job
                 ("era", "Era", ["Level 75 cap, Era or Era+", "No Trusts.", "Era players and bots only."], "era", None)]
 # (2026-12-18, the user) Era+: Era's rules at 2x experience, gil and skills; it parties and trades with Era characters
 PLUS_CHOICES = [(False, "Era", ["Every rate at 1x,", "as it was.", "Auction house open."], "era", None),
-                (True, "Era+", ["2x experience, gil,", "skills, crafting, fishing.", "Drops stay 1x."], "era", None)]
+                (True, "Era+", ["2x experience, gil,", "skills, crafting, fishing.", "Drops stay 1x."], "era", "plus")]
 MODE_CHOICES = [(1, "Iron", ["No auction house", "or trading.", "Normal death penalties."], "iron", None),
                 (2, "Steel", ["A knockout resets", "your current job", "to level 1."], "steel", None),
                 (3, "Silver", ["PERMADEATH", "One knockout ends", "your journey for good."], "silver", None)]
