@@ -350,6 +350,14 @@ def program_path(pid):
         return None
 
 
+def _in_server_folder(path):
+    """A program inside a game server's folder (beside xi_map), such as a renamed copy of a server."""
+    if not path:
+        return False
+    folder = os.path.dirname(path)
+    return any(os.path.isfile(os.path.join(folder, name)) for name in ("xi_map.exe", "xi_map"))
+
+
 def classify(row, own_pid=None):
     """What holds a port, for the window: 'closed', 'self', 'game', 'launcher', 'system' or 'program'."""
     program = str(row.get("program") or "")
@@ -359,8 +367,9 @@ def classify(row, own_pid=None):
         return "closed"
     if pid and own_pid and int(pid) == int(own_pid):
         return "self"
-    base = os.path.basename(str(row.get("path") or "")).lower() or low
-    if base.startswith("xi_") or low.startswith("xi_"):
+    path = str(row.get("path") or "")
+    base = os.path.basename(path).lower() or low
+    if base.startswith("xi_") or low.startswith("xi_") or _in_server_folder(path):
         return "game"
     if any(name in base or name in low for name in LAUNCHER_NAMES):
         return "launcher"
@@ -437,11 +446,11 @@ def check_ports(server_dir="", servers=None, find=None, excluded=None, own_pid=N
         busy = []
         for row in rows:
             row = dict(row)
-            row["kind"] = classify(row, own_pid)
-            if row["kind"] == "closed":
+            if classify(row, own_pid) == "closed":
                 continue
             if row.get("pid") and not row.get("path"):
                 row["path"] = path_of(row["pid"])
+            row["kind"] = classify(row, own_pid)
             busy.append(row)
         if proto not in spans_cache:
             try:

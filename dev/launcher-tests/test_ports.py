@@ -257,6 +257,11 @@ class PlayCheck(unittest.TestCase):
         self.assertEqual(P.classify({"pid": 51, "program": "xi_connect"}), "game")
         self.assertEqual(P.classify({"pid": 52, "program": "firefox"}), "program")
         self.assertEqual(P.classify({"pid": 52, "program": "firefox"}, own_pid=52), "self")
+        server = os.path.join(TMP, "copy", "server")                     # a renamed copy of a server (a soak instance)
+        os.makedirs(server)
+        open(os.path.join(server, "xi_map.exe"), "w").close()
+        self.assertEqual(P.classify({"pid": 53, "program": "soak_map.exe", "path": os.path.join(server, "soak_map.exe")}),
+                         "game")
 
     def test_netstat_asked_once_per_check(self):
         calls = []
