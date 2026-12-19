@@ -10,8 +10,9 @@ and carried out by the server; this addon never changes an item, a slot or a pac
 needs neither Gambits nor FFXIPort.
 
 Files: XITrove.lua (this shell: Ashita events, game data, files), client.lua (requests and state), protocol.lua (the
-chat protocol), ui.lua (the window), view.lua (search, categories, order, stacks shown as one line), icons.lua (the
-game's item pictures), theme.lua and xifo_ui.lua (the look: the same three themes as the Squads menu and Gambits;
+chat protocol), recipes.lua and recipelist.lua (crafting out of the trove and the game's recipes), ui.lua and
+recipes_ui.lua (the window), view.lua (search, categories, order, stacks shown as one line), icons.lua (the
+game's item pictures, and the crafts' from the icons folder), theme.lua and xifo_ui.lua (the look: the same three themes as the Squads menu and Gambits;
 xifo_ui.lua is XITrove's own identical copy, so XITrove still loads alone).
 Its own folder: config/addons/XITrove/ (the window size and list choices, and a small note about a transfer that is
 still being checked). The theme a character picked is shared with the other XI: Forever Offline windows
@@ -20,7 +21,7 @@ still being checked). The theme a character picked is shared with the other XI: 
 
 addon.name    = 'XITrove'
 addon.author  = 'XI: Forever Offline'
-addon.version = '0.6.4'
+addon.version = '0.8.0'
 addon.desc    = 'XITrove: account-wide item storage.'
 addon.link    = ''
 
@@ -54,6 +55,10 @@ local Xifo   = load_local('xifo_ui')
 local Theme  = load_local('theme')
 local View   = load_local('view')
 local Icons  = load_local('icons')
+local Crafts = load_local('craftlist') -- (0.7.0) item id -> the crafts it belongs to
+local Recipes  = load_local('recipes') -- (0.8.0) crafting out of the trove
+local RecipeUi = load_local('recipes_ui')
+Recipes.init(load_local('recipelist'))
 local Ui     = load_local('ui')
 Theme.init(Xifo)
 
@@ -351,6 +356,9 @@ end
 -- what is kept besides the window size: the theme ('' = none picked here: the character's shared choice, else the
 -- default) and each list's category and order
 local PREFS = { theme = '', inv_cat = 'all', inv_sort = 'order', trove_cat = 'all', trove_sort = 'order',
+                craft_tab = 'all', craft_sort = 'name', -- (0.7.0) the Craft tab
+                -- (0.8.0) the Recipes view
+                rec_craft = 'all', rec_kind = 'syn', rec_mode = 'now', rec_sort = 'level', rec_put = 'true', rec_stop = 'false',
                 inv_job = 'any', inv_slot = 'all', trove_job = 'any', trove_slot = 'all',
                 -- (0.6.0) XITrove's own small Trove button (off: the Squads | Gambits | Trove launcher has one), and where it stands
                 own_button = 'false', button_x = '', button_y = '' }
@@ -718,6 +726,19 @@ local function start()
             return ok and (open == true or (type(open) == 'number' and open ~= 0))
         end,
         character = character, engaged = engaged, inventory = inventory, store = store, item_name = item_name,
+        -- (0.8.0) the recipes, and the key items a few of them need
+        recipes = Recipes,
+        has_key = function(id)
+            local player = memory():GetPlayer()
+            if player == nil or type(player.HasKeyItem) ~= 'function' then
+                return nil -- (not known: the server decides)
+            end
+
+            local has = player:HasKeyItem(id)
+            return has == true or has == 1
+        end,
+        key_name = function(id) return AshitaCore:GetResourceManager():GetString('keyitems.names', id) end,
+        is_material = function(id) return Crafts[id] ~= nil end, -- (0.7.0) may the craft storage hold it (the server decides)
         -- (Merge Stacks) how many of an item one stack holds, from the game's own item data: only for the estimate
         -- shown before a merge - the server works with its own
         stack_size = function(id)
@@ -738,6 +759,16 @@ local function start()
     X.client.set_catalog(true) -- (1.1) the window lists, searches and sorts the WHOLE trove
     X.icons = Icons.new({
         item = item_resource, ffi = ffi, d3d8 = d3d8, time = os.time,
+        read = function(name)
+            local f = io.open(base_path() .. 'icons/' .. name .. '.png', 'rb')
+            if f == nil then
+                return nil
+            end
+
+            local bytes = f:read('*a')
+            f:close()
+            return bytes
+        end,
         device = function()
             local device = AshitaCore:GetDirect3DDevice()
             if d3d8 ~= nil and type(d3d8.get_device) == 'function' then
@@ -755,7 +786,8 @@ local function start()
     apply_theme(now())
     Ui.init({
         imgui = imgui, theme = Theme, client = X.client, protocol = P, view = View, xifo = Xifo, inventory = inventory,
-        item_name = item_name, item = item_resource, icon = X.icons.get,
+        item_name = item_name, item = item_resource, icon = X.icons.get, craft = Crafts,
+        craft_icon = X.icons.file, recipes = Recipes, recipes_ui = RecipeUi,
         -- (2026-12-16) the character's main job and level, for the lists' "My job" gear filter
         player_job = function()
             local player = memory():GetPlayer()
@@ -832,6 +864,7 @@ ashita.events.register('command', 'xitrove_command', guarded('command', function
                     slot = 0
                 end
 
+                Ui.show_lists()
                 X.client.set_bag(slot)
                 X.client.refresh_bags()
             end

@@ -254,5 +254,39 @@ class AppTroveExtraBytes(unittest.TestCase):
         self.assertEqual(T.repair_world(Z.world(), said.append), 0)          # no XITrove tables: nothing, no error
 
 
+class AppTroveCraft(unittest.TestCase):
+    """(2026-12-18) the craft storage (warehouse_craft): the app's crafting counts it and uses it first."""
+
+    def stocked(self, mode=0, lock=""):
+        conn = world(mode, lock)
+        conn.execute("CREATE TABLE warehouse_craft (accid INTEGER, owner TEXT, itemid INTEGER, quantity INTEGER, PRIMARY KEY (accid, owner, itemid))")
+        conn.executemany("INSERT INTO warehouse_craft VALUES (1000, ?, ?, ?)", [("", 640, 500), ("", 4098, 7), ("1:5", 640, 11)])
+        conn.commit()
+        return conn
+
+    def test_counts_both(self):
+        cur = self.stocked().cursor()
+        self.assertEqual(T.counts(cur, 1), {640: 535, 4096: 12, 17396: 20, 17386: 1, 4098: 7})
+        self.assertEqual(T.counts(cur, 1, {4098}), {4098: 7})
+        self.assertEqual(T.counts(self.stocked(mode=1).cursor(), 1), {640: 110})             # Iron: its own trove and its own craft storage
+        self.assertEqual(T.counts(self.stocked(lock="locked").cursor(), 1), {})
+
+    def test_take_uses_it_first_and_logs(self):
+        cur = self.stocked().cursor()
+        self.assertEqual(T.take(cur, 1, 640, 40, "rep-1", "c0"), 40)
+        self.assertEqual(cur.execute("SELECT quantity FROM warehouse_craft WHERE owner = '' AND itemid = 640").fetchone(), (460,))
+        self.assertEqual(T.take(cur, 1, 640, 40, "rep-1", "c0"), 0)                           # the same report again: nothing, not from the stacks either
+        self.assertEqual(cur.execute("SELECT quantity FROM warehouse_craft WHERE owner = '' AND itemid = 640").fetchone(), (460,))
+
+    def test_take_more_than_it_has(self):
+        cur = self.stocked().cursor()
+        self.assertEqual(T.take(cur, 1, 640, 510, "rep-2", "c0"), 510)
+        self.assertEqual(cur.execute("SELECT COUNT(*) FROM warehouse_craft WHERE owner = '' AND itemid = 640").fetchone(), (0,))
+        log = cur.execute("SELECT op, itemid, quantity, rev, params FROM warehouse_log ORDER BY id").fetchall()
+        self.assertEqual([r[:4] for r in log], [("app", 640, 500, 8), ("app", 640, 5, 9), ("app", 640, 5, 10)])
+        self.assertIn("bag=craft", log[0][4])
+        self.assertEqual(cur.execute("SELECT quantity FROM warehouse_craft WHERE owner = '1:5'").fetchone(), (11,))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1420,6 +1420,39 @@ do
     check(found, 'the tip of an equipped item')
 end
 
+section('(0.7.0) the details grow with what they ask')
+do
+    local c, m = client({ takeAsk = { itemId = 4098, total = 24, slots = { {}, {} }, skipped = 0 } }), mock()
+    local g = m.g
+    local _, h = g.GetContentRegionAvail()
+    local sizes, y = {}, 0
+    local begin, cursor = g.BeginChild, g.GetCursorPosY
+    g.BeginChild = function(id, size, ...)
+        sizes[id] = size[2]
+        return begin(id, size, ...)
+    end
+
+    local function heights(end_)
+        g.GetCursorPosY = end_ ~= nil and function() return end_ end or nil
+        frame(c, m)
+        frame(c, m)
+        return sizes['##xt-detail'], sizes['##xt-left']
+    end
+
+    local small = heights(20)
+    local lists = sizes['##xt-left']
+    check(m.button('Withdraw all') ~= nil, 'fixture: the question')
+    check(heights(small + 60) == small + 68 and (sizes['##xt-left'] == lists - 68 or sizes['##xt-left'] == 140), 'as tall as its text: ' .. tostring(sizes['##xt-detail']) .. ' ' .. tostring(sizes['##xt-left']))
+    heights(99999)
+    check(sizes['##xt-left'] >= 140 and sizes['##xt-detail'] < h, 'the lists keep their smallest height: ' .. tostring(sizes['##xt-left']) .. ' ' .. tostring(sizes['##xt-detail']))
+    check(heights(20) == small, 'and back again')
+    check(heights(nil) == small, 'an ImGui without the cursor\'s place: as before')
+    c = client()
+    heights(300)
+    check(sizes['##xt-detail'] < small, 'nothing selected: one line, whatever was measured')
+    g.BeginChild, g.GetCursorPosY = begin, cursor
+end
+
 section('squad bags: the place selector, the bag\'s heading, Move')
 do
     -- a client that knows bags (0.5.0): where / refresh_bags / set_bag / check_move / move

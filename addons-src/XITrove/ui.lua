@@ -29,12 +29,16 @@ local A = {}
 local L = {
     inv = { search = { '' }, expanded = {} },
     trove = { search = { '' }, expanded = {} },
+    craft = { search = { '' } },
 }
 U.lists = L
 
 function U.init(api)
     A = api or {}
     A.prefs = A.prefs or {}
+    if A.recipes_ui ~= nil then
+        A.recipe_view = A.recipes_ui.new(U.helpers()) -- (0.8.0)
+    end
 end
 
 local function g()
@@ -324,7 +328,7 @@ end
 -- may a drag begin now? (the same conditions under which a transfer button can be pressed at all)
 local function drag_allowed()
     local S = A.client.S
-    return S.pending == nil and S.mergeAsk == nil and S.confirm == nil and S.allAsk == nil and S.takeAsk == nil and S.ahAsk == nil and S.avail == nil and A.client.blocked() == nil
+    return S.pending == nil and S.mergeAsk == nil and S.fillAsk == nil and S.confirm == nil and S.allAsk == nil and S.takeAsk == nil and S.sellAsk == nil and S.avail == nil and A.client.blocked() == nil
 end
 
 local function start_drag(side, stack)
@@ -430,6 +434,17 @@ local function drop_store_picked(d)
     A.client.store_picked(slots)
 end
 
+-- the stored rows among picked keys
+local function picked_rows(keys)
+    local rows = {}
+    for key in pairs(keys) do
+        rows[#rows + 1] = tonumber(string.match(key, '^t(%d+)$'))
+    end
+
+    table.sort(rows)
+    return rows
+end
+
 -- picked stored stacks dropped on the inventory: taken out as one run
 local function drop_take_picked(d)
     U.pick.trove = nil
@@ -438,13 +453,7 @@ local function drop_take_picked(d)
         return
     end
 
-    local rows = {}
-    for key in pairs(d.keys) do
-        rows[#rows + 1] = tonumber(string.match(key, '^t(%d+)$'))
-    end
-
-    table.sort(rows)
-    A.client.withdraw_picked(rows)
+    A.client.withdraw_picked(picked_rows(d.keys))
 end
 
 -- the inventory (or bag) stack in `slot` is still the one that was dragged (nothing moved it meanwhile), and the left
@@ -1123,6 +1132,212 @@ local function trove_stacks(rows)
     return stacks
 end
 
+-- ------------------------------------------------------------------ the Craft tab (0.7.0, owner 2026-12-18)
+-- One more tab beside the ordinary trove: the account's crafting materials, one line per material with its total and no
+-- limit. Each craft has a tab of its own, shown as a picture with the name on hover; a material stands under
+-- every craft that uses it (A.craft: item id -> a sum of these bits, craftlist.lua).
+local CRAFTS = {
+    { key = 'all', name = 'All materials', short = 'All' },
+    { key = 'crystal', name = 'Crystals', short = 'Crystals', bit = 1, pic = 'crystals' },
+    { key = 'wood', name = 'Woodworking', short = 'Wood', bit = 2, pic = 'woodworking', index = 0 },
+    { key = 'smith', name = 'Smithing', short = 'Smith', bit = 4, pic = 'smithing', index = 1 },
+    { key = 'gold', name = 'Goldsmithing', short = 'Gold', bit = 8, pic = 'goldsmithing', index = 2 },
+    { key = 'cloth', name = 'Clothcraft', short = 'Cloth', bit = 16, pic = 'clothcraft', index = 3 },
+    { key = 'leather', name = 'Leathercraft', short = 'Leather', bit = 32, pic = 'leathercraft', index = 4 },
+    { key = 'bone', name = 'Bonecraft', short = 'Bone', bit = 64, pic = 'bonecraft', index = 5 },
+    { key = 'alchemy', name = 'Alchemy', short = 'Alchemy', bit = 128, pic = 'alchemy', index = 6 },
+    { key = 'cook', name = 'Cooking', short = 'Cooking', bit = 256, pic = 'cooking', index = 7 },
+}
+U.CRAFTS = CRAFTS
+
+local CRAFT_SORTS = { { key = 'name', label = 'Name A-Z' }, { key = 'name_desc', label = 'Name Z-A' }, { key = 'qty', label = 'Quantity' } }
+
+local function in_craft()
+    return A.protocol ~= nil and A.protocol.CRAFT ~= nil and A.client.S.bag == A.protocol.CRAFT
+end
+
+local function craft_chosen()
+    local key = pref('craft_tab', 'all')
+    for _, one in ipairs(CRAFTS) do
+        if one.key == key then
+            return one
+        end
+    end
+
+    return CRAFTS[1]
+end
+
+-- (0.8.0, owner: the guilds' emblems could hardly be told apart) the crafts' own pictures: XITrove's icons folder
+local function picture(name)
+    if name == nil or not (A.craft_icon and g().Image and g().SetCursorScreenPos and g().GetCursorScreenPos) then
+        return nil
+    end
+
+    local ok, texture = pcall(A.craft_icon, name)
+    return ok and texture or nil
+end
+
+-- A row of crafts: list = { { key, pic, short, name, text = shown beside the picture or nil } }, `now` the chosen key,
+-- pick(key) when another is pressed. Returns the height it takes.
+local function craft_row(w, list, now, id, pick)
+    local size, pad, gap = s(32), s(2), s(2)
+    local cell = size + 2 * pad
+    local x0, y0
+    if g().GetCursorScreenPos then
+        x0, y0 = pair(g().GetCursorScreenPos)
+    end
+
+    local x, lines, first = 0, 1, true
+    for _, one in ipairs(list) do
+        local texture = x0 ~= nil and picture(one.pic) or nil
+        local textW, textH = 0, 0
+        if one.text then
+            textW, textH = text_size(one.text)
+        end
+
+        local words = one.short .. (one.text and ' ' .. one.text or '')
+        local wide = texture and cell + (one.text and math.ceil(textW) + s(6) or 0) or math.ceil(text_size(words) + s(12))
+        if not first and x + wide > w then
+            x, lines = 0, lines + 1
+        elseif not first and x0 == nil then
+            same(gap)
+        end
+
+        if x0 ~= nil then
+            g().SetCursorScreenPos({ x0 + x, y0 + (lines - 1) * (cell + gap) })
+        end
+
+        local clicked = false
+        A.theme.with_colors(g(), one.key == now and primary() or {}, function()
+            clicked = g().Button((texture and '' or words) .. '##' .. id .. one.key, { wide, cell }) == true
+        end)
+        tip(one.name)
+        if clicked then
+            pick(one.key)
+        end
+
+        if texture then
+            local top = y0 + (lines - 1) * (cell + gap)
+            g().SetCursorScreenPos({ x0 + x + pad, top + pad })
+            pcall(g().Image, texture, { size, size })
+            if one.text then
+                g().SetCursorScreenPos({ x0 + x + cell + s(1), top + math.floor((cell - textH) / 2) })
+                colored(one.key == now and c().goText or c().text, one.text)
+            end
+        end
+
+        x, first = x + wide + gap, false
+    end
+
+    if x0 ~= nil then
+        g().SetCursorScreenPos({ x0, y0 + lines * (cell + gap) + s(2) })
+    end
+
+    return lines * (cell + gap) + s(2)
+end
+
+-- the crafts of the Craft tab
+local function craft_tabs(w)
+    return craft_row(w, CRAFTS, craft_chosen().key, 'xt-craft-', function(key) set_pref('craft_tab', key) end)
+end
+
+-- search and order of the Craft tab, on one row
+local function craft_toolbar(w)
+    local sortW, clearW, gap = combo_width(CRAFT_SORTS), math.ceil(text_size('x') + s(12)), s(6)
+    if g().SetNextItemWidth then
+        g().SetNextItemWidth(math.max(s(60), w - sortW - clearW - gap - s(2)))
+    end
+
+    local state, hinted = L.craft, false
+    if g().InputTextWithHint and not L.noHint then
+        hinted = pcall(g().InputTextWithHint, '##xt-find-craft', 'Search', state.search, 48)
+        L.noHint = not hinted or nil
+    end
+
+    if not hinted and g().InputText then
+        g().InputText('##xt-find-craft', state.search, 48)
+    end
+
+    tip('Shows the materials whose name contains this text.')
+    same(s(2))
+    if button('x##xt-clear-craft', (state.search[1] or '') ~= '', nil, clearW) then
+        state.search[1] = ''
+    end
+
+    same(gap)
+    local sort = combo('xt-sort-craft', pref('craft_sort', 'name'), CRAFT_SORTS, sortW)
+    if sort then
+        set_pref('craft_sort', sort)
+    end
+
+    tip('The order of the list.')
+end
+
+-- the rows of the craft chosen (all of them for "All")
+local function craft_rows(rows)
+    local bit = craft_chosen().bit
+    if bit == nil then
+        return rows
+    end
+
+    local out = {}
+    for _, row in ipairs(rows) do
+        local mask = (A.craft or {})[row.itemId] or 0
+        if math.floor(mask / bit) % 2 == 1 then
+            out[#out + 1] = row
+        end
+    end
+
+    return out
+end
+
+-- (0.8.0) is the Recipes view shown? Only where the server crafts out of storage.
+local function recipes_shown()
+    return U.recipes == true and A.recipe_view ~= nil and A.client.recipes_ready ~= nil and A.client.recipes_ready() and A.client.S.craft ~= nil
+end
+
+-- back to the lists (XITrove.lua: "/trove bag")
+function U.show_lists()
+    U.recipes = false
+end
+
+-- "Trove", "Craft" and "Recipes" above the list on the right (only where the server has a craft storage); returns their width
+local function place_tabs()
+    local S = A.client.S
+    local width = 0
+    for i, one in ipairs({ { bag = 0, name = 'Trove', tip = 'Everything you keep in your trove.' },
+                           { bag = A.protocol.CRAFT, name = 'Craft', tip = 'Crafting materials and crystals, shared by your characters. No limit.' } }) do
+        if i > 1 then
+            same(s(2))
+            width = width + s(2)
+        end
+
+        local here = S.bag == one.bag and not recipes_shown()
+        local tabW = math.ceil(text_size(one.name) + s(18))
+        if button(one.name .. '##xt-tab-' .. i, true, here and primary() or nil, tabW) and not here then
+            U.recipes = false
+            A.client.set_bag(one.bag)
+        end
+
+        tip(one.tip)
+        width = width + tabW
+    end
+
+    if A.recipe_view ~= nil and A.client.recipes_ready ~= nil and A.client.recipes_ready() then
+        local here = recipes_shown()
+        local tabW = math.ceil(text_size('Recipes') + s(18))
+        same(s(2))
+        if button('Recipes##xt-tab-3', true, here and primary() or nil, tabW) then
+            U.recipes = true
+        end
+
+        tip('What you can make out of your storages now, and make it here.')
+        width = width + s(2) + tabW
+    end
+
+    return width
+end
+
 local function trove_panel(w, h)
     local S = A.client.S
     local rows, complete, cat = trove_rows()
@@ -1132,7 +1347,20 @@ local function trove_panel(w, h)
         placeName = name or placeName
     end
 
-    colored(c().gold, placeName)
+    local craft, headW = in_craft(), 0
+    if S.craft ~= nil then
+        headW = place_tabs()
+        h = h - s(6) -- (a row of buttons is higher than a line of text)
+        if S.bag ~= 0 and not craft then
+            same()
+            colored(c().gold, placeName)
+            headW = headW + s(6) + text_size(placeName)
+        end
+    else
+        colored(c().gold, placeName)
+        headW = text_size(placeName)
+    end
+
     same()
     if not S.pageLoaded and #rows == 0 then
         colored(c().muted, 'Loading...')
@@ -1149,7 +1377,12 @@ local function trove_panel(w, h)
     -- (0.6.1, owner: "this can be tidied") the same header as the inventory's: the name, then used / room ("31 / 3000";
     -- the trove's room grows with the nation rank), so both sides read alike
     local countText
-    if complete then
+    if complete and craft then
+        local n, chosen = #craft_rows(rows), craft_chosen()
+        countText = string.format('%s: %d', chosen.name, n)
+        colored(c().secondary, countText)
+        tip('Kinds of material here. The craft storage has no limit.')
+    elseif complete then
         countText = room and string.format('%d / %d', #rows, room) or string.format('%d stack%s', #rows, #rows == 1 and '' or 's')
         colored(c().secondary, countText)
         if room then
@@ -1172,7 +1405,7 @@ local function trove_panel(w, h)
             -- (0.6.1) at the right edge of the panel, so the header reads as the inventory's does
             local label = 'Merge stacks'
             local btnW = math.ceil(text_size(label) + s(16))
-            local usedW = text_size(placeName) + s(6) + text_size(countText)
+            local usedW = headW + s(6) + text_size(countText)
             same(math.max(s(10), math.floor(w - usedW - btnW - s(2))))
             if button(label .. '##xt-merge', verdict == 'ok' and A.client.blocked() == nil, nil, btnW) then
                 A.client.merge()
@@ -1199,6 +1432,30 @@ local function trove_panel(w, h)
         if button('>##xt-next', S.more == true) then
             A.client.page_next()
         end
+    end
+
+    if craft then
+        picked_count('trove')
+        L.trove.shown = nil
+        local tabsH = craft_tabs(w)
+        craft_toolbar(w)
+        local mine = craft_rows(rows)
+        local entries = A.view.build(trove_stacks(mine), { search = L.craft.search[1], sort = pref('craft_sort', 'name'), group = false })
+        if #entries == 0 then
+            colored(c().muted, (not complete) and 'Reading your materials...' or (#rows == 0 and 'No materials stored yet.' or 'No material matches.'))
+            return entries
+        end
+
+        local sel = S.sel
+        local picked, dragged, doubled = list('xt-craft', 'trove', entries, (sel and sel.side == 'trove') and ('t' .. tostring(sel.row)) or nil,
+                                              h - s(52) - tabsH)
+        if picked then
+            A.client.select_row(picked.row)
+        end
+
+        start_drag('trove', dragged)
+        quick('trove', doubled)
+        return entries
     end
 
     shown_count('trove')
@@ -1318,7 +1575,7 @@ end
 local function move_options()
     local S = A.client.S
     local options = {}
-    if not (A.client.move and S.bagsOff == nil and S.bags ~= nil) then
+    if not (A.client.move and S.bagsOff == nil and S.bags ~= nil) or in_craft() then
         return options
     end
 
@@ -1367,6 +1624,147 @@ local function drag_details()
     end
 end
 
+-- 1234567 -> 1,234,567
+local function commas(n)
+    local text = string.format('%.0f', n)
+    local out = string.reverse((string.gsub(string.reverse(text), '(%d%d%d)', '%1,')))
+    return (string.gsub(out, '^,', ''))
+end
+
+-- (2026-12-18, Discord Miraglyth, the owner's mockup) Sell on AH: the sale table, in the place of the two lists. A line per
+-- item: how many (a number to change when it comes from Craft), its prices, what that makes; then one button for all.
+local function sale_panel(h)
+    local sale = A.client.S.sellAsk
+    local craft = sale.at == A.protocol.CRAFT
+    local size = s(20)
+    local fixed, stretch = rawget(_G, 'ImGuiTableColumnFlags_WidthFixed') or 0, rawget(_G, 'ImGuiTableColumnFlags_WidthStretch') or 0
+    colored(c().gold, 'Sell on the auction house, from ' .. (craft and 'Craft' or 'the Trove'))
+
+    local function field(line, which, value, width)
+        if g().SetNextItemWidth then
+            g().SetNextItemWidth(width)
+        end
+
+        local buf = { value }
+        if g().InputInt and g().InputInt('##xt-sell-' .. which .. '-' .. line.itemId, buf, 0, 0) then
+            A.client.set_sell(line.itemId, which, buf[1])
+        end
+    end
+
+    local flags = 0
+    for _, name in ipairs({ 'ImGuiTableFlags_RowBg', 'ImGuiTableFlags_BordersInnerH', 'ImGuiTableFlags_ScrollY', 'ImGuiTableFlags_SizingStretchProp' }) do
+        flags = flags + (rawget(_G, name) or 0)
+    end
+
+    local out
+    if g().BeginTable('xt-sale', 6, flags, { 0, math.max(s(80), h - s(112)) }) then
+        scoped(function() g().EndTable() end, function()
+            g().TableSetupColumn('Icon', fixed, size)
+            g().TableSetupColumn('Item', stretch)
+            g().TableSetupColumn('Quantity', fixed, s(craft and 130 or 64))
+            g().TableSetupColumn('Stack', fixed, s(96))
+            g().TableSetupColumn('Each', fixed, s(96))
+            g().TableSetupColumn('Out', fixed, s(28))
+            g().TableNextRow()
+            for i, text in ipairs({ 'Item', 'Quantity', 'Price a stack', 'Price each' }) do
+                g().TableSetColumnIndex(i)
+                colored(c().muted, text)
+            end
+
+            for _, line in ipairs(sale.rows) do
+                local ready, why = A.client.sell_ready(line)
+                local known = line.state == 'ok'
+                g().TableNextRow()
+                g().TableSetColumnIndex(0)
+                icon(line.itemId, size)
+                g().TableSetColumnIndex(1)
+                g().Text(name_of(line.itemId))
+                if ready then
+                    local stacks, singles, gil = A.client.sell_split(line)
+                    local parts = {}
+                    if stacks > 0 then
+                        parts[1] = string.format('%d stack%s', stacks, stacks == 1 and '' or 's')
+                    end
+                    if singles > 0 then
+                        parts[#parts + 1] = singles .. ' single'
+                    end
+
+                    colored(c().muted, table.concat(parts, ', ') .. ' = ' .. commas(gil) .. ' gil')
+                else
+                    colored(line.state == 'ask' and c().muted or c().bad, why)
+                end
+
+                g().TableSetColumnIndex(2)
+                if craft then
+                    field(line, 'want', line.want, s(64))
+                    same(s(4))
+                    colored(c().muted, '/ ' .. line.total)
+                else
+                    g().Text(tostring(line.total))
+                end
+
+                g().TableSetColumnIndex(3)
+                if known and line.size > 1 then
+                    field(line, 'stack', line.stack, s(90))
+                    tip(string.format('For a full stack of %d. 0 lists everything one by one.', line.size))
+                else
+                    colored(c().muted, '-')
+                end
+
+                g().TableSetColumnIndex(4)
+                if known then
+                    field(line, 'single', line.single, s(90))
+                else
+                    colored(c().muted, '-')
+                end
+
+                g().TableSetColumnIndex(5)
+                if button('x##xt-sell-out-' .. line.itemId, true) then
+                    out = line.itemId
+                end
+
+                tip('Leave this one out.')
+            end
+        end)
+    end
+
+    local ready, gil, waiting = A.client.sell_total()
+    local why = A.client.blocked()
+    if button(string.format('Put up %d of %d item%s##xt-sell-yes', ready, #sale.rows, #sale.rows == 1 and '' or 's'), ready > 0 and waiting == 0 and why == nil, primary(), s(150)) then
+        U.pick.trove = nil
+        A.client.confirm_sell()
+    end
+
+    same()
+    if button('Cancel##xt-sell-no', true) then
+        A.client.cancel_sell()
+    end
+
+    same()
+    colored(c().gold, waiting > 0 and string.format('Asking for prices: %d left...', waiting) or commas(gil) .. ' gil if everything sells')
+    if why then
+        wrapped(c().muted, why)
+    end
+
+    if #sale.no > 0 then
+        local names = {}
+        for i, id in ipairs(sale.no) do
+            names[i] = name_of(id)
+        end
+
+        wrapped(c().muted, 'Not sold on the auction house, left where it is: ' .. table.concat(names, ', ') .. '.')
+    end
+
+    if sale.skipped > 0 then
+        wrapped(c().muted, string.format('%d signed or unreadable stack%s left where it is.', sale.skipped, sale.skipped == 1 and '' or 's'))
+    end
+
+    wrapped(c().muted, 'Prices are suggested from recent sales. Items without a price are not put up. The gil comes when they sell.')
+    if out ~= nil then
+        A.client.drop_sell(out) -- (after the table is drawn: it may have been the last line)
+    end
+end
+
 local function details(invEntries, troveEntries)
     local S = A.client.S
     local sel = S.sel
@@ -1381,6 +1779,7 @@ local function details(invEntries, troveEntries)
         -- (0.6.2) several stacks in one request: how many, not the first stack's item
         local parts = (p.op == 'putm' or p.op == 'takem') and A.client.parts and A.client.parts(p) or nil
         colored(c().gold, p.op == 'merge' and 'Merging stacks'
+            or (p.op == 'fill' and 'Moving the materials from the Trove tab to Craft')
             or (parts ~= nil and string.format('%s %d stacks (%d in all)', p.op == 'putm' and 'Storing' or 'Withdrawing', #parts, p.qty or 0))
             or ((p.op == 'put' and 'Storing ' or (p.op == 'move' and 'Moving ' or 'Withdrawing ')) .. p.qty .. ' x ' .. name_of(p.itemId)))
         if p.state == 'absent' and p.resendAt ~= nil then
@@ -1409,8 +1808,12 @@ local function details(invEntries, troveEntries)
         -- (0.6.1) Store all waits for this stack and then goes on: its progress and its Stop stay in reach
         local b = S.batch
         if b ~= nil and A.client.stop_batch then
-            colored(c().secondary, string.format('%s all waits here: %d of %d stacks so far.', b.ah and 'Put up' or (b.take and 'Withdraw' or 'Store'),
-                b.stored, (b.done or 0) + #b.slots))
+            if b.ah then
+                colored(c().secondary, string.format('The sale waits here: %d of %d items so far.', A.client.batch_items(b)))
+            else
+                colored(c().secondary, string.format('%s all waits here: %d of %d stacks so far.', b.take and 'Withdraw' or 'Store', b.stored, (b.done or 0) + #b.slots))
+            end
+
             same(s(12))
             if button('Stop##xt-batchstop-wait', true, nil, s(70)) then
                 A.client.stop_batch()
@@ -1453,7 +1856,7 @@ local function details(invEntries, troveEntries)
 
         local fromName = select(2, A.client.source())
         if all.everything then
-            colored(c().gold, string.format('Store everything: %d stack%s?', #all.slots, #all.slots == 1 and '' or 's'))
+            colored(c().gold, string.format('%s: %d stack%s?', in_craft() and 'Store all materials' or 'Store everything', #all.slots, #all.slots == 1 and '' or 's'))
         else
             icon(all.itemId, s(24))
             same()
@@ -1497,7 +1900,7 @@ local function details(invEntries, troveEntries)
 
         local more = ''
         if takeAll.skipped > 0 then
-            more = string.format(' %d stack%s stay%s in the trove (no room in your inventory, or data of its own).', takeAll.skipped,
+            more = string.format(' %d stack%s stay%s ' .. (in_craft() and 'in Craft (no room in your inventory).' or 'in the trove (no room in your inventory, or data of its own).'), takeAll.skipped,
                 takeAll.skipped == 1 and '' or 's', takeAll.skipped == 1 and 's' or '')
         end
 
@@ -1505,70 +1908,14 @@ local function details(invEntries, troveEntries)
         return
     end
 
-    -- (2026-12-14, silenthill27 / Hurami) Sell on the AH: the prices, then one yes
-    local ah = S.ahAsk
-    if ah ~= nil then
-        local stacks, singles = A.client.ah_split(ah)
-        icon(ah.itemId, s(24))
-        same()
-        colored(c().gold, string.format('Put %d x %s up on the auction house?', ah.total, name_of(ah.itemId)))
-        local function price(label, key, which)
-            colored(c().secondary, label)
-            same()
-            if g().SetNextItemWidth then
-                g().SetNextItemWidth(s(110))
-            end
-
-            local buf = { ah[key] or 0 }
-            if g().InputInt and g().InputInt('##xt-ah-' .. which, buf, 0, 0) then
-                A.client.set_ah_price(which, buf[1])
-            end
-
-            same()
-            colored(c().muted, 'gil')
-        end
-
-        if ah.size > 1 then
-            price(string.format('Price a stack of %d:', ah.size), 'stack', 'stack')
-        end
-
-        price('Price each:', 'single', 'single')
-        local suggested = {}
-        if ah.size > 1 and (ah.suggestStack or 0) > 0 then
-            suggested[#suggested + 1] = ah.suggestStack .. ' a stack'
-        end
-        if (ah.suggestSingle or 0) > 0 then
-            suggested[#suggested + 1] = ah.suggestSingle .. ' each'
-        end
-
-        wrapped(c().muted, string.format('%d stack listing%s and %d single listing%s. %s A stack price of 0 lists everything one by one.',
-            stacks, stacks == 1 and '' or 's', singles, singles == 1 and '' or 's',
-            #suggested > 0 and ('Suggested from recent sales: ' .. table.concat(suggested, ', ') .. '.') or 'No recent sales of this item are known: set your own price.'))
-        local ready, why = A.client.ah_ready()
-        if button('Put up##xt-ah-yes', ready and A.client.blocked() == nil, primary(), s(96)) then
-            A.client.confirm_ah()
-        end
-
-        same()
-        if button('Cancel##xt-ah-no', true) then
-            A.client.cancel_ah()
-        end
-
-        if why then
-            same()
-            colored(c().muted, why)
-        end
-
-        local more = ah.skipped > 0 and string.format(' %d stack%s with data of its own stay%s in the trove.', ah.skipped,
-            ah.skipped == 1 and '' or 's', ah.skipped == 1 and 's' or '') or ''
-        wrapped(c().muted, 'They go up as your own listings, one stack of the trove after the other; the gil comes when they sell.' .. more)
-        return
-    end
-
     if S.batch ~= nil then
         local b = S.batch
-        colored(c().gold, string.format('%s: %d of %d stacks...', b.ah and 'Putting up on the auction house' or ((b.take and 'Withdrawing' or 'Storing') .. ' all'),
-            b.stored, #b.slots))
+        if b.ah then
+            colored(c().gold, string.format('Putting up on the auction house: %d of %d items...', A.client.batch_items(b)))
+        else
+            colored(c().gold, string.format('%s all: %d of %d stacks...', b.take and 'Withdrawing' or 'Storing', b.stored, #b.slots))
+        end
+
         if A.client.stop_batch then
             same(s(12))
             if button('Stop##xt-batchstop', true, nil, s(70)) then
@@ -1578,6 +1925,76 @@ local function details(invEntries, troveEntries)
             tip('Sends nothing more. The stack under way finishes; what already went stays where it went.')
         end
 
+        return
+    end
+
+    -- (0.7.0) "Move materials from the Trove" was pressed: one question
+    if S.fillAsk then
+        colored(c().gold, 'Move every crafting material from the Trove tab to Craft?')
+        if button('Move them##xt-fill-yes', A.client.blocked() == nil, primary(), s(96)) then
+            A.client.confirm_fill()
+        end
+
+        same()
+        if button('Cancel##xt-fill-no', true) then
+            A.client.cancel_fill()
+        end
+
+        wrapped(c().muted, 'All at once. Signed materials stay where they are.')
+        return
+    end
+
+    -- (2026-12-18, Discord Miraglyth) several stacks picked on the right: what can be done with all of them
+    local chosen = picks('trove')
+    if chosen ~= nil and (chosen.n or 0) > 0 then
+        local can = A.client.blocked() == nil
+        colored(c().gold, string.format('%d picked', chosen.n))
+        same(s(12))
+        if button('Withdraw picked##xt-pick-take', can, nil, s(130)) then
+            drop_take_picked({ keys = chosen.keys, place = S.bag })
+        end
+
+        tip('Takes them all out, as many as your inventory has room for.')
+        local ids = picked_rows(chosen.keys)
+        local ahVerdict, ahText = 'off', nil
+        if A.client.check_sell then
+            ahVerdict, ahText = A.client.check_sell(ids)
+        end
+
+        if ahVerdict ~= 'off' then
+            same()
+            if button('Sell on AH##xt-pick-ah', can and ahVerdict == 'ok', primary(), s(96)) then
+                A.client.sell(ids)
+            end
+
+            tip(ahText or 'Puts them up on the auction house as your own listings. You see the prices first.')
+        end
+
+        same()
+        if button('Clear##xt-pick-clear', true) then
+            U.pick.trove = nil
+        end
+
+        return
+    end
+
+    if sel == nil and in_craft() then
+        local evVerdict, evText, plan = 'none', nil, nil
+        if A.client.check_store_everything then
+            evVerdict, evText, plan = A.client.check_store_everything()
+        end
+
+        if button('Store all materials##xt-everything', evVerdict == 'ok' and A.client.blocked() == nil, primary(), s(140)) then
+            A.client.store_everything()
+        end
+
+        tip(evVerdict == 'ok' and plan ~= nil and string.format('Stores every crafting material on the left (%d stack%s).', #plan.slots, #plan.slots == 1 and '' or 's') or evText)
+        same()
+        if button('Move materials from the Trove tab##xt-fill', A.client.blocked() == nil, nil, s(230)) then
+            A.client.fill()
+        end
+
+        tip('Moves every crafting material you keep in the Trove tab here, which frees its slots.')
         return
     end
 
@@ -1660,10 +2077,10 @@ local function details(invEntries, troveEntries)
         end
     else
         local v = sel.view
-        headline(sel.itemId, v and v.unknown and ('Unknown item ' .. sel.itemId) or name_of(sel.itemId), sel.count, 'trove', v,
+        headline(sel.itemId, v and v.unknown and ('Unknown item ' .. sel.itemId) or name_of(sel.itemId), sel.count, in_craft() and 'craft storage' or 'trove', v,
             A.view.group_of(troveEntries, 't' .. tostring(sel.row)))
         local most = sel.count
-        if v and v.stack then
+        if v and v.stack and not in_craft() then
             most = math.min(most, v.stack)
         end
 
@@ -1683,26 +2100,26 @@ local function details(invEntries, troveEntries)
                     A.client.withdraw_all()
                 end
 
-                tip(string.format('Takes all %d stacks of this item (%d in all) out, one after the other.', #plan.slots, plan.total))
+                tip(string.format(in_craft() and 'Takes %d stacks of this material (%d in all) out: as much as your inventory has room for.'
+                    or 'Takes all %d stacks of this item (%d in all) out, one after the other.', #plan.slots, plan.total))
             end
         end
 
         -- (2026-12-14, silenthill27 / Hurami) every stack of this item up on the auction house, after the prices
-        if A.client.check_ah then
-            local ahVerdict = A.client.check_ah()
-            if ahVerdict == 'ok' or ahVerdict == 'ask' then
+        if A.client.check_sell then
+            if A.client.check_sell() == 'ok' then
                 same()
-                if button('Sell on AH##xt-ah', why == nil and ahVerdict == 'ok', nil, s(96)) then
-                    A.client.ah()
+                if button('Sell on AH##xt-ah', why == nil, nil, s(96)) then
+                    A.client.sell()
                 end
 
-                tip('Puts every stack of this item up on the auction house as your own listings. You see the prices first.')
+                tip((in_craft() and 'Puts this material' or 'Puts every stack of this item') .. ' up on the auction house as your own listings. You see the prices first. Ctrl+click or Shift+click picks several items to sell together.')
             end
         end
 
         -- Squad bags: the same stack to another place (the trove or a bag), without going through the inventory.
         -- Offered once the player has asked for the bags (the selector in the header).
-        if A.client.move and S.bagsOff == nil and S.bags ~= nil then
+        if A.client.move and S.bagsOff == nil and S.bags ~= nil and not in_craft() then
             local options = move_options()
             if #options > 0 then
                 local target, known = U.moveTo, false
@@ -1782,6 +2199,10 @@ function U.draw()
             tip('Show the bags of your squad mates here: look into one, put things in, take them out, or move them between a bag and the trove.')
         else
             local options = { { key = 0, label = 'Trove' } }
+            if S.craft ~= nil then
+                options[2] = { key = P.CRAFT, label = 'Craft' }
+            end
+
             for _, b in ipairs(S.bags) do
                 options[#options + 1] = { key = b.slot, label = b.slot > A.protocol.OVERFLOW and string.format('%d+ %s (squad bag)  %d/%d', b.slot - A.protocol.OVERFLOW, b.name, b.used, b.capacity)
                     or string.format('%d %s  %d/%d', b.slot, b.name, b.used, b.capacity) }
@@ -1790,6 +2211,10 @@ function U.draw()
             colored(c().muted, 'Show')
             same()
             local picked = combo('xt-place', S.bag or 0, options, s(170))
+            if picked ~= nil then
+                U.recipes = false
+            end
+
             if picked ~= nil and picked ~= (S.bag or 0) then
                 A.client.set_bag(picked)
             end
@@ -1830,6 +2255,45 @@ function U.draw()
         tip('A small Trove button of its own: drag it to move it. The Squads | Gambits launcher has a Trove half too (Options there).')
     end
 
+    -- (0.7.0, owner 2026-12-18) which drops go straight to the trove: three choices of this character, all off at first
+    local drops = A.client.drops and A.client.drops() or nil
+    if drops ~= nil and S.avail == nil and g().Checkbox then
+        local label = 'Auto-store drops: ' .. (drops == 0 and 'off' or 'on')
+        local fits = false
+        if g().GetItemRectMax and g().GetWindowPos and g().GetWindowSize then
+            local right, rect = pair(g().GetItemRectMax), window_rect()
+            fits = right ~= nil and rect ~= nil and right + s(12) + text_size(label) + s(24) < rect[3]
+        end
+
+        if fits then
+            same(s(12))
+        end
+
+        if button(label .. '##xt-drops', true, drops ~= 0 and primary() or nil) then
+            U.dropsOpen = not U.dropsOpen
+        end
+
+        tip('Send what you win straight to your trove instead of your inventory.')
+        if U.dropsOpen then
+            for i, one in ipairs({ { 'crystals', 'Crystals', 'Crystals you win go to the Craft tab.' },
+                                   { 'materials', 'Craft materials', 'Crafting materials you win go to the Craft tab.' },
+                                   { 'rest', 'Everything else', 'Everything else you win goes to the Trove tab, gear too. What cannot be stored goes to your inventory.' } }) do
+                if i > 1 then
+                    same(s(14))
+                end
+
+                local box = { math.floor(drops / P.DROPS[one[1]]) % 2 == 1 }
+                if g().Checkbox(one[2] .. '##xt-drop-' .. one[1], box) then
+                    A.client.set_drop(one[1], box[1] == true)
+                end
+
+                tip(one[3])
+            end
+
+            colored(c().muted, 'For this character. Works with a full inventory too.')
+        end
+    end
+
     if S.char == nil or S.avail ~= nil then
         U.drag, U.dropMove = nil, nil -- (no lists: nothing can be dragged or dropped)
     end
@@ -1854,8 +2318,15 @@ function U.draw()
     local w, h = avail()
     local statusH = s(24)
     -- the details take the room they need: one line while nothing is selected, three while something is
-    local busyDetails = S.sel ~= nil or S.pending ~= nil or S.mergeAsk ~= nil or U.drag ~= nil or S.allAsk ~= nil or S.takeAsk ~= nil or S.ahAsk ~= nil or S.batch ~= nil
+    local busyDetails = S.sel ~= nil or S.fillAsk ~= nil or S.pending ~= nil or S.mergeAsk ~= nil or U.drag ~= nil or S.allAsk ~= nil or S.takeAsk ~= nil or S.batch ~= nil or picks('trove') ~= nil
     local detailH = busyDetails and s(84) or s(34)
+    -- (0.7.0, Discord Miraglyth 2026-12-18: "I have to scroll down every time") a question with its prices and buttons is
+    -- taller than three lines: as tall as it was when last drawn, the lists keep their smallest height. Not during a
+    -- drag, whose places to drop on must not move.
+    if busyDetails and U.drag == nil and U.detailNeed ~= nil then
+        detailH = math.max(detailH, math.min(U.detailNeed, h - statusH - s(12) - s(140)))
+    end
+
     local panelH = math.max(s(140), h - detailH - statusH - s(12))
     local leftW = math.floor((w - s(6)) / 2)
     local invEntries, troveEntries
@@ -1867,20 +2338,49 @@ function U.draw()
         U.drag, U.dropMove = nil, nil
     end
 
-    child('##xt-left', { leftW, panelH }, function()
-        zones.inv = drag and window_rect() or nil
-        invEntries = inventory_panel(leftW - s(16), panelH - s(16))
-    end)
-    same()
-    child('##xt-right', { 0, panelH }, function()
-        zones.trove = drag and window_rect() or nil
-        troveEntries = trove_panel(w - leftW - s(22), panelH - s(16))
-    end)
+    -- (0.8.0) the recipes take the place of the two lists
+    local recipes = recipes_shown() and S.sellAsk == nil
+    if A.client.recipes_view ~= nil and A.client.recipes_ready() then
+        A.client.recipes_view(recipes)
+    end
 
-    child('##xt-detail', { 0, detailH }, function() details(invEntries or {}, troveEntries or {}) end)
+    if recipes then
+        U.drag, U.dropMove = nil, nil
+        colored(c().gold, 'Crafting')
+        same()
+        if g().SetCursorPosX and g().GetCursorPosX then
+            g().SetCursorPosX(math.max(g().GetCursorPosX(), leftW + s(22))) -- (where they stand above the list)
+        end
 
-    if drag then
-        finish_drag()
+        place_tabs()
+        A.recipe_view.draw(w, h)
+    elseif S.sellAsk ~= nil then
+        U.drag, U.dropMove = nil, nil
+        local saleH = math.max(s(200), h - statusH - s(12))
+        child('##xt-sale', { 0, saleH }, function()
+            sale_panel(saleH - s(16))
+        end)
+    else
+        child('##xt-left', { leftW, panelH }, function()
+            zones.inv = drag and window_rect() or nil
+            invEntries = inventory_panel(leftW - s(16), panelH - s(16))
+        end)
+        same()
+        child('##xt-right', { 0, panelH }, function()
+            zones.trove = drag and window_rect() or nil
+            troveEntries = trove_panel(w - leftW - s(22), panelH - s(16))
+        end)
+
+        U.detailNeed = nil
+        child('##xt-detail', { 0, detailH }, function()
+            details(invEntries or {}, troveEntries or {})
+            local y = g().GetCursorPosY and g().GetCursorPosY() or nil
+            U.detailNeed = type(y) == 'number' and math.ceil(y + s(8)) or nil -- (where the text ended, and the frame's padding)
+        end)
+
+        if drag then
+            finish_drag()
+        end
     end
 
     local st = S.status or {}
@@ -1892,6 +2392,18 @@ function U.draw()
     elseif A.client.busy() and not reading then
         colored(c().muted, 'Talking to the server...')
     end
+end
+
+-- what recipes_ui.lua draws with
+function U.helpers()
+    return {
+        api = function() return A end, g = g, c = c, s = s, colored = colored, wrapped = wrapped, same = same, avail = avail, child = child, text_size = text_size,
+        button = button, primary = primary, tip = tip, icon = icon, combo = combo, combo_width = combo_width, pref = pref, set_pref = set_pref, name_of = name_of,
+        craft_row = craft_row, crafts = CRAFTS, LEVEL = LEVEL, recipes = A.recipes,
+        craft_name = function(i) return A.recipes.CRAFTS[i] or '?' end,
+        times = function(...) return A.theme.times(...) end,
+        with_colors = function(colors, fn) A.theme.with_colors(g(), colors, fn) end,
+    }
 end
 
 return U

@@ -656,6 +656,14 @@ def _release_own_trove(cur, charid):
         return
     cur.execute("UPDATE warehouse_item w JOIN chars c ON c.charid = ? SET w.owner = '' "
                 "WHERE w.accid = c.accid AND w.owner = CONCAT(c.charid, ':', CAST(UNIX_TIMESTAMP(c.timecreated) AS UNSIGNED))", (charid,))
+    # (2026-12-18) its craft storage too: one total per item, so what it had is added to what the account has
+    if "itemid" in _columns(cur, "warehouse_craft"):
+        own = ("FROM warehouse_craft w JOIN chars c ON c.charid = ? AND w.accid = c.accid "
+               "AND w.owner = CONCAT(c.charid, ':', CAST(UNIX_TIMESTAMP(c.timecreated) AS UNSIGNED))")
+        cur.execute("INSERT INTO warehouse_craft (accid, owner, itemid, quantity, stored_at) "
+                    "SELECT t.accid, '', t.itemid, t.quantity, t.stored_at FROM (SELECT w.accid, w.itemid, w.quantity, w.stored_at " + own + ") t "
+                    "ON DUPLICATE KEY UPDATE warehouse_craft.quantity = warehouse_craft.quantity + VALUES(quantity)", (charid,))
+        cur.execute("DELETE w " + own, (charid,))
 
 
 def step_down(conn, charid):
