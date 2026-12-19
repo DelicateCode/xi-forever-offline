@@ -2828,6 +2828,36 @@ def restore_dump(cfg, dump_path, kit=None, confirm=None, log=print, run=subproce
     return bool(legacy(cfg, dump_path)) if legacy is not None else False
 
 
+def restore_backup_file(cfg, dump_path, kit=None, backup_first=True, log=print, run=subprocess.run):
+    """(2026-12-19) The launcher's "Restore a backup..." (CHARACTERS page, Whole database), after the player picked a
+    backup file and said Restore. All under one hold of the busy lock, so PLAY and the other backups and restores wait:
+      1. backup_first: the world as it is now, backups\\db-before-restore-<time>.sql (never deleted here);
+      2. the folder of before an earlier restore kept, if any, is removed (it is an older world than this one);
+      3. restore_world, the player's Restore being the confirmation;
+      4. the folder of before this restore kept is removed too: the player's backup is the way back, so such
+         folders never pile up (if that removal is refused, the restore still counts; 'kept' says why).
+    Returns {'out', 'saved', 'kept'}. Raises TroveRefusal (restore_world's own words) or RuntimeError (the backup)."""
+    kit = kit or KIT_DIR
+    try:
+        with _Busy(kit, "restore"):
+            saved = None
+            if backup_first:
+                saved = os.path.join(kit, "backups", "db-before-restore-" + time.strftime("%Y%m%d-%H%M%S") + ".sql")
+                log("Saving your world as it is now first...")
+                dump_database(cfg, saved, reason="before-restore", kit=kit, log=log, run=run)
+            for name in [n for n in _restore_folders(cfg.get("mariadb_dir") or "") if n.startswith(OLD_PREFIX)]:
+                discard_previous(cfg, name, kit=kit, log=log, run=run)
+            out = restore_world(cfg, dump_path, kit=kit, confirm=lambda info: True, log=log, run=run)
+            kept = None
+            try:
+                discard_previous(cfg, out["previous"], kit=kit, log=log, run=run)
+            except TroveRefusal as e:
+                kept = str(e)
+            return {"out": out, "saved": saved, "kept": kept}
+    except _BusyHeld as e:
+        raise TroveRefusal("busy", "A backup or a restore of this database is running (" + _holder(e.held) + "). Nothing was changed.")
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Whole-database replacements that are NOT XITrove's (integration with upstream, 2026-12-02)
 #
