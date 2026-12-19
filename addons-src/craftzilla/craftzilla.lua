@@ -6,6 +6,9 @@ time) holds a crystal that shimmers through the elements, goes white-hot and bur
 the thing you asked for is in your inventory. It uses the materials you carry (inventory, Mog Satchel, Mog Sack, Mog
 Case; never what you wear), and can buy what is missing: guild and NPC shop prices or the auction house's, whichever
 is lower (hardcore characters: shops only).
+(1.1.0, 2026-12-18) Where the world has XITrove, what it holds counts too (its craft storage and plain stacks): the
+bags first, the rest out of XITrove. The window asks the server what XITrove holds of the recipe on the bench
+("!craftzilla trove <recipe>") and shows "have 6 (4 in XITrove)".
 
   /craftzilla            the window, open / shut          /craftzilla show, /craftzilla hide        (also /cz)
   /craftzilla find TEXT  recipes with TEXT in their name (/craftzilla find alone shows them all again)
@@ -26,8 +29,8 @@ assets\*.png come from the XIFO app's art/make_pixel_craft.py --addon.
 
 addon.name    = 'craftzilla';
 addon.author  = 'XI: Forever Offline';
-addon.version = '1.0.1';
-addon.desc    = 'Craftzilla: Biscuit crafts for you with the materials in your bags. Auto-craft, auto-rebuy, the real crafting odds.';
+addon.version = '1.1.0';
+addon.desc    = 'Craftzilla: Biscuit crafts for you with the materials in your bags and in XITrove. Auto-craft, auto-rebuy, the real crafting odds.';
 addon.link    = 'https://xiforever.com';
 
 require('common');
@@ -131,6 +134,9 @@ local Z = {
     view = 'bench',
     world = nil, skills = nil, gil = 0,      -- from the server's hello (and every answer after it)
     helloAt = nil, helloTries = 0, stale = true, me = nil,
+    -- (1.1.0, 2026-12-18) XITrove: `on` when the server reads it for this character (hello's 13th field), `have` what
+    -- it holds of the recipe on the bench ({ item = how many }), `recipe` whose that is, `asked` which recipe was asked for
+    trove = { on = false, have = {}, recipe = nil, asked = nil, at = -10 },
     run = nil,                               -- { recipe, at, auto, tries }: a craft on the bench
     waiting = nil,                           -- when the craft was asked of the server
     burst = nil,                             -- { at, kind, item, label }
@@ -234,6 +240,21 @@ local function bags()
     return have, gil;
 end
 
+-- (1.1.0) how many of an item XITrove holds (known for the materials of the recipe on the bench only)
+local function inTrove(id)
+    return Z.trove.on and Z.trove.have[id] or 0;
+end
+
+-- what a craft can draw on: the bags and XITrove together (the server takes from the bags first)
+local function held(id)
+    return (bags()[id] or 0) + inTrove(id);
+end
+
+-- the server is asked again what XITrove holds (after a craft, a purchase, another recipe)
+local function troveStale()
+    Z.trove.asked = nil;
+end
+
 local function gilNow()
     local _, gil = bags();
     return gil or Z.gil or 0;
@@ -292,21 +313,19 @@ end
 
 -- the crystal a craft would use: the HQ crystal when it is the only one at hand
 local function crystalFor(recipe)
-    local have = bags();
     local crystal = recipe[4];
-    if (have[crystal] or 0) < 1 and (have[crystal + R.HQ_CRYSTAL_STEP] or 0) > 0 then return crystal + R.HQ_CRYSTAL_STEP; end
+    if held(crystal) < 1 and held(crystal + R.HQ_CRYSTAL_STEP) > 0 then return crystal + R.HQ_CRYSTAL_STEP; end
     return crystal;
 end
 
 -- what one craft is missing: the list { item, short }, what buying it costs (nil when some of it is not sold)
 local function shortFor(recipe)
-    local have = bags();
     local need = R.needOf(recipe);
     local crystal = crystalFor(recipe);
     need[crystal] = (need[crystal] or 0) + 1;
     local missing, cost = {}, 0;
     for item, count in pairs(need) do
-        local short = count - (have[item] or 0);
+        local short = count - held(item);
         if short > 0 then
             missing[#missing + 1] = { item, short };
             local source, price = R.offerOf(D.items[item], Z.world or { ah = false, ahRate = 1 });
@@ -325,6 +344,7 @@ local WHY = {
     skill = 'That recipe is more than 15 levels above your skill.',
     rare = 'You already have that Rare item.',
     materials = 'The materials ran out.',
+    trove = 'XITrove did not hand the materials out. Try again in a moment.',
     gil = 'The gil ran out.',
     full = 'Your inventory is full.',
     busy = 'The game is using one of the materials right now (a trade, a synthesis). Nothing was used.',
@@ -366,11 +386,26 @@ local function onLine(line)
                     modern = f[6] == '1', ahRate = tonumber(f[7]) or 1, ah = f[8] == '1', mode = tonumber(f[9]) or 0, tags = tags };
         Z.gil = tonumber(f[11]) or 0;
         SECONDS = math.max(5, tonumber(f[12]) or R.CRAFT_SECONDS);
+        Z.trove.on = f[13] == '1';                 -- (an older server sends 12 fields: no XITrove, nothing is asked)
+        if not Z.trove.on then Z.trove.have, Z.trove.recipe = {}, nil; end
+        troveStale();
     elseif verb == 'skills' then
         local s, r = numbers(f[2]), numbers(f[3]);
         local skills = { skill = {}, rank = {} };
         for c = 0, 7 do skills.skill[c] = s[c + 1] or 0; skills.rank[c] = r[c + 1] or 0; end
         Z.skills = skills;
+    elseif verb == 'trove' then
+        -- trove|recipe|item:count,...   ("-": XITrove does not answer this character)
+        local have = {};
+        if f[3] == '-' then
+            Z.trove.on = false;
+        else
+            for pair in tostring(f[3] or ''):gmatch('[^,]+') do
+                local id, count = pair:match('^(%d+):(%d+)$');
+                if id then have[tonumber(id)] = tonumber(count); end
+            end
+        end
+        Z.trove.have, Z.trove.recipe = have, tonumber(f[2]);
     elseif verb == 'bought' then
         local id, count, price = tonumber(f[2]) or 0, tonumber(f[3]) or 0, tonumber(f[4]) or 0;
         Z.gil = tonumber(f[6]) or Z.gil;
@@ -379,12 +414,14 @@ local function onLine(line)
     elseif verb == 'stocked' then
         Z.gil = tonumber(f[5]) or Z.gil;
         BAGS.at = -10;
+        troveStale();
         tell(string.format('Stocked up for %d craft%s: %s gil.', tonumber(f[3]) or 0, f[3] == '1' and '' or 's', commas(tonumber(f[4]) or 0)), 'info');
     elseif verb == 'result' then
         local recipe = BY_ID[tonumber(f[2]) or 0];
         local outcome, item, qty = f[3], tonumber(f[4]) or 0, tonumber(f[5]) or 0;
         Z.gil = tonumber(f[8]) or Z.gil;
         BAGS.at = -10;
+        troveStale();                               -- (the craft may have drawn on XITrove)
         for pair in tostring(f[7] or ''):gmatch('[^,]+') do
             local c, amount = pair:match('^(%d+):(-?%d+)$');
             c, amount = tonumber(c), tonumber(amount);
@@ -418,6 +455,8 @@ local function onLine(line)
     elseif verb == 'stop' then
         local why = f[2] or '';
         local run = Z.run;
+        BAGS.at = -10;
+        troveStale();                               -- (what came out of XITrove before a refusal is in the inventory now)
         if why == 'wait' and run and Z.waiting and run.tries < 2 then
             begin(BY_ID[run.recipe], run.auto, run.tries + 1);         -- (asked a moment too soon: once more round)
             return;
@@ -431,7 +470,7 @@ local function onLine(line)
     end
 end
 
-local VERBS = { hello = true, skills = true, bought = true, stocked = true, result = true, stop = true };
+local VERBS = { hello = true, skills = true, bought = true, stocked = true, result = true, stop = true, trove = true };
 
 local function strip(message)
     local text = tostring(message or ''):gsub('%z', ''):gsub('[\30\31].', ''):gsub('^%s+', ''):gsub('%s+$', '');
@@ -468,11 +507,21 @@ local function tick()
             Z.run, Z.waiting, Z.world, Z.skills, Z.burst = nil, nil, nil, nil, nil;
             Z.total, Z.hq, Z.breaks, Z.feed, Z.queue = 0, 0, 0, {}, {};
             Z.stale, Z.helloTries, Z.helloAt = true, 0, nil;
+            Z.trove = { on = false, have = {}, recipe = nil, asked = nil, at = -10 };
         end
         Z.me = name;
     end
     -- the server is asked what it knows when the window shows (a few times at most: an old server never answers)
     if Z.open[1] and loggedIn() and (Z.stale or Z.world == nil) and Z.helloTries < 3 and (Z.helloAt == nil or t - Z.helloAt > 6) then hello(); end
+    -- (1.1.0) what XITrove holds of the recipe on the bench: asked when the recipe changes and after what may have
+    -- changed it, while the window shows or a craft runs; never of a server that does not read XITrove
+    local onBench = Z.cfg.recipe;
+    if Z.trove.on and Z.world ~= nil and onBench ~= nil and (Z.open[1] or Z.run) and not Z.waiting
+        and (Z.trove.asked ~= onBench) and t - Z.trove.at > 3 then
+        Z.trove.asked, Z.trove.at = onBench, t;
+        if Z.trove.recipe ~= onBench then Z.trove.have = {}; end
+        ask('trove ' .. onBench);
+    end
     local run = Z.run;
     if run and Z.waiting then
         if t - Z.waiting > 8 then
@@ -815,13 +864,14 @@ local function bench(x, y, w)
     for _, id in ipairs(ids) do rows[#rows + 1] = { id, need[id] }; end
     for _, row in ipairs(rows) do
         local id, n = row[1], row[2];
-        local mine = have[id] or 0;
+        local stored = inTrove(id);
+        local mine = (have[id] or 0) + stored;
         local source, price = R.offerOf(D.items[id], Z.world);
         local rh = px(34);
         itemIcon(id, x + px(2), y + px(3), px(26));
         local tw = w - px(36) - (source and px(84) or 0);
         gfx.text(x + px(34), y + px(2), gfx.col(mine >= n and C.ink or C.bad), gfx.fit(itemName(id), px(13), tw, true), px(13), true);
-        local sub = 'have ' .. mine .. ' / need ' .. n;
+        local sub = 'have ' .. mine .. (stored > 0 and (' (' .. stored .. ' in XITrove)') or '') .. ' / need ' .. n;
         if source then sub = sub .. '  -  ' .. commas(price) .. ' gil (' .. (source == 'ah' and 'auction' or 'shop') .. ')';
         else sub = sub .. (Z.world.ah and '  -  not sold' or '  -  not sold in shops'); end
         gfx.text(x + px(34), y + px(18), gfx.col(C.dim), gfx.fit(sub, px(11), tw), px(11));
@@ -836,10 +886,10 @@ local function bench(x, y, w)
     if button(x, y, 'Buy for 1 craft', nil, half) then ask('stock ' .. recipe[1] .. ' 1'); end
     if button(x + half + px(6), y, 'Buy for 12 crafts', nil, half) then ask('stock ' .. recipe[1] .. ' 12'); end
     y = y + px(30);
+    -- (2026-12-18, Hurami: the auction house "should be open on both era and era plus": the Era line that stood here
+    -- is gone; the server never closed it for Era in Craftzilla)
     if Z.world.mode >= 1 and Z.world.mode <= 3 then
         y = y + para(x, y, w, 'Hardcore: you buy only what guild and NPC shops sell (no auction house).', px(12), gfx.col(C.dim)) + px(2);
-    elseif Z.world.mode == 6 then
-        y = y + para(x, y, w, 'Era rules: you buy only what guild and NPC shops sell (no auction house).', px(12), gfx.col(C.dim)) + px(2);
     end
 
     -- what happened lately

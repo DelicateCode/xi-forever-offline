@@ -70,6 +70,19 @@ class Server:
     def give(self, item, count, bag=0):
         self.lua.eval("function(i, n, loc) P:give(i, n, loc) end")(item, count, bag)
 
+    def trove(self, craft=None, rows=None):
+        """(2026-12-18) This world has XITrove (test_craftzilla_game's stand-in): `craft` is the craft storage
+        ({item: count}), `rows` the trove's stacks ([(item, count), ...])."""
+        self.lua.execute(TG.TROVE_STANDIN)
+        self.lua.execute("X.install()")
+        for item, count in (craft or {}).items():
+            self.lua.eval("function(i, n) X.craft[i] = n end")(item, count)
+        for item, count in rows or []:
+            self.lua.eval("function(i, n) X.row(i, n) end")(item, count)
+
+    def in_trove(self, item):
+        return int(self.lua.eval("function(i) return X.inTrove(i) end")(item))
+
     def skill(self, craft, tenths):
         self.lua.eval("function(c, v) P.skills[49 + c] = v end")(craft, tenths)
 

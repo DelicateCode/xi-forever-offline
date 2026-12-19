@@ -8,6 +8,7 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • The mode shields have a place of their own beside a name. Until now each shield stood in one of the game's own marks' places; now the game's marks mean what they say again (mentor, seeking party, away, the red link-dead mark), /away works again, and a bazaar bag and a shield show side by side. The game still draws the shields itself. There is room for more marks later. In a world that is still on an older version than yours (or the other way round) shields can be missing until both are up to date.
 • Era+: a second kind of Era character. Era's rules at 2x experience, page experience, gil, skills, crafting and fishing; drops, HQ chance and fame stay 1x. In Create a Character pick Era, then Era or Era+. Era and Era+ characters party and trade with each other. Thanks CoronaCyrus for the idea.
 • Era: the auction house is open to Era characters, and they can trade with other Era and Era+ characters (with nobody else; bazaars and the delivery box stay closed).
+• Craftzilla in the game (/craftzilla) uses XITrove too: materials and crystals in the trove and its craft storage count beside your bags, the window shows how many are in XITrove, and auto-rebuy buys only what neither holds. Your bags are used first. Thanks Hasuko.
 
 ### Fixes
 • Classic squad mates: the game no longer closes to the desktop when mates are called or come back after a level up. v0.5.0 sent their names wrongly. Thanks Ken Z., Promyvion, Minx and Trinn.
@@ -17,6 +18,7 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • New squad mates at 75 earn limit points while you are below 75. Thanks Albe and tealeah.
 • Dynamis: only an area's Mega Boss leaves the ??? with the win key item, not the attestation NMs of Beaucedine or the Animated weapons of Xarcabard. Thanks Birkin07.
 • Squad mates ride along when you rent a chocobo too, not only after the mount command. Thanks Hasuko.
+• Crystals: New squad mates no longer add crystal rolls of their own, so a player with a squad finds crystals at the rate a player alone does, as with Classic mates. Thanks Hexblood.
 • New squad mates' buffs show in party windows such as XIUI's right after you change areas, not only after the next buff or debuff. Thanks Dexee.
 • Character import: a nation mission you were in the middle of is no longer brought over half done (it could not be continued here); you accept it again. Finished missions and rank come over as before. Thanks Khiyo.
 • Craftzilla on your phone: with XITrove on, what you make or send home goes to the trove first, as your catches and auction house buys do; only what the trove has no room for goes to the Mog House and the delivery box. Thanks Miraglyth.
