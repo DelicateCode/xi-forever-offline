@@ -48,7 +48,13 @@ class Sequence(unittest.TestCase):
                 raise trove.TroveRefusal("backup", self.refusal)
             os.makedirs(os.path.join(self.mariadb, "data-before-restore-20261219-150000-0123abcd"))
             return {"restored": True, "previous": "data-before-restore-20261219-150000-0123abcd"}
-        for name, value in (("dump_database", dump), ("discard_previous", discard), ("restore_world", restore)):
+        self.running_seen = False
+
+        def manifest(path):                                  # (the picked backup, and the backup of now)
+            self.calls.append(("manifest", os.path.basename(path)))
+            return {"servers_running": self.running_seen if os.path.basename(path).startswith("db-before-restore-") else False}
+        for name, value in (("dump_database", dump), ("discard_previous", discard), ("restore_world", restore),
+                            ("read_manifest", manifest)):
             self.addCleanup(setattr, trove, name, getattr(trove, name))
             setattr(trove, name, value)
 
@@ -58,6 +64,8 @@ class Sequence(unittest.TestCase):
     def test_the_order_with_the_box_ticked(self):
         os.makedirs(os.path.join(self.mariadb, "data-before-restore-20261218-090000-0123abcd"))   # (an earlier restore's copy)
         result = self.run_it()
+        self.assertEqual(self.calls[0], ("manifest", os.path.basename(self.backup)))          # the picked backup read first
+        self.calls = [c for c in self.calls if c[0] != "manifest"]
         kinds = [c[0] for c in self.calls]
         self.assertEqual(kinds, ["dump", "discard", "restore", "discard"])
         self.assertTrue(self.calls[0][1].startswith("db-before-restore-") and self.calls[0][1].endswith(".sql"))
@@ -71,12 +79,13 @@ class Sequence(unittest.TestCase):
     def test_the_lock_is_held_across_the_sequence(self):
         os.makedirs(os.path.join(self.mariadb, "data-before-restore-20261218-090000-0123abcd"))
         self.run_it()
+        self.calls = [c for c in self.calls if c[0] != "manifest"]
         self.assertEqual({c[3] if c[0] == "dump" else c[2] for c in self.calls}, {"restore"})
         self.assertIsNone(trove.busy(self.kit))                                               # (and let go of afterwards)
 
     def test_unticked_no_backup_is_made(self):
         result = self.run_it(backup_first=False)
-        self.assertEqual([c[0] for c in self.calls], ["restore", "discard"])
+        self.assertEqual([c[0] for c in self.calls if c[0] != "manifest"], ["restore", "discard"])
         self.assertIsNone(result["saved"])
         self.assertEqual([n for n in os.listdir(os.path.join(self.kit, "backups")) if n.endswith(".sql")], [])
 
@@ -103,6 +112,24 @@ class Sequence(unittest.TestCase):
             thread.join(10)
         self.assertEqual(got["e"].code, "busy")
         self.assertEqual(self.calls, [])
+
+    def test_a_backup_made_while_a_server_ran_stops_before_anything_is_removed(self):
+        os.makedirs(os.path.join(self.mariadb, "data-before-restore-20261218-090000-0123abcd"))
+        self.running_seen = True
+        with self.assertRaises(trove.TroveRefusal) as refused:
+            self.run_it()
+        self.assertEqual(refused.exception.code, "running")
+        self.assertEqual([c[0] for c in self.calls if c[0] != "manifest"], ["dump"])          # no removal, no restore
+        self.assertTrue(os.path.isdir(os.path.join(self.mariadb, "data-before-restore-20261218-090000-0123abcd")))
+
+    def test_a_file_held_while_removing_the_new_copy_is_still_a_restore(self):
+        def held(cfg, name, kit=None, log=print, run=None):
+            if name.endswith("0123abcd") and "20261219" in name:
+                raise PermissionError("[WinError 32] The process cannot access the file")
+        trove.discard_previous = held
+        result = self.run_it(backup_first=False)
+        self.assertTrue(result["out"]["restored"])
+        self.assertIn("WinError 32", result["kept"])
 
     def test_a_copy_that_cannot_be_removed_after_the_restore_is_said(self):
         def refuse_new(cfg, name, kit=None, log=print, run=None):

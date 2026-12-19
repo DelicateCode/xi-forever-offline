@@ -2854,17 +2854,23 @@ def restore_backup_file(cfg, dump_path, kit=None, backup_first=True, log=print, 
     try:
         with _Busy(kit, "restore"):
             saved = None
+            read_manifest(dump_path)               # (review) the picked backup is complete, before anything is removed
             if backup_first:
                 saved = os.path.join(kit, "backups", "db-before-restore-" + time.strftime("%Y%m%d-%H%M%S") + ".sql")
                 log("Saving your world as it is now first...")
                 dump_database(cfg, saved, reason="before-restore", kit=kit, log=log, run=run)
+                # (review) a game server seen during the backup makes it one the restore will never take: stop here
+                if read_manifest(saved).get("servers_running") is not False:
+                    raise TroveRefusal("running", "A game server was running while your world was being saved, so that "
+                                       f"backup ({os.path.basename(saved)}) cannot be restored later. Close the game and "
+                                       "try again. Your world was not changed.")
             for name in [n for n in _restore_folders(cfg.get("mariadb_dir") or "") if n.startswith(OLD_PREFIX)]:
                 discard_previous(cfg, name, kit=kit, log=log, run=run)
             out = restore_world(cfg, dump_path, kit=kit, confirm=lambda info: True, log=log, run=run)
             kept = None
             try:
                 discard_previous(cfg, out["previous"], kit=kit, log=log, run=run)
-            except TroveRefusal as e:
+            except Exception as e:                 # (review) also a file Windows held: the restore itself is done
                 kept = str(e)
             return {"out": out, "saved": saved, "kept": kept}
     except _BusyHeld as e:
