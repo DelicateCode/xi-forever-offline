@@ -122,16 +122,84 @@ class ChangedOnly(unittest.TestCase):
         self.use(self.new, listed=False)                                      # a release before files-sha256.json
         self.assertIsNone(self.stage()[0])
         self.assertEqual(self.asked, [])
+        version = os.path.join(self.kit, "VERSION.txt")
+        os.rename(version, version + ".away")                                  # a first install
         self.use(self.new)
-        os.remove(os.path.join(self.kit, "VERSION.txt"))                      # a first install
         self.assertIsNone(self.stage()[0])
-        self.use({rel: data + b"!" for rel, data in self.new.items()})       # nearly everything changed
-        self.assertIsNone(self.stage()[0])
-        self.use(self.new)
-        unlisted = file_sums(self.new)
-        del unlisted["changed.py"]
-        self.use(self.new, sums=unlisted)                                     # the list leaves a changed file out
-        self.assertIsNone(self.stage()[0])
+        self.assertEqual(self.asked, [])
+        os.rename(version + ".away", version)
+        cases = (
+            ({rel: data + b"!" for rel, data in self.new.items()}, None, "Most of the update changed"),
+            (self.new, {k: v for k, v in file_sums(self.new).items() if k != "changed.py"}, "do not agree"),
+            (self.new, dict(file_sums(self.new), **{"extra.txt": "0" * 64}), "do not agree"),
+        )
+        for files, sums, said in cases:
+            with self.subTest(said=said):
+                self.use(files, sums=sums)
+                staged, lines = self.stage()
+                self.assertIsNone(staged)
+                self.assertTrue(any(said in line for line in lines), lines)
+                self.assertEqual(self.read("changed.py"), self.old["changed.py"])
+
+    def test_a_damaged_part_falls_back_before_anything_changed(self):
+        honest = self.fetch.ranges
+        info = zipfile.ZipFile(io.BytesIO(self.zip)).getinfo(TOP + "changed.py")
+        bad = info.header_offset + 30 + len(info.filename) + 2                 # inside changed.py's packed data
+
+        def damaged(start, end):
+            data = bytearray(honest(start, end))
+            if start <= bad < end:
+                data[bad - start] ^= 0xFF
+            return bytes(data)
+        self.fetch.ranges = damaged
+        staged, lines = self.stage()
+        self.assertIsNone(staged)
+        self.assertTrue(any("did not work" in line for line in lines), lines)
+        self.assertEqual(self.read("changed.py"), self.old["changed.py"])
+
+    def test_a_dropped_connection_is_tried_again(self):
+        import http.client
+        import launcher_thirdparty as tp
+        answers = [http.client.IncompleteRead(b"half"), None]
+
+        class Answer:
+            status = 206
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def geturl(self):
+                return "signed"
+
+            def read(self):
+                return b"0123456789"
+
+        def opened(url, timeout, headers):
+            self.assertEqual(headers, {"Range": "bytes=0-9"})
+            problem = answers.pop(0)
+            if problem:
+                raise problem
+            return Answer()
+        saved, sleep = tp._open_url, up.time.sleep
+        tp._open_url, up.time.sleep = opened, lambda s: None
+        try:
+            self.assertEqual(up._Remote("u/zip").get(0, 10), b"0123456789")
+        finally:
+            tp._open_url, up.time.sleep = saved, sleep
+
+    def test_staging_folders_left_by_a_stopped_update_go(self):
+        updates = os.path.join(self.kit, "downloads", "updates")
+        for left in ("changed-launcher-v0.8.0", "changed-server-v0.8.0"):
+            os.makedirs(os.path.join(updates, left, "x"))
+        staged, lines = self.stage()
+        self.assertEqual(os.path.basename(staged.folder), "changed-launcher-v0.9.1")
+        self.assertFalse(os.path.exists(os.path.join(updates, "changed-launcher-v0.8.0")))
+        self.assertTrue(os.path.exists(os.path.join(updates, "changed-server-v0.8.0")))   # the other kind's own
+        up.prune_updates(self.kit, log=lambda _l: None)                        # and a whole download clears the rest
+        self.assertFalse(os.path.exists(os.path.join(updates, "changed-server-v0.8.0")))
 
     def test_a_site_that_sends_whole_files_falls_back(self):
         def whole(start, end):

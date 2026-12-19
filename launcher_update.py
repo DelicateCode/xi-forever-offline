@@ -231,6 +231,9 @@ def prune_updates(kit, keep=(), log=print):
     if not os.path.isdir(folder):
         return 0
     files = [os.path.join(folder, n) for n in os.listdir(folder)]
+    for staged in [f for f in files if os.path.isdir(f) and os.path.basename(f).startswith("changed-")]:
+        if os.path.normcase(os.path.abspath(staged)) not in {os.path.normcase(os.path.abspath(k)) for k in keep}:
+            shutil.rmtree(staged, ignore_errors=True)  # (2026-12-19) an update of changed files stopped halfway
     files = [f for f in files if os.path.isfile(f)]
     keep = {os.path.normcase(os.path.abspath(k)) for k in keep}
     newest = {}
@@ -417,10 +420,12 @@ class _Remote:
             except _NoRanges:
                 raise
             except Exception as problem:
+                import http.client
                 self.signed = None
                 if used:
                     continue                          # an expired signed link: GitHub hands out a fresh one
-                if attempt > DOWNLOAD_TRIES or not _worth_retrying(problem):
+                dropped = isinstance(problem, http.client.HTTPException)   # (a connection cut in the middle of an answer)
+                if attempt > DOWNLOAD_TRIES or not (dropped or _worth_retrying(problem)):
                     raise
                 time.sleep(2)
         raise RuntimeError("the download kept stopping")
@@ -528,7 +533,10 @@ class _Staged:
                 target = os.path.join(dest, *rest.split("/"))
                 _running_aside(target, running_exe)
                 os.makedirs(os.path.dirname(target), exist_ok=True)
-                shutil.copyfile(staged, target + ".part")
+                try:
+                    os.replace(staged, target + ".part")   # the same drive: no second copy on disk
+                except OSError:
+                    shutil.copyfile(staged, target + ".part")
                 if _into_place(target + ".part", target):
                     count += 1
                 else:
@@ -559,7 +567,9 @@ def _stage_changed(release, pattern, kit, dest, fetch, keep=(), log=print, progr
         return None                               # a stand-in fetch without parts (the tests): the whole zip
     name = names[0]
     size = int(assets[name].get("size") or 0)
-    folder = os.path.join(kit, "downloads", "updates", "changed-" + re.sub(r"[^\w.\-]", "_", str(release.get("tag_name"))))
+    kind = "server" if "-server-" in name else "launcher"
+    folder = os.path.join(kit, "downloads", "updates",
+                          f"changed-{kind}-" + re.sub(r"[^\w.\-]", "_", str(release.get("tag_name"))))
 
     def report(received, total):
         if progress is not None:
@@ -591,16 +601,23 @@ def _stage_changed(release, pattern, kit, dest, fetch, keep=(), log=print, progr
                 same += 1
             else:
                 changed.append(info)
+        if set(sums) != release_names:
+            log("The update's file list and its zip do not agree; downloading the whole update.")
+            return None
         need = sum(info.compress_size for info in changed)
         if need > CHANGED_MAX_SHARE * size:
-            return None                           # most of it changed: one whole download is quicker
+            log("Most of the update changed; downloading it whole.")
+            return None                           # one whole download is quicker
         unlisted = [i.filename for i in changed if i.filename.partition("/")[2] not in sums]
         if unlisted:
             log(f"The update's file list leaves out {unlisted[0]}; downloading the whole update.")
             return None
         log(f"Downloading only what changed: {len(changed)} of {len(release_names)} files, "
             f"{size_text(need) or '0 MB'} instead of {size_text(size)}...")
-        shutil.rmtree(folder, ignore_errors=True)
+        updates = os.path.dirname(folder)
+        for left in os.listdir(updates) if os.path.isdir(updates) else ():
+            if left.startswith(f"changed-{kind}-"):  # this one, or one an update that stopped halfway left
+                shutil.rmtree(os.path.join(updates, left), ignore_errors=True)
         report(0, need)
         files, received = [], 0
         for info, content in _remote_files(remote, changed, end_of_data):
