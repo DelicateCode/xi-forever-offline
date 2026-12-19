@@ -256,6 +256,34 @@ def prune_updates(kit, keep=(), log=print):
     return freed
 
 
+def drop_whole_downloads(kit, kind, log=print):
+    """(2026-12-19, review) After an update that came as changed files, the whole release download of that kind
+    ("server" or "launcher") an earlier update left in downloads/updates is never read again: it goes. Returns the bytes
+    freed."""
+    folder = os.path.join(kit, "downloads", "updates")
+    freed = 0
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return 0
+    for name in names:
+        path = os.path.join(folder, name)
+        low = name.lower()
+        if not os.path.isfile(path) or not low.endswith((".zip", ".tar.gz")):
+            continue
+        if ("-server-" in low) != (kind == "server"):
+            continue
+        try:
+            size = os.path.getsize(path)
+            os.remove(path)
+            freed += size
+        except OSError:
+            pass
+    if freed:
+        log(f"Removed an old {kind} update download ({freed // (1024 * 1024)} MB); only the changed files were needed.")
+    return freed
+
+
 def _unpack_tar(tar_path, dest, keep=(), log=print):
     """Linux: the .tar.gz's single top folder over dest. Each file is written beside its target and renamed into place,
     so even the running launcher can be replaced; programs keep their run permission."""
@@ -483,9 +511,8 @@ def _remote_index(remote, size):
     return zipfile.ZipFile(_Pieces(size, pieces)), cd_start
 
 
-def _remote_files(remote, infos, end_of_data):
-    """(info, the file's bytes) for each of `infos`, files close together in the zip asked for in one request. Each
-    file's size and CRC are checked here; the SHA-256 by the caller."""
+def _groups(infos, end_of_data):
+    """[start, end, infos] of the requests for `infos`: files close together in the zip come in one request."""
     groups = []
     for info in sorted(infos, key=lambda i: i.header_offset):
         start = info.header_offset
@@ -495,7 +522,13 @@ def _remote_files(remote, infos, end_of_data):
             groups[-1][2].append(info)
         else:
             groups.append([start, end, [info]])
-    for start, end, members in groups:
+    return groups
+
+
+def _remote_files(remote, infos, end_of_data):
+    """(info, the file's bytes) for each of `infos`. Each file's size and CRC are checked here; the SHA-256 by the
+    caller."""
+    for start, end, members in _groups(infos, end_of_data):
         data = remote.get(start, end)
         for info in members:
             at = info.header_offset - start
@@ -531,12 +564,14 @@ class _Staged:
         try:
             for rest, staged in self.files:
                 target = os.path.join(dest, *rest.split("/"))
-                _running_aside(target, running_exe)
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 try:
                     os.replace(staged, target + ".part")   # the same drive: no second copy on disk
                 except OSError:
                     shutil.copyfile(staged, target + ".part")
+                # (review) only once the new file stands beside its place: a virus scanner that took the staged launcher
+                # away must not leave the player without one
+                _running_aside(target, running_exe)
                 if _into_place(target + ".part", target):
                     count += 1
                 else:
@@ -604,7 +639,8 @@ def _stage_changed(release, pattern, kit, dest, fetch, keep=(), log=print, progr
         if set(sums) != release_names:
             log("The update's file list and its zip do not agree; downloading the whole update.")
             return None
-        need = sum(info.compress_size for info in changed)
+        # (review) what really comes down: the requests, with the bytes between files that come in one request
+        need = sum(end - start for start, end, _ in _groups(changed, end_of_data))
         if need > CHANGED_MAX_SHARE * size:
             log("Most of the update changed; downloading it whole.")
             return None                           # one whole download is quicker
@@ -619,7 +655,7 @@ def _stage_changed(release, pattern, kit, dest, fetch, keep=(), log=print, progr
             if left.startswith(f"changed-{kind}-"):  # this one, or one an update that stopped halfway left
                 shutil.rmtree(os.path.join(updates, left), ignore_errors=True)
         report(0, need)
-        files, received = [], 0
+        files, listed_bytes = [], remote.received
         for info, content in _remote_files(remote, changed, end_of_data):
             rest = info.filename.partition("/")[2]
             if hashlib.sha256(content).hexdigest() != str(sums[rest]).lower():
@@ -629,8 +665,7 @@ def _stage_changed(release, pattern, kit, dest, fetch, keep=(), log=print, progr
             with open(path, "wb") as handle:
                 handle.write(content)
             files.append((rest, path))
-            received += info.compress_size
-            report(received, need)
+            report(min(need, remote.received - listed_bytes), need)
         report(None, None)
         return _Staged(folder, files, release_names, same)
     except Exception as problem:
@@ -777,6 +812,7 @@ def update_kit(kit, release, fetch, log=print, progress=None):
     staged = _stage_changed(release, KIT_ASSET, kit, kit, fetch, log=log, **options)
     if staged is not None:                        # (2026-12-19) only the files that changed
         staged.place(kit, log=log, running_exe=running)
+        drop_whole_downloads(kit, "launcher", log=log)
         return True
     path = _download(release, KIT_ASSET, kit, fetch, log, "launcher", **options)
     _unpack(path, kit, log=log, running_exe=running)
@@ -866,6 +902,7 @@ def update_server(kit, cfg, release, fetch, log=print, run=None, connect=None, p
         raise
     if staged is not None:                        # (2026-12-19) only the files that changed
         staged.place(server, log=log)
+        drop_whole_downloads(kit, "server", log=log)
         names = staged.names
     else:
         _unpack(path, server, keep=keep, log=log)

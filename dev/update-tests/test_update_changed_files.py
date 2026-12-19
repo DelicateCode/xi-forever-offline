@@ -82,6 +82,10 @@ class ChangedOnly(unittest.TestCase):
         self.fetch = fetch
         self.whole = False
 
+    def staging_left(self):
+        folder = os.path.join(self.kit, "downloads", "updates")
+        return [n for n in os.listdir(folder) if n.startswith("changed-")] if os.path.isdir(folder) else []
+
     def read(self, rel):
         with open(os.path.join(self.kit, *rel.split("/")), "rb") as handle:
             return handle.read()
@@ -116,7 +120,7 @@ class ChangedOnly(unittest.TestCase):
         self.assertIsNone(staged)
         self.assertTrue(any("did not work" in line and "changed.py" in line for line in lines), lines)
         self.assertEqual(self.read("changed.py"), self.old["changed.py"])
-        self.assertFalse(os.path.exists(os.path.join(self.kit, "downloads", "updates", "changed-v0.9.1")))
+        self.assertEqual(self.staging_left(), [])
 
     def test_whole_zip_when_it_cannot_be_done(self):
         self.use(self.new, listed=False)                                      # a release before files-sha256.json
@@ -250,7 +254,7 @@ class ChangedOnly(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 up.update_server(self.kit, {"server_dir": self.kit}, self.release, self.fetch, log=lines.append)
             self.assertEqual(self.read("changed.py"), self.new["changed.py"])
-            self.assertFalse(os.path.exists(os.path.join(self.kit, "downloads", "updates", "changed-v0.9.1")))
+            self.assertEqual(self.staging_left(), [])
         finally:
             up._save_database_first, up.update_database = saved
 
@@ -266,6 +270,129 @@ class ChangedOnly(unittest.TestCase):
         self.assertEqual(len(staged.files), 40)
         self.assertLessEqual(len(self.asked), 4, self.asked)                  # the end record, the list, one for the files
         staged.discard()
+
+    # (review 2026-12-19) the parts the first tests did not reach
+
+    def test_a_long_list_of_files_is_read_in_two_parts(self):
+        # the real releases: the zip's list of files does not fit in the part read from its end
+        many = dict(self.old, **{f"navmeshes/{'zone_' * 8}{i:04d}.nav": b"mesh %d" % i for i in range(1500)})
+        for rel, data in many.items():
+            path = os.path.join(self.kit, *rel.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as handle:
+                handle.write(data)
+        self.use(dict(many, **{"changed.py": b"print('new')\n", "VERSION.txt": b"XI: Forever Offline v0.9.1\n"}))
+        staged, lines = self.stage()
+        self.assertIsNotNone(staged, lines)
+        self.assertGreater(self.asked[0][0] - self.asked[1][0], 0, "the list came in a second request")
+        self.assertEqual(sorted(rest for rest, _ in staged.files), ["VERSION.txt", "changed.py"])
+        staged.discard()
+
+    def test_the_running_launcher_is_kept_when_its_new_file_is_gone(self):
+        exe = os.path.join(self.kit, "XI Forever Offline.exe")
+        with open(exe, "wb") as handle:
+            handle.write(b"old launcher")
+        self.use(dict(self.new, **{"XI Forever Offline.exe": b"new launcher"}))
+        staged, lines = self.stage()
+        staged.place(self.kit, log=lambda _l: None, running_exe=exe)
+        self.assertEqual(self.read("XI Forever Offline.exe"), b"new launcher")
+        self.assertEqual(self.read("XI Forever Offline.old.exe"), b"old launcher")       # renamed aside, as _unpack does
+        # a virus scanner took the staged launcher away: the running one stays where it is
+        os.remove(os.path.join(self.kit, "XI Forever Offline.old.exe"))
+        with open(exe, "wb") as handle:
+            handle.write(b"old launcher")
+        self.use(dict(self.new, **{"XI Forever Offline.exe": b"newer launcher"}))
+        staged, lines = self.stage()
+        for rest, path in staged.files:
+            if rest == "XI Forever Offline.exe":
+                os.remove(path)
+        with self.assertRaises(OSError):
+            staged.place(self.kit, log=lambda _l: None, running_exe=exe)
+        self.assertEqual(self.read("XI Forever Offline.exe"), b"old launcher")
+        self.assertEqual(self.staging_left(), [])
+
+    def test_files_sha256_json_from_the_packaging_scripts(self):
+        import package_kit
+        import package_server
+        zip_path = os.path.join(self.tmp, NAME)
+        with open(zip_path, "wb") as handle:
+            handle.write(self.zip)
+        made = []
+        for module in (package_kit, package_server):
+            folder = os.path.join(self.tmp, module.__name__)
+            os.makedirs(folder)
+            with open(module.write_file_sums(zip_path, folder), "rb") as handle:
+                made.append(handle.read())
+        self.assertEqual(made[0], made[1])
+        self.sums = json.loads(made[0])
+        staged, lines = self.stage()
+        self.assertIsNotNone(staged, lines)
+        staged.discard()
+
+    def test_server_update_moves_away_files_the_release_no_longer_has(self):
+        server_zip = "xi-forever-offline-server-v0.9.1-win64.zip"
+        left = os.path.join(self.kit, "scripts", "enum", "gone.lua")
+        os.makedirs(os.path.dirname(left))
+        with open(left, "w") as handle:
+            handle.write("-- an older release had it")
+        self.use(self.new, name=server_zip)
+        saved = up._save_database_first, up.update_database
+        try:
+            up._save_database_first = lambda *a: "dump.sql"
+            up.update_database = lambda *a, **k: None
+            up.update_server(self.kit, {"server_dir": self.kit}, self.release, self.fetch, log=lambda _l: None)
+        finally:
+            up._save_database_first, up.update_database = saved
+        self.assertFalse(os.path.exists(left))
+        self.assertTrue(os.path.exists(os.path.join(self.kit, "backups", "removed-files", "scripts", "enum", "gone.lua")))
+
+    def test_old_whole_downloads_go_after_a_changed_files_update(self):
+        updates = os.path.join(self.kit, "downloads", "updates")
+        os.makedirs(updates)
+        for name in ("xi-forever-offline-v0.9.0-win64.zip", "xi-forever-offline-server-v0.9.0-win64.zip"):
+            with open(os.path.join(updates, name), "wb") as handle:
+                handle.write(b"x" * 10)
+        self.assertTrue(up.update_kit(self.kit, self.release, self.fetch, log=lambda _l: None))
+        self.assertEqual(sorted(os.listdir(updates)), ["xi-forever-offline-server-v0.9.0-win64.zip"])   # the server's stays
+
+    def test_an_expired_signed_link_and_a_whole_file_answer(self):
+        import urllib.error
+        import launcher_thirdparty as tp
+        calls = []
+
+        class Answer:
+            def __init__(self, status):
+                self.status = status
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def geturl(self):
+                return "signed"
+
+            def read(self):
+                return b"0123456789"
+
+        def opened(url, timeout, headers):
+            calls.append(url)
+            if url == "signed" and len(calls) == 2:
+                raise urllib.error.HTTPError(url, 403, "expired", {}, None)
+            return Answer(206)
+        saved = tp._open_url
+        tp._open_url = opened
+        try:
+            remote = up._Remote("u/zip")
+            remote.get(0, 10)                                     # takes the signed link
+            self.assertEqual(remote.get(0, 10), b"0123456789")   # it expired: a fresh one from the release link
+            self.assertEqual(calls, ["u/zip", "signed", "u/zip"])
+            tp._open_url = lambda url, timeout, headers: Answer(200)
+            with self.assertRaises(up._NoRanges):
+                up._Remote("u/zip").get(0, 10)
+        finally:
+            tp._open_url = saved
 
 
 if __name__ == "__main__":
