@@ -19,6 +19,7 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • Dynamis: only an area's Mega Boss leaves the ??? with the win key item, not the attestation NMs of Beaucedine or the Animated weapons of Xarcabard. Thanks Birkin07.
 • Squad mates ride along when you rent a chocobo too, not only after the mount command. Thanks Hasuko.
 • Crystals: New squad mates no longer add crystal rolls of their own, so a player with a squad finds crystals at the rate a player alone does, as with Classic mates. Thanks Hexblood.
+• Auction house: with Out of era items off, gear that only the later notorious monsters drop is no longer stocked or shown (Armiger's Lace, the level 40 earrings such as Forte and Stormer, Headlong Belt, Volant Belt and others, 26 pieces). Thanks Xen Light.
 • New squad mates' buffs show in party windows such as XIUI's right after you change areas, not only after the next buff or debuff. Thanks Dexee.
 • Character import: a nation mission you were in the middle of is no longer brought over half done (it could not be continued here); you accept it again. Finished missions and rank come over as before. Thanks Khiyo.
 • Craftzilla on your phone: with XITrove on, what you make or send home goes to the trove first, as your catches and auction house buys do; only what the trove has no room for goes to the Mog House and the delivery box. Thanks Miraglyth.

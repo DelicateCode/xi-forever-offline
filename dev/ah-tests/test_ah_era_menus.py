@@ -25,6 +25,8 @@ items = [  # id, name, aH, level, ilevel (None = not gear)
     (18300, "later_sword", 3, 70, 0),            # above the weapon range and not named: later
     (19012, "bronze_grip", 16, 9, 0),            # grips came with Aht Urhgan
     (16275, "ancient_torque", 20, 60, 0),        # inside the armor range, came later (LATER_GEAR_IDS)
+    (16296, "armigers_lace", 20, 9, 0),          # (2026-12-18, Xen Light) only from Tococo, a Wings of the Goddess monster
+    (16019, "forte_earring", 23, 40, 0),         # the same kind: Elusive Edwin's
     (11800, "level_80_hat", 18, 80, 0),          # above the cap: hidden either way
     (26000, "item_level_ring", 21, 99, 119),     # item-level gear: hidden either way
     (2413, "coiler", 62, None, None),            # a later automaton attachment
@@ -51,7 +53,8 @@ check(11289 in hide and 18300 in hide, "other gear outside the era's ranges leav
 check(16275 in hide and 2413 in hide, "the later gear and attachments named one by one still leave it")
 check(11800 in hide and 26000 in hide, "gear above the cap and item-level gear, as before")
 check(not ({12505, 16535, 18235, 19012, 4096} & set(hide)), "the era's armor, weapons, Aht Urhgan ammo, grips and crystals stay")
-check(len(hide) == len(set(hide)) == 7, "each item once: " + str(sorted(hide)))
+check(len(hide) == len(set(hide)) == 9, "each item once: " + str(sorted(hide)))
+check(16296 in hide and 16019 in hide, "(2026-12-18) gear that only later notorious monsters drop leaves it too (Armiger's Lace, Forte Earring)")
 for itemid in hide:
     check(not a.in_era(itemid, True, 30, 0, 0, off["era"]) or itemid in (11800, 26000), f"{itemid}: hidden only if it is never stocked")
 a.hide_above_level(db, off)
@@ -70,6 +73,7 @@ on = settings(True)
 a.hide_above_level(db, on)
 check(cat(11494) == 18 and cat(11289) == 17 and cat(18300) == 3, "switched on: the later gear is back in the menus")
 check(cat(16275) == 20, "... also the gear of LATER_GEAR_IDS (it used to stay hidden)")
+check(cat(16296) == 20 and cat(16019) == 23, "... and what only later notorious monsters drop (Armiger's Lace, Forte Earring)")
 check(cat(2413) == 62, "... and the later attachments")
 check(cat(11800) == 0 and cat(26000) == 0, "above the cap and item-level gear stay hidden with the switch on")
 left = {r[0] for r in db.execute("SELECT itemid FROM ah_sim_hidden")}

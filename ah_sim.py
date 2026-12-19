@@ -49,6 +49,17 @@ LATER_GEAR_IDS = frozenset({
     16178, 16275, 16344,         # Avalon Shield, Ancient Torque, Oily Trousers
     16767, 17751,                # Triple Dagger, Fragarach
     19212, 19213,                # Black Tathlum, White Tathlum
+    # (2026-12-18, Xen Light: Armiger's Lace on the auction house with "Out of era items" off; its monster, Tococo, is
+    # switched off here) the same rule from the other side: gear that drops only from monsters the server's own data
+    # tags as Wings of the Goddess content (data/zones/*/mobs.yaml, content: wotg: the notorious monsters that were
+    # added to the old areas later), has an auction house category, no recipe, and a number inside the era's ranges.
+    15052,                       # Guerilla Gloves (Qu'Vho Deathhurler)
+    15941, 15945,                # Headlong Belt (Chonchon), Volant Belt (Prankster Maverix)
+    16014, 16015, 16016, 16017, 16018, 16019, 16020, 16021, 16022, 16023,   # Stormer, Esse, Chary, Ardent, Ataraxy, Forte, Survivor, Brawn, Fidelity, Mystique Earring
+    16024, 16025, 16026, 16027, 16028, 16030, 16031, 16032, 16033,          # Impetus, Rathe, Elan, Seeker, Psyche, Soarer, Affinity, Muffle, Sylph Earring
+    16185, 16186,                # Pelte (Duke Decapod), Spellcaster's Ecu (Mucoid Mass)
+    16296,                       # Armiger's Lace (Tococo)
+    17967,                       # Felling Axe (Barbastelle)
 })
 LATER_AUTOMATON_IDS = frozenset({
     2413, 2414,  # Coiler, Steam Jacket (Ob, June 2008)
