@@ -624,6 +624,8 @@ def build_card(conn, charid, world="", rates=None, tm_rates=None, craft=None, tr
         card["hardcore"] = {"mode": int(hcv["[HC]Mode"]), "dead": bool(int(hcv.get("[HC]Dead", 0) or 0)),
                             "deaths": int(hcv.get("[HC]Deaths", 0) or 0), "resets": int(hcv.get("[HC]Resets", 0) or 0),
                             "start": int(hcv.get("[HC]Start", 0) or 0)}
+        if mode == 6 and int(hcv.get("[HC]Plus", 0) or 0) == 1:
+            card["hardcore"]["plus"] = True   # (2026-12-19) Era+ is Era with [HC]Plus = 1: the page and the app name it
     return card
 
 
