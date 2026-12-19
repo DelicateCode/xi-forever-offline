@@ -1121,7 +1121,10 @@ RATE_FIELDS = [
     ("main.TREASURE_WAIT_MULTIPLIER",   "main.lua", "TREASURE_WAIT_MULTIPLIER",    "Chest and coffer wait (1 = the era, 0 = none)", 1.0, 0.0, 2.0, "float"),
     ("main.EPHEMERAL_MOOGLES",          "main.lua", "EPHEMERAL_MOOGLES",           "Ephemeral Moogles keep your crystals (1 = on)", 1, 0, 1, "int"),
     # (2026-11-23, Meli; the user: mates can be raised) server: trust_entity.cpp Die, squad.lua xi.squad.onRaised
-    ("main.SQUAD_FALLEN_RECALL",        "main.lua", "SQUAD_FALLEN_RECALL",         "Call fallen squad mates anytime (1 = on)", 0, 0, 1, "int"),
+    # (2026-12-19) main.SQUAD_FALLEN_RECALL ("Call fallen mates anytime") is no longer written: folded into the call/death
+    # timer (squad_call_cooldown, 0 = no wait). The server keeps the key at its default for Classic squadmates only; a
+    # main.lua written with it on goes back to the default at the next PLAY (it was the launcher's value, not a hand edit).
+    # FALLEN_RECALL_MERGED below moves a player who had it on to a timer of 0, once.
     # (2026-12-11, Tetsu) server: squad.lua xi.squad.quiet (squad lines) and xi.squad.quietBots (BotChat, BotEmote)
     ("main.QUIET_CHATTER",              "main.lua", "QUIET_CHATTER",               "No squad or bot chatter (1 = on)", 0, 0, 1, "int"),
     ("main.SQUAD_MATES_RAISABLE",       "main.lua", "SQUAD_MATES_RAISABLE",        "Fallen squad mates can be Raised (1 = on)", 1, 0, 1, "int"),
@@ -1237,7 +1240,9 @@ RATE_DEFAULTS.update({"event_harvest": True, "event_starlight": True, "event_egg
 RATE_DEFAULTS.update({"events": "date"})   # seasonal events: "date" (their own dates), "on" (all year), "off" (events_mode.lua)
 RATE_DEFAULTS.update({"modern_stacks": True})   # item stacks as in today's game (12 / 99); off = Phoenix's era stacks (stack_mode.py)
 RATE_DEFAULTS.update({"full_bags": True})   # every bag (inventory, Mog Safe, Satchel, Sack, Case, Wardrobes) at 80 from the start (crystalboy_quests.lua)
-RATE_DEFAULTS.update({"squad_call_cooldown": 5})   # minutes before a squad mate can be called again (squad.lua)   # bots grow while you are away (bots_growth.lua)
+RATE_DEFAULTS.update({"squad_call_cooldown": 5})   # the call/death timer: minutes before a squadmate or bot player can come after its call or its fall (squad_config.lua call_cooldown_min)
+FALLEN_RECALL_MERGED = "fallen_recall_merged"   # (2026-12-19) every rates.json this launcher writes says the Q8 move has run (fallen_recall_was_on)
+RATE_DEFAULTS[FALLEN_RECALL_MERGED] = True
 RATE_DEFAULTS.update({"squad_chat": True, "squad_chat_written": False})   # squad mates answer in party chat with the local AI (squad-chat/squad_chat.py)
 
 # ---------- the world: install-time choice, also on the Rates tab ----------
@@ -1477,11 +1482,25 @@ def clean_events(value):
 
 
 def clean_call_cooldown(value):
-    """Squad call timer: minutes before a mate can be called again, 0-30 (anything else falls back to 5)."""
+    """The call/death timer: minutes before a squadmate or bot player can come to you after its last call or its fall,
+    0-30 (anything else falls back to 5). Written as squad_config.lua call_cooldown_min."""
     try:
         return max(0, min(30, int(round(float(str(value).strip().replace(",", "."))))))
     except ValueError:
         return 5
+
+
+def fallen_recall_was_on(saved):
+    """(2026-12-19, the owner, Q8) "Call fallen mates anytime" (main.SQUAD_FALLEN_RECALL) is folded into the call/death
+    timer: a player who had it on gets the timer at 0. True only for settings written before that change (a rates.json
+    or a rate profile without FALLEN_RECALL_MERGED) that have the comfort on. Every rates.json this launcher writes has
+    FALLEN_RECALL_MERGED and no longer the old key, so the move happens once."""
+    if not isinstance(saved, dict) or saved.get(FALLEN_RECALL_MERGED):
+        return False
+    try:
+        return int(float(saved.get("main.SQUAD_FALLEN_RECALL", 0) or 0)) == 1
+    except (TypeError, ValueError):
+        return False
 
 
 _SETTING_LINE = re.compile(r"""(?m)^(\s*)([A-Z][A-Z0-9_]*)(\s*=\s*)(-?\d[\d.]*|true|false|'[^'\n]*'|"[^"\n]*")""")
@@ -1600,6 +1619,8 @@ def load_rates(here):
                 rates[key] = bool(saved[key])
         if "squad_call_cooldown" in saved:
             rates["squad_call_cooldown"] = clean_call_cooldown(saved["squad_call_cooldown"])
+        if fallen_recall_was_on(saved):
+            rates["squad_call_cooldown"] = 0     # (Q8) the comfort they had: no wait once the fight is over
         if "full_bags" in saved:
             rates["full_bags"] = bool(saved["full_bags"])
         if "modern_stacks" in saved:
@@ -1658,7 +1679,7 @@ def save_rates(here, rates):
 
 # --- Rate profiles (2026-11-18): save the Rates tab under a name, load it later, share it as a .txt file -----------
 PROFILE_DIR = "rate-profiles"
-PROFILE_SKIP = {"bots_head_start", "bots_head_start_done", "defaults_version", "training_dummies_explicit",   # (this PC's own one-time state)
+PROFILE_SKIP = {"bots_head_start", "bots_head_start_done", "defaults_version", "training_dummies_explicit", FALLEN_RECALL_MERGED,   # (this PC's own one-time state)
                 "main.SQUAD_BODIES",                                                          # (2026-12-16: how this world's squadmates come is not a rate)
                 "main.SQUAD_ALLIANCES",                                                       # (2026-12-17: nor is whether it has alliances)
                 "xitrove", "xitrove_ok", "xitrove_squad_bags"}                    # (XITrove is switched on per PC, never by a shared profile)
@@ -1711,6 +1732,8 @@ def parse_profile(text):
         elif isinstance(default, str) and isinstance(value, str):
             rates[key] = value[:20]
     rates.update(old_squad_perks(raw))
+    if fallen_recall_was_on(raw):
+        rates["squad_call_cooldown"] = 0     # (Q8) a build saved with "Call fallen mates anytime" on
     return name, rates
 
 

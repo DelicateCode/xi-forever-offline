@@ -1898,7 +1898,7 @@ class RatesTab(tk.Frame):
         tk.Checkbutton(inner, text="Squad mates talk: they answer you in party chat with the local AI (Ollama), each with their own personality",
                        variable=self.squad_chat, bg=BG, fg=FG, selectcolor=PANEL, activebackground=BG, activeforeground=FG,
                        wraplength=520, justify="left").grid(row=R[15], column=0, columnspan=2, sticky="w", padx=6, pady=2)
-        tk.Label(inner, text="Squad call timer (minutes, 0-30)", bg=BG, fg=FG, anchor="w", width=38).grid(row=R[16], column=0, sticky="w", padx=6, pady=2)
+        tk.Label(inner, text="Call/death timer (minutes, 0-30)", bg=BG, fg=FG, anchor="w", width=38).grid(row=R[16], column=0, sticky="w", padx=6, pady=2)
         self.squad_call_cooldown = tk.StringVar(value=str(rates.get("squad_call_cooldown", 5)))
         ttk.Spinbox(inner, from_=0, to=30, increment=1, textvariable=self.squad_call_cooldown, width=8).grid(
             row=R[16], column=1, padx=6, pady=2)
