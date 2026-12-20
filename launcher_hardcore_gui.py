@@ -74,6 +74,8 @@ def _world(app):
 def before_play(app, rates):
     mode = getattr(app, "hardcore_mode", 0)
     perma = bool(getattr(app, "hardcore_perma", False))       # (2026-12-01) a Randomized character with permadeath
+    # The pending card is consumed here. A second window opened later still needs this PLAY's mode.
+    app.active_hardcore_mode = mode if mode in hc.MODES else 0
     app.hardcore_mode, app.hardcore_perma = 0, False
     try:
         is_open, name = _world(app)

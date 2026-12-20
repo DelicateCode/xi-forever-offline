@@ -99,18 +99,23 @@ def before_start(app, visit=None):
         slot = None                                   # a visit to a friend's world uses another account's list
     scripts = getattr(app, "scripts", None)
     if scripts is None:
+        if slot is not None:
+            app.say("No Ashita start script is available. Choose your character on the character screen.")
         return
     if slot is not None and not cc.ensure_addon(cc.HERE, getattr(app, "ashita", None)):
         app.say("The autologin add-on isn't in Ashita: choose your character on the character screen.")
         slot = None
     try:
-        cc.set_autologin(scripts.path, slot)
+        if not cc.set_autologin(scripts.path, slot):
+            if slot is not None:
+                app.say("Could not read the Ashita start script. Choose your character on the character screen.")
+            return
     except Exception as e:
         app.say(f"Could not set up the log in ({e}) - choose your character on the character screen.")
         return
     if slot is not None:
         name = getattr(app, "autologin_name", "") or f"slot {slot + 1}"
-        app.say(f"Logging {name} straight in.")
+        app.say(f"Ashita auto-login is set for {name}.")
 
 
 def before_gm(app):
@@ -558,8 +563,8 @@ class CardScreen(tk.Toplevel):
         names = {0: "a regular character", 1: "an Iron character", 2: "a Steel character", 3: "a Silver character",
                  4: "a Randomized character", 6: "an Era character"}
         messagebox.showinfo(c.get("name") or "Second window",
-                            "%s is %s, and this session is for %s. Hardcore and Randomized characters only play in a "
-                            "session of their own mode, so both windows need the same kind of character."
+                            "%s is %s, and this session is for %s. Both windows need the same mode. "
+                            "Era and Era+ can play together."
                             % (c.get("name") or "That character", names[mode], names.get(int(session_mode or 0), "another mode")),
                             parent=self)
         return True
@@ -569,7 +574,7 @@ class CardScreen(tk.Toplevel):
             self.picked(c)
             return
         if self.app.running:
-            if self.mode_clash(c, getattr(self.app, "hardcore_mode", 0)):
+            if self.mode_clash(c, getattr(self.app, "active_hardcore_mode", 0)):
                 return
             self.close()
             _launch_second(self.app, int(c["slot"]), c.get("name"))
@@ -716,6 +721,8 @@ class CardScreen(tk.Toplevel):
                 _restart_with(self.app, None, None, 0, "The game's character screen: make your new character there.")
             return
         if self.choice.get("window") == "second":
+            if self.app.running and self.mode_clash({"hc": 0}, getattr(self.app, "active_hardcore_mode", 0)):
+                return
             self.start_second_screen()
             return
         self.app.autologin_slot = None
@@ -730,7 +737,7 @@ class CardScreen(tk.Toplevel):
             self.close()
             _launch_second(self.app, None)
             return
-        self.second_pick = {"slot": None, "name": "The second window (character screen)", "charid": -1}
+        self.second_pick = {"slot": None, "name": "The second window (character screen)", "charid": -1, "hc": mode}
         self.show_list()
         self.sub.configure(text="Now pick your main character: the second window opens at its character screen beside it.")
 
@@ -742,6 +749,8 @@ class CardScreen(tk.Toplevel):
             return
         name = name[0].upper() + name[1:].lower()
         mode, second = self.choice["mode"], self.choice.get("window") == "second"
+        if second and self.app.running and self.mode_clash({"name": name, "hc": mode}, getattr(self.app, "active_hardcore_mode", 0)):
+            return
         perma, rsquad = bool(self.choice.get("perma")) and mode == 4, bool(self.choice.get("rsquad"))
         if mode == 4:
             self.make_randomized(name, second, perma, rsquad)
@@ -763,8 +772,10 @@ class CardScreen(tk.Toplevel):
             return
         if second:
             self.start_second_screen(mode)
-            self.sub.configure(text=f"Make {name} on the second window's character screen: it becomes {hc.MODES[mode]} at its "
-                               f"first log in. Now pick your main character.")
+            if not self.app.running:
+                label = hc.ERA_PLUS_LABEL if plus else hc.MODES[mode]
+                self.sub.configure(text=f"Make {name} on the second window's character screen. It becomes {label} at its "
+                                   f"first log in. Now pick your main character.")
             return
         self.app.autologin_slot = None
         self.app.hardcore_mode = mode
