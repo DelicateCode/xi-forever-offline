@@ -369,6 +369,7 @@ function X.install()
     end
     XiTrovePage = function(p, after, count)
         called('page')
+        if count < 1 or count > 50 then return no('badreq') end  -- xitrove.cpp MaxPageRows
         local sorted = {}
         for _, r in ipairs(X.rows) do if r.id > after then sorted[#sorted + 1] = r end end
         table.sort(sorted, function(a, b) return a.id < b.id end)
@@ -465,6 +466,18 @@ class Trove(unittest.TestCase):
         """)
         # the stack of 2 went whole, then 1 of the 12; the signed crystal stayed; nothing is left over in the bags
         self.assertEqual(r, (True, "nq", "640x11 641x4 4096x1s 4096x2 17000x1", 0, 0, 0, 1, 29))
+
+    def test_plain_trove_last_page_and_craft_storage_together(self):
+        r = self.run_("""
+            X.install()
+            X.craft[640] = 2
+            for i = 1, 3997 do X.row(17000, 1) end
+            X.row(640, 1); X.row(641, 1); X.row(4096, 1)
+            local p = smith()
+            local ok, outcome = CZ.craft(p, 10002, false, T.fixed(0.5))
+            return ok, outcome, X.calls.page, X.calls.take, X.calls.btake, #X.rows, X.craft[640], p:count(649)
+        """)
+        self.assertEqual(r, (True, "nq", 80, 3, 1, 3997, 0, 1))
 
     def test_a_break_leaves_what_was_not_lost_in_the_inventory(self):
         r = self.run_("""
