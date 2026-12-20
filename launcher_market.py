@@ -208,7 +208,7 @@ def rest_parts(market, sent, limit=MAX_SEND):
     import json
     got = {(x[0], x[1]) for x in (sent.get("on") or [])}
     left = [r for r in (market.get("on") or []) if (r[0], r[1]) not in got]
-    parts, chunk = [], []
+    parts = []
 
     def build(rows):
         ids = {str(r[0]) for r in rows}
@@ -234,6 +234,20 @@ def rest_parts(market, sent, limit=MAX_SEND):
             part = build(rows)
         parts.append(part)
         i += len(rows)
+    # fit() can trim stats even when all listings fit. Restore only the lines not sent with a listing.
+    covered = set(sent.get("stats") or {})
+    for part in parts:
+        covered.update(part["stats"])
+    missing = [(k, v) for k, v in (market.get("stats") or {}).items() if k not in covered]
+    i = 0
+    while i < len(missing):
+        chunk = missing[i:i + LISTINGS]
+        part = {"at": market.get("at", 0), "stats": dict(chunk)}
+        while size(part) > limit and len(chunk) > 1:
+            chunk = chunk[:len(chunk) // 2]
+            part["stats"] = dict(chunk)
+        parts.append(part)
+        i += len(chunk)
     return parts
 
 

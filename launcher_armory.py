@@ -731,7 +731,7 @@ def sync(cfg, kit=HERE, log=print, names=None, for_phone=False):
             got = call(data, "/armory/api/sync", {"cards": [], "market": sent})
             if got.get("error"):
                 log(f"The auction house was not sent to your phone ({got['error']}).")
-            elif len(sent.get("on") or []) < len(market.get("on") or []):
+            elif sent is not market:
                 # (2026-12-15, Dragus and Leith) the lines that didn't fit go in more parts of the same snapshot
                 more = mk.rest_parts(market, sent)
                 for part in more:
@@ -741,7 +741,7 @@ def sync(cfg, kit=HERE, log=print, names=None, for_phone=False):
                         break
                 else:
                     if more:
-                        log(f"Auction house for your phone: the other {len(market['on']) - len(sent['on'])} lines sent in {len(more)} more parts.")
+                        log(f"Auction house for your phone: remaining listings and stats sent in {len(more)} more parts.")
         except Exception as e:
             log(f"The auction house was not sent to your phone ({e}).")
     data = load(kit)
