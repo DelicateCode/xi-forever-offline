@@ -854,6 +854,16 @@ local function pump(t)
     end
     pick = clicked or pick or refresh;
     if not pick then return; end
+    -- Call all uses the saved order. Send an earlier edit first, even during its 0.8 s delay
+    -- or when a click takes priority. Both commands still go through the normal send limits.
+    if S.queue[pick].command == '/say !squad call all' then
+        for i = 1, pick - 1 do
+            if S.queue[i].command:find('^/say !squad order ') then
+                pick = i;
+                break;
+            end
+        end
+    end
     -- (1.26h, Dugahst: "all the buttons randomly do it": the click showed up as ">> /say !squad camp start" and nothing
     -- happened) The game drops a chat line that follows another too closely, whatever the first one was. A click used
     -- to wait only after another click, so one that came right after a refresh of the menu was lost. Now every line
@@ -5631,6 +5641,18 @@ function X.restTick(t)
     local party, ent = mm:GetParty(), mm:GetEntity();
     local okZ, zone = pcall(function () return party:GetMemberZone(0); end);
     zone = okZ and zone or nil;
+    -- An area change can lose the camp-off push. Drop the old buttons and
+    -- ask once on arrival, even when only the compact bar is open.
+    if type(zone) == 'number' and zone > 0 and zone ~= R.campZone then
+        local camp = S.camp or S.incomingCamp;
+        if R.campZone and camp and (camp.on or (S.incomingCamp and S.incomingCamp.on)) then
+            S.camp = { on = false, paused = false, state = 'off', pulls = 0, puller = 0,
+                       pullAt = camp.pullAt, healerMp = camp.healerMp };
+            S.incomingCamp = nil;
+            ask(1);
+        end
+        R.campZone = zone;
+    end
     if zone ~= R.zone then
         R.zone, R.sit, R.shown, R.moved, R.at, R.onZone = zone, {}, {}, {}, {}, nil;
     end
