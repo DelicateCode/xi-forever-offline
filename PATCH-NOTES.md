@@ -10,6 +10,9 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • If your inventory was full, free a slot and use /stink pearl. The same command replaces a lost pearl or tells you where to find yours.
 
 ### Squad and Gambits fixes
+• A New squadmate releases the previous job's pet when a main job change takes effect. A Dragoon keeps its wyvern when only the support job changes.
+• During Terroanima against Wreaker in the Spire of Holla, automatic caster positioning skips destinations outside the arena.
+• Opening Merits from a squad card selects that mate's sheet. If it can't be matched, choose the recruit from the list before spending points.
 • With individual bags off, open a New squadmate's Gear > Equipment, pick the slot and choose Give AF. Share eligible base artifact gear you own and keep the original. Select the piece and save to equip it.
 • Giving Casting Wand, Anju, Zushio, Peregrine or Turbo Animator to your squad now keeps your original even with Keep gear off.
 • In co-op, a visitor's New squadmates follow their owner and use that owner's Gambits when squad alliances are off. Ordinary party leadership stays the same.
@@ -38,6 +41,7 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • In Temenos, the affected Orcs use Orc skills again. Thanks Phoenix.
 
 ### Messages and diagnostics
+• The Expanded merit caps tip now explains the level 75 limit of 10 effective upgrades per stat for HP, MP and all attributes.
 • With VanaCore, the launcher log warns when automatic login could select a different slot from your character card. Hold Shift at the title screen to select the character yourself.
 • Dismiss tells you when a New squadmate will leave after combat. Cipher messages explain that only Classic mates can wear those looks. !help now covers !newyear, XITrove and leaving a linkshell.
 • PLAY checks for busy ports before starting the servers. It can show the program using a port and lets you retry or stop. It leaves Windows' port range alone. If a server exits during startup, the launcher shows its name and exit code. Thanks SprinklesAK.
