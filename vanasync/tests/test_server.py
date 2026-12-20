@@ -109,7 +109,10 @@ class CatalogTest(unittest.TestCase):
         gilded = [e for e in extra if e.startswith("GILDED EMPIRE ")]
         self.assertEqual(gilded, ["GILDED EMPIRE 01 - East of Everything.mp3", "GILDED EMPIRE 02 - Silk and Gold.mp3",
                                   "GILDED EMPIRE 03 - Gilded Empire.mp3", "GILDED EMPIRE 04 - Strings Attached.mp3",
-                                  "GILDED EMPIRE 05 - Borrowed Monsters.mp3", "GILDED EMPIRE 06 - Loaded Dice.mp3"])
+                                  "GILDED EMPIRE 05 - Borrowed Monsters.mp3", "GILDED EMPIRE 06 - Loaded Dice.mp3",
+                                  "GILDED EMPIRE 07 - Beneath the Gold.mp3", "GILDED EMPIRE 08 - The City Will Not Fall.mp3",
+                                  "GILDED EMPIRE 09 - A Different Tomorrow.mp3", "GILDED EMPIRE 10 - Divine Machinery.mp3",
+                                  "GILDED EMPIRE 11 - The Last Wager.mp3", "GILDED EMPIRE 12 - Beyond the Gold.mp3"])
         extra = [e for e in extra if e not in gilded]
         self.assertEqual([e for e in extra if not e.lower().startswith("vsr")],
                          ["Alliance - Alternative 01 - All Banners Rise.mp3",
