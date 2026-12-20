@@ -11,7 +11,8 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 
 ### Squad and Gambits fixes
 • A New squadmate releases the previous job's pet when a main job change takes effect. A Dragoon keeps its wyvern when only the support job changes.
-• During Terroanima against Wreaker in the Spire of Holla, automatic caster positioning skips destinations outside the arena.
+• During Terroanima against Wreaker in the Spire of Holla, automatic and planned caster positions stay inside the arena, including Long at 18 yalms.
+• When you and a squadmate both qualify for artifact hands, Guslam starts one quest and gives your eligible main job priority. Existing quest logs are unchanged.
 • Opening Merits from a squad card selects that mate's sheet. If it can't be matched, choose the recruit from the list before spending points.
 • With individual bags off, open a New squadmate's Gear > Equipment, pick the slot and choose Give AF. Share eligible base artifact gear you own and keep the original. Select the piece and save to equip it.
 • Giving Casting Wand, Anju, Zushio, Peregrine or Turbo Animator to your squad now keeps your original even with Keep gear off.
@@ -29,6 +30,8 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • After a short logout, bot players can leave a leaderless party to rejoin you. Towns clear ordinary waits, and a fallen recruit keeps its owner's Hardcore wait even when following another player. Thanks SprinklesAK.
 
 ### Other fixes
+• Era and Era+ players can invite eligible bot players from Search without an incorrect party restriction message.
+• Bot players keep checking their pull route when a nearby monster no longer has a position.
 • In Fei'Yin, trading the Tavnazia Bell for Pieuje's Decision brings Altedour out next to the J-10 trade point.
 • Level Sync again uses the world's experience penalty setting. The first ten levels of difference are free. A larger gap uses the full difference, with a maximum penalty of 50%.
 • White bot players check their final camp location against the 80-yalm player buffer, including when a monster has wandered away from its spawn.
