@@ -52,6 +52,8 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 ### New
 • Send an available bot a tell saying "linkpearl please". The bot teleports to you and offers a free pearl in the trade window. Accept with your side empty. This works in every mode.
 • Era and Era+ can trade directly with each other, Randomized characters and bot players. Party rules, auction house, bazaar and delivery access stay the same.
+• The Mods tab lists 27 community mods with search and categories. Kingdom of Altonis and Squad Chatter by 35Mill_ download from the launcher once a release lists your version. The others link to their authors' pages.
+• VanaSync 0.15.1 by JØ: Gilded Empire by CANDESCENCE is complete, with tracks 07 to 12.
 • Phoenix restores Sanction's optional Regen, Refresh and meal duration bonuses. Its experience bonus depends on the area and control of the Astral Candescence.
 • Era+ characters can use Home Point and Survival Guide teleports. Era characters keep their usual travel rules.
 • With a compatible release, the launcher can download just the changed files. If that fails, it downloads the full update. Thanks SprinklesAK.
