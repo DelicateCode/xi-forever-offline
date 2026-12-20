@@ -953,7 +953,8 @@ class PlayPage:
 
     def refresh_notice(self):
         info, newer = self.update_info()
-        if newer and not self.notice_shown:
+        contents = tuple((k, info[k].get("newest"), info[k].get("size")) for k in newer)
+        if newer and contents != getattr(self, "notice_contents", None):
             newest = max((info[k].get("newest") or "" for k in newer))
             try:                  # (2026-11-24, Jaymz) the download size, for slow connections
                 import launcher_update as lu
@@ -962,9 +963,11 @@ class PlayPage:
                 size = ""
             self.notice_text.configure(text=(f"Version {newest.lstrip('v')} is ready." if newest else "An update is ready.")
                                        + (f" Download: {size}." if size else ""))
-            self.notice.pack(fill="x", pady=(0, 12), before=self.top)
+            if not self.notice_shown:
+                self.notice.pack(fill="x", pady=(0, 12), before=self.top)
         elif not newer and self.notice_shown:
             self.notice.pack_forget()
+        self.notice_contents = contents
         self.notice_shown = bool(newer)
 
     def whats_new(self):

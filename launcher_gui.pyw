@@ -3361,14 +3361,24 @@ class UpdatesTab(tk.Frame):
 
     def player_check(self, silent):
         """Looks for a newer version. silent: on start, only speaks up when there is one."""
+        if self.busy:
+            return
+        # A manual check can finish before an earlier automatic check. Only the last request counts.
+        self._release_check = request = object()
+
         def work():
             try:
                 import launcher_update as lu
                 import launcher_thirdparty as tp
                 info = lu.check(HERE, self.app.cfg.get("server_dir"), bool(self.app.cfg.get("test_builds")), tp._get)
             except Exception as e:
-                if not silent:
+                if not silent and self._release_check is request:
                     self.lines.put(("line", f"Could not check for updates: {e}"))
+                return
+            self.lines.put(("checked", lambda: checked(info, lu)))
+
+        def checked(info, lu):
+            if self._release_check is not request or self.busy:
                 return
             self.update_info = info
             newer = [k for k in ("server", "kit") if info[k]["newer"]]
@@ -3379,11 +3389,13 @@ class UpdatesTab(tk.Frame):
                     self.lines.put(("line", f"{label}: you have {i['installed'] or '?'}, newest {i['newest'] or 'none published'}"
                                             + (" - update available" if i["newer"] else "") + (f" (download {size})" if size else "")))
             if newer and silent:
-                self.after(0, self.offer_update)
+                self.offer_update()
         threading.Thread(target=work, daemon=True).start()
 
     def offer_update(self):
         info = self.update_info
+        if self.busy or not info or not any(info[k]["newer"] for k in ("kit", "server")):
+            return
         newest = max((info[k]["newest"] for k in ("kit", "server") if info[k]["newer"]), key=lambda t: t or "")
         notes = next((info[k]["notes"] for k in ("kit", "server") if info[k]["newer"] and info[k]["notes"]), "")
         try:                     # (2026-11-24, Jaymz) the download size, for slow connections
@@ -3571,6 +3583,7 @@ class UpdatesTab(tk.Frame):
         from launcher_percent import FileProgress
         meter = self.app.release_progress = FileProgress("Preparing update")
         packages = [key for key in ("server", "kit") if info[key]["newer"]]
+        self._release_check = None  # discard any outstanding check of the pre-update versions
         self.busy = True
         for button in self.buttons:
             button.configure(state="disabled")
@@ -3602,12 +3615,14 @@ class UpdatesTab(tk.Frame):
                     try:
                         lu.update_server(HERE, cfg, info["server"]["release"], tp._get, log=log,
                                          progress=meter.release("server", 0, len(packages)))
+                        self.lines.put(("installed", info["server"]))
                     except Exception as problem:
                         server_stopped = problem
                         log(f"The server update stopped: {problem}")
                 if info["kit"]["newer"]:
                     restart = lu.update_kit(HERE, info["kit"]["release"], tp._get, log=log,
                                             progress=meter.release("launcher", packages.index("kit"), len(packages)))
+                    self.lines.put(("installed", info["kit"]))
                 if server_stopped is not None:
                     if not restart:
                         raise server_stopped
@@ -3731,6 +3746,11 @@ class UpdatesTab(tk.Frame):
                 kind, value = self.lines.get_nowait()
                 if kind == "line":
                     self.write(value)
+                elif kind == "checked":
+                    value()
+                elif kind == "installed":
+                    # Server-only installs stay in this window. Keep only failed packages available to retry.
+                    value.update(installed=value["newest"], newer=False)
                 else:
                     self.busy = False
                     for button in self.buttons + self.gm_buttons:
@@ -5962,6 +5982,7 @@ class App(tk.Tk):
         self.procs.clear()
         for n in core.SERVERS:
             self.check()
+            core.check_server_start(self.procs, LOGS)
             self.say(f"Starting {n}...")
             p, f = core.start_server(cfg, n, LOGS)
             self.procs[n] = p
@@ -5971,6 +5992,7 @@ class App(tk.Tk):
         self.wait_for_map()
         time.sleep(2)
         self.check()
+        core.check_server_start(self.procs, LOGS)
         if hosting:
             try:
                 self.coop_tab.after_servers(self.say)
@@ -6057,12 +6079,10 @@ class App(tk.Tk):
         minwait, start = cfg.get("map_wait_seconds", 25), time.time()
         offset, grew = 0, time.time()
         last_size = core.log_size(LOGS, "xi_map")
+        ready = False
         while time.time() - start < cfg.get("map_max_wait_seconds", 600):
             self.check()
-            for n, p in self.procs.items():
-                if p.poll() is not None:
-                    raise RuntimeError(f"{n} stopped unexpectedly.\n\nLast lines of its log:\n"
-                                       + core.tail(os.path.join(LOGS, n + ".log")))
+            core.check_server_start(self.procs, LOGS)
             ready, offset = core.map_ready_from(LOGS, offset)
             if ready:
                 break
@@ -6076,7 +6096,11 @@ class App(tk.Tk):
             self.say_status(f"Loading the world... {int(time.time() - start)} seconds so far")
             time.sleep(1)
         seconds = int(time.time() - start)
-        self.say(f"The world is ready ({seconds} seconds).")
+        core.check_server_start(self.procs, LOGS)
+        if ready:
+            self.say(f"The world is ready ({seconds} seconds).")
+        else:
+            self.say(f"Still waiting for confirmation from xi_map after {seconds} seconds. Continuing startup.")
         return seconds
 
     def launch_ashita(self):

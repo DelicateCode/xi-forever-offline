@@ -355,6 +355,28 @@ def start_server(cfg, name, logs_dir):
                          **({} if IS_WINDOWS else {"start_new_session": True}))
     return p, log
 
+def check_server_start(procs, logs_dir):
+    """Stop PLAY on the first lost process. Preserve the name and tail for launcher_ports."""
+    for name, proc in procs.items():
+        code = proc.poll()
+        if code is None:
+            continue
+        status = str(code)
+        if IS_WINDOWS and (code < 0 or code > 65535):
+            status += f" (0x{code & 0xffffffff:08X})"
+        log = tail(os.path.join(logs_dir, name + ".log"))
+        lines = [f"{name} stopped unexpectedly.", f"Exit code {status}."]
+        if "You are running as the root superuser or admin." in log:
+            lines.append("The administrator warning adds a five-second pause. "
+                         "The server continues after that warning.")
+        if not log or "Build type:" in log.splitlines()[-1]:
+            lines.append("The server stopped before logging a cause. "
+                         "Use SYSTEM > Logs > Bundle for devs and include this exit code.")
+        if log:
+            lines.extend(("", "Last lines of its log:", log))
+        raise RuntimeError("\n".join(lines))
+
+
 def clear_half_made_certificate(server_dir):
     """(2026-11-22, Helix, ManTears) The login server makes login.key and then login.cert on its first start. Stopped
     in between (Windows blocked another server program and the launcher stopped them all), it left login.key alone,
