@@ -1230,7 +1230,7 @@ RATE_DEFAULTS.update({"squad_keep_gear": False})   # gear given to the squad is 
 RATE_DEFAULTS.update({"spell_scrolls": False})  # squad mates need scrolls for spells of level 18+ (blue magic from monsters) (squad.lua)
 RATE_DEFAULTS.update({"weddings": True})   # (2026-11-27) the 2009 wedding service (modules/wedding, from KiplingFFXI); dev-only switch on the Era page
 RATE_DEFAULTS.update({"pankration": True})   # (2026-12-12) Pankration (modules/pankration, Sept 2007, in era); Rules > Expansions
-RATE_DEFAULTS.update({"wotg_nms": False})   # (2026-12-20) the WotG-era NMs in older areas (modules/custom/data/wotg_nms) and their recipes; Rules > Expansions
+RATE_DEFAULTS.update({"wotg_nms": False})   # (2026-12-20) the WotG-era NMs in older areas (modules/custom/data/wotg_nms) and their recipes; RULES > Notorious monsters
 RATE_DEFAULTS.update({"short_quest_waits": True})   # Chocobo's Wounds 1 minute, Forge Your Destiny 1 hour (late/quest_waits.lua)
 RATE_DEFAULTS.update({"dyna_currency_ah": False})   # (2026-12-08, Torvo) on = Dynamis currency can go on the auction house (dyna_ah.py clears NoAuction in the game's item file)
 RATE_DEFAULTS.update({"defense_skillups_always": False})   # (2026-12-14, Darkroot) on = parry, shield and guard skill up on every hit (map.DEFENSIVE_OLD_SKILLUP_STYLE false); off = the era: only when it happens
@@ -2061,7 +2061,7 @@ def apply_rates(server_dir, rates):
     # expansion its Moogle vanishes and nothing in it works, but the Mog House's exit menu still offers it. With this
     # off, the server takes "Mog Garden" as the way out to the area you came in from.
     wanted["main.lua"].append(("ENABLE_MOG_GARDEN", 1 if int(rates.get("main.ENABLE_SOA", 0) or 0) else 0, "int"))
-    # (2026-12-20) RULES > Expansions "WotG-era NMs in older areas": their recipes are tagged WOTG_NMS
+    # (2026-12-20) RULES > Notorious monsters "WotG-era NMs in older areas": their recipes are tagged WOTG_NMS
     # (modules/custom/sql/wotg_nms_recipes.sql), so they open with the switch, and with Wings of the Goddess itself, as
     # they did under WOTG. The monsters are the custom/data/wotg_nms line of modules/init.txt (ensure_wotg_nms, below).
     # While the monsters are refused (the server data lost one of their templates), their recipes stay closed too.
@@ -2177,14 +2177,14 @@ def apply_rates(server_dir, rates):
             messages.append(note)
     except OSError as problem:
         messages.append(f"weddings: modules/init.txt could not be changed ({problem})")
-    # (2026-12-20) WotG-era NMs in older areas: off unless the player turns them on (Rules > Expansions)
+    # (2026-12-20) WotG-era NMs in older areas: off unless the player turns them on (RULES > Notorious monsters)
     try:
         note = ensure_wotg_nms(server_dir, bool(rates.get("wotg_nms", False)))
         if note:
             messages.append(note)
     except OSError as problem:
         messages.append(f"WotG-era NMs: modules/init.txt could not be changed ({problem})")
-    # Pankration (Sept 2007, in era): on unless the player turns it off (Rules > Expansions)
+    # Pankration (Sept 2007, in era): on unless the player turns it off (RULES > Notorious monsters)
     try:
         note = ensure_pankration(server_dir, bool(rates.get("pankration", True)))
         if note:

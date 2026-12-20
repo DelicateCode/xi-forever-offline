@@ -1993,8 +1993,8 @@ class RatesTab(tk.Frame):
                        wraplength=520, justify="left").grid(row=R[27], column=0, columnspan=2, sticky="w", padx=6, pady=2)
         self.short_quest_waits = tk.BooleanVar(value=rates.get("short_quest_waits", True))
         self.dyna_currency_ah = tk.BooleanVar(value=rates.get("dyna_currency_ah", False))   # (2026-12-08, Torvo) RULES > Comforts (launcher_pages shows it)
-        self.wotg_nms = tk.BooleanVar(value=bool(rates.get("wotg_nms", False)))   # (2026-12-20) RULES > Expansions (launcher_pages shows it)
-        self.pankration = tk.BooleanVar(value=bool(rates.get("pankration", True)))   # (2026-12-12) RULES > Expansions (launcher_pages shows it); it was missing, so the newer pages fell back to the classic ones
+        self.wotg_nms = tk.BooleanVar(value=bool(rates.get("wotg_nms", False)))   # (2026-12-20) RULES > Notorious monsters (launcher_crystal RULES)
+        self.pankration = tk.BooleanVar(value=bool(rates.get("pankration", True)))   # (2026-12-12) RULES > Notorious monsters (launcher_crystal RULES); it was missing, so the newer pages fell back to the classic ones
         self.defense_skillups_always = tk.BooleanVar(value=rates.get("defense_skillups_always", False))
         self.gear_scaling_sync = tk.BooleanVar(value=rates.get("gear_scaling_sync", False))   # (2026-12-07, UnNamedKiller) RULES > Comforts (launcher_pages shows it)
         tk.Checkbutton(inner, text="Short quest waits: Chocobo's Wounds 1 minute between feedings (era: a game day each), "

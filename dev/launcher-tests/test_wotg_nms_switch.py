@@ -55,8 +55,8 @@ def init(root):
 
 
 check(core.RATE_DEFAULTS.get("wotg_nms") is False, "off by default")
-check(any(e["key"] == "wotg_nms" and e["page"] == "rules" and e["section"] == "Expansions" and e["kind"] == st.SWITCH
-          for e in st.SETTINGS), "a switch on the Rules page, Expansions")
+check(any(e["key"] == "wotg_nms" and e["page"] == "rules" and e["section"] == "Notorious monsters" and e["kind"] == st.SWITCH
+          for e in st.SETTINGS), "a switch on the Rules page, Notorious monsters")
 check("ENABLE_WOTG_NMS" in core.MAIN_OPTIONAL_KEYS, "an older server without the key: no message")
 import launcher_hardcore as hc
 check(hc.ERA_PROFILE.get("wotg_nms") is False, "the Era and Era+ modes keep the 75 era's world: no WotG-era NMs")
