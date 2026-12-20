@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.15.1 · Gilded Empire complete (2026-12-19)
+
+J's final CANDESCENCE handoff (Gilded Empire 01-12).
+
+- **All 12 songs of Gilded Empire are out.** New: 07 Beneath the Gold, 08 The City Will Not Fall, 09 A Different
+  Tomorrow (Act III, The Reckoning) and 10 Divine Machinery, 11 The Last Wager, 12 Beyond the Gold (Act IV, The True
+  Treasure). Nothing on the album is Upcoming any more, and all twelve are in Radio.
+- 01-06 are unchanged: the files already installed are byte for byte the ones in the final handoff.
+
 ## 0.15.0 · Media keys, Windows Now Playing, podcast places (2026-12-17)
 
 J's Windows Media Controls handoff (revision 3). Report: `handoff/REPORT-0.15.0.md`.

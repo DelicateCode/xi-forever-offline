@@ -2,6 +2,79 @@
 
 Newest first. The launcher shows this file on SYSTEM > Patch notes; the same notes go to #patch-notes on Discord.
 
+## v0.5.3 · 19 December 2026
+
+### Stinkshell linkpearl
+• With Stinkshell enabled in OPTIONS > Addons, you get a free green Stinkshell linkpearl at login. Choose Linkshell 1 (/l) or Linkshell 2 (/l2) to equip it. Your other linkshell stays private.
+• Stinkshell chat is public across worlds, Discord, the app and the website. Keep the launcher running. The panel, /sl, Alt+L and /cm sl all require the pearl. Unequip it to leave.
+• If your inventory was full, free a slot and use /stink pearl. The same command replaces a lost pearl or tells you where to find yours.
+
+### Squad and Gambits fixes
+• A New squadmate releases the previous job's pet when a main job change takes effect. A Dragoon keeps its wyvern when only the support job changes.
+• During Terroanima against Wreaker in the Spire of Holla, automatic and planned caster positions stay inside the arena, including Long at 18 yalms.
+• When you and a squadmate both qualify for artifact hands, Guslam starts one quest and gives your eligible main job priority. Existing quest logs are unchanged.
+• Opening Merits from a squad card selects that mate's sheet. If it can't be matched, choose the recruit from the list before spending points.
+• With individual bags off, open a New squadmate's Gear > Equipment, pick the slot and choose Give AF. Share eligible base artifact gear you own and keep the original. Select the piece and save to equip it.
+• Giving Casting Wand, Anju, Zushio, Peregrine or Turbo Animator to your squad now keeps your original even with Keep gear off.
+• In co-op, a visitor's New squadmates follow their owner and use that owner's Gambits when squad alliances are off. Ordinary party leadership stays the same.
+• While the party fights another monster, only a single sleep action can use the exception for the puller's unattended target. Other supported sleep spells now use the same step-in reach as Foe Lullaby.
+• A New Summoner follows an order like "/p all Carbuncle" before returning to Auto. A Blood Pact order checks how close the Summoner and avatar each need to be.
+• At a pending limit break from 50 through 70, New squadmates can earn experience from kills and pages up to one point short of the next level.
+• In Dynamis, clearing space in a New squadmate's bag leaves its Perpetual Hourglass and run data in place.
+• A New squadmate can step closer for a spell or ability and return to position. Stay and the camp boundary still apply. Foe Lullaby checks the Bard's actual casting reach when choosing an extra monster.
+• When the party fights a different monster, a squadmate can put the puller's target to sleep if nobody else is fighting it. After a kill, the quick switch leaves a sleeping monster alone while another party member fights an awake one.
+• New squadmates spread out behind a monster and hold a good position when someone steps close. A melee fighter stuck out of reach tries another approach. Range on auto now shows the distance for the mate's current job. Thanks wildthing.
+• A camp puller waits for a recently fallen New squadmate to return. Changing areas clears the old camp bar even with the Squads window closed.
+• Call All sends your latest change to the call order first. A preset refreshes jobs after the main job and support job are both set.
+• A New squadmate you address on your linkshell can reply in its own voice even with no Classic mates out.
+• After a short logout, bot players can leave a leaderless party to rejoin you. Towns clear ordinary waits, and a fallen recruit keeps its owner's Hardcore wait even when following another player. Thanks SprinklesAK.
+
+### Other fixes
+• Era and Era+ players can invite eligible bot players from Search without an incorrect party restriction message.
+• Bot players keep checking their pull route when a nearby monster no longer has a position.
+• In Fei'Yin, trading the Tavnazia Bell for Pieuje's Decision brings Altedour out next to the J-10 trade point.
+• Level Sync again uses the world's experience penalty setting. The first ten levels of difference are free. A larger gap uses the full difference, with a maximum penalty of 50%.
+• White bot players check their final camp location against the 80-yalm player buffer, including when a monster has wandered away from its spawn.
+• Green townie parties finish their fight and move when someone sets a squad camp or starts fighting within 50 yalms. Walking past leaves them alone. They recheck a monster's claim before attacking.
+• Craftzilla can take materials from the regular XITrove again, including recipes that also use Craft storage. Move materials accepts plain Gargouille Arrowheads under Woodworking.
+• A second game window checks its character against the running world's mode. A second character queued for creation keeps the mode you chose.
+• Installing an update clears its notice. A late check cannot offer it again. A package that failed stays available to retry.
+• XITrove can check restored tables with generated columns and recognize when a server update retired a game data table. Thanks SprinklesAK.
+• Auction House on your phone, with the matching app update, has Previous and Next for more than 200 results and recognizes O. Kote. The launcher sends missing equipment stats in extra parts of a large sync.
+• In Temenos, the affected Orcs use Orc skills again. Thanks Phoenix.
+
+### Messages and diagnostics
+• The Expanded merit caps tip now explains the level 75 limit of 10 effective upgrades per stat for HP, MP and all attributes.
+• With VanaCore, the launcher log warns when automatic login could select a different slot from your character card. Hold Shift at the title screen to select the character yourself.
+• Dismiss tells you when a New squadmate will leave after combat. Cipher messages explain that only Classic mates can wear those looks. !help now covers !newyear, XITrove and leaving a linkshell.
+• PLAY checks for busy ports before starting the servers. It can show the program using a port and lets you retry or stop. It leaves Windows' port range alone. If a server exits during startup, the launcher shows its name and exit code. Thanks SprinklesAK.
+
+### New
+• Send an available bot a tell saying "linkpearl please". The bot teleports to you and offers a free pearl in the trade window. Accept with your side empty. This works in every mode.
+• Era and Era+ can trade directly with each other, Randomized characters and bot players. Party rules, auction house, bazaar and delivery access stay the same.
+• The Mods tab lists 27 community mods with search and categories. Kingdom of Altonis and Squad Chatter by 35Mill_ download from the launcher once a release lists your version. The others link to their authors' pages.
+• VanaSync 0.15.1 by JØ: Gilded Empire by CANDESCENCE is complete, with tracks 07 to 12.
+• Phoenix restores Sanction's optional Regen, Refresh and meal duration bonuses. Its experience bonus depends on the area and control of the Astral Candescence.
+• Era+ characters can use Home Point and Survival Guide teleports. Era characters keep their usual travel rules.
+• With a compatible release, the launcher can download just the changed files. If that fails, it downloads the full update. Thanks SprinklesAK.
+• Under Characters > Whole database, Restore a backup lets you choose a file and back up your current world first. A restore replaces the whole world. Close the game before backing up or restoring. Thanks SprinklesAK.
+• To ask a group of three or more white bot players to move, stand within 50 yalms of their camp and send one a tell saying "please move". They finish their fight first. A party with a human player stays put. Thanks DelicateCode.
+
+## v0.5.2 · 19 December 2026
+
+A hotfix for v0.5.1.
+
+### Fixes
+• Cutscenes that closed the game: on the December game a cutscene in 16 areas moved the wrong NPC. In the Bard quest at the Song Runes in Valkurm Dunes the old bard went out of step and the game closed. v0.5.1 put the areas' own entries right; now the NPC numbers inside the cutscenes are right too. PLAY does it by itself, with no new download. Thanks Sky and FlairBot for the reports and logs, and SprinklesAK for the fix.
+• The mode shields beside names could be switched off since v0.5.1, with the line "The shields beside names are off: the name font has ... letters" in the chat log, although the font was complete. They are drawn again (hcicons 1.9.1).
+• Horro's Visit: a Slime or She-Slime that is low tries to get away once, not at every hit, so She-Slimes escape far less often.
+• Character pages on xiforever.com name Era+ characters, and Era and Era+ characters show their shields there.
+
+### New
+• Call/death timer (RULES > Squad, was "Call timer"), by SprinklesAK: one wait for calling and falling, the same for New squadmates, recruited bots and bot players you invite. One comes to you no sooner than the timer after the later of its last call and its fall; a Raise ends the fall part at once. A fallen one never comes back while you, your party or your alliance fight, also after a wipe. 0 = no wait once the fight is over. A bot player you invite in the field takes the timer to arrive (one already in your area or nearby walks over). No wait in towns, and entering a town ends every timer. Iron, Steel, Silver and permadeath Randomized characters always wait 2 minutes after a fall, in towns too. "Call fallen mates anytime" is gone, folded into this timer: if you had it on, your timer is set to 0 once. The comfort is gone for Classic squadmates too: they keep the wait until the fight is over and the 2-minute wait after a fall.
+• Log out in the field and log back in: your squadmates, the bot players in your party and your alliance are back with you, with no timer (SprinklesAK).
+• Dynamis: a squadmate that walks out of a run with you and comes back in gets the 10-minute re-entry Weakness as you do, unless the Call/death timer is 0. One you dismissed and called back inside, or one that fell, gets none (SprinklesAK).
+
 ## v0.5.1 · 18 December 2026
 
 ### New

@@ -345,12 +345,12 @@ S("map.FULL_MERITS", "rules", "Comforts", FLAG, "Full merits",
       "you bought). Off = you earn and raise them yourself, within the era's group limits (for example only one "
       "attribute to 5/5, and only a few combat skills to 8/8).")
 S("map.MERIT_CAPS_EXPANDED", "rules", "Comforts", FLAG, "Expanded merit caps",
-  tip="You still earn every merit point and buy every upgrade, but the limits are the later game's: HP and MP to 15, "
-      "every attribute to 15/15, every combat skill to 8/8, and each job's group 2 merits to 5/5 (ten a job). What "
-      "an upgrade does stays the era's, merits the era doesn't have stay off, and at level 75 only the first 10 "
-      "upgrades of HP and MP count. Iron, Steel and Silver characters always keep the era's limits. Off = the era's "
-      "limits. Upgrades you buy above the era's limits are kept if you switch it off again, and come back when you "
-      "switch it on. 'Full merits' on overrides this. Takes effect the next time you log in. (Penta, JDHenry86, krazy)")
+  tip="You can buy 15 upgrades each for HP, MP and every attribute. At level 75 only the first 10 upgrades per "
+      "stat count, so 15/15 INT gives +10 INT. You still earn every merit point. Each combat skill goes to 8/8 "
+      "and each group 2 merit to 5/5 (ten upgrades per job in group 2). The era's effects and available merits "
+      "stay the same. Iron, Steel, Silver, Era and Era+ always keep the era's limits. Turning this off restores the "
+      "era's limits and saves your extra upgrades until you turn it back on. 'Full merits' overrides this. Takes "
+      "effect the next time you log in. (Penta, JDHenry86, krazy)")
 S("gear_scaling_sync", "rules", "Comforts", SWITCH, "Gear scaling under level sync",
   tip="Gear above your synced or capped level stays on, with its stats scaled down to that level (the later game's "
       "way). Off = the era, as Phoenix: that gear comes off when you sync or enter a capped area. (UnNamedKiller)")

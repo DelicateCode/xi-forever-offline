@@ -252,6 +252,23 @@ def owner_has_support_jobs(conn, charid):
         return False
 
 
+def merit_body_id(conn, charid, mate_id):
+    """The merit sheet uses the body's character id, not the squad card's id or its display name."""
+    if conn is None or not mate_id:
+        return None
+    try:
+        cur = conn.cursor()
+        try:
+            cur.execute("SELECT body_charid FROM squad_body WHERE owner_charid = ? AND mate_id = ? AND set_aside = 0",
+                        (charid, mate_id))
+            rows = cur.fetchall()
+        finally:
+            cur.close()
+    except Exception:  # older worlds have no squad_body table
+        return None
+    return int(rows[0][0]) if len(rows) == 1 else None
+
+
 def get_squad(conn, charid):
     mates = {}
     for r in _all(conn, "SELECT id, slot, name, race, face, mjob, sjob FROM squad_mate WHERE charid = ? ORDER BY slot", (charid,)):

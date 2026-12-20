@@ -1,12 +1,11 @@
-"""Stinkshell (2026-11-23, the user): an online chat room for players of every world, in a window that looks like a
-1999 chat room. Off by default: it is the add-on "stinkshell" on OPTIONS > Addons. While that add-on is switched on
-and the launcher runs, this bridge carries the lines between the add-on and the relay on the hub server
-(dev/stinkshell/stinkshell_relay.py at chat.xiforever.com). Nothing goes online while the add-on is off.
+"""Stinkshell connects players wearing the green pearl to the shared public chat.
+Enable the optional add-on in OPTIONS > Addons. The launcher polls chat.xiforever.com
+while at least one game window is using the shell.
 
 The add-on and the bridge talk through three files in Ashita's config/addons/stinkshell folder:
-  out.txt     written by the add-on: "say|<character>|<text>" or "hello|<character>"; the bridge empties it
+  out.txt     written by the add-on: "say|<character>|<text>" or keep and leave for each equipped character
   in.txt      written by the bridge, one line per message: "<seq>|<kind>|<screen name>|<text>|<time>"
-  people.txt  written by the bridge: the screen names in the room, one per line; line 1 is "#me|<your screen name>"
+  people.txt  written by the bridge: "#me|<screen name>" for each local character, then the people in the room
 No tkinter here. Tests: dev/launcher-tests/test_stinkshell.py.
 """
 import json
@@ -19,6 +18,8 @@ import urllib.request
 URL = "https://chat.xiforever.com"
 FOLDER = os.path.join("config", "addons", "stinkshell")
 KEY_FILE = "stinkshell.json"            # in the kit folder: this launcher's own random key (never sent to anyone else)
+SCREEN_LIMIT = 24                      # relay's 15-character name plus "website: " or "discord: "
+KEEP_TIMEOUT = 75                      # tolerate four missed 15-second heartbeats
 
 
 def key_for(kit):
@@ -51,6 +52,9 @@ class Bridge:
         self.log = log or (lambda text: None)
         self.stop_flag = threading.Event()
         self.thread = None
+        self.session_lock = threading.Lock()
+        self.clients = {}               # equipped character -> (screen, heartbeat deadline)
+        self.session = 0                # discard old long polls after the last pearl comes off
         self.name = None
         self.screen = None
         self.seq = 0
@@ -80,13 +84,16 @@ class Bridge:
         with open(self.path("in.txt"), "a", encoding="utf-8", newline="\n") as handle:
             for line in lines:
                 handle.write("%d|%s|%s|%s|%d\n" % (int(line.get("seq", 0)), clean(line.get("kind", "say"), 10),
-                                                  clean(line.get("screen", ""), 20), clean(line.get("text", "")), int(line.get("t", 0))))
+                                                  clean(line.get("screen", ""), SCREEN_LIMIT), clean(line.get("text", "")), int(line.get("t", 0))))
 
     def write_people(self, people):
         with open(self.path("people.txt") + ".part", "w", encoding="utf-8", newline="\n") as handle:
-            handle.write("#me|%s\n" % clean(self.screen or "", 20))
+            handle.write("#me|%s\n" % clean(self.screen or "", SCREEN_LIMIT))
+            for name, (screen, _) in self.clients.items():
+                if name != self.name:
+                    handle.write("#me|%s\n" % clean(screen, SCREEN_LIMIT))
             for p in people[:200]:
-                handle.write(clean(p, 20) + "\n")
+                handle.write(clean(p, SCREEN_LIMIT) + "\n")
         os.replace(self.path("people.txt") + ".part", self.path("people.txt"))
 
     def note(self, text):
@@ -108,40 +115,95 @@ class Bridge:
         with urllib.request.urlopen(request, timeout=timeout, context=context) as response:
             return json.loads(response.read(65536) or b"{}")
 
-    def hello(self, name):
+    def hello(self, name, restart=False):
         answer = self.call("POST", "/hello", {"name": name})
         if answer.get("error"):
             self.note(answer["error"])
             return False
-        self.name, self.screen = name, answer.get("screen", name)
-        self.seq = int(answer.get("seq", 0))
+        # /hello returns the start of recent history. Reloads and second windows
+        # share this bridge's in.txt and must not replay those messages.
+        cursor = int(answer.get("seq", 0))
+        if restart:
+            self.seq = cursor
+        elif not self.clients:
+            self.seq = max(self.seq, cursor)
+        self.screen = answer.get("screen", name)
+        deadline = self.clients[name][1] if name in self.clients else time.monotonic() + KEEP_TIMEOUT
+        self.clients[name] = self.screen, deadline
+        self.name = name
         return True
 
+    def expire_clients(self, leave=None):
+        """Called under session_lock. The relay tracks one screen name per launcher."""
+        now = time.monotonic()
+        for name, (_, deadline) in list(self.clients.items()):
+            if name == leave or now >= deadline:
+                del self.clients[name]
+        if self.name is not None and self.name not in self.clients:
+            self.name = self.screen = None
+            if self.clients:
+                self.hello(next(iter(self.clients)))
+            else:
+                self.session += 1
+
     def send_waiting(self):
+        with self.session_lock:
+            self.expire_clients()
         for line in self.take_out():
             kind, _, rest = line.partition("|")
             name, _, text = rest.partition("|")
             name = clean(name, 20)
-            if not name:
+            if not name or self.stop_flag.is_set():
                 continue
-            if kind == "hello" or name != self.name:
-                if not self.hello(name):
+            with self.session_lock:
+                if kind == "leave":
+                    self.expire_clients(leave=name)
                     continue
-            if kind == "say" and text.strip():
-                answer = self.call("POST", "/say", {"name": name, "text": clean(text)})
-                if answer.get("error"):
-                    self.note(answer["error"])
+                if kind == "hello":
+                    # Older copies greet at login, even without a pearl. They must update first.
+                    self.note("Update the Stinkshell add-on and equip your green pearl to join the room.")
+                    continue
+                if kind == "keep":
+                    # A running client can outlive the launcher.
+                    if name not in self.clients or self.name is None:
+                        if not self.hello(name):
+                            continue
+                    self.clients[name] = self.clients[name][0], time.monotonic() + KEEP_TIMEOUT
+                    continue
+                if kind != "say" or not text.strip() or name not in self.clients:
+                    continue
+                if name != self.name and not self.hello(name):
+                    continue
+            answer = self.call("POST", "/say", {"name": name, "text": clean(text)})
+            if answer.get("error"):
+                self.note(answer["error"])
 
     def poll_once(self, timeout=30):
-        answer = self.call("GET", f"/poll?since={self.seq}", timeout=timeout)
-        if answer.get("error"):
-            self.note(answer["error"])
-        lines = answer.get("lines") or []
-        self.write_in(lines)
-        if lines:
-            self.seq = max(self.seq, max(int(line.get("seq", 0)) for line in lines))
-        self.seq = max(self.seq, int(answer.get("seq", 0)) if not lines else self.seq)
-        self.write_people(answer.get("people") or [])
+        with self.session_lock:
+            self.expire_clients()
+            if self.name is None or self.stop_flag.is_set():
+                return
+            session, since = self.session, self.seq
+        # Do not hold the lock during the long poll. A leave must take effect immediately.
+        answer = self.call("GET", f"/poll?since={since}", timeout=timeout)
+        with self.session_lock:
+            if self.stop_flag.is_set() or session != self.session:
+                return
+            self.expire_clients()
+            if self.name is None:
+                return
+            if answer.get("error"):
+                self.note(answer["error"])
+            lines = answer.get("lines") or []
+            cursor = int(answer.get("seq", since))
+            # Unlike /hello, /poll reports the actual sequence, which falls on relay restart.
+            if not lines and not answer.get("error") and cursor < since:
+                self.hello(self.name, restart=True)
+                return
+            # Let both windows identify their own echoes before displaying the lines.
+            self.write_people(answer.get("people") or [])
+            self.write_in(lines)
+            self.seq = max(since, max((int(line["seq"]) for line in lines), default=cursor))
 
     # ---------------------------------------------------------------- the thread
     def start(self):
@@ -167,11 +229,13 @@ class Bridge:
                 continue
             try:
                 self.poll_once()
-                if self.problem:
+                if self.problem and self.name and not self.stop_flag.is_set():
                     self.problem = None
                     self.note("Connected to Stinkshell again.")
                 wait = 2
             except Exception as e:
+                if self.name is None or self.stop_flag.is_set():
+                    continue
                 if not self.problem:
                     self.problem = str(e)
                     self.note("Stinkshell can't reach the chat room right now. Trying again...")

@@ -3361,14 +3361,24 @@ class UpdatesTab(tk.Frame):
 
     def player_check(self, silent):
         """Looks for a newer version. silent: on start, only speaks up when there is one."""
+        if self.busy:
+            return
+        # A manual check can finish before an earlier automatic check. Only the last request counts.
+        self._release_check = request = object()
+
         def work():
             try:
                 import launcher_update as lu
                 import launcher_thirdparty as tp
                 info = lu.check(HERE, self.app.cfg.get("server_dir"), bool(self.app.cfg.get("test_builds")), tp._get)
             except Exception as e:
-                if not silent:
+                if not silent and self._release_check is request:
                     self.lines.put(("line", f"Could not check for updates: {e}"))
+                return
+            self.lines.put(("checked", lambda: checked(info, lu)))
+
+        def checked(info, lu):
+            if self._release_check is not request or self.busy:
                 return
             self.update_info = info
             newer = [k for k in ("server", "kit") if info[k]["newer"]]
@@ -3379,11 +3389,13 @@ class UpdatesTab(tk.Frame):
                     self.lines.put(("line", f"{label}: you have {i['installed'] or '?'}, newest {i['newest'] or 'none published'}"
                                             + (" - update available" if i["newer"] else "") + (f" (download {size})" if size else "")))
             if newer and silent:
-                self.after(0, self.offer_update)
+                self.offer_update()
         threading.Thread(target=work, daemon=True).start()
 
     def offer_update(self):
         info = self.update_info
+        if self.busy or not info or not any(info[k]["newer"] for k in ("kit", "server")):
+            return
         newest = max((info[k]["newest"] for k in ("kit", "server") if info[k]["newer"]), key=lambda t: t or "")
         notes = next((info[k]["notes"] for k in ("kit", "server") if info[k]["newer"] and info[k]["notes"]), "")
         try:                     # (2026-11-24, Jaymz) the download size, for slow connections
@@ -3571,6 +3583,7 @@ class UpdatesTab(tk.Frame):
         from launcher_percent import FileProgress
         meter = self.app.release_progress = FileProgress("Preparing update")
         packages = [key for key in ("server", "kit") if info[key]["newer"]]
+        self._release_check = None  # discard any outstanding check of the pre-update versions
         self.busy = True
         for button in self.buttons:
             button.configure(state="disabled")
@@ -3602,12 +3615,14 @@ class UpdatesTab(tk.Frame):
                     try:
                         lu.update_server(HERE, cfg, info["server"]["release"], tp._get, log=log,
                                          progress=meter.release("server", 0, len(packages)))
+                        self.lines.put(("installed", info["server"]))
                     except Exception as problem:
                         server_stopped = problem
                         log(f"The server update stopped: {problem}")
                 if info["kit"]["newer"]:
                     restart = lu.update_kit(HERE, info["kit"]["release"], tp._get, log=log,
                                             progress=meter.release("launcher", packages.index("kit"), len(packages)))
+                    self.lines.put(("installed", info["kit"]))
                 if server_stopped is not None:
                     if not restart:
                         raise server_stopped
@@ -3731,6 +3746,11 @@ class UpdatesTab(tk.Frame):
                 kind, value = self.lines.get_nowait()
                 if kind == "line":
                     self.write(value)
+                elif kind == "checked":
+                    value()
+                elif kind == "installed":
+                    # Server-only installs stay in this window. Keep only failed packages available to retry.
+                    value.update(installed=value["newest"], newer=False)
                 else:
                     self.busy = False
                     for button in self.buttons + self.gm_buttons:
@@ -4999,6 +5019,8 @@ class App(tk.Tk):
                     messagebox.showerror("Launcher", val)
                 elif kind == "logfile":                   # (launcher.log only, not the window's list)
                     self.write_launcher_log(val)
+                elif kind == "ask_ports":                 # (2026-12-19) PLAY's port check waits for this answer
+                    self.show_ports_window(*val)
                 elif kind == "done":
                     if getattr(self, "launch_pct", None) is not None:
                         self.launch_pct.stop()
@@ -5139,7 +5161,7 @@ class App(tk.Tk):
             if on and bridge is None:
                 self.stink_bridge = stink.Bridge(HERE, self.ashita, log=lambda text: self.q.put(("log", text)))
                 self.stink_bridge.start()
-                self.q.put(("log", "Stinkshell is on: the chat room is connected through the internet."))
+                self.q.put(("log", "Stinkshell is ready. Equip the green pearl in LS1 or LS2 to chat publicly with other worlds, Discord, the app and the website."))
             elif not on and bridge is not None:
                 bridge.stop()
                 self.stink_bridge = None
@@ -5157,40 +5179,6 @@ class App(tk.Tk):
             self.say(f"The character cards could not be shown ({e}).")
             self.autologin_slot = None
             self.start()
-
-    def offer_port_range_fix(self):
-        """(2026-12-18, Hurami: xi_connect could not open 54001, which Windows had lent to another program's outgoing
-        connection) Windows lends ports 49152-65535 to every program's connections, and the game's 54001-54231 are in
-        that range. On Windows, PLAY offers once to move the range to 55000-65535 (Windows asks for administrator
-        rights). No = not asked again until a server cannot open its port."""
-        if not IS_WINDOWS or self.cfg.get("port_range_fix") == "declined":
-            return
-        try:
-            import launcher_ports
-            server_dir = self.cfg.get("server_dir", "")
-            lent = launcher_ports.lent_game_ports(server_dir)
-            if not lent:
-                return
-            ports = sorted({p for *_, inside in lent for p in inside})
-            if not messagebox.askyesno(
-                    "Keep the game's ports free",
-                    "Windows lends the network ports 49152-65535 to other programs' internet connections (a browser, "
-                    "Discord, Steam...). The game's servers need ports in that range (" + ", ".join(map(str, ports))
-                    + "), so now and then one is taken and PLAY fails with \"bind: ... forbidden by its access "
-                    "permissions\".\n\nMove Windows' range to 55000-65535 so this cannot happen? Windows asks for "
-                    "administrator rights once; nothing else changes.\n\nNo = keep it as it is.", parent=self):
-                self.cfg["port_range_fix"] = "declined"
-                save_config_value("port_range_fix", "declined")
-                return
-            if launcher_ports.apply_range_fix(server_dir):
-                self.cfg["port_range_fix"] = "done"
-                save_config_value("port_range_fix", "done")
-                self.say("Windows no longer lends the game's ports to other programs (range moved to 55000-65535).")
-            else:
-                self.say("The port range was not changed (administrator rights refused?). To do it yourself, run in "
-                         "PowerShell as administrator: " + " ; ".join(launcher_ports.range_fix_lines()))
-        except Exception as e:
-            self.say(f"Port range check: {e}")
 
     def start(self):
         if self.running:
@@ -5250,6 +5238,8 @@ class App(tk.Tk):
                 gp.save(HERE, self.gamepad)
             except OSError:
                 pass
+        # Ashita consumes the selected slot in before_start. VanaCore uses its own character picker.
+        self.vanacore_card_slot = getattr(self, "autologin_slot", None) if visit is None else None
         try:                                   # (2026-11-25) a character card picked: log it straight in, this launch only
             import launcher_charcards_gui
             launcher_charcards_gui.before_start(self, visit)
@@ -5267,7 +5257,6 @@ class App(tk.Tk):
                 self.say("XIPivot was looking for its packs in a folder that is gone (the game folder moved): fixed.")
         except Exception:
             pass
-        self.offer_port_range_fix()
         self.running, self.stop_requested = True, False
         self.file_progress = None
         self.pending_visit = visit
@@ -5597,17 +5586,14 @@ class App(tk.Tk):
             self.say("Stopped.")
         except Exception as e:
             text = core.explain_start_error(e)
-            try:                                  # (2026-12-18) a busy port: name the program holding it in the box,
-                import launcher_ports             # and ask about Windows' port range again at the next PLAY
+            try:                                  # (2026-12-18) a busy port: name the program holding it in the box
+                import launcher_ports             # (a port taken after PLAY's own check, launcher_ports.check_ports)
                 hint = launcher_ports.box_hint(str(e), self.cfg.get("server_dir", ""))
                 if launcher_ports.failed_server(str(e)):
                     if hint and "What this means:" in text:
                         text = text.replace("What this means:", hint.strip() + "\n\nWhat this means:", 1)
                     elif hint:
                         text += hint
-                    if self.cfg.get("port_range_fix") == "declined":
-                        self.cfg.pop("port_range_fix", None)
-                        save_config_value("port_range_fix", None)
             except Exception:
                 pass
             self.q.put(("error", text))
@@ -5655,6 +5641,53 @@ class App(tk.Tk):
         if not gate["start"]:
             raise RuntimeError(gate["message"])
         self.xitrove_ok = bool(gate["xitrove_ok"])
+
+    def ports_free(self, cfg):
+        """(2026-12-19, the owner: "a port availability check when play is pressed, and if there is a port conflict it
+        asks the player to close the program that has the port") Before the servers start: every port they open
+        (settings/network.lua) is looked at. One that another program holds brings up a window that names the program
+        and says what to do, with Try again and Stop. Runs on PLAY's own thread; the window is shown by
+        the window's thread (pump) and this thread waits for its answer. Stop (or the launcher's STOP) raises Cancelled,
+        so nothing is started and PLAY ends as it does when stopped. A check that cannot be made lets PLAY go on."""
+        import launcher_ports
+        self.say("Checking the game's ports...")
+        servers = set(core.SERVERS)
+        if not launcher_ports.wait_until_free(cfg.get("server_dir", ""), ask=self.ask_ports, servers=servers,
+                                              log=lambda text: self.q.put(("logfile", text))):
+            raise Cancelled()
+
+    def ask_ports(self, text):
+        """The busy-port window, asked from PLAY's thread: 'retry' or 'stop'. When the launcher's STOP comes
+        first, the question is marked abandoned, so the window's thread never shows it after "Stopped."."""
+        self.say("A port the game needs is in use - see the window.")
+        box = {"event": threading.Event(), "answer": "stop", "abandoned": False}
+        self.q.put(("ask_ports", (text, box)))
+        while not box["event"].wait(0.2):
+            if self.stop_requested:
+                box["abandoned"] = True
+                return "stop"
+        if box["answer"] == "retry":
+            self.say("Checking the ports again...")
+        return box["answer"]
+
+    def show_ports_window(self, text, box):
+        """(the window's thread) The busy-port window in the launcher's own style; its answer goes back to PLAY. A
+        question PLAY no longer waits for (STOP was pressed) is not shown."""
+        try:
+            if box.get("abandoned") or self.stop_requested:
+                box["answer"] = "stop"
+                return
+            self.write_launcher_log("Ports in use:\n" + str(text))
+            box["answer"] = dialogs.ask("Ports in use", text, [("Stop", "stop"), ("Try again", "retry")],
+                                        kind="warning", default="retry", cancel="stop", parent=self,
+                                        heading="A port the game needs is in use", inside=dialogs._game_mode())
+        except Exception:
+            try:
+                box["answer"] = "retry" if messagebox.askretrycancel("Ports in use", text, parent=self) else "stop"
+            except Exception:
+                box["answer"] = "stop"
+        finally:
+            box["event"].set()
 
     def launch(self):
         cfg = self.cfg
@@ -5959,9 +5992,12 @@ class App(tk.Tk):
         if warmed:
             self.say(f"Server files ready: {warmed[0]} read in {warmed[1]:.1f} s.")
 
+        self.check()
+        self.ports_free(cfg)                  # (2026-12-19) every game port free, or the player is asked; Stop = Cancelled
         self.procs.clear()
         for n in core.SERVERS:
             self.check()
+            core.check_server_start(self.procs, LOGS)
             self.say(f"Starting {n}...")
             p, f = core.start_server(cfg, n, LOGS)
             self.procs[n] = p
@@ -5971,6 +6007,7 @@ class App(tk.Tk):
         self.wait_for_map()
         time.sleep(2)
         self.check()
+        core.check_server_start(self.procs, LOGS)
         if hosting:
             try:
                 self.coop_tab.after_servers(self.say)
@@ -6057,12 +6094,10 @@ class App(tk.Tk):
         minwait, start = cfg.get("map_wait_seconds", 25), time.time()
         offset, grew = 0, time.time()
         last_size = core.log_size(LOGS, "xi_map")
+        ready = False
         while time.time() - start < cfg.get("map_max_wait_seconds", 600):
             self.check()
-            for n, p in self.procs.items():
-                if p.poll() is not None:
-                    raise RuntimeError(f"{n} stopped unexpectedly.\n\nLast lines of its log:\n"
-                                       + core.tail(os.path.join(LOGS, n + ".log")))
+            core.check_server_start(self.procs, LOGS)
             ready, offset = core.map_ready_from(LOGS, offset)
             if ready:
                 break
@@ -6076,7 +6111,11 @@ class App(tk.Tk):
             self.say_status(f"Loading the world... {int(time.time() - start)} seconds so far")
             time.sleep(1)
         seconds = int(time.time() - start)
-        self.say(f"The world is ready ({seconds} seconds).")
+        core.check_server_start(self.procs, LOGS)
+        if ready:
+            self.say(f"The world is ready ({seconds} seconds).")
+        else:
+            self.say(f"Still waiting for confirmation from xi_map after {seconds} seconds. Continuing startup.")
         return seconds
 
     def launch_ashita(self):
@@ -6173,7 +6212,9 @@ class App(tk.Tk):
             if not vc.use(HERE, self.cfg, main):
                 return False
             self.update_vanacore(vc)             # (only for a player who turned "Updates by itself" on)
-            for line in vc.prepare(HERE, self.ashita, boot, self.cfg):
+            slot = getattr(self, "vanacore_card_slot", None)
+            self.vanacore_card_slot = None
+            for line in vc.prepare(HERE, self.ashita, boot, self.cfg, card_slot=slot):
                 self.say("VanaCore: " + line)
             vlog = open(os.path.join(LOGS, "vanacore.log"), "wb")
             self.logfiles.append(vlog)

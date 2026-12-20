@@ -339,7 +339,27 @@ def boot_command(ashita, boot):
     return read_sections(os.path.join(ashita, "config", "boot", boot)).get("ashita.boot", {}).get("command", "")
 
 
-def prepare(kit, ashita, boot, cfg=None):
+def card_notice(client, card_slot):
+    """Explain a first-window card choice without changing the client's auto-login preferences."""
+    if type(card_slot) is not int or not 0 <= card_slot < 16:
+        return None
+    # The launcher stores the zero-based slot from the server. VanaCore's [client]
+    # autologin.character counts from 1 and ignores the Ashita auto-login add-on.
+    selected = card_slot + 1
+    enabled = client.get("autologin", "0")
+    target = client.get("autologin.character", "1")
+    if enabled == "0":
+        return f"Auto-login is off. Select the character from your card in the game list (slot {selected})."
+    if enabled == "1" and target == str(selected):
+        return f"Auto-login and the selected card both point to slot {selected}."
+    if enabled == "1" and target in {str(n) for n in range(1, 17)}:
+        reason = f"Auto-login points to slot {target}, but you picked slot {selected}."
+    else:
+        reason = f"Could not confirm auto-login for the selected card in slot {selected}."
+    return reason + " Hold Shift at the title screen and choose your character manually for this launch."
+
+
+def prepare(kit, ashita, boot, cfg=None, *, card_slot=None):
     """Everything VanaCore needs from Ashita's side, made again before each start. Returns lines for the launcher's log.
     Raises when a part VanaCore can't start without is missing (the caller then starts Ashita)."""
     vc = folder(kit)
@@ -399,6 +419,9 @@ def prepare(kit, ashita, boot, cfg=None):
     if "enabled" not in have.get("discord", {}):          # once: the player's own later choice in /vana stays
         values["discord"] = {"enabled": "0"}
     set_ini(settings, values)
+    notice = card_notice(have.get("client", {}), card_slot)
+    if notice:
+        said.append(notice)
     return said
 
 

@@ -74,6 +74,8 @@ def _world(app):
 def before_play(app, rates):
     mode = getattr(app, "hardcore_mode", 0)
     perma = bool(getattr(app, "hardcore_perma", False))       # (2026-12-01) a Randomized character with permadeath
+    # The pending card is consumed here. A second window opened later still needs this PLAY's mode.
+    app.active_hardcore_mode = mode if mode in hc.MODES else 0
     app.hardcore_mode, app.hardcore_perma = 0, False
     try:
         is_open, name = _world(app)
@@ -213,8 +215,7 @@ class HardcoreMenu(tk.Toplevel):
     # ----- the list of hardcore characters
     def show_list(self):
         body = self.clear()
-        self.header(body, "HARDCORE", "Iron, Steel, Silver and Era characters. Their rates are locked, they earn everything "
-                                      "themselves, and the harder the mode, the more a fall costs.")
+        self.header(body, "HARDCORE", "Iron, Steel, Silver and Era characters have fixed rates. Each mode has its own trade and death rules.")
         top = tk.Frame(body, bg=w.BG)
         top.pack(fill="x")
         w.button(top, "NEW HARDCORE CHARACTER", self.new_character, primary=True).pack(side="left")

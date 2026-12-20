@@ -43,14 +43,26 @@ try:
         check(hc.session_rates(tmp, {"spell_scrolls": False}, mode)["spell_scrolls"] is False and p[mode].get("spell_scrolls") is True,
               f"mode {mode}: the world keeps your own Spells from scrolls (off); the profile's (on) goes to the character")
 
-    # (2026-12-14, Era mode step P1) Era, mode 6: 1x, level cap 75, no Trust quests, no auction house; the label says
+    # (2026-12-14, Era mode step P1) Era, mode 6: 1x, level cap 75, no Trust quests. The label says
     # never "verified"
     check(hc.ERA == 6 and hc.MODES[6] == "Era" and hc.KEYS[6] == "era" and 5 not in hc.MODES,
           "Era is mode 6 (5 is the Randomized permadeath rates row)")
     check(hc.label(6) == "Era rules" and hc.label(1) == "Iron"
           and not any("verified" in t.lower() for t in [hc.ERA_LABEL] + hc.RULES[6]) and hc.ERA_LABEL in hc.RULES[6][0],
           "Era's label reads 'Era rules' and nothing says verified")
-    check(6 not in hc.HARDCORE and 6 in hc.NO_TRADE and 4 not in hc.NO_TRADE, "Era is not hardcore, but has no auction house or trades")
+    check(6 not in hc.HARDCORE and 6 in hc.NO_TRADE and 4 not in hc.NO_TRADE, "Era keeps bazaar and delivery restrictions")
+    for label, rules in (("Era", hc.RULES[6]), ("Era+", hc.ERA_PLUS_RULES)):
+        preview = rules[:4]
+        check(any("Trade with Era, Era+, Randomized and bot players" in line for line in preview),
+              f"{label} shows direct trade partners during creation")
+        check(any("Party only with Era, Era+ and bot players" in line for line in preview),
+              f"{label} keeps parties separate from trades")
+        check(any("Auction house open" in line and "No bazaars or delivery box" in line for line in rules),
+              f"{label} still distinguishes auction house, bazaar and delivery")
+    for mode in (1, 2, 3):
+        check(any("free linkpearls" in line and "your own squad mates" in line for line in hc.RULES[mode][:4]),
+              f"mode {mode} lists the trade exceptions during creation")
+    check(any("trade with Era and Era+" in line for line in hc.RULES[4][:4]), "Randomized shows the Era trade rule")
     check(all(p[6][k] == 1.0 for k in hc.CHAR_KEYS if k.startswith("map.") and k != "map.ALL_MOBS_GIL_BONUS")
           and p[6]["map.ALL_MOBS_GIL_BONUS"] == 0 and p[6]["main.GIL_RATE"] == 1.0 and p[6]["main.MAX_LEVEL"] == 75
           and p[6]["main.ENABLE_TRUST_QUESTS"] == 0, "Era profile: every rate 1x, level cap 75, no Trust quests")
@@ -64,8 +76,12 @@ try:
     check(all(plus[k] == 2.0 for k in ("map.EXP_RATE", "main.EXP_RATE", "main.BOOK_EXP_RATE", "map.MOB_GIL_MULTIPLIER", "main.GIL_RATE",
                                        "map.CRAFT_CHANCE_MULTIPLIER", "map.FISHING_SKILL_MULTIPLIER", "map.SKILLUP_CHANCE_MULTIPLIER"))
           and plus["map.DROP_RATE_MULTIPLIER"] == 1.0 and plus["map.CRAFT_HQ_CHANCE_MULTIPLIER"] == 1.0 and plus["main.FAME_RATE"] == 1.0
-          and plus["main.MAX_LEVEL"] == 75 and plus["main.HOMEPOINT_TELEPORT"] == 0 and plus["main.ENABLE_TRUST_QUESTS"] == 0,
+          and plus["main.MAX_LEVEL"] == 75 and plus["main.ENABLE_TRUST_QUESTS"] == 0,
           "PLAY ERA+: 2x experience, page experience, gil, skills, crafting and fishing; drops, HQ and fame 1x; the rest is Era")
+    # (2026-12-19, the user: "lets add fast travel to our new era + mode") Era+ has Home Point and Survival Guide teleports, Era none
+    check(plus["main.HOMEPOINT_TELEPORT"] == 1 and plus["main.ENABLE_SURVIVAL_GUIDE"] == 1 and plus["main.MOUNTS"] == 0
+          and era["main.HOMEPOINT_TELEPORT"] == 0 and era["main.ENABLE_SURVIVAL_GUIDE"] == 0,
+          "Era+ has fast travel (Home Points, Survival Guides), Era does not; no mounts in either")
     check(hc.session_rates(tmp, dict(mine), 1)["ah_sim"] is False, "Iron still has the auction house simulator off")
     hc.add_pending(tmp, None, "Plusy", 6, plus=True)
     hc.add_pending(tmp, None, "Plainy", 6)

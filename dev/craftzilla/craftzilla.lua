@@ -221,8 +221,8 @@ end
 -- (2026-12-18) XITrove
 -----------------------------------
 local TROVE_CRAFT = 4294967295     -- xitrove.cpp CraftMate: the craft storage in the place of a bag; a row's id is its item id
-local TROVE_PAGE  = 100            -- stored stacks read at a time
-local TROVE_PAGES = 40             -- and how many such pages at most (a trove of 4000 stacks)
+local TROVE_PAGE  = 50             -- XiTrovePage rejects larger requests (xitrove.cpp MaxPageRows)
+local TROVE_PAGES = 4000 / TROVE_PAGE
 local troveSeq    = 0
 
 local function troveCall(name, ...)

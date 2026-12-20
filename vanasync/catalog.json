@@ -658,33 +658,8 @@
    "artist": "CANDESCENCE",
    "project": "CANDESCENCE",
    "size": 12,
-   "planned": [
-    {
-     "no": 7,
-     "title": "Beneath the Gold"
-    },
-    {
-     "no": 8,
-     "title": "The City Will Not Fall"
-    },
-    {
-     "no": 9,
-     "title": "A Different Tomorrow"
-    },
-    {
-     "no": 10,
-     "title": "Divine Machinery"
-    },
-    {
-     "no": 11,
-     "title": "The Last Wager"
-    },
-    {
-     "no": 12,
-     "title": "Beyond the Gold"
-    }
-   ],
-   "about": "(0.14.0, J's CANDESCENCE Gilded Empire 01-04 handoff, 17 Dec; 0.14.1, his 01-06 handoff the same night: 05 and 06 released) Gilded Empire by CANDESCENCE, a Treasures of Aht Urhgan inspired album: 12 locked titles in four acts. Act I, The Promise: 01-03. Act II, The Fracture: 04-06. Act III, The Reckoning: 07-09. Act IV, The True Treasure: 10-12. Released: 01 East of Everything, 02 Silk & Gold, 03 Gilded Empire, 04 Strings Attached (Puppetmaster), 05 Borrowed Monsters (Blue Mage) and 06 Loaded Dice (Corsair), so Acts I and II are complete; 07-12 stay Upcoming (planned) until their audio arrives. The job subtitles (Puppetmaster, Blue Mage, Corsair) are part of the titles. Artist and album artist CANDESCENCE (jnull kept as a search alias). The player has no act headings yet: the acts are recorded here.",
+   "planned": [],
+   "about": "(0.14.0-0.14.1, J's 01-04 and 01-06 handoffs, 17 Dec; 0.15.1, his final 01-12 handoff, 19 Dec: complete) Gilded Empire by CANDESCENCE, a Treasures of Aht Urhgan inspired album in four acts, all 12 released. Act I, The Promise: 01 East of Everything, 02 Silk & Gold, 03 Gilded Empire. Act II, The Fracture: 04 Strings Attached (Puppetmaster), 05 Borrowed Monsters (Blue Mage), 06 Loaded Dice (Corsair). Act III, The Reckoning: 07 Beneath the Gold, 08 The City Will Not Fall, 09 A Different Tomorrow. Act IV, The True Treasure: 10 Divine Machinery, 11 The Last Wager, 12 Beyond the Gold. The job subtitles are part of the titles. Artist and album artist CANDESCENCE (the files' tag says jnull, kept as a search alias). The player has no act headings yet: the acts are recorded here.",
    "tracks": [
     {
      "no": 1,
@@ -735,6 +710,60 @@
      "no": 6,
      "id": "a7f1a83c57dbe52f1d33fdd0b4cc238f",
      "title": "Loaded Dice — Corsair",
+     "artist": "CANDESCENCE",
+     "aliases": [
+      "jnull"
+     ]
+    },
+    {
+     "no": 7,
+     "id": "4ef9e09af4de44f8ea9788f2ee81094e",
+     "title": "Beneath the Gold",
+     "artist": "CANDESCENCE",
+     "aliases": [
+      "jnull"
+     ]
+    },
+    {
+     "no": 8,
+     "id": "7a703db1ad663a2514ace6f6afb2e681",
+     "title": "The City Will Not Fall",
+     "artist": "CANDESCENCE",
+     "aliases": [
+      "jnull"
+     ]
+    },
+    {
+     "no": 9,
+     "id": "76340fcbc1d655831583905bfbfa891e",
+     "title": "A Different Tomorrow",
+     "artist": "CANDESCENCE",
+     "aliases": [
+      "jnull"
+     ]
+    },
+    {
+     "no": 10,
+     "id": "90df56d475338d86ca653dbf36317cca",
+     "title": "Divine Machinery",
+     "artist": "CANDESCENCE",
+     "aliases": [
+      "jnull"
+     ]
+    },
+    {
+     "no": 11,
+     "id": "a38cb324aaf6fbd5121949b772ed2533",
+     "title": "The Last Wager",
+     "artist": "CANDESCENCE",
+     "aliases": [
+      "jnull"
+     ]
+    },
+    {
+     "no": 12,
+     "id": "ef1e978e6cb0dcd0aed7a247ea9c719b",
+     "title": "Beyond the Gold",
      "artist": "CANDESCENCE",
      "aliases": [
       "jnull"

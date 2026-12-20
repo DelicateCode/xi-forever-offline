@@ -34,9 +34,8 @@ RELAY = "https://chat.xiforever.com"
 MODES = {1: "Iron", 2: "Steel", 3: "Silver", 4: "Randomized", 6: "Era"}
 KEYS = {1: "iron", 2: "steel", 3: "silver", 4: "random", 6: "era"}
 # (2026-12-14, Era mode step P1) Era = 6: 5 is taken, it is the rates row of a Randomized permadeath character in
-# hardcore_profiles.lua. An Era character plays by the era's rules (level cap 75, 1x rates, no Trusts, no auction house,
-# bazaars or delivery box, trades only with other Era characters (2026-12-18), nothing from bot players, parties only
-# with Era characters and bot players).
+# hardcore_profiles.lua. Era and Era+ share their party and direct trade rules. The server
+# checks these separately from auction house, bazaar and delivery access.
 # (2026-12-17, the team) a mode like Iron, Steel and Silver: its own shield and title.
 ERA = 6
 ERA_LABEL = "Era rules"   # (2026-12-17, the team) a mode like the others: no "(self-reported)"
@@ -47,7 +46,7 @@ PERMA_KEY = "random_perma"
 HARDCORE = (1, 2, 3)                 # 4 = Randomized is not hardcore (auction house, trades, normal deaths)
 NO_TRADE = HARDCORE + (ERA,)         # no bazaars or delivery box (Era is not hardcore: normal deaths)
 # (2026-12-18, the user) Era+: an Era character ([HC]Mode 6) with [HC]Plus = 1, as a Randomized permadeath character is a
-# Randomized one with [HC]Perma. Same rules as Era (it parties and trades with Era characters), its own rates: 2x for what
+# Randomized one with [HC]Perma. Same party and trade rules as Era, its own rates: 2x for what
 # you earn by doing (experience, page experience, gil, skills, crafting, fishing), 1x drops and HQ chance. The server
 # holds the character's rates (late/hardcore.lua, row 7); ERA_PLUS_RATES below is the world a PLAY from an Era+ card
 # starts. Where a function here takes `perma`, it is "the mode's second build": permadeath for Randomized, Era+ for Era.
@@ -131,11 +130,18 @@ FIXED[ERA] = ERA_PROFILE
 ERA_PLUS_RATES = {"map.EXP_RATE": 2.0, "main.EXP_RATE": 2.0, "main.BOOK_EXP_RATE": 2.0, "map.MOB_GIL_MULTIPLIER": 2.0,
                   "main.GIL_RATE": 2.0, "main.TABS_RATE": 2.0, "map.SKILLUP_CHANCE_MULTIPLIER": 2.0,
                   "map.BLUE_LEARN_MULTIPLIER": 2.0, "map.CRAFT_CHANCE_MULTIPLIER": 2.0, "map.FISHING_SKILL_MULTIPLIER": 2.0,
-                  "main.DIG_SKILL_RATE": 2.0}
+                  "main.DIG_SKILL_RATE": 2.0,
+                  # (2026-12-19, the user: "lets add fast travel to our new era + mode") Home Point and Survival Guide teleports
+                  "main.HOMEPOINT_TELEPORT": 1, "main.ENABLE_SURVIVAL_GUIDE": 1}
+# Character creation shows only the first four rules. Keep party and trade partners separate.
+ERA_PARTIES = "No Trusts. Party only with Era, Era+ and bot players"
+ERA_TRADES = "Trade with Era, Era+, Randomized and bot players"
+HARDCORE_TRADES = "Trades are limited to free linkpearls and giving items to your own squad mates"
 ERA_PLUS_RULES = [ERA_PLUS_LABEL + ": Era rules at 2x experience, page experience, gil, skills, crafting and fishing; drops stay 1x",
-                  "Everything else as Era: level cap 75, the 75 era's world, no Trusts",
-                  "Parties and trades with Era and Era+ characters (and parties with bot players)",
-                  "Auction house open; no bazaars or delivery box", "Its own shield"]
+                  "Home Point and Survival Guide teleports (Era has none)",
+                  ERA_PARTIES, ERA_TRADES,
+                  "Level cap 75, the 75 era's world",
+                  "Auction house open. No bazaars or delivery box", "Its own shield"]
 
 # (2026-12-11, Hurami) settings added to the launcher after the mode profiles were built, so no profile names them and
 # a PLAY HARDCORE session kept the player's own value. Decided per mode; a key not listed for a mode stays the player's
@@ -156,34 +162,35 @@ SESSION_EXTRAS = {
     3: {"main.AF_UPGRADE_MIDNIGHT": 1, "dyna_currency_ah": False},
     4: {"main.AF_UPGRADE_MIDNIGHT": 1},
     "perma": {"main.AF_UPGRADE_MIDNIGHT": 1},
-    # Era: no outpost warper in Jeuno (the era), and bot players lot on drops like players: they hand an Era character
-    # nothing (the world's "Bots pass all loot" is a bot choice, so it is set here, not in the profile)
+    # Era keeps the Jeuno outpost warper off. Bots lot on drops like players, independent of direct trades.
     ERA: {"main.AF_UPGRADE_MIDNIGHT": 0, "dyna_currency_ah": False, "main.JEUNO_OP_WARP": 0,
           "bots_pass_loot": False},
 }
 
 RULES = {
-    1: ["Rates locked to the Iron profile (1x experience), in every world", "No auction house, bazaars, trades or deliveries from other characters",
+    1: ["Rates locked to the Iron profile (1x experience), in every world", "No auction house, bazaars or deliveries from other characters", HARDCORE_TRADES,
         "Parties with anyone, bot players too", "A cosmetic reward every 10 levels", "Can step down to a regular character"],
-    2: ["Rates locked to the Steel profile (2x experience), in every world", "No auction house, trades or Home Point / Survival Guide teleports",
+    2: ["Rates locked to the Steel profile (2x experience), in every world", "No auction house or Home Point / Survival Guide teleports",
+        HARDCORE_TRADES,
         "Knocked out: the job you are on goes back to level 1", "Parties only with Iron, Steel and Silver characters (squad mates, no bots)",
         "2 cosmetic rewards every 10 levels", "Can step down to Iron", "Your own Mijin Gakure is not a knock-out"],
-    3: ["Rates locked to the Silver profile (3x experience), in every world", "No auction house, trades or Home Point / Survival Guide teleports",
+    3: ["Rates locked to the Silver profile (3x experience), in every world", "No auction house or Home Point / Survival Guide teleports",
+        HARDCORE_TRADES,
         "Knocked out: the character is gone for good (deleted after 7 days)", "Parties only with Iron, Steel and Silver characters (squad mates, no bots)",
         "3 cosmetic rewards every 10 levels", "Can step down to Iron", "Your own Mijin Gakure is not a knock-out"],
     4: ["Rates locked to the Randomized profile (2.5x experience, 3x with permadeath), in every world", "You pick only the name: race, face, size and nation are rolled",
         "One random job to start, another at 18, 33 and 65 (of the 18 era jobs); only those can be played",
-        "Job quests still unlock jobs for your squad mates", "Drops, chests, caskets and battlefield crates are random but fit",
-        "Its own auction house (stock rotates, prices swing 20% more); trading, any party",
+        "You can trade with Era and Era+ characters too", "Job quests still unlock jobs for your squad mates",
+        "Drops, chests, caskets and battlefield crates are random but fit",
+        "Its own auction house (stock rotates, prices swing 20% more). Party rules still depend on the other player",
         "Normal deaths, or permadeath if you choose it when you make the character (it falls like Silver)",
         "With permadeath: a fifth job once all four have reached 75",
         "Squad spells of level 18 and up come from scrolls (always on, whatever the Rates switch says)"],
     ERA: [ERA_LABEL + ": level cap 75 and every rate at 1x, in every world",
           "The 75 era's world: no mounts, Home Point warps, full bags or modern stacks",
-          "No Trusts: your squad mates come as characters, and bot players fill the party",
-          "Parties only with other Era and Era+ characters and bot players, in every world",
-          "Auction house open; no bazaars or delivery box; trades only with other Era and Era+ characters",
-          "Bot players hand you no items or gil", "Normal deaths",
+          ERA_PARTIES, ERA_TRADES,
+          "Your squad mates join as characters",
+          "Auction house open. No bazaars or delivery box", "Normal deaths",
           "Its own shield and the title Keeper of the Bygone Age (lost if the character is edited or played with mods, as in the other modes)"],
 }
 

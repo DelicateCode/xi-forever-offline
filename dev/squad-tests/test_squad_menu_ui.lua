@@ -361,6 +361,7 @@ end
 local function feed(W, o)
     o = o or {}
     local jobs = { { 'WAR', 'MNK' }, { 'WHM', 'BLM' }, { 'RDM', 'WHM' }, { 'BRD', 'WHM' }, { 'PLD', 'WAR' }, { 'BLM', 'RDM' } }
+    jobs[1][1] = o.main1 or jobs[1][1]   -- (1.90)
     local roles = { 'tank', 'damage', 'healer', 'support', 'auto', 'damage' }
     for i = 1, 6 do
         local out = not (o.away and o.away[i])
@@ -369,7 +370,7 @@ local function feed(W, o)
         local state = (o.state and o.state[i]) or (out and (i % 2 == 0 and 'set' or 'job') or 'off')
         W.line(string.format('squadpanel:rs|%d|%s|%s|%d|A rather long Rule Set name %d|%d|A rather long Rule Set name %d|0|%d|%s', i, state,
             state == 'pending' and 'edited' or '-', (state == 'set' or state == 'pending') and i or 0, i, i % 2 == 0 and i or 0, i, state == 'set' and 2 or 0, jobs[i][1]))
-        W.line(string.format('squadpanel:opt|%d|0|1000|Raging_Axe|1|Raging_Axe,Rampage,Decimation,Steel_Cyclone', i))
+        W.line(string.format('squadpanel:opt|%d|0|1000|Raging_Axe|%d|Raging_Axe,Rampage,Decimation,Steel_Cyclone', i, i == 1 and o.range1 or 1))
         W.line(string.format('squadpanel:cd|%d|%d', i, (o.cdOf and o.cdOf[i]) or o.cd or 90))   -- (the call timer; 0 = can be called now)
     end
     W.line('squadpanel:camp|1|2|0|3'); W.line('squadpanel:campwant|-')
@@ -2931,6 +2932,19 @@ do
     check(L.text('Squadmates: Classic. Set in the launcher: RULES > Squad > Squadmates.') ~= nil, '... and Classic when it is Classic')
     check(L.colors == 0 and L.vars == 0 and L.begins == L.ends, '... and nothing left pushed')
     L.close()
+
+    -- (1.90, Discord tealeah) Range auto: a New mate stands where the server puts its job, a Classic one as before
+    for _, body in ipairs({ 'new', 'classic' }) do
+        for _, want in ipairs({ { 'BRD', '14', 'melee' }, { 'WHM', '15', 'casting' }, { 'COR', '10', 'melee' }, { 'RNG', '12', 'long' }, { 'WAR', 'melee', 'melee' } }) do
+            local R = world()
+            R.command('/menu squad'); R.frame()
+            feed(R, { extra = { 'squadpanel:cap3|foodforget,recruits,bodymode,bodies1', 'squadpanel:body|' .. body .. '|1' }, main1 = want[1], range1 = 0 }); R.frame()
+            R.clicks['##more1'] = true; R.frame(); R.frame()
+            local label = 'auto (' .. want[body == 'new' and 2 or 3] .. ')'
+            check(R.combos['##range1'] == label, string.format('%s %s on Range auto: %s (%s)', body, want[1], label, tostring(R.combos['##range1'])))
+            R.close()
+        end
+    end
 end
 
 -- ================================================================= 27. (1.77) when a card has Merits and Release

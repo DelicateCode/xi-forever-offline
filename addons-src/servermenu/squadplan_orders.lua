@@ -12,8 +12,8 @@ nothing here is drawn or sent). Design: DESIGN-plan-menu.md, the owner's changes
   In force   only while something differs from the Defaults: a chip per tactic that is on and per order given by hand
              (a click removes just that one, by who and kind), then Reset all
 
-It comes up by itself when the first member is out (one party too) unless Options says not to; it has its own close; the
-tab row's Orders bar button shows or hides it (squadplan.lua). Options: "Orders bar comes up by itself", "Orders shown in
+The launcher and tab row toggle the same window. It can also open with the first member if Show automatically is on.
+The bar has its own close button. Plan > Orders bar has "Show automatically" and "Say my orders in
 party chat" (feedback round 1, F13: its key orders_in_chat; off, the default, sends every order as the direct command !p
 through squadplan.lua plan.order and writes its chat words into the log; on types the /p line).
 ]]
@@ -73,7 +73,7 @@ O.prevOut = nil;    -- members out at the last look (the bar comes up when it go
 
 -- ---------------------------------------------------------------- settings
 local function cfg(key) return K.S.cfg[key]; end
-function O.autoOn() return cfg('orders_bar_auto') ~= 'false'; end
+function O.autoOn() return cfg('orders_bar_auto') == 'true'; end
 
 -- ---------------------------------------------------------------- (1.83c, F14) the bar as this character keeps it
 -- One small file per character (config/addons/xiforever/<Name_id>/orders_bar.cfg, beside the theme's ui.cfg): the order of
@@ -1116,7 +1116,7 @@ local function barOptions()
     if K.button(open and 'Hide the bar' or 'Show the bar', 'k6show', 0, 0, open and 'on' or nil) then plan.setBarOpen(not open); end
     K.tooltip(open and 'Hides the orders bar.' or 'Shows the orders bar.');
     imgui.SameLine(0, 6);
-    if tickButton('Show automatically', 'k2optauto', O.autoOn(), 'Shows the orders bar when your first member comes out.') then
+    if tickButton('Show automatically', 'k2optauto', O.autoOn(), 'On opens the bar with your first member. With this off, click Orders to open it.') then
         K.setCfg('orders_bar_auto', O.autoOn() and 'false' or 'true');
     end
     imgui.SameLine(0, 6);
@@ -1124,6 +1124,10 @@ local function barOptions()
         K.setCfg('orders_bar_x', ''); K.setCfg('orders_bar_y', ''); O.resetPos = true;
     end
     K.tooltip('Moves the bar back to its first place.');
+    local shortcut = cfg('launcher_orders') ~= 'false';
+    if tickButton('Show Orders shortcut', 'k6shortcut', shortcut, 'Show Orders next to the other launcher buttons. You can also right-click the launcher to change this.') then
+        K.setCfg('launcher_orders', shortcut and 'false' or 'true');
+    end
     local typed = plan.ordersInChat();
     if tickButton('Say my orders in party chat', 'k2optsilent', typed,
         'On: your commands are said in party chat (other players see them; slower). Off: they are sent directly and shown only in your chat log.') then
@@ -1461,7 +1465,7 @@ function O.init(p)
     plan, K = p, p.K;
     local c = K.S and K.S.cfg;
     if c then
-        for key, value in pairs({ orders_bar_auto = 'true', orders_row = '', orders_bar_x = '', orders_bar_y = '' }) do
+        for key, value in pairs({ launcher_orders = 'true', orders_bar_auto = 'false', orders_row = '', orders_bar_x = '', orders_bar_y = '' }) do
             if c[key] == nil then c[key] = value; end
             if K.S.cfgCapKeys and K.S.cfgCapKeys[key] == nil then K.S.cfgCapKeys[key] = 'plans1'; end
         end

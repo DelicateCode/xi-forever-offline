@@ -446,5 +446,70 @@ timers = len(Widget.timers)
 win.destroy()
 check("window: closing stops its timer", Widget.cancelled and Widget.cancelled[-1] == timers)
 
+# The Squad tab's selected card and the merit sheet use different ids. The second
+# recruit's name here is different from its card's name, and both can spend a point.
+class Bodies:
+    def cursor(self): return self
+    def execute(self, sql, args):
+        self.query = sql, args
+    def fetchall(self): return self.rows
+    def close(self): pass
+
+pair = server()
+two = """R|16000001|5|Humef|WAR|75|1|30|0|1|0|1765000000
+M|16000001|328|5|SPELL_INTERRUPTION_RATE|0|5|1
+R|16000002|5|Miraa|WHM|75|1|30|0|1|0|1765000000
+M|16000002|328|5|SPELL_INTERRUPTION_RATE|0|5|1
+E|4
+"""
+put(pair, two)
+tab = Widget()
+tab.mate, tab.conn = {"id": 72, "name": "Mira"}, Bodies()
+tab.conn.rows = [(16000002,)]
+win = gui.open_dialog(tab, THEME, pair, 5)
+sql, args = getattr(tab.conn, "query", ("", ()))
+check("window: resolve selected active body by owner and card", args == (5, 72) and "owner_charid = ?" in sql
+      and "mate_id = ?" in sql and "set_aside = 0" in sql)
+check("window: second card opens its own sheet", win.recruit_id == 16000002 and win.pick_var.get().startswith("Miraa "))
+button(win, "Others").invoke()
+button(win, "+").invoke()
+check("window: one wish, only for the selected recruit",
+      [(w["bot"], w["owner"], w["merit"], w["delta"]) for w in rm.read_wishes(pair)] == [(16000002, 5, 328, 1)])
+check("window: the other mate has no change waiting", [x["waiting"] for x in rm.view(pair, 5)["recruits"]] == [0, 1])
+if lua_file and lupa:
+    lua.execute("""
+        local sheet, wishes = ...
+        xi.merit.SPELL_INTERRUPTION_RATE = 328
+        xi.recruits.merits = { SHEET_PATH = sheet, WISHES_PATH = wishes }
+        dofile(MODULE)
+        local first = setmetatable({points = 1, ups = {}}, {__index = bot})
+        local second = setmetatable({points = 1, ups = {}}, {__index = bot})
+        for t = 1765000000, 1765000040, 20 do
+            xi.recruits.merits.pass(16000001, first, owner, {owner = 5, name = 'Humef'}, t, true)
+            xi.recruits.merits.pass(16000002, second, owner, {owner = 5, name = 'Miraa'}, t, true)
+        end
+    """, rm.sheet_path(pair), rm.wishes_path(pair))
+    sheets = rm.read_sheet(pair)
+    check("server: one spend on the second mate across repeated passes",
+          [(r["id"], r["points"], rm.merit_of(r, 328)["count"]) for r in rm.recruits_of(sheets, 5)]
+          == [(16000001, 1, 0), (16000002, 0, 1)]
+          and [(d["bot"], d["result"]) for d in sheets["done"]] == [(16000002, "ok")])
+put(pair, "\n".join(two.splitlines()[:2]) + "\nE|2\n")
+win.refresh()
+check("window: selected sheet vanished, never spend on the first recruit", win.recruit() is None and not button(win, "+"))
+put(pair, two)
+win.refresh()
+check("window: selected body stays selected when its sheet returns", win.recruit_id == 16000002 and button(win, "+"))
+win.destroy()
+for mapping in ([], [(16000001,), (16000002,)]):
+    tab.conn.rows = mapping
+    win = gui.open_dialog(tab, THEME, pair, 5)
+    button(win, "Others").invoke()
+    check("window: unknown or ambiguous body needs an explicit choice", win.recruit() is None and not button(win, "+"))
+    win.pick.kw["_current"] = 0
+    win.on_pick()
+    check("window: explicit recruit choice still works", win.recruit_id == 16000001 and button(win, "+"))
+    win.destroy()
+
 print("%d passed, %d failed" % (passed, failed))
 sys.exit(1 if failed else 0)

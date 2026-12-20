@@ -1,5 +1,6 @@
 """(2026-12-14, Dragus: the app's auction house stayed a plain list) launcher_market.fit keeps a snapshot under what the
 armory takes (512 KB): stats go first, then the least offered lines with their details; your own lines stay."""
+import json
 import os
 import sys
 import unittest
@@ -21,6 +22,23 @@ class Fit(unittest.TestCase):
     def test_small_is_left_alone(self):
         m = market(100)
         self.assertIs(mk.fit(m), m)
+        self.assertEqual(mk.rest_parts(m, m), [])
+
+    def test_restore_stats_with_and_without_omitted_listings(self):
+        for n in (2500, 4000):
+            with self.subTest(n=n):
+                m = market(n)
+                first = mk.fit(m)
+                restored = dict(first["stats"])
+                rows = list(first["on"])
+                for part in mk.rest_parts(m, first):
+                    self.assertLessEqual(len(json.dumps({"cards": [], "market_more": part}).encode()), mk.MAX_SEND)
+                    self.assertEqual(part["at"], first["at"])
+                    self.assertFalse(set(part["stats"]) & set(restored))
+                    restored.update(part["stats"])
+                    rows.extend(part.get("on", []))
+                self.assertEqual(rows, m["on"])
+                self.assertEqual(restored, m["stats"])
 
     def test_stats_go_first(self):
         m = market(2500)
