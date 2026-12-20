@@ -58,6 +58,10 @@ def main():
                 if int(item):
                     use[int(item)] |= BIT[CRAFTS[levels.index(max(levels))]] if max(levels) else 0
 
+    # Match loadCraftItems in xitrove.cpp. Gargouille Arrowheads have no consuming recipe yet.
+    # Their auction shelf supplies the Woodworking category.
+    use.setdefault(3505, 0)
+
     out, left = {}, collections.Counter()
     for item, mask in use.items():
         d = items.get(item)

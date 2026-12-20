@@ -85,6 +85,7 @@ do
 
     check(n > 1000 and worst < 512, 'materials ' .. n .. ', highest mask ' .. worst)
     check(LIST[FIRE] % 2 == 1 and LIST[COPPER] ~= nil and LIST[COPPER] % 2 == 0 and LIST[THREAD] ~= nil and LIST[POTION] == nil, 'a crystal, an ore, a thread, a potion')
+    check(LIST[3505] and math.floor(LIST[3505] / 2) % 2 == 1, 'Gargouille Arrowheads under Woodworking')
     local seen = {}
     for _, one in ipairs(UI.CRAFTS) do
         check(not seen[one.key] and (one.key == 'all' or one.bit ~= nil), 'craft tab ' .. one.key)
