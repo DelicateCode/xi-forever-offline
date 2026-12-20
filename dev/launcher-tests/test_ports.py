@@ -579,12 +579,18 @@ class Play(unittest.TestCase):
         threading.Thread(target=window, daemon=True).start()
         return app
 
-    def run_play(self, app, busy_checks):
+    def run_play(self, app, busy_checks, exits=None):
+        import launcher_core
         import types
         checks = list(busy_checks)
         started = []
+
+        def start(cfg, name, logs):
+            started.append(name)
+            return types.SimpleNamespace(poll=lambda: (exits or {}).get(name)), None
+
         core = types.SimpleNamespace(SERVERS=["xi_connect", "xi_search", "xi_map"],
-                                     start_server=lambda cfg, n, logs: (started.append(n) or (n, None)))
+                                     start_server=start, check_server_start=launcher_core.check_server_start)
         real = P.check_ports
         P.check_ports = lambda server_dir, servers=None: checks.pop(0)
         self.space["core"] = core
@@ -603,6 +609,12 @@ class Play(unittest.TestCase):
         started = self.run_play(app, [TryAgainAndStop.BUSY, []])
         self.assertEqual(started, ["xi_connect", "xi_search", "xi_map"])
         self.assertIn("Checking the ports again...", app.said)
+
+    def test_retry_stops_if_first_server_exits(self):
+        app = self.app(["retry"])
+        with self.assertRaisesRegex(RuntimeError, r"xi_connect stopped unexpectedly\.\nExit code 2\."):
+            self.run_play(app, [TryAgainAndStop.BUSY, []], exits={"xi_connect": 2})
+        self.assertEqual(list(app.procs), ["xi_connect"])
 
     def test_stop_starts_nothing(self):
         app = self.app(["stop"])
