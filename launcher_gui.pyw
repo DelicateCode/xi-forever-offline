@@ -5161,7 +5161,7 @@ class App(tk.Tk):
             if on and bridge is None:
                 self.stink_bridge = stink.Bridge(HERE, self.ashita, log=lambda text: self.q.put(("log", text)))
                 self.stink_bridge.start()
-                self.q.put(("log", "Stinkshell is on: the chat room is connected through the internet."))
+                self.q.put(("log", "Stinkshell is ready. Equip the green pearl in LS1 or LS2 to chat publicly with other worlds, Discord, the app and the website."))
             elif not on and bridge is not None:
                 bridge.stop()
                 self.stink_bridge = None

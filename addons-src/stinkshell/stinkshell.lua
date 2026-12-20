@@ -1,21 +1,20 @@
 --[[
-stinkshell 2.4  (XI: Forever Offline, 2026-12-17)
+stinkshell 3.0  (XI: Forever Offline, 2026-12-19)
 One linkshell for every XI: Forever Offline world. Your screen name is your character's name (the first player to use a
 name keeps it; anyone else gets Name2). Off by default; it needs the internet and the launcher running, which carries
 the lines to chat.xiforever.com and back (launcher_stinkshell.py).
 
-2.0 (the user: "way more clean and more linkshell like"): the room talks in your normal chat log like a linkshell,
-  [Stinkshell] <Name> text
-in its own pearl colour, and the 1999 chat-room window is now a small shell panel in the game's own menu style
-(navy, silver edge, gold heading): pearl, online count, message of the day, recent lines, members, a Say box.
+The server gives you a green Stinkshell linkpearl at login. Equip it in Linkshell 1 or 2 to join the public room
+shared with Discord, the app and the website. Use /l or /l2 for the slot you chose. Removing it leaves the room.
 
+  /stink pearl        request a replacement or retry after making space
   /sl <text>          say something on the Stinkshell (like /l)
   /sl                 open or close the shell panel
   /stink              open or close the shell panel
   /stink who          who is on the shell
   /stink log on|off   Stinkshell lines in your chat log (default on)
   /stink joins on|off "has entered / has left" lines in your chat log too (default off)
-  /stink color <name> pearl colour: green, aqua, gold, rose, purple, coral
+  /stink color <name> panel accent: green, aqua, gold, rose, purple, coral
   Alt+L               quick talk (2.2, like the game's Ctrl+L): the game's own chat line opens with "/sl " already
                       typed; finish the line and press Enter
   /stink talk         the same, for your own key or macro
@@ -37,8 +36,8 @@ command.
 
 addon.name    = 'stinkshell';
 addon.author  = 'XI: Forever Offline';
-addon.version = '2.4';
-addon.desc    = 'One linkshell for every XI: Forever Offline world, in your chat log. Needs the internet.';
+addon.version = '3.0';
+addon.desc    = 'Equip the green Stinkshell pearl in LS1 or LS2 for public chat with Discord, the app and the web.';
 addon.link    = 'https://xiforever.com';
 
 require('common');
@@ -51,7 +50,7 @@ end
 
 local MAX_LINES  = 200;     -- kept for the panel
 local LOG_BURST  = 6;       -- at most this many lines go to the chat log from one read (a login brings the room's history)
-local MOTD       = 'One shell for every Forever world. Be nice, have fun.';
+local MOTD       = 'Public chat with Discord, the app and the website.';
 
 -- Pearl colours: the chat log colour (Ashita colour table 1) and the same colour for the panel
 local PEARLS = {
@@ -74,7 +73,8 @@ local S = {
     offset = 0,             -- how far into in.txt we have read
     lastRead = -1000,
     scroll = false,
-    sentHello = nil,
+    slots = {},             -- server-confirmed inventory index for each LS slot
+    echoes = {},            -- native lines the game already displayed locally
     waiting = false,        -- the launcher has not answered yet
     startedAt = os.clock(),
     options = false,        -- the panel's options row
@@ -94,7 +94,16 @@ local function dir()
 end
 
 local function myName()
-    local ok, name = pcall(function() return AshitaCore:GetMemoryManager():GetParty():GetMemberName(0); end);
+    local ok, name = pcall(function()
+        local memory = AshitaCore:GetMemoryManager();
+        local player = memory:GetPlayer();
+        if player:GetLoginStatus() ~= 2 then return nil; end
+        if player.GetIsZoning then
+            local zoning = player:GetIsZoning();
+            if zoning == true or (type(zoning) == 'number' and zoning ~= 0) then return nil; end
+        end
+        return memory:GetParty():GetMemberName(0);
+    end);
     if ok and type(name) == 'string' and name:match('^%a+$') then return name; end
     return nil;
 end
@@ -169,13 +178,55 @@ local function tell(text)
     print(c1(pearl().code, '[Stinkshell]') .. ' ' .. c1(67, text));
 end
 
--- One shell line in the chat log, the way a linkshell line looks
-local function logLine(line)
+-- The server confirms the world-local group. Check the actual item again for every send,
+-- including the service mark, colour, rank and packed linkshell name (Exdata::Linkshell).
+local STINK_MARK = string.char(0x54, 0x53, 0xF0, 0xF0, 3, 0xB5, 0x42, 0x4E, 0x2D, 0x32, 0x05, 0x30, 0xCF);
+local function worn(index)
+    if not index or index < 1 or index > 80 then return false; end
+    local item = AshitaCore:GetMemoryManager():GetInventory():GetContainerItem(0, index);
+    if not item or item.Id ~= 515 or item.Flags ~= 0x13 then return false; end
+    local extra = item.Extra;
+    if type(extra) ~= 'string' or extra:sub(5, 17) ~= STINK_MARK then return false; end
+    local a, b, c, d = extra:byte(1, 4);
+    return a + b * 256 + c * 65536 + d * 16777216 == S.group;
+end
+
+local function equipped()
+    if not S.group or S.group == 0 or not S.name or S.name ~= myName() or S.zoning then return nil; end
+    local ok1, one = pcall(worn, S.slots[1]);
+    local ok2, two = pcall(worn, S.slots[2]);
+    if not ok1 or not ok2 or one == two then return nil; end
+    return one and 1 or 2;
+end
+
+local function needPearl()
+    if equipped() then return true; end
+    tell('Equip the green Stinkshell pearl in LS1 or LS2 first. Use /stink pearl if you need one.');
+    return false;
+end
+
+local function nativeEcho(line)
+    local t = now();
+    for i = #S.echoes, 1, -1 do
+        local sent = S.echoes[i];
+        if t - sent.at > 30 then
+            table.remove(S.echoes, i);
+        elseif line.screen == (sent.screen or S.me) and line.text == sent.text then
+            table.remove(S.echoes, i);
+            return true;
+        end
+    end
+    return false;
+end
+
+local function logLine(line, slot)
     if not S.settings.log then return false; end
     local p = pearl().code;
     if line.kind == 'say' then
-        local mine = S.me ~= nil and line.screen == S.me;
-        print(c1(p, '[Stinkshell]') .. ' ' .. c1(mine and 1 or p, '<' .. line.screen .. '>') .. ' ' .. c1(p, line.text));
+        if nativeEcho(line) then return false; end
+        -- Ashita log modes differ from the wire kinds (5 and 27). Never queue received text as a command.
+        AshitaCore:GetChatManager():AddChatMessage(slot == 1 and 14 or 214, false,
+            '<' .. line.screen .. '> ' .. line.text);
     elseif line.kind == 'enter' or line.kind == 'leave' then
         if not S.settings.joins then return false; end
         print(c1(p, '[Stinkshell]') .. ' ' .. c1(65, line.text));
@@ -195,38 +246,78 @@ local function addLine(kind, screen, text)
     return line;
 end
 
-local function write(kind, text)
+local function write(kind, name, text)
     local d = dir();
-    local name = S.name or myName();
     if not (d and name) then return false; end
     if ashita and ashita.fs and ashita.fs.create_directory then pcall(ashita.fs.create_directory, d); end
     local f = io.open(d .. 'out.txt', 'a');
     if not f then return false; end
-    f:write(kind .. '|' .. name .. '|' .. clean(text) .. '\n');
-    f:close();
+    local keep = kind == 'say' and ('keep|' .. name .. '|\n') or '';
+    local ok = f:write(keep .. kind .. '|' .. name .. '|' .. clean(text) .. '\n');
+    return f:close() and ok ~= nil;
+end
+
+local function leave()
+    if S.joined then write('leave', S.joined); end
+    S.joined, S.me, S.talk, S.active = nil, nil, nil, nil;
+    S.open[1], S.input[1], S.mode = false, '', false;
+    S.lines, S.people, S.echoes = {}, {}, {};
+end
+
+local function join()
+    if S.joined == S.name then return true; end
+    if S.joined then leave(); end
+    -- A second game window can have filled this file while the pearl was off.
+    local d = dir();
+    local f = d and io.open(d .. 'in.txt', 'rb');
+    S.offset = f and f:seek('end') or 0;
+    if f then f:close(); end
+    if not write('keep', S.name) then return false; end
+    S.joined, S.startedAt, S.lastKeep, S.waiting = S.name, now(), now(), true;
     return true;
 end
 
-local function say(text)
+local function say(text, native)
+    if not needPearl() then return; end
     text = clean(text);
     if text == '' then return; end
-    if not write('say', text) then
-        tell('Log in to a character first.');
+    if native and text:match('^[/!#]') then
+        tell('Use /sl for Stinkshell commands.');
+        return;
+    end
+    if not join() or not write('say', S.name, text) then
+        tell('Could not write to the launcher. Check that it is running.');
+    elseif native then
+        table.insert(S.echoes, { at = now(), screen = S.me, text = text });
+        if #S.echoes > 32 then table.remove(S.echoes, 1); end
     end
 end
 
 -- ---------------------------------------------------------------- reading what the launcher wrote
-local function readIn()
+local function readIn(slot)
     local d = dir();
     if not d then return; end
-    local f = io.open(d .. 'in.txt', 'r');
+    local p = io.open(d .. 'people.txt', 'r');
+    if p then
+        local people = {};
+        for line in p:lines() do
+            local me = line:match('^#me|(.*)$');
+            if me then
+                if me:match('^' .. S.name .. '%d*$') then S.me = me; end
+            elseif line ~= '' then table.insert(people, line); end
+        end
+        p:close();
+        S.people = people;
+        S.waiting = false;
+    end
+    local f = io.open(d .. 'in.txt', 'rb');
     if f then
         local size = f:seek('end') or 0;
         if size < S.offset then S.offset = 0; end          -- the launcher started over
         if size > S.offset then
             f:seek('set', S.offset);
             local chunk = f:read('*a') or '';
-            local last = chunk:match('.*()\n');              -- only whole lines; the rest is read next time
+            local last = chunk:match('^.*()\n');             -- only whole lines; the rest is read next time
             if last then
                 S.offset = S.offset + last;
                 local fresh = {};
@@ -240,7 +331,7 @@ local function readIn()
                     end
                 end
                 -- To the chat log, newest last; a big batch (the room's history at login) only shows its end
-                local shown, skipped = 0, 0;
+                local skipped = 0;
                 local start = math.max(1, #fresh - LOG_BURST + 1);
                 for i = 1, start - 1 do
                     if fresh[i].kind == 'say' then skipped = skipped + 1; end
@@ -249,23 +340,11 @@ local function readIn()
                     tell(skipped .. ' earlier line(s) on the shell: /stink to read them.');
                 end
                 for i = start, #fresh do
-                    if logLine(fresh[i]) then shown = shown + 1; end
+                    logLine(fresh[i], slot);
                 end
             end
         end
         f:close();
-    end
-    local p = io.open(d .. 'people.txt', 'r');
-    if p then
-        local people = {};
-        for line in p:lines() do
-            local me = line:match('^#me|(.*)$');
-            if me then S.me = me ~= '' and me or S.me;
-            elseif line ~= '' then table.insert(people, line); end
-        end
-        p:close();
-        S.people = people;
-        S.waiting = false;
     end
 end
 
@@ -384,7 +463,7 @@ local function optionsRow()
     box('Joins too##ssj', 'joins');
     sameLine(10);
     box('Members##ssm', 'members');
-    colored(SOFT, 'Pearl:');
+    colored(SOFT, 'Panel colour');
     for _, p in ipairs(PEARLS) do
         sameLine(6);
         local picked = (p.name == pearl().name);
@@ -399,7 +478,7 @@ local function optionsRow()
     if changed then saveSettings(); end
 end
 
-local function render()
+local function render(slot)
     if not (imgui and imgui.Begin) or not S.open[1] then return; end
     if imgui.SetNextWindowSize then
         imgui.SetNextWindowSize({ 440, 250 }, rawget(_G, 'ImGuiCond_FirstUseEver') or 4);
@@ -424,9 +503,9 @@ local function render()
     if imgui.Begin('Stinkshell###stinkshell', S.open, flags('ImGuiWindowFlags_NoTitleBar', 'ImGuiWindowFlags_NoCollapse')) then
         local w, h = avail(420, 230);
         -- heading: pearl, name, online count, buttons
-        pearlDot(p);
+        pearlDot(PEARLS[1].rgb);
         sameLine(6);
-        colored(GOLD, 'Stinkshell');
+        colored(GOLD, 'Stinkshell  LS' .. slot);
         sameLine(8);
         colored(DIM, #S.people .. ' online');
         if S.waiting and now() - S.startedAt > 8 then
@@ -542,6 +621,7 @@ local function prefill()
 end
 
 local function quickTalk()
+    if not needPearl() then return; end
     if inputOpen() then
         prefill();
         return;
@@ -579,40 +659,130 @@ local function talkTick()
 end
 
 -- ---------------------------------------------------------------- events
-ashita.events.register('load', 'stinkshell_load', function ()
-    S.waiting = true;
-    pcall(loadSettings);
-    bindKey();
-    -- (2.0) an add-on reload part way through a session: the lines already in in.txt were shown before, so they go to
-    -- the panel only, not to the chat log again
-    local d = dir();
-    local f = d and io.open(d .. 'in.txt', 'r');
-    if f then
-        local keep = S.settings.log;
-        S.settings.log = false;
-        f:close();
-        pcall(readIn);
-        S.settings.log = keep;
+local function resetSlots()
+    leave();
+    S.slots, S.group, S.name, S.readyAt, S.pending, S.attempts = {}, nil, nil, nil, nil, 0;
+end
+
+-- Same private addon channel as Squads. Only these local requests can go to the server.
+local function request(action)
+    local text = '!stinkshell ' .. action;
+    local size = math.ceil((8 + #text + 1) / 4) * 4;
+    local bytes = { 0xF0, 1 + size / 2, 0, 0, 1, 0, 0, 0 };
+    for i = 9, size do bytes[i] = text:byte(i - 8) or 0; end
+    local ok, pm = pcall(function() return AshitaCore:GetPacketManager(); end);
+    if ok and pm then
+        if pcall(pm.AddOutgoingPacket, pm, 0x1F0, bytes) then return; end
+        if pcall(pm.AddOutgoingPacket, pm, 0x1F0, size, bytes) then return; end
+    end
+    queue('/say ' .. text);
+end
+
+-- 0x0E0 confirms equipped inventory positions. The private server response also
+-- restores the right slot if this addon loaded after the inventory arrived.
+ashita.events.register('packet_in', 'stinkshell_packet_in', function(e)
+    if e.blocked or e.injected or type(e.data) ~= 'string' then return; end
+    local data = e.data;
+    if e.id == 0x00B or e.id == 0x00A then
+        resetSlots();
+        S.zoning = e.id == 0x00B;
+        if S.zoning and data:byte(5) ~= 2 then S.login = nil; end
+    elseif e.id == 0x0E0 then
+        local link, index, bag = data:byte(5, 7);
+        if link == 1 or link == 2 then
+            if link == S.pending then S.pending = nil; end
+            S.slots[link] = bag == 0 and index or nil;
+        end
+    elseif e.id == 0x017 and data:byte(5) == 6 then
+        local body = data:sub(24):match('^[^%z]*');
+        local link, index, id = body:match('^stinkslot:([012])|(%d+)|(%d+)$');
+        if not link then return; end
+        e.blocked = true;
+        local sender = data:sub(9, 23):match('^[^%z]*');
+        if not S.name or sender ~= S.name or S.zoning then return; end
+        S.login, S.readyAt, S.attempts = S.name, nil, 0;
+        S.group = tonumber(id);
+        S.slots = {};
+        if link ~= '0' and tonumber(link) ~= S.pending then S.slots[tonumber(link)] = tonumber(index); end
     end
 end);
 
+-- Consume just this player's native Stinkshell speech before the local server
+-- can duplicate it to co-op partners. Ordinary linkshells never enter out.txt.
+ashita.events.register('packet_out', 'stinkshell_packet_out', function(e)
+    if e.blocked or type(e.data) ~= 'string' then return; end
+    if e.id == 0x0C4 then
+        local target = e.data:byte(28);
+        if target == S.active or target == equipped() then
+            S.pending, S.checkAt = target, now() + 3;
+            leave();
+        end
+        if target == 1 or target == 2 then S.slots[target] = nil; else S.slots = {}; end
+        return;
+    end
+    if e.injected or e.id ~= 0x0B5 then return; end
+    local kind = e.data:byte(5);
+    local link = kind == 5 and 1 or kind == 27 and 2;
+    if not link or link ~= equipped() then return; end
+    local data = e.data_modified or e.data;
+    if type(data) ~= 'string' or data:byte(5) ~= kind then return; end
+    local line = data:sub(7, 134):match('^[^%z]*');
+    if line:match('^%s*[!#]') then return; end
+    e.blocked = true;
+    say(line, true);
+end);
+
+ashita.events.register('load', 'stinkshell_load', function ()
+    pcall(loadSettings);
+    bindKey();
+end);
+
 ashita.events.register('unload', 'stinkshell_unload', function ()
+    leave();
     if S.bound then queue('/unbind ' .. S.bound); S.bound = nil; end
 end);
 
 ashita.events.register('d3d_present', 'stinkshell_present', function ()
+    if S.zoning then return; end
     local t = now();
     if t - S.lastRead >= 0.5 then
         S.lastRead = t;
         local name = myName();
-        if name and name ~= S.sentHello then
-            S.name = name;
-            if write('hello', '') then S.sentHello = name; end
+        if name ~= S.name then
+            if S.name then resetSlots(); end
+            S.name, S.readyAt, S.attempts = name, t + 2, 0;
         end
-        pcall(readIn);
+        if S.pending and t >= S.checkAt then
+            -- Rejected equipment changes can leave the original pearl in place without an update.
+            S.pending, S.readyAt, S.attempts = nil, t, 0;
+        end
+        if name and S.readyAt and t >= S.readyAt then
+            if S.attempts < 3 then
+                S.attempts, S.readyAt = S.attempts + 1, t + 5;
+                request(S.login == name and 'sync' or 'login');
+            else
+                S.readyAt = nil;
+                tell('No reply from the server. Check for updates and try /stink pearl.');
+            end
+        end
+        local slot = equipped();
+        if slot and join() then
+            if S.active ~= slot then
+                tell('LS' .. slot .. ' is public across worlds, Discord, the app and the website.');
+            end
+            S.active = slot;
+            if t - S.lastKeep >= 15 and write('keep', S.name) then S.lastKeep = t; end
+            pcall(readIn, slot);
+        elseif S.joined then
+            leave();
+        end
     end
-    pcall(talkTick);
-    render();
+    if S.talk or S.open[1] then
+        local slot = equipped();
+        if not slot then leave(); return; end
+        pcall(talkTick);
+        render(slot);
+    end
 end);
 
 local function onOff(word)
@@ -623,6 +793,7 @@ end
 
 -- (2.3, Frost: "/sl into /cm so one wouldn't have to type the slash command before every single line")
 local function setMode(on)
+    if on and not needPearl() then return; end
     S.mode = on and true or false;
     tell(S.mode and 'Chat mode: Stinkshell. Lines you type go to the shell; /cm s (or any other /cm) switches back.'
                  or 'Chat mode: back to the game\'s own.');
@@ -632,18 +803,20 @@ end
 local function modeLine(text)
     if not S.mode or type(text) ~= 'string' then return false; end
     local line = text:gsub('^%s+', '');
-    if line == '' or line:sub(1, 1) == '/' then return false; end
+    if line == '' or line:match('^[/!#]') then return false; end
     say(line);
     return true;
 end
 
 ashita.events.register('text_out', 'stinkshell_text_out', function (e)
     if e.blocked or e.injected then return; end
-    if modeLine(e.message_modified or e.message) then e.blocked = true; end
+    if e.message_modified and e.message_modified ~= e.message then return; end
+    if modeLine(e.message) then e.blocked = true; end
 end);
 
 ashita.events.register('command', 'stinkshell_command', function (e)
-    if not e.blocked and not e.injected and modeLine(e.command) then
+    if e.blocked then return; end
+    if not e.injected and modeLine(e.command) then
         e.blocked = true;
         return;
     end
@@ -662,12 +835,16 @@ ashita.events.register('command', 'stinkshell_command', function (e)
     end
     if cmd == '/sl' then
         e.blocked = true;
+        if not needPearl() then return; end
         local text = e.command:match('^%S+%s+(.+)$');
         if text then say(text); else S.open[1] = not S.open[1]; S.quick = false; end
     elseif cmd == '/stink' or cmd == '/stinkshell' then
         e.blocked = true;
         local sub = (args[2] or ''):lower();
-        if sub == 'who' then
+        if sub == 'pearl' then
+            if not myName() then tell('Log in to a character first.'); return; end
+            request('pearl');
+        elseif sub == 'who' then
             say('/who');
         elseif sub == 'mode' then
             local v = onOff(args[3]);
@@ -734,14 +911,14 @@ ashita.events.register('command', 'stinkshell_command', function (e)
             if found then
                 S.settings.color = want;
                 saveSettings();
-                tell('Pearl colour: ' .. want .. '.');
+                tell('Panel colour: ' .. want .. '.');
             else
                 local names = {};
                 for _, p in ipairs(PEARLS) do table.insert(names, p.name); end
                 tell('Colours: ' .. table.concat(names, ', ') .. '.');
             end
         else
-            S.open[1] = not S.open[1];
+            if needPearl() then S.open[1] = not S.open[1]; end
         end
     end
 end);

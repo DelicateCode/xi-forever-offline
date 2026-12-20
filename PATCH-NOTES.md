@@ -4,6 +4,11 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 
 ## Next · Unreleased
 
+### Stinkshell linkpearl
+• With Stinkshell enabled in OPTIONS > Addons, you get a free green Stinkshell linkpearl at login. Choose Linkshell 1 (/l) or Linkshell 2 (/l2) to equip it. Your other linkshell stays private.
+• Stinkshell chat is public across worlds, Discord, the app and the website. Keep the launcher running. The panel, /sl, Alt+L and /cm sl all require the pearl. Unequip it to leave.
+• If your inventory was full, free a slot and use /stink pearl. The same command replaces a lost pearl or tells you where to find yours.
+
 ### Squad and Gambits fixes
 • With individual bags off, open a New squadmate's Gear > Equipment, pick the slot and choose Give AF. Share eligible base artifact gear you own and keep the original. Select the piece and save to equip it.
 • Giving Casting Wand, Anju, Zushio, Peregrine or Turbo Animator to your squad now keeps your original even with Keep gear off.
