@@ -1529,7 +1529,7 @@ RULES = [
         ("Getting around", ["fast_travel", "main.JEUNO_OP_WARP", "map.BASE_SPEED", "main.SNEAK_INVIS_DURATION_MULTIPLIER"]),
         ("Mounts", ["main.MOUNTS", "map.MOUNT_SPEED", "main.ZONE_AUTO_DISMOUNT"])]),
     ("Content & quests", "Expansions, quests, Dynamis, Field Support and your nation.", [
-        ("Expansions", ["main.ENABLE_COP", "main.ENABLE_TOAU", "pankration"]),
+        ("Expansions", ["main.ENABLE_COP", "main.ENABLE_TOAU", "pankration", "wotg_nms"]),
         ("Quests", ["short_quest_waits", "main.NEW_CHARACTER_CUTSCENE", "main.AF_UPGRADE_MIDNIGHT", "main.LEVEL_CAPS_OFF"]),
         ("Dynamis", ["main.DYNAMIS_LOCKOUT"]),
         ("Field and nation", ["main.ENABLE_FIELD_SUPPORT", "main.CONQUEST_OWN_FIRST", "main.SIGNET_NEVER_EXPIRES"])]),

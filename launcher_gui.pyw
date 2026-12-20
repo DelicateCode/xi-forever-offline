@@ -1993,6 +1993,7 @@ class RatesTab(tk.Frame):
                        wraplength=520, justify="left").grid(row=R[27], column=0, columnspan=2, sticky="w", padx=6, pady=2)
         self.short_quest_waits = tk.BooleanVar(value=rates.get("short_quest_waits", True))
         self.dyna_currency_ah = tk.BooleanVar(value=rates.get("dyna_currency_ah", False))   # (2026-12-08, Torvo) RULES > Comforts (launcher_pages shows it)
+        self.wotg_nms = tk.BooleanVar(value=bool(rates.get("wotg_nms", False)))   # (2026-12-20) RULES > Expansions (launcher_pages shows it)
         self.pankration = tk.BooleanVar(value=bool(rates.get("pankration", True)))   # (2026-12-12) RULES > Expansions (launcher_pages shows it); it was missing, so the newer pages fell back to the classic ones
         self.defense_skillups_always = tk.BooleanVar(value=rates.get("defense_skillups_always", False))
         self.gear_scaling_sync = tk.BooleanVar(value=rates.get("gear_scaling_sync", False))   # (2026-12-07, UnNamedKiller) RULES > Comforts (launcher_pages shows it)
@@ -2124,7 +2125,7 @@ class RatesTab(tk.Frame):
         return next((k for k, v in self.EVENTS_LABELS.items() if v == label), "date")
 
     BOOL_KEYS = ("all_crafts", "ah_sim", "era_exp", "conquest_sim", "crowds", "crowds_chat", "crowds_chat_ai", "crowds_field",
-                 "bots", "squad_chat", "full_bags", "modern_stacks", "spell_scrolls", "squad_keep_gear", "training_dummies", "bots_pass_loot", "squad_all_gear", "short_quest_waits", "gear_scaling_sync", "defense_skillups_always", "dyna_currency_ah", "weddings",
+                 "bots", "squad_chat", "full_bags", "modern_stacks", "spell_scrolls", "squad_keep_gear", "training_dummies", "bots_pass_loot", "squad_all_gear", "short_quest_waits", "gear_scaling_sync", "defense_skillups_always", "dyna_currency_ah", "weddings", "wotg_nms",
                  "event_harvest", "event_starlight", "event_egg_hunt", "event_horro", "event_doll", "event_new_year", "squad_aggro", "squad_chat_written") + tuple(core.EXTRAS_KEYS) + tuple(core.SQUAD_PERK_KEYS)
     TEXT_KEYS = (("crowds_per_zone", "crowds_size"), ("crowds_chat_amount", "crowds_chat_amount"),
                  ("crowds_field_parties", "crowds_field_parties"), ("bots_roster", "bots_roster"), ("bots_online", "bots_online"),
@@ -2260,6 +2261,7 @@ class RatesTab(tk.Frame):
         rates["dyna_currency_ah"] = bool(self.dyna_currency_ah.get())
         rates["weddings"] = bool(self.weddings.get())
         rates["pankration"] = bool(self.pankration.get())   # (2026-12-12) set on the Rules page
+        rates["wotg_nms"] = bool(self.wotg_nms.get())   # (2026-12-20) set on the Rules page
         rates["events"] = self.events_value()
         for k in ("event_harvest", "event_starlight", "event_egg_hunt", "event_horro", "event_doll", "event_new_year"):
             rates[k] = bool(getattr(self, k).get())

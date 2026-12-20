@@ -110,7 +110,7 @@ ERA_PROFILE = {
     "main.MAX_LEVEL": 75, "era_exp": True, "main.RESTRICT_CONTENT": 1, "main.ENABLE_COP": 1, "main.ENABLE_TOAU": 1,
     "main.ENABLE_WOTG": 0, "main.ENABLE_ACP": 0, "main.ENABLE_AMK": 0, "main.ENABLE_ASA": 0, "main.ENABLE_ABYSSEA": 0,
     "main.ENABLE_SOA": 0, "main.ENABLE_ROV": 0, "main.ENABLE_VOIDWATCH": 0, "main.ENABLE_TVR": 0, "main.ENABLE_TRUST_QUESTS": 0,
-    "main.ENABLE_DAILY_TALLY": 0, "main.HALLOWEEN_2005": 1, "main.AH_OUT_OF_ERA": 0,
+    "main.ENABLE_DAILY_TALLY": 0, "main.HALLOWEEN_2005": 1, "wotg_nms": False, "main.AH_OUT_OF_ERA": 0,
     # (2026-12-20, the owner: "i want weddings on for everyone") weddings and squad romance stay on in Era worlds too
     "weddings": True,
     # travel
