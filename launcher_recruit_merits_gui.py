@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 import launcher_recruit_merits as rm
+import launcher_squad as sq
 
 REFRESH_MS = 3000
 
@@ -35,6 +36,10 @@ class MeritsDialog(tk.Toplevel):
         self.server_dir, self.owner_id, self.owner_name = server_dir, owner_id, owner_name
         self.data, self.shown = {"complete": True, "recruits": []}, None
         self.recruit_id, self.group, self.timer = None, "hp", None
+        mate = getattr(tab, "mate", None)
+        if mate:
+            # Zero means the card has no unique active body. Never substitute another recruit.
+            self.recruit_id = sq.merit_body_id(getattr(tab, "conn", None), owner_id, mate["id"]) or 0
         self.title("Recruits' merits" + (" - " + owner_name if owner_name else ""))
         self.configure(bg=theme["BG"])
         try:
@@ -82,6 +87,8 @@ class MeritsDialog(tk.Toplevel):
 
     # ----- data -----
     def recruit(self):
+        if not self.recruit_id:
+            return None
         for r in self.data["recruits"]:
             if r["id"] == self.recruit_id:
                 return r
@@ -130,15 +137,21 @@ class MeritsDialog(tk.Toplevel):
         for child in list(self.rows.winfo_children()):
             child.destroy()
         if not recruits:
-            self.recruit_id = None
             self.pick_var.set("")
             self.status.config(text="No recruits are written down for this character yet.")
             self.results.config(text="")
+            self.msg.config(text="")
             tk.Label(self.rows, bg=t["BG"], fg=t["DIM"], wraplength=520, justify="left",
                      text="A recruit shows up here once it has been with you in the game: press Recruit on a bot player of your party "
                           "in the Squads menu, or type !recruit add <Name>.").grid(row=0, column=0, sticky="w")
             return
         r = self.recruit()
+        if r is None and self.recruit_id is not None:
+            self.pick_var.set("")
+            self.status.config(text="Could not match this squadmate to a merit sheet. Choose a recruit above or call the mate in game and reopen Merits.")
+            self.results.config(text="")
+            self.msg.config(text="")
+            return
         if r is None:
             r = recruits[0]
             self.recruit_id = r["id"]
