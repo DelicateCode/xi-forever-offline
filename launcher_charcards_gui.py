@@ -276,11 +276,11 @@ def _second_after_main(app, slot, name, waited=0):
 KIND_CHOICES = [("normal", "Normal", ["Play by your own rules.", "Choose any job, any time."], "regular", None),
                 ("hardcore", "Hardcore", ["Iron, Steel or Silver", "Rates are fixed.", "Earn your own gear."], "steel", "hardcore"),
                 ("random", "Randomized", ["You choose the name.", "Fate chooses your looks,", "nation and jobs."], "random", None),
-                ("era", "Era", ["Level 75 cap, Era or Era+", "No Trusts.", "Era players and bots only."], "era", None)]
-# (2026-12-18, the user) Era+: Era's rules at 2x experience, gil and skills; it parties and trades with Era characters
+                ("era", "Era", ["Level 75 cap, Era or Era+", "No Trusts. Party with", "Era, Era+ and bots only."], "era", None)]
+# (2026-12-18, the user) Era+ shares Era's party and trade rules at 2x experience, gil and skills.
 PLUS_CHOICES = [(False, "Era", ["Every rate at 1x,", "as it was.", "Auction house open."], "era", None),
                 (True, "Era+", ["2x experience, gil,", "skills, crafting, fishing.", "Drops stay 1x."], "era", "plus")]
-MODE_CHOICES = [(1, "Iron", ["No auction house", "or trading.", "Normal death penalties."], "iron", None),
+MODE_CHOICES = [(1, "Iron", ["No auction house.", "Limited trades.", "Normal death penalties."], "iron", None),
                 (2, "Steel", ["A knockout resets", "your current job", "to level 1."], "steel", None),
                 (3, "Silver", ["PERMADEATH", "One knockout ends", "your journey for good."], "silver", None)]
 PERMA_CHOICES = [(True, "Permadeath", ["One knockout ends", "your journey for good,", "just like Silver."], "silver", "skull"),
@@ -640,7 +640,7 @@ class CardScreen(tk.Toplevel):
         def chose(v):
             self.choice["plus"] = bool(v)
             self.go_window()
-        self.step("ERA OR ERA+?", "Both play by Era rules and can party and trade with each other. Era+ earns twice as fast.",
+        self.step("ERA OR ERA+?", "Both can party with Era, Era+ and bot players. Both can also trade with Randomized players.",
                   PLUS_CHOICES, chose)
 
     def step_perma(self):

@@ -492,7 +492,7 @@ def ask_answers(given, terminal, found_address="", tailscale=None):
                                                      ("easy", "Easy mode (about 5x, comforts on)")], "era")
     if out.get("visitors") is None:
         out["visitors"] = terminal.choose("Which characters may visit", [
-            ("all", "Everyone"), ("era", "Era characters only (level cap 75, 1x rates, no Trusts or trades)"),
+            ("all", "Everyone"), ("era", "Era and Era+ characters only (level cap 75, no Trusts)"),
             ("iron,steel,silver,random", "Hardcore and Randomized characters only (Iron, Steel, Silver, Randomized)")], "all")
     return out
 

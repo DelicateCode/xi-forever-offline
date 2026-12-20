@@ -215,8 +215,7 @@ class HardcoreMenu(tk.Toplevel):
     # ----- the list of hardcore characters
     def show_list(self):
         body = self.clear()
-        self.header(body, "HARDCORE", "Iron, Steel, Silver and Era characters. Their rates are locked, they earn everything "
-                                      "themselves, and the harder the mode, the more a fall costs.")
+        self.header(body, "HARDCORE", "Iron, Steel, Silver and Era characters have fixed rates. Each mode has its own trade and death rules.")
         top = tk.Frame(body, bg=w.BG)
         top.pack(fill="x")
         w.button(top, "NEW HARDCORE CHARACTER", self.new_character, primary=True).pack(side="left")
