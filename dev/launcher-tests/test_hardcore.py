@@ -64,8 +64,12 @@ try:
     check(all(plus[k] == 2.0 for k in ("map.EXP_RATE", "main.EXP_RATE", "main.BOOK_EXP_RATE", "map.MOB_GIL_MULTIPLIER", "main.GIL_RATE",
                                        "map.CRAFT_CHANCE_MULTIPLIER", "map.FISHING_SKILL_MULTIPLIER", "map.SKILLUP_CHANCE_MULTIPLIER"))
           and plus["map.DROP_RATE_MULTIPLIER"] == 1.0 and plus["map.CRAFT_HQ_CHANCE_MULTIPLIER"] == 1.0 and plus["main.FAME_RATE"] == 1.0
-          and plus["main.MAX_LEVEL"] == 75 and plus["main.HOMEPOINT_TELEPORT"] == 0 and plus["main.ENABLE_TRUST_QUESTS"] == 0,
+          and plus["main.MAX_LEVEL"] == 75 and plus["main.ENABLE_TRUST_QUESTS"] == 0,
           "PLAY ERA+: 2x experience, page experience, gil, skills, crafting and fishing; drops, HQ and fame 1x; the rest is Era")
+    # (2026-12-19, the user: "lets add fast travel to our new era + mode") Era+ has Home Point and Survival Guide teleports, Era none
+    check(plus["main.HOMEPOINT_TELEPORT"] == 1 and plus["main.ENABLE_SURVIVAL_GUIDE"] == 1 and plus["main.MOUNTS"] == 0
+          and era["main.HOMEPOINT_TELEPORT"] == 0 and era["main.ENABLE_SURVIVAL_GUIDE"] == 0,
+          "Era+ has fast travel (Home Points, Survival Guides), Era does not; no mounts in either")
     check(hc.session_rates(tmp, dict(mine), 1)["ah_sim"] is False, "Iron still has the auction house simulator off")
     hc.add_pending(tmp, None, "Plusy", 6, plus=True)
     hc.add_pending(tmp, None, "Plainy", 6)

@@ -131,8 +131,11 @@ FIXED[ERA] = ERA_PROFILE
 ERA_PLUS_RATES = {"map.EXP_RATE": 2.0, "main.EXP_RATE": 2.0, "main.BOOK_EXP_RATE": 2.0, "map.MOB_GIL_MULTIPLIER": 2.0,
                   "main.GIL_RATE": 2.0, "main.TABS_RATE": 2.0, "map.SKILLUP_CHANCE_MULTIPLIER": 2.0,
                   "map.BLUE_LEARN_MULTIPLIER": 2.0, "map.CRAFT_CHANCE_MULTIPLIER": 2.0, "map.FISHING_SKILL_MULTIPLIER": 2.0,
-                  "main.DIG_SKILL_RATE": 2.0}
+                  "main.DIG_SKILL_RATE": 2.0,
+                  # (2026-12-19, the user: "lets add fast travel to our new era + mode") Home Point and Survival Guide teleports
+                  "main.HOMEPOINT_TELEPORT": 1, "main.ENABLE_SURVIVAL_GUIDE": 1}
 ERA_PLUS_RULES = [ERA_PLUS_LABEL + ": Era rules at 2x experience, page experience, gil, skills, crafting and fishing; drops stay 1x",
+                  "Home Point and Survival Guide teleports (Era has none)",
                   "Everything else as Era: level cap 75, the 75 era's world, no Trusts",
                   "Parties and trades with Era and Era+ characters (and parties with bot players)",
                   "Auction house open; no bazaars or delivery box", "Its own shield"]
