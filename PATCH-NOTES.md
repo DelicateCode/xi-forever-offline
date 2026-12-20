@@ -2,6 +2,21 @@
 
 Newest first. The launcher shows this file on SYSTEM > Patch notes; the same notes go to #patch-notes on Discord.
 
+## v0.5.2 · 19 December 2026
+
+A hotfix for v0.5.1.
+
+### Fixes
+• Cutscenes that closed the game: on the December game a cutscene in 16 areas moved the wrong NPC. In the Bard quest at the Song Runes in Valkurm Dunes the old bard went out of step and the game closed. v0.5.1 put the areas' own entries right; now the NPC numbers inside the cutscenes are right too. PLAY does it by itself, with no new download. Thanks Sky and FlairBot for the reports and logs, and SprinklesAK for the fix.
+• The mode shields beside names could be switched off since v0.5.1, with the line "The shields beside names are off: the name font has ... letters" in the chat log, although the font was complete. They are drawn again (hcicons 1.9.1).
+• Horro's Visit: a Slime or She-Slime that is low tries to get away once, not at every hit, so She-Slimes escape far less often.
+• Character pages on xiforever.com name Era+ characters, and Era and Era+ characters show their shields there.
+
+### New
+• Call/death timer (RULES > Squad, was "Call timer"), by SprinklesAK: one wait for calling and falling, the same for New squadmates, recruited bots and bot players you invite. One comes to you no sooner than the timer after the later of its last call and its fall; a Raise ends the fall part at once. A fallen one never comes back while you, your party or your alliance fight, also after a wipe. 0 = no wait once the fight is over. A bot player you invite in the field takes the timer to arrive (one already in your area or nearby walks over). No wait in towns, and entering a town ends every timer. Iron, Steel, Silver and permadeath Randomized characters always wait 2 minutes after a fall, in towns too. "Call fallen mates anytime" is gone, folded into this timer: if you had it on, your timer is set to 0 once. The comfort is gone for Classic squadmates too: they keep the wait until the fight is over and the 2-minute wait after a fall.
+• Log out in the field and log back in: your squadmates, the bot players in your party and your alliance are back with you, with no timer (SprinklesAK).
+• Dynamis: a squadmate that walks out of a run with you and comes back in gets the 10-minute re-entry Weakness as you do, unless the Call/death timer is 0. One you dismissed and called back inside, or one that fell, gets none (SprinklesAK).
+
 ## v0.5.1 · 18 December 2026
 
 ### New
