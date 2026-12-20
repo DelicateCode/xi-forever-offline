@@ -1,0 +1,635 @@
+{
+  "schema": 1,
+  "mods": [
+    {
+      "id": "altonis",
+      "name": "Kingdom of Altonis",
+      "author": "35Mill_",
+      "category": "Gameplay",
+      "install_type": "launcher",
+      "version": "6.3.4",
+      "description": "Sail from Selbina to Port Altonis, unlock Time Mage and lead your squad through five story stages at level 75.",
+      "note": "6.3.4 requires Forever v0.4.28 on Windows x64 with the English client. Back up your world before enabling.",
+      "links": [
+        {
+          "name": "Releases",
+          "url": "https://github.com/35MillInteractive/ffxi-altonis-mod/releases/latest"
+        },
+        {
+          "name": "Guide",
+          "url": "https://github.com/35MillInteractive/ffxi-altonis-mod#readme"
+        },
+        {
+          "name": "Discord",
+          "url": "https://discord.com/channels/1571346961779400859/1580574908692430868"
+        }
+      ],
+      "update": {
+        "github": "35MillInteractive/ffxi-altonis-mod",
+        "asset": "altonis-*.zip"
+      },
+      "supports": [
+        "v0.4.28"
+      ],
+      "manifest": {
+        "url": "https://github.com/35MillInteractive/ffxi-altonis-mod/releases/download/v6.3.4/mod.json",
+        "sha256": "0fd2a028315d5a59d91bab75117f4f9ef49edcfe3ab6dcef36b439d4e0cd2c27"
+      },
+      "platforms": [
+        "windows"
+      ],
+      "featured": true,
+      "archive": {
+        "url": "https://github.com/35MillInteractive/ffxi-altonis-mod/releases/download/v6.3.4/altonis-6.3.4.zip",
+        "sha256": "40fa78d4cc8a626e966e5c845ad706bd43e167e1382a649cc8784aaadca1c386"
+      },
+      "banner": "fig-dark-knight",
+      "scene": "plateau",
+      "palette": "sapphire"
+    },
+    {
+      "id": "squadchatter",
+      "name": "Squad Chatter",
+      "author": "35Mill_",
+      "category": "Gameplay",
+      "install_type": "launcher",
+      "version": "4.2.6",
+      "description": "Give squad mates their own voices in party chat. Play written scenes or connect the local AI bridge for live replies.",
+      "note": "4.2.6 lists Forever v0.4.*. The desktop bridge app requires Windows.",
+      "links": [
+        {
+          "name": "Releases",
+          "url": "https://github.com/35MillInteractive/squad-chatter/releases/latest"
+        },
+        {
+          "name": "Guide",
+          "url": "https://github.com/35MillInteractive/squad-chatter#readme"
+        },
+        {
+          "name": "Discord",
+          "url": "https://discord.com/channels/1571346961779400859/1581031125604761720"
+        }
+      ],
+      "update": {
+        "github": "35MillInteractive/squad-chatter",
+        "asset": "squadchatter-*.zip"
+      },
+      "supports": [
+        "v0.4.*"
+      ],
+      "manifest": {
+        "url": "https://github.com/35MillInteractive/squad-chatter/releases/download/v4.2.6/mod.json",
+        "sha256": "837df3fad0886fd7870db68da62b6631c29fb4e4ba260f70f9dfb21580360edd"
+      },
+      "aliases": [
+        "squad-chatter"
+      ],
+      "banner": "trio-squad",
+      "scene": "map",
+      "palette": "mulberry"
+    },
+    {
+      "id": "elite-training",
+      "name": "Fields of Valor: Elite Training",
+      "author": "Dawn Charis",
+      "category": "Gameplay",
+      "install_type": "manual",
+      "description": "Fight elite notorious monsters and open reward chests with augmented gear, gil and beastmen’s seals.",
+      "note": "Server changes include post-era augments. Read the deployment and removal notes first.",
+      "links": [
+        {
+          "name": "Install guide",
+          "url": "https://github.com/mrdanielzane/xifo-elite-training/blob/main/index.md"
+        },
+        {
+          "name": "GitHub",
+          "url": "https://github.com/mrdanielzane/xifo-elite-training"
+        },
+        {
+          "name": "Discord",
+          "url": "https://discord.com/channels/1571346961779400859/1578996377688740022"
+        }
+      ],
+      "banner": "fig-beastmaster",
+      "scene": "plateau",
+      "palette": "jade"
+    },
+    {
+      "id": "xiris",
+      "name": "XIris",
+      "author": "KraturLabs",
+      "category": "Graphics",
+      "install_type": "manual",
+      "version": "1.0.18",
+      "description": "Switch to a Direct3D 12 renderer with in-game controls for lighting, movement and visibility.",
+      "note": "Check the graphics requirements and remove conflicting wrappers before installing.",
+      "links": [
+        {
+          "name": "Releases",
+          "url": "https://github.com/KraturLabs/XIris/releases"
+        },
+        {
+          "name": "Guide",
+          "url": "https://github.com/KraturLabs/XIris#readme"
+        },
+        {
+          "name": "Discord",
+          "url": "https://discord.com/channels/1571346961779400859/1581802778974490765"
+        }
+      ],
+      "banner": "trio-world",
+      "scene": "ventures-qufim",
+      "palette": "blue"
+    },
+    {
+      "id": "xi-reimagined",
+      "name": "XI: Reimagined",
+      "author": "Minzara",
+      "category": "Interface",
+      "install_type": "manual",
+      "description": "Build a controller-first setup with party portraits, an adventure journal and optional voice tools.",
+      "note": "Choose the full collection for a first install. Updates depend on the installed build.",
+      "links": [
+        {
+          "name": "Collection",
+          "url": "https://github.com/mneloff-cloud/XI-Reimagined"
+        },
+        {
+          "name": "Setup",
+          "url": "https://github.com/mneloff-cloud/XI-Reimagined#installation"
+        },
+        {
+          "name": "Discord",
+          "url": "https://discord.com/channels/1571346961779400859/1582126190024724510"
+        }
+      ],
+      "banner": "trio-hero",
+      "scene": "plateau",
+      "palette": "amber"
+    },
+    {
+      "id": "gambits-revamped",
+      "name": "Gambits Revamped",
+      "author": "Jon Tanta",
+      "category": "Gameplay",
+      "install_type": "manual",
+      "version": "0.1.5d",
+      "description": "Prioritize actions by job, take direct control of a squad mate and set rules for changing equipment.",
+      "note": "Test build 0.1.5d targets Forever v0.4.30. Match the package to your world version.",
+      "links": [
+        {
+          "name": "Releases",
+          "url": "https://github.com/SirTanta/gambits-revamped-releases/releases/latest"
+        },
+        {
+          "name": "Wiki",
+          "url": "https://github.com/SirTanta/gambits-revamped-releases/wiki"
+        },
+        {
+          "name": "Discord",
+          "url": "https://discord.com/channels/1571346961779400859/1583236311966421093"
+        }
+      ],
+      "banner": "fig-jobs",
+      "scene": "g-party",
+      "palette": "claret"
+    },
+    {
+      "id": "xif-char-editor",
+      "name": "XI Forever Character Editor",
+      "author": "NaturalGhast",
+      "category": "Tools",
+      "install_type": "tool",
+      "version": "2.0.11",
+      "description": "Edit your offline characters, from jobs and spells to inventory, quests and appearance. An optional Ashita window brings the editor into the game.",
+      "note": "For your own world. Back up the character before editing.",
+      "links": [
+        {
+          "name": "Releases",
+          "url": "https://github.com/NaturalGhast/xif-char-editor/releases/latest"
+        },
+        {
+          "name": "Guide",
+          "url": "https://github.com/NaturalGhast/xif-char-editor#readme"
+        },
+        {
+          "name": "Discord",
+          "url": "https://discord.com/channels/1571346961779400859/1578994691880394902"
+        }
+      ],
+      "banner": "fig-character-races",
+      "scene": "map",
+      "palette": "blue"
+    },
+    {
+      "id": "nmwatch",
+      "name": "NMWatch",
+      "author": "silenthill27",
+      "category": "Interface",
+      "install_type": "manual",
+      "description": "Track notorious monsters in your zone, including timed respawns and lottery windows.",
+      "note": "Requires the server component and Ashita add-on. Co-op hosts need the server component.",
+      "links": [
+        {
+          "name": "Discord post",
+          "url": "https://discord.com/channels/1571346961779400859/1579233607984087203"
+        }
+      ],
+      "banner": "fig-ranger",
+      "scene": "g-party",
+      "palette": "jade"
+    },
+    {
+      "id": "destrosmod",
+      "name": "Destro’s Weaponskills & Traits",
+      "author": "Capt. Destro",
+      "category": "Gameplay",
+      "install_type": "manual",
+      "description": "Expand level 75 combat with later weaponskills, shared job options and a weaponskill vendor in Norg.",
+      "note": "Manual server modules. Recheck module entries after an update.",
+      "links": [
+        {
+          "name": "Discord post",
+          "url": "https://discord.com/channels/1571346961779400859/1581528648635256882"
+        }
+      ],
+      "banner": "fig-warrior",
+      "scene": "map",
+      "palette": "claret"
+    },
+    {
+      "id": "texture-foundry",
+      "name": "Texture Foundry",
+      "author": "KraturLabs",
+      "category": "Graphics",
+      "install_type": "tool",
+      "version": "1.1.7",
+      "description": "Upscale selected zones, equipment and character textures on your own PC. Load the resulting packs through XIPivot.",
+      "note": "Windows utility. Check GPU requirements and available disk space.",
+      "links": [
+        {
+          "name": "Releases",
+          "url": "https://github.com/KraturLabs/Texture-Foundry/releases/latest"
+        },
+        {
+          "name": "Guide",
+          "url": "https://github.com/KraturLabs/Texture-Foundry#readme"
+        },
+        {
+          "name": "Discord",
+          "url": "https://discord.com/channels/1571346961779400859/1580941839119294534"
+        }
+      ],
+      "banner": "fig-dark-knight",
+      "scene": "plateau",
+      "palette": "mulberry"
+    },
+    {
+      "id": "xihq",
+      "name": "XI:HQ",
+      "author": "NaturalGhast",
+      "category": "Interface",
+      "install_type": "manual",
+      "version": "0.9.5.8",
+      "description": "Arrange hotbars, tabbed chat and a customizable HUD, with mouse and controller support.",
+      "note": "Ashita v4 beta. Ctrl+Shift+X switches back to the original interface.",
+      "links": [
+        {
+          "name": "Releases",
+          "url": "https://github.com/NaturalGhast/xihq/releases"
+        },
+        {
+          "name": "Guide",
+          "url": "https://github.com/NaturalGhast/xihq#readme"
+        },
+        {
+          "name": "Discord",
+          "url": "https://discord.com/channels/1571346961779400859/1579746253011419167"
+        }
+      ],
+      "banner": "fig-shantotto",
+      "scene": "ventures-qufim",
+      "palette": "sapphire"
+    },
+    {
+      "id": "airship",
+      "name": "Airship",
+      "author": "QuestOpenRpg",
+      "category": "Tools",
+      "install_type": "tool",
+      "version": "2.0.0",
+      "description": "Save, rename and restore five different world bot populations for each local server.",
+      "note": "Windows utility. Stop your servers and back up your database first.",
+      "links": [
+        {
+          "name": "Releases",
+          "url": "https://github.com/QuestOpenRpg/airship-bot-population-manager-xi-forever-offline/releases/latest"
+        },
+        {
+          "name": "Guide",
+          "url": "https://github.com/QuestOpenRpg/airship-bot-population-manager-xi-forever-offline#readme"
+        },
+        {
+          "name": "Discord",
+          "url": "https://discord.com/channels/1571346961779400859/1578998125329256598"
+        }
+      ],
+      "banner": "fig-character-races",
+      "scene": "plateau",
+      "palette": "amber"
+    },
+    {
+      "id": "xifo-loot-finder",
+      "name": "XIFO Loot Finder",
+      "author": "Bleublood",
+      "category": "Tools",
+      "install_type": "tool",
+      "version": "1.0",
+      "description": "Search your local server files for monster drops, farming locations and estimated drop rates. Export results to CSV.",
+      "note": "Read-only utility. Requires Python 3.10 or later with Tkinter.",
+      "links": [
+        {
+          "name": "Discord post",
+          "url": "https://discord.com/channels/1571346961779400859/1581782103006122136"
+        }
+      ],
+      "banner": "trio-hero",
+      "scene": "g-moogle",
+      "palette": "jade"
+    },
+    {
+      "id": "mount-zone-manager",
+      "name": "Mount Zone Manager",
+      "author": "Bleublood",
+      "category": "Tools",
+      "install_type": "tool",
+      "version": "1.0",
+      "description": "Choose which restricted zones allow mounts, preview the changes and save your preferences for the next update.",
+      "note": "Windows and Python 3.10+. Stop the server before applying changes.",
+      "links": [
+        {
+          "name": "Discord post",
+          "url": "https://discord.com/channels/1571346961779400859/1581350414316609587"
+        }
+      ],
+      "scene": "g-chocobo",
+      "palette": "amber"
+    },
+    {
+      "id": "fast-shutdown",
+      "name": "Fast Logout / Shutdown",
+      "author": "Bleublood",
+      "category": "Gameplay",
+      "install_type": "manual",
+      "description": "Shorten the logout and shutdown countdown outside your Mog House from 30 seconds to five.",
+      "note": "Lua module. Follow the author’s module list instructions.",
+      "links": [
+        {
+          "name": "Discord post",
+          "url": "https://discord.com/channels/1571346961779400859/1581071370039590974"
+        }
+      ],
+      "banner": "fig-summoner",
+      "scene": "map",
+      "palette": "claret"
+    },
+    {
+      "id": "extra-bard-songs",
+      "name": "Bard Song Cap",
+      "author": "Akiraheaven",
+      "category": "Gameplay",
+      "install_type": "source",
+      "description": "Raise the number of Bard songs a player can keep active at once.",
+      "note": "Server Lua snippet. Review the login behavior before applying it.",
+      "links": [
+        {
+          "name": "Discord post",
+          "url": "https://discord.com/channels/1571346961779400859/1579397516212830208"
+        }
+      ],
+      "banner": "trio-world",
+      "scene": "map",
+      "palette": "mulberry"
+    },
+    {
+      "id": "extra-cor-rolls",
+      "name": "Corsair Roll Cap",
+      "author": "Akiraheaven",
+      "category": "Gameplay",
+      "install_type": "manual",
+      "description": "Increase how many Corsair rolls a character can have active.",
+      "note": "Community attachment. Verify compatibility with your server build.",
+      "links": [
+        {
+          "name": "Discord post",
+          "url": "https://discord.com/channels/1571346961779400859/1579419985426513982"
+        }
+      ],
+      "banner": "trio-squad",
+      "scene": "ventures-qufim",
+      "palette": "jade"
+    },
+    {
+      "id": "genkai-shop",
+      "name": "Genkai Shop",
+      "author": "Quaiton",
+      "category": "Gameplay",
+      "install_type": "manual",
+      "description": "Buy limit break items from a Nomad Moogle merchant instead of farming them again on another adventure.",
+      "note": "Manual server changes. Check the post for file placement.",
+      "links": [
+        {
+          "name": "Discord post",
+          "url": "https://discord.com/channels/1571346961779400859/1579873781743231156"
+        }
+      ],
+      "scene": "g-moogle",
+      "palette": "mulberry"
+    },
+    {
+      "id": "custom-warps",
+      "name": "Custom Warp Points",
+      "author": "Quaiton",
+      "category": "Gameplay",
+      "install_type": "manual",
+      "description": "Save favorite destinations and return to places you have already visited through the Nomad Moogle Travel Agency.",
+      "note": "Server Lua script. Follow the author’s setup instructions.",
+      "links": [
+        {
+          "name": "Discord post",
+          "url": "https://discord.com/channels/1571346961779400859/1579568361728254093"
+        }
+      ],
+      "banner": "fig-summoner",
+      "scene": "plateau",
+      "palette": "blue"
+    },
+    {
+      "id": "rennies-lua-pack",
+      "name": "Rennie’s Lua Addon Pack",
+      "author": "Rennie",
+      "category": "Gameplay",
+      "install_type": "manual",
+      "description": "Choose party buffs, persistent effects and convenience commands for your offline world.",
+      "note": "Windows batch installer with server changes. Review the included options before running.",
+      "links": [
+        {
+          "name": "Discord post",
+          "url": "https://discord.com/channels/1571346961779400859/1579205433271517267"
+        }
+      ],
+      "banner": "fig-jobs",
+      "scene": "map",
+      "palette": "amber"
+    },
+    {
+      "id": "world-bot-populations",
+      "name": "World Bot Population Manager",
+      "author": "K-Andy",
+      "category": "Tools",
+      "install_type": "source",
+      "description": "Add a launcher page for saving and switching world bot populations when building your own server.",
+      "note": "Source patch for a November build. Requires recompiling the map server. See Airship for a standalone option.",
+      "links": [
+        {
+          "name": "Discord post",
+          "url": "https://discord.com/channels/1571346961779400859/1578998125329256598"
+        }
+      ],
+      "scene": "ventures-qufim",
+      "palette": "sapphire"
+    },
+    {
+      "id": "cexi-foxi",
+      "name": "CEXI Mods for FOXI",
+      "author": "Junsei Koikaze",
+      "category": "Interface",
+      "install_type": "manual",
+      "description": "Use VanaMaps with integrated tracking and browse local auction data through the adapted VanaCore add-on.",
+      "note": "Experimental Ashita conversions. The author lists AMAN Tracker as unconfirmed.",
+      "links": [
+        {
+          "name": "Discord post",
+          "url": "https://discord.com/channels/1571346961779400859/1583868483949830225"
+        }
+      ],
+      "scene": "map",
+      "palette": "claret"
+    },
+    {
+      "id": "targetlines",
+      "name": "Targetlines",
+      "author": "Jyouya",
+      "category": "Interface",
+      "install_type": "manual",
+      "version": "1.2",
+      "description": "Draw curved lines between combatants and their targets in the style of Final Fantasy XII.",
+      "note": "Ashita add-on distributed as source files.",
+      "links": [
+        {
+          "name": "GitHub",
+          "url": "https://github.com/Jyouya/targetlines"
+        },
+        {
+          "name": "Discord",
+          "url": "https://discord.com/channels/1571346961779400859/1584006214420009012"
+        }
+      ],
+      "banner": "fig-ranger",
+      "scene": "map",
+      "palette": "blue"
+    },
+    {
+      "id": "skillup",
+      "name": "Skillup",
+      "author": "Dream",
+      "category": "Gameplay",
+      "install_type": "manual",
+      "description": "Practice magic skills with job-aware spell rotations, resting between casts when MP runs low.",
+      "note": "Ashita add-on for your own offline game. Check the thread for supported modes.",
+      "links": [
+        {
+          "name": "Discord post",
+          "url": "https://discord.com/channels/1571346961779400859/1578554579577217104"
+        }
+      ],
+      "banner": "fig-shantotto",
+      "scene": "plateau",
+      "palette": "jade"
+    },
+    {
+      "id": "fancychat",
+      "name": "Fancychat",
+      "author": "ariel-logos",
+      "category": "Interface",
+      "install_type": "manual",
+      "description": "Bring the standard chat windows together into one tabbed viewer for Ashita.",
+      "note": "Choose the standard release for Forever.",
+      "links": [
+        {
+          "name": "Releases",
+          "url": "https://github.com/ariel-logos/Fancychat/releases/latest"
+        },
+        {
+          "name": "Guide",
+          "url": "https://github.com/ariel-logos/Fancychat#readme"
+        },
+        {
+          "name": "Discord",
+          "url": "https://discord.com/channels/1571346961779400859/1578799171060629615"
+        }
+      ],
+      "banner": "trio-hero",
+      "scene": "g-party",
+      "palette": "mulberry"
+    },
+    {
+      "id": "remapster",
+      "name": "Remapster Maps",
+      "author": "Remapster Project",
+      "category": "Graphics",
+      "install_type": "manual",
+      "description": "Replace in-game maps with illustrated versions that mark services and other points of interest.",
+      "note": "The Discord guide uses XIPivot, available under Add-ons. Choose the DAT pack for that setup.",
+      "links": [
+        {
+          "name": "Releases",
+          "url": "https://github.com/AkadenTK/remapster_maps/releases"
+        },
+        {
+          "name": "XIPivot",
+          "url": "https://github.com/HealsCodes/XIPivot"
+        },
+        {
+          "name": "Discord",
+          "url": "https://discord.com/channels/1571346961779400859/1583538439868121220"
+        }
+      ],
+      "scene": "map",
+      "palette": "jade"
+    },
+    {
+      "id": "vanablu",
+      "name": "VanaBlu",
+      "author": "cybrgnzr77-spec",
+      "category": "Interface",
+      "install_type": "manual",
+      "version": "1.0.4",
+      "description": "Find Blue Magic spells to learn and look up traits, skillchains and hunting locations in game.",
+      "note": "Ashita v4 guide. Spell availability depends on your world.",
+      "links": [
+        {
+          "name": "Releases",
+          "url": "https://github.com/cybrgnzr77-spec/VanaBlu/releases/latest"
+        },
+        {
+          "name": "Guide",
+          "url": "https://github.com/cybrgnzr77-spec/VanaBlu#readme"
+        }
+      ],
+      "banner": "fig-summoner",
+      "scene": "ventures-qufim",
+      "palette": "blue"
+    }
+  ]
+}

@@ -10,6 +10,8 @@ How a mod registers
   with one in it.
 - The launcher keeps its own list in mods/mods.json: which mods are on, which Forever version each was last applied
   for, and the player's "hold updates" switch. A mod never writes that file.
+- mod_catalog.json in the kit is just a list of community releases for the Mods page. Only local manifests in
+  find_mods() can affect a world, update checks, rate presets or settings. A catalog download stays off.
 
 What the launcher does with it
 - The MODS page (OPTIONS > Mods): each mod with a status light, On/Off, its own tool, Reapply, Restore and its links.
@@ -29,11 +31,13 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import zipfile
 
 REGISTRY_NAME = "mods.json"
 MANIFEST_NAME = "mod.json"
+CATALOG_NAME = "mod_catalog.json"
 STATE_LUA = os.path.join("modules", "custom", "lua", "mods_state.lua")
 
 MOD_JSON_HELP = """mod.json (in mods/<id>/, or anywhere with "home" set):
@@ -182,6 +186,67 @@ def find_mods(kit):
     return found
 
 
+# ---------------------------------------------------------------- community listings
+def _catalog_link(item):
+    from urllib.parse import urlsplit
+    url = item.get("url") if isinstance(item, dict) else None
+    if not isinstance(url, str) or re.search(r"[\s\\\x00-\x1f]", url):
+        return False
+    try:
+        parts = urlsplit(url)
+        return parts.scheme == "https" and bool(parts.hostname) and parts.username is None
+    except ValueError:
+        return False
+
+
+def _catalog_source(source):
+    if not isinstance(source, dict):
+        return False
+    repo = source.get("github")
+    if not isinstance(repo, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+", repo):
+        return False
+    return (repo.split("/")[1] not in (".", "..") and isinstance(source.get("asset", ""), str)
+            and isinstance(source.get("manifest", ""), str))
+
+
+def catalog_entries(kit, found=None):
+    """Read-only listings, omitting installed mods (including external registrations) and duplicate IDs."""
+    catalog = _read_json(os.path.join(kit, CATALOG_NAME), {})
+    if catalog.get("schema") != 1 or not isinstance(catalog.get("mods"), list):
+        return []
+    found = find_mods(kit) if found is None else found
+    seen = {key.casefold() for key in found}
+    entries = []
+    for item in catalog["mods"]:
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str) or not item["name"].strip():
+            continue
+        mod_id, aliases = item.get("id"), item.get("aliases", [])
+        if not isinstance(mod_id, str) or not _ID.fullmatch(mod_id) or not isinstance(aliases, list):
+            continue
+        ids = {mod_id.casefold()} | {a.casefold() for a in aliases if isinstance(a, str) and _ID.fullmatch(a)}
+        if ids & seen:
+            continue
+        # Never treat a catalog row as an install manifest. Only these display and source fields have meaning here.
+        row = {k: item[k].strip() for k in ("id", "name", "author", "version", "description", "category", "install_type", "note")
+               if isinstance(item.get(k), str)}
+        links = item.get("links")
+        row["links"] = [link for link in links if _catalog_link(link)] if isinstance(links, list) else []
+        source = item.get("update")
+        if item.get("install_type", "launcher") == "launcher" and _catalog_source(source) and not mod_id.startswith("_"):
+            platforms = item.get("platforms")
+            platform = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
+            if platforms is None or (isinstance(platforms, list) and platform in platforms):
+                row["update"] = source
+            else:
+                row["install_type"] = "other_platform"
+                if not row["links"]:
+                    row["links"].append({"name": "Releases", "url": f"https://github.com/{source['github']}/releases"})
+        if row["links"] or "update" in row:
+            seen.update(ids)
+            entries.append(row)
+    return entries
+
+
 # ---------------------------------------------------------------- versions
 def version_key(tag):
     return tuple(int(x) for x in re.findall(r"\d+", str(tag or ""))) or (0,)
@@ -258,6 +323,8 @@ def set_enabled(kit, mod_id, enabled, server_dir=None):
     reg = load_registry(kit)
     entry = reg["mods"].setdefault(mod_id, {})
     entry["enabled"] = bool(enabled)
+    if enabled:
+        entry.pop("catalog_pending", None)
     if enabled and "applied_for" not in entry:
         # a mod switched on for the first time was installed by its own tool for the version the player has now
         entry["applied_for"] = forever_version(kit, server_dir) or ""
@@ -542,6 +609,26 @@ def remove_mod(kit, mod_id):
     return info
 
 
+def shelve_download(kit, mod_id):
+    """Keep a never-enabled download out of find_mods() and adopt() without deleting its files."""
+    reg = load_registry(kit)
+    entry = reg["mods"].get(mod_id, {})
+    target = os.path.join(mods_dir(kit), mod_id)
+    if (not _ID.fullmatch(mod_id) or not entry.get("catalog_pending") or entry.get("enabled")
+            or entry.get("installed_version") or not os.path.isdir(target) or os.path.islink(target)):
+        raise RuntimeError("This mod is no longer a pending download. Refresh the Mods page.")
+    folder = tempfile.mkdtemp(prefix=".unused-", dir=mods_dir(kit))
+    saved = os.path.join(folder, mod_id)
+    os.rename(target, saved)
+    try:
+        reg["mods"].pop(mod_id)
+        save_registry(kit, reg)
+    except Exception:
+        os.rename(saved, target)
+        raise
+    return saved
+
+
 def write_readme(kit):
     folder = mods_dir(kit)
     os.makedirs(folder, exist_ok=True)
@@ -743,9 +830,9 @@ def _assets(release):
     return {a.get("name"): a.get("browser_download_url") for a in release.get("assets", []) or []}
 
 
-def release_manifest(release, fetch):
+def release_manifest(release, fetch, name=MANIFEST_NAME):
     """The mod.json attached to a release (a separate download beside the zip), or None."""
-    url = _assets(release).get(MANIFEST_NAME)
+    url = _assets(release).get(name)
     if not url:
         return None
     try:
@@ -756,7 +843,7 @@ def release_manifest(release, fetch):
     return data if isinstance(data, dict) and not check_manifest(data) else None
 
 
-def find_release(repo, pattern, version, fetch, test_builds=False):
+def find_release(repo, pattern, version, fetch, test_builds=False, mod_id=None, manifest_name=MANIFEST_NAME):
     """The newest release of a mod's repo that supports this Forever version: (release, its mod.json), or (None, None).
     A release needs three downloads: the zip, mod.json and SHA256SUMS.txt."""
     import launcher_thirdparty as tp
@@ -768,8 +855,8 @@ def find_release(repo, pattern, version, fetch, test_builds=False):
         names = _assets(release)
         if SUMS not in names or not any(wanted.match(n or "") for n in names):
             continue
-        manifest = release_manifest(release, fetch)
-        if manifest is not None and supports(manifest, version):
+        manifest = release_manifest(release, fetch, manifest_name)
+        if manifest is not None and (mod_id is None or manifest["id"] == mod_id) and supports(manifest, version):
             return release, manifest
     return None, None
 
@@ -778,6 +865,8 @@ def check_updates(kit, server_dir, fetch, version=None, log=print):
     """For each mod with "update": {"github": ...}: the newest release that supports this Forever version (or
     `version`), when it is newer than the one installed or the mod is waiting. {id: (release, manifest)}."""
     found, reg = find_mods(kit), load_registry(kit)
+    if not found:
+        return {}
     version = version or forever_version(kit, server_dir)
     out = {}
     for mod_id, info in found.items():
@@ -785,7 +874,8 @@ def check_updates(kit, server_dir, fetch, version=None, log=print):
         if not source.get("github"):
             continue
         try:
-            release, manifest = find_release(source["github"], source.get("asset"), version, fetch)
+            release, manifest = find_release(source["github"], source.get("asset"), version, fetch,
+                                             mod_id=mod_id, manifest_name=source.get("manifest", MANIFEST_NAME))
         except Exception as problem:
             log(f"Mods: could not check {info['manifest'].get('name', mod_id)} for updates ({problem}).")
             continue
@@ -817,6 +907,8 @@ def download_release(kit, release, pattern, fetch, log=print):
     if not names:
         raise RuntimeError(f"The release {release.get('tag_name')} has no download matching {pattern or '*.zip'}.")
     name = names[0]
+    if any(ch in name for ch in ("/", "\\", ":", "\x00")) or not name.lower().endswith(".zip"):
+        raise RuntimeError("The release asset must be a plain ZIP filename.")
     if SUMS not in assets:
         raise RuntimeError(f"The release {release.get('tag_name')} has no {SUMS}: mods are only installed with checksums.")
     sums = fetch(assets[SUMS])
@@ -868,6 +960,51 @@ def _unpack_mod(zip_path, dest):
     return data
 
 
+def download_catalog_mod(kit, cfg, item, fetch, log=print):
+    """Stage a checked release only on request. Do not run its installer, detect step, or enable it."""
+    mod_id, source = item["id"], item.get("update")
+    if not source or item not in catalog_entries(kit):
+        raise RuntimeError("This mod needs a manual install or is already on your list. Refresh the Mods page.")
+    repo = source["github"]
+    version = forever_version(kit, cfg.get("server_dir"))
+    release, manifest = find_release(repo, source.get("asset"), version, fetch,
+                                     mod_id=mod_id, manifest_name=source.get("manifest", MANIFEST_NAME))
+    if release is None:
+        raise RuntimeError(f"No release of {item['name']} for Forever {version or 'on this machine'} on {repo} "
+                           f"has a matching manifest, ZIP and {SUMS}.")
+    update = manifest.get("update", {})
+    if update.get("github", repo).casefold() != repo.casefold():
+        raise RuntimeError("The release points to a different repository.")
+    pattern = source.get("asset") or update.get("asset") or "*.zip"
+    wanted = _asset_re(pattern)
+    if len([n for n in _assets(release) if n and wanted.match(n)]) != 1:
+        raise RuntimeError("The release must identify one mod ZIP. See the author's release page.")
+    base = mods_dir(kit)
+    target = os.path.join(base, mod_id)
+    archive = download_release(kit, release, pattern, fetch, log=log)
+    os.makedirs(base, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=base, prefix=".catalog-") as tmp:
+        staged = os.path.join(tmp, mod_id)
+        data = _unpack_mod(archive, staged)
+        if data != manifest or _read_json(os.path.join(staged, MANIFEST_NAME), None) != manifest:
+            raise RuntimeError("The ZIP's mod.json does not match the release. Nothing was installed.")
+        # Recheck after the download. A local or external install always takes precedence.
+        reg = load_registry(kit)
+        entry = reg["mods"].get(mod_id, {})
+        if (os.path.lexists(target) or item not in catalog_entries(kit)
+                or entry.get("enabled") or entry.get("installed_version")):
+            raise RuntimeError("This mod already has local files or settings. Refresh the Mods page.")
+        os.rename(staged, target)
+        try:
+            # Register as off so adopt() cannot auto-detect a new download on the next PLAY.
+            _update_entry(kit, mod_id, enabled=False, catalog_pending=True, available=None, applied_for=None, source=repo)
+        except Exception:
+            os.rename(target, staged)
+            raise
+    log(f"{item['name']} downloaded. Choose Turn on when you want to use it.")
+    return mod_id
+
+
 def install_release(kit, cfg, release, manifest, fetch, log=print, run=None, save_db=None):
     """Downloads a mod release and installs it (a first install or an update), its install script included. When the
     script fails, the mod's previous folder comes back and its files are put back. Returns the mod's id."""
@@ -900,10 +1037,10 @@ def install_release(kit, cfg, release, manifest, fetch, log=print, run=None, sav
             if os.path.isdir(old):
                 shutil.move(old, target)
             raise RuntimeError(f"{data['name']} {data.get('version', '')} was not installed: {result.get('error')}")
-        _update_entry(kit, mod_id, enabled=True, installed_version=data.get("version") or "?", applied_for=version or "",
+        _update_entry(kit, mod_id, enabled=True, catalog_pending=None, installed_version=data.get("version") or "?", applied_for=version or "",
                       available=None, source=(data.get("update") or {}).get("github"))
     else:
-        _update_entry(kit, mod_id, enabled=True, installed_version=data.get("version") or "?", available=None,
+        _update_entry(kit, mod_id, enabled=True, catalog_pending=None, installed_version=data.get("version") or "?", available=None,
                       applied_for=None if (data.get("commands") or {}).get("reapply") else (version or ""))
     shutil.rmtree(old, ignore_errors=True)
     log(f"Mods: {data['name']} {data.get('version', '')} installed.")
@@ -946,20 +1083,19 @@ def at_play_updates(kit, cfg, fetch, log=print):
 def build_tab(parent, kit, app, colours, fonts):
     """The MODS page (a tk.Frame). colours: bg, panel, panel2, fg, dim, accent, good, warn, bad. fonts: (ui, mono)."""
     import tkinter as tk
-    from tkinter import filedialog, messagebox
+    from tkinter import filedialog, messagebox, ttk
 
     ui = fonts[0]
     bg, panel, fg, dim, accent = colours["bg"], colours["panel"], colours["fg"], colours["dim"], colours["accent"]
     lights = {"ok": colours.get("good", "#4caf50"), "reapply": colours.get("warn", "#e0a030"),
               "waiting": colours.get("bad", "#d05050"), "broken": colours.get("bad", "#d05050"), "off": dim}
-    write_readme(kit)
     page = tk.Frame(parent, bg=bg)
 
     def server_dir():
         return (getattr(app, "cfg", {}) or {}).get("server_dir") or ""
 
-    tk.Label(page, text="Mods made by other players. They register here, and the launcher keeps them working across "
-                        "updates: it warns before an update a mod doesn't support yet and reapplies a mod after one.",
+    tk.Label(page, text="Community mods start off. Choose Download to get a supported ZIP, then Turn on to use it. "
+                        "For manual installs, follow the author's instructions. The launcher checks registered mods before updates.",
              bg=bg, fg=dim, font=(ui, 9), wraplength=820, justify="left").pack(anchor="w", padx=10, pady=(10, 2))
     tk.Label(page, text="Hardcore and Randomized characters can play with mods on, but they lose their shield for good.",
              bg=bg, fg=dim, font=(ui, 9), wraplength=820, justify="left").pack(anchor="w", padx=10, pady=(0, 6))
@@ -968,8 +1104,32 @@ def build_tab(parent, kit, app, colours, fonts):
     tk.Checkbutton(page, text="Hold updates until my mods support them", variable=hold, command=lambda: set_hold(kit, hold.get()),
                    bg=bg, fg=fg, selectcolor=panel, activebackground=bg, activeforeground=fg, font=(ui, 10)).pack(anchor="w", padx=10)
 
-    rows = tk.Frame(page, bg=bg)
-    rows.pack(fill="both", expand=True, padx=6, pady=6)
+    page.mod_search = tk.StringVar(master=page)
+    search = tk.Frame(page, bg=bg)
+    search.pack(fill="x", padx=10, pady=(6, 0))
+    tk.Label(search, text="Search mods", bg=bg, fg=fg, font=(ui, 10)).pack(side="left")
+    tk.Entry(search, textvariable=page.mod_search, bg=panel, fg=fg, insertbackground=fg).pack(side="left", padx=8)
+    tk.Button(search, text="Clear", command=lambda: page.mod_search.set(""), relief="flat", bg=panel, fg=fg).pack(side="left")
+    # Classic uses this scrollable viewport. Crystal reads the same cards and scrolls its own sheet.
+    viewport = tk.Frame(page, bg=bg)
+    viewport.pack(fill="both", expand=True, padx=6, pady=6)
+    canvas = tk.Canvas(viewport, bg=bg, height=96, width=100, highlightthickness=0)
+    scrollbar = ttk.Scrollbar(viewport, orient="vertical", command=canvas.yview)
+    scrollbar.pack(side="right", fill="y")
+    canvas.configure(yscrollcommand=scrollbar.set)
+    canvas.pack(side="left", fill="both", expand=True)
+    rows = page.mod_rows = tk.Frame(canvas, bg=bg)
+    window = canvas.create_window((0, 0), window=rows, anchor="nw")
+    rows.bind("<Configure>", lambda _: canvas.configure(scrollregion=canvas.bbox("all")))
+    canvas.bind("<Configure>", lambda e: canvas.itemconfigure(window, width=e.width))
+
+    def wheel(event):
+        if str(event.widget).startswith(str(viewport) + ".") and viewport.winfo_ismapped() and canvas.yview() != (0.0, 1.0):
+            up = getattr(event, "num", 0) == 4 or getattr(event, "delta", 0) > 0
+            canvas.yview_scroll(-2 if up else 2, "units")
+
+    for name in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+        page.winfo_toplevel().bind(name, wheel, add="+")
     log_box = tk.Text(page, height=5, bg=colours.get("panel2", panel), fg=fg, relief="flat", font=(fonts[1], 9), state="disabled")
 
     def say(text):
@@ -1029,6 +1189,10 @@ def build_tab(parent, kit, app, colours, fonts):
                 messagebox.showerror("Open", problem, parent=page)
         elif what == "on":
             if script:
+                if not messagebox.askyesno("Turn on", f"Run {name}'s install script and turn the mod on?\n\n"
+                                           "Only run mods from authors you trust. They can change files and your world.",
+                                           parent=page):
+                    return
                 return background(lambda: turn_on(kit, cfg(), mod_id, log=say_safe), f"{name} is on.")
             set_enabled(kit, mod_id, True, server_dir())
         elif what == "off":
@@ -1041,6 +1205,10 @@ def build_tab(parent, kit, app, colours, fonts):
         elif what == "reapply":
             return background(lambda: reapply(kit, server_dir(), [(mod_id, info)], log=say_safe, cfg=cfg()) and None)
         elif what == "update":
+            if not load_registry(kit)["mods"].get(mod_id, {}).get("enabled") and not messagebox.askyesno(
+                    "Update and turn on", f"Updating {name} will run its installer if included and turn it on. Continue?",
+                    parent=page):
+                return
             def job():
                 found = check_updates(kit, server_dir(), fetch(), log=say_safe).get(mod_id)
                 if not found:
@@ -1066,6 +1234,16 @@ def build_tab(parent, kit, app, colours, fonts):
             if messagebox.askyesno("Restore", f"Run {name}'s restore (it puts back what it changed)?", parent=page):
                 if run_command(info, "restore", kit, server_dir(), log=say):
                     set_enabled(kit, mod_id, False, server_dir())
+        elif what == "shelve":
+            if busy["on"] or running():
+                messagebox.showwarning("Mods", "Wait for the current mod action to finish and close the game first.", parent=page)
+                return
+            if messagebox.askyesno("Set download aside", f"Move {name} to a hidden folder under mods? Its files stay on "
+                                   "disk and its listing goes back to Community mods.", parent=page):
+                try:
+                    say("Kept your copy in " + shelve_download(kit, mod_id))
+                except (OSError, RuntimeError) as problem:
+                    messagebox.showerror("Set download aside", str(problem), parent=page)
         elif what == "remove":
             if messagebox.askyesno("Remove from the list", "Take this mod off the list? Its files stay where they are; use its "
                                    "Restore (or its own app) first to undo what it changed.", parent=page):
@@ -1076,35 +1254,85 @@ def build_tab(parent, kit, app, colours, fonts):
         import webbrowser
         webbrowser.open(url)
 
+    def download(item):
+        if running():
+            messagebox.showwarning("Close the game first", "Close the game before downloading a mod.", parent=page)
+            return
+        version = forever_version(kit, server_dir())
+        warning = "" if version else "Your Forever version is unknown. The latest release may be incompatible.\n\n"
+        if messagebox.askyesno("Download mod", warning + f"Download {item['name']} from {item['update']['github']} on GitHub?\n\n"
+                               "The launcher will verify the ZIP against the author's checksum. The mod will stay off.",
+                               parent=page):
+            background(lambda: download_catalog_mod(kit, cfg(), item, fetch(), log=say_safe))
+
+    groups = []
+
+    def filter_cards(*changed):
+        # Keep the current buttons and their callbacks. Typing never rereads folders or triggers update checks.
+        terms = page.mod_search.get().casefold().split()
+        if changed:
+            canvas.yview_moveto(0)
+        for child in rows.winfo_children():
+            child.pack_forget()
+        for heading, cards in groups:
+            matches = [box for box, words in cards if all(term in words for term in terms)]
+            if matches:
+                heading.pack(anchor="w", padx=4, pady=(6, 2))
+                for box in matches:
+                    box.pack(fill="x", pady=3)
+        if not rows.pack_slaves():
+            page.empty_mods.pack(anchor="w", padx=4)
+
+    page.mod_search.trace_add("write", filter_cards)
+
     def refresh():
+        groups.clear()
         for kid in rows.winfo_children():
             kid.destroy()
         found, reg = find_mods(kit), load_registry(kit)
+        catalog = catalog_entries(kit, found)
+        page.mod_count = len(found) + len(catalog)
         version = forever_version(kit, server_dir())
-        if not found:
-            tk.Label(rows, text="No mods yet. A mod adds itself here when you install it, or press Add a mod... and pick its "
-                                "mod.json or .zip.", bg=bg, fg=dim, font=(ui, 10), wraplength=800, justify="left").pack(anchor="w", padx=4)
-        for mod_id, info in found.items():
-            man = info["manifest"]
-            state = status(kit, server_dir(), mod_id, info, reg, version)
+        empty = "No matches. Try another name, author or keyword." if page.mod_count else "Choose Add a mod... to register a mod.json or ZIP."
+        page.empty_mods = tk.Label(rows, text=empty, bg=bg, fg=dim, font=(ui, 10), wraplength=800, justify="left")
+
+        def section(title):
+            groups.append((tk.Label(rows, text=title, bg=bg, fg=fg, font=(ui, 10, "bold")), []))
+
+        def card(mod_id, man, info=None):
+            listing = info is None
+            state = "off" if listing else status(kit, server_dir(), mod_id, info, reg, version)
+            entry = {} if listing else reg["mods"].get(mod_id, {})
+            pending = entry.get("catalog_pending") and not entry.get("enabled") and not entry.get("installed_version")
             box = tk.Frame(rows, bg=panel, highlightthickness=1, highlightbackground=colours.get("border", dim))
-            box.pack(fill="x", pady=3)
+            terms = " ".join(str(man.get(k, "")) for k in ("id", "name", "author", "version", "description", "category",
+                                                           "install_type", "note"))
+            groups[-1][1].append((box, terms.casefold()))
             head = tk.Frame(box, bg=panel)
             head.pack(fill="x", padx=8, pady=(6, 0))
             tk.Label(head, text="\u25cf", fg=lights.get(state, dim), bg=panel, font=(ui, 12)).pack(side="left")
-            shown = reg["mods"].get(mod_id, {}).get("installed_version") or man.get("version")
+            shown = entry.get("installed_version") or man.get("version")
             title = man.get("name", mod_id) + (f"  {shown}" if shown and shown != "?" else "") + (f"  by {man['author']}" if man.get("author") else "")
             tk.Label(head, text=title, fg=fg, bg=panel, font=(ui, 11, "bold")).pack(side="left", padx=(4, 0))
             words = STATUS_TEXT.get(state, state).format(version=version or "?")
-            if state != "broken":
+            if listing:
+                kind = {"source": "Source code", "tool": "Standalone tool", "other_platform": "Unavailable on this platform"}
+                method = "GitHub release" if man.get("update") else kind.get(man.get("install_type"), "Manual install")
+                words = "   |   ".join(filter(None, (words, "Not downloaded", method, man.get("category"))))
+            elif state != "broken":
+                if pending:
+                    words += "   |   Downloaded"
                 words += f"   (works on: {', '.join(man.get('supports', [])) or '?'})"
             tk.Label(box, text=words, fg=lights.get(state, dim) if state != "off" else dim, bg=panel, font=(ui, 9),
                      wraplength=800, justify="left").pack(anchor="w", padx=8)
-            if info["problems"]:
+            if not listing and info["problems"]:
                 tk.Label(box, text="; ".join(info["problems"]), fg=dim, bg=panel, font=(ui, 9), wraplength=800,
                          justify="left").pack(anchor="w", padx=8)
             elif man.get("description"):
                 tk.Label(box, text=man["description"], fg=dim, bg=panel, font=(ui, 9), wraplength=800,
+                         justify="left").pack(anchor="w", padx=8)
+            if listing and man.get("note"):
+                tk.Label(box, text=man["note"], fg=fg, bg=panel, font=(ui, 9), wraplength=800,
                          justify="left").pack(anchor="w", padx=8)
             bar = tk.Frame(box, bg=panel)
             bar.pack(anchor="w", padx=8, pady=6)
@@ -1112,25 +1340,44 @@ def build_tab(parent, kit, app, colours, fonts):
             def button(text, cmd, strong=False):
                 tk.Button(bar, text=text, command=cmd, relief="flat", padx=10, bg=accent if strong else colours.get("panel2", panel),
                           fg="white" if strong else fg).pack(side="left", padx=(0, 6))
+            if listing:
+                if man.get("update"):
+                    button("Download", lambda: download(man), strong=True)
+                for idx, item in enumerate(man["links"]):
+                    button(item.get("name") or "Release", lambda u=item["url"]: link(u), strong=not idx and not man.get("update"))
+                return
             if not info["problems"]:
-                enabled = bool(reg["mods"].get(mod_id, {}).get("enabled"))
+                enabled = bool(entry.get("enabled"))
                 button("Turn off" if enabled else "Turn on", lambda m=mod_id, e=enabled: act(m, "off" if e else "on"), strong=not enabled)
-                if man.get("tool") or man.get("home"):
+                if not pending and (man.get("tool") or man.get("home")):
                     button("Open " + (os.path.splitext(os.path.basename(man["tool"]))[0] if man.get("tool") else "folder"),
                            lambda m=mod_id: act(m, "open"))
-                avail = reg["mods"].get(mod_id, {}).get("available")
+                avail = entry.get("available")
                 if avail:
                     button(f"Update to {avail.get('version') or avail.get('tag')}", lambda m=mod_id: act(m, "update"), strong=True)
-                if (man.get("commands") or {}).get("reapply") or (is_script_mod(info) and enabled):
+                if not pending and ((man.get("commands") or {}).get("reapply") or (is_script_mod(info) and enabled)):
                     button("Reapply", lambda m=mod_id: act(m, "reapply"), strong=state == "reapply")
-                if (man.get("commands") or {}).get("restore") or (is_script_mod(info) and enabled):
+                if not pending and ((man.get("commands") or {}).get("restore") or (is_script_mod(info) and enabled)):
                     button("Restore", lambda m=mod_id: act(m, "restore"))
                 for item in man.get("links", []) or []:
                     if isinstance(item, dict) and item.get("url"):
                         button(item.get("name", "Link"), lambda u=item["url"]: link(u))
                 if man.get("update_url"):
                     button("Get a newer version", lambda u=man["update_url"]: link(u), strong=state == "waiting")
-            button("Remove from list", lambda m=mod_id: act(m, "remove"))
+            if pending:
+                button("Set download aside", lambda m=mod_id: act(m, "shelve"))
+            else:
+                button("Remove from list", lambda m=mod_id: act(m, "remove"))
+
+        if found:
+            section("Your mods")
+            for key, info in found.items():
+                card(key, info["manifest"], info)
+        if catalog:
+            section("Community mods")
+            for item in catalog:
+                card(item["id"], item)
+        filter_cards()
 
     def add():
         path = filedialog.askopenfilename(parent=page, title="Choose the mod's mod.json, or a .zip with one in it",
@@ -1148,8 +1395,8 @@ def build_tab(parent, kit, app, colours, fonts):
 
     def open_folder():
         folder = mods_dir(kit)
-        os.makedirs(folder, exist_ok=True)
         try:
+            write_readme(kit)
             if sys.platform.startswith("win"):
                 os.startfile(folder)        # noqa
             else:
@@ -1195,5 +1442,6 @@ def build_tab(parent, kit, app, colours, fonts):
                 check_updates(kit, server_dir(), fetch(), log=lambda line: None)
             except Exception:
                 pass
-    background(first_look)
+    if find_mods(kit):
+        background(first_look)
     return page

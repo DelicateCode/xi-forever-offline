@@ -29,7 +29,7 @@ CATEGORIES = [   # (key, name, a few words, the old page it comes from)
     ("dlss", "DLSS 5", "NVIDIA's DLSS anti-aliasing plus DLSS 5's AI relighting. Experimental, RTX cards only.", "DLSS 5"),
     ("addons", "Addons", "Lua addons loaded in the game, more to download, and the World monitor.", "Addons"),
     ("plugins", "Plugins", "Plugins loaded in the game, and more to download.", "Plugins"),
-    ("mods", "Mods", "Mods made by other players: on or off, their own tools, and reapplying after an update.", "Mods"),
+    ("mods", "Mods", "Browse community releases and manage the mods you’ve added.", "Mods"),
     ("downloads", "Downloads", "Tools and extras made by other people, each from its author's own release page.", "Other"),
     ("theme", "Theme", "The launcher's look. It changes right away, no restart.", "Theme"),
 ]
@@ -217,6 +217,9 @@ class CrystalOptionsPage(cr.CrystalPage):
         return out
 
     def special_count(self, part):
+        if part == "@mods":
+            page = self.real_pages().get("Mods")
+            return getattr(page, "mod_count", 0)
         return {"@display": 15, "@second": 4, "@controller": 28, "@shaders": 12, "@dlss": 9, "@theme": 3}.get(part, 0) or len(
             self.read_blocks(part[1:]))
 
@@ -235,6 +238,9 @@ class CrystalOptionsPage(cr.CrystalPage):
 
     # ----- redrawing: a setting changed, or a read page changed on its own -----
     def watch_options(self):
+        search = getattr(self.real_pages().get("Mods"), "mod_search", None)
+        if search is not None:
+            search.trace_add("write", self.changed)
         tabs = [getattr(self.app, name, None) for name in ("graphics_tab", "pad_tab", "gfx_tab")]
         second = getattr(tabs[0], "second_row", None) if tabs[0] is not None else None
         for holder in [t for t in tabs if t is not None] + ([second] if second is not None else []):
@@ -458,21 +464,32 @@ class CrystalOptionsPage(cr.CrystalPage):
         if page is None:
             return
         kids = [k for k in page.winfo_children() if shown(k)]
-        rows = next((k for k in kids if isinstance(k, tk.Frame) and not any(isinstance(b, BUTTONS) for b in k.winfo_children())), None)
+        rows = getattr(page, "mod_rows", None)
+        if rows is None:
+            rows = next((k for k in kids if isinstance(k, tk.Frame) and not any(isinstance(b, BUTTONS) for b in k.winfo_children())), None)
         bottom = next((k for k in reversed(kids) if isinstance(k, tk.Frame) and any(isinstance(b, BUTTONS) for b in k.winfo_children())), None)
         for kid in kids:
             if is_label(kid) and label_words(kid):
                 self.note(label_words(kid), width)
             elif isinstance(kid, CHECKS) and text_of(kid):
                 self.r_real(text_of(kid), [kid], "")
-        self.heading("Your mods", width)
-        cards = [b for b in (rows.winfo_children() if rows is not None else []) if shown(b) and isinstance(b, tk.Frame)]
-        for box in cards:
-            self.r_mod(box, width)
-        if rows is not None and not cards:
-            for label in rows.winfo_children():
-                if is_label(label) and label_words(label):
-                    self.note(label_words(label), width, colour=self.pal.FG)
+        search = getattr(page, "mod_search", None)
+        if search is not None:
+            clear_w = self.f_bold.measure("Clear") + 30
+            field_w = min(340, max(90, width - clear_w - 180))
+            _, mid, tag, right = self.row("Search mods", "", field_w + clear_w + 8)
+            self.box(right - field_w - clear_w - 8, mid, search, field_w, True, None, tag)
+            self.button(right, mid, "Clear", lambda: search.set(""), bool(search.get()), tag)
+        for child in rows.winfo_children() if rows is not None else []:
+            if not shown(child):
+                continue
+            if isinstance(child, tk.Frame):
+                self.r_mod(child, width)
+            elif is_label(child) and label_words(child):
+                if "bold" in str(child.cget("font")):
+                    self.heading(label_words(child), width)
+                else:
+                    self.note(label_words(child), width, colour=self.pal.FG)
         for kid in kids:
             if isinstance(kid, tk.Text):
                 words = text_box_words(kid)
@@ -503,12 +520,33 @@ class CrystalOptionsPage(cr.CrystalPage):
         buttons = [b for b in (bar.winfo_children() if bar is not None else []) if isinstance(b, BUTTONS) and shown(b)]
         switch = next((b for b in buttons if text_of(b) in ("Turn on", "Turn off")), None)
         others = [b for b in buttons if b is not switch]
-        text_w = width - 28 - (80 if switch is not None else 0)
+        text_w = width - 52
+        title_w = text_w - (80 if switch is not None else 0)
+        title_font = (pal.font, 11, "bold")
         words = "\n".join(label_words(k) for k in desc)
-        probe = s.create_text(0, 0, text=words, font=self.f[9], width=text_w, anchor="nw")
-        desc_h = s.bbox(probe)[3] + 4 if words else 0
-        s.delete(probe)
-        height = 34 + 20 + desc_h + (40 if others else 8)
+
+        def lines_height(text, font, span):
+            if not text:
+                return 0
+            probe = s.create_text(0, 0, text=text, font=font, width=span, anchor="nw")
+            height = s.bbox(probe)[3] + 4
+            s.delete(probe)
+            return height
+
+        status_text = label_words(status) if status is not None else ""
+        status_y = max(34, 8 + lines_height(title, title_font, title_w))
+        desc_y = status_y + lines_height(status_text, self.f[9], text_w)
+        button_y = desc_y + lines_height(words, self.f[9], text_w)
+        # A narrow panel should wrap the author's links and never silently drop the last actions.
+        actions, x = [], 36
+        for b in others:
+            bw = self.f_bold.measure(text_of(b)) + 30
+            if x > 36 and x + bw > width - 12:
+                x = 36
+                button_y += 34
+            actions.append((b, x + bw, button_y + 18))
+            x += bw + 8
+        height = button_y + (40 if actions else 8)
         key = f"o{len(self.rows_art)}"
         y = self.y + 4
         normal = self.photo(("orow", width, height), lambda: cr.glass((width, height), pal.PANEL, 205, 128, edge=pal.FG, edge_alpha=16), master=s)
@@ -521,24 +559,19 @@ class CrystalOptionsPage(cr.CrystalPage):
         colour = str(light.cget("fg")) if light is not None else pal.DIM
         s.create_oval(14, y + 12, 26, y + 24, fill=colour, outline=cr.mix(colour, pal.FG, 0.35), tags=("content", tag))
         s.create_oval(11, y + 9, 29, y + 27, fill="", outline=cr.mix(pal.PANEL, colour, 0.45), tags=("content", tag))
-        s.create_text(36, y + 18, text=title, anchor="w", fill=pal.FG, font=(pal.font, 11, "bold"), width=text_w - 24, tags=("content", tag))
+        s.create_text(36, y + 8, text=title, anchor="nw", fill=pal.FG, font=title_font, width=title_w, tags=("content", tag))
         if switch is not None:
             self.drawn.add(str(switch))
             self.toggle(width - 12, y + 18, text_of(switch) == "Turn off", lambda b=switch: self.act(b.invoke), enabled=enabled(switch), tag=tag)
         if status is not None:
             fg = str(status.cget("fg"))
-            s.create_text(36, y + 36, text=label_words(status), anchor="nw", width=text_w - 24, font=self.f[9],
+            s.create_text(36, y + status_y, text=status_text, anchor="nw", width=text_w, font=self.f[9],
                           fill=fg if fg.lower() != str(w.DIM).lower() else pal.DIM, tags=("content", tag))
         if words:
-            s.create_text(36, y + 56, text=words, anchor="nw", width=text_w - 24, fill=pal.DIM, font=self.f[9], tags=("content", tag))
-        x = 36
-        for b in others:
+            s.create_text(36, y + desc_y, text=words, anchor="nw", width=text_w, fill=pal.DIM, font=self.f[9], tags=("content", tag))
+        for b, right, mid in actions:
             self.drawn.add(str(b))
-            bw = self.f_bold.measure(text_of(b)) + 30
-            if x + bw > width - 12:
-                break
-            self.button(x + bw, y + height - 22, text_of(b), lambda b=b: self.act(b.invoke), enabled(b), tag)
-            x += bw + 8
+            self.button(right, y + mid, text_of(b), lambda b=b: self.act(b.invoke), enabled(b), tag)
         self.y = y + height
 
     def part_addons(self, width):
