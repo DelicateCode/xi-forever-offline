@@ -5238,6 +5238,8 @@ class App(tk.Tk):
                 gp.save(HERE, self.gamepad)
             except OSError:
                 pass
+        # Ashita consumes the selected slot in before_start. VanaCore uses its own character picker.
+        self.vanacore_card_slot = getattr(self, "autologin_slot", None) if visit is None else None
         try:                                   # (2026-11-25) a character card picked: log it straight in, this launch only
             import launcher_charcards_gui
             launcher_charcards_gui.before_start(self, visit)
@@ -6210,7 +6212,9 @@ class App(tk.Tk):
             if not vc.use(HERE, self.cfg, main):
                 return False
             self.update_vanacore(vc)             # (only for a player who turned "Updates by itself" on)
-            for line in vc.prepare(HERE, self.ashita, boot, self.cfg):
+            slot = getattr(self, "vanacore_card_slot", None)
+            self.vanacore_card_slot = None
+            for line in vc.prepare(HERE, self.ashita, boot, self.cfg, card_slot=slot):
                 self.say("VanaCore: " + line)
             vlog = open(os.path.join(LOGS, "vanacore.log"), "wb")
             self.logfiles.append(vlog)

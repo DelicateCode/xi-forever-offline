@@ -5,6 +5,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 KIT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, KIT)
@@ -91,6 +92,45 @@ class Switch(Base):
         vc.start(self.kit, popen=lambda args, **kw: calls.append((args, kw)))
         self.assertEqual(calls[0][0], [os.path.join(self.vc, "VanaCore.exe")])
         self.assertEqual(calls[0][1]["cwd"], self.vc)
+
+
+class CharacterCards(Base):
+    def test_no_choice_or_invalid_slot(self):
+        for slot in (None, -1, 16, "3", False):
+            self.assertIsNone(vc.card_notice({"autologin": "1"}, slot))
+
+    def test_selected_card_matches_one_based_slot(self):
+        self.assertIn("both point to slot 1", vc.card_notice({"autologin": "1"}, 0))
+        self.assertIn("both point to slot 16", vc.card_notice({"autologin": "1", "autologin.character": "16"}, 15))
+
+    def test_native_default_and_disabled(self):
+        for client in ({}, {"autologin": "0", "autologin.character": "4"}):
+            self.assertIn("Auto-login is off", vc.card_notice(client, 2))
+        self.assertIn("slot 1, but you picked slot 3", vc.card_notice({"autologin": "1"}, 2))
+
+    def test_unrecognized_value_is_not_printed(self):
+        message = vc.card_notice({"autologin": "1", "autologin.character": "badsetting"}, 1)
+        self.assertIn("Hold Shift", message)
+        self.assertNotIn("badsetting", message)
+
+    def test_era_card_diagnosis_leaves_native_settings_alone(self):
+        path = os.path.join(self.vc, "vanacore.ini")
+        write(path, "\ufeff[CLIENT]\nAutoLogin = 1\nAutologin.Character = 2\nkeep=value\n[ffxi]\nautologin.character=3\n")
+        # This test needs only a synthetic settings file. No folder links or client processes.
+        with patch.object(vc, "join_folders", return_value=([], [])):
+            said = vc.prepare(self.kit, self.ashita, "xiforever.ini", self.cfg, card_slot=2)
+            again = vc.prepare(self.kit, self.ashita, "xiforever.ini", self.cfg)
+        text = "\n".join(said)
+        self.assertIn("slot 2, but you picked slot 3", text)
+        self.assertIn("Hold Shift", text)
+        self.assertNotIn("secret1", text)
+        self.assertNotIn("player1", text)
+        self.assertNotIn("Hold Shift", "\n".join(again))
+        sections = vc.read_sections(path)
+        self.assertEqual(sections["client"]["autologin.character"], "2")
+        self.assertEqual(sections["client"]["autologin"], "1")
+        self.assertEqual(sections["client"]["keep"], "value")
+        self.assertEqual(sections["ffxi"]["autologin.character"], "3")
 
 
 class Prepare(Base):
