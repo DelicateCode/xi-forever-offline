@@ -3279,6 +3279,14 @@ function X.troveShortcut()
     return S.cfg.launcher_trove ~= 'false';
 end
 
+-- The server confirms plans1 after login. A partial installation can lack the Orders module.
+function X.ordersAvailable()
+    return X.plan ~= nil and X.plan.on() and X.plan.orders ~= nil;
+end
+function X.ordersShortcut()
+    return X.ordersAvailable() and S.cfg.launcher_orders ~= 'false';
+end
+
 -- (1.36) Ventures: the window of the add-on "venture" (the XIFO app's Ventures screen: send squad mates off to level at
 -- an exp camp while you play). The launcher copies that add-on into Ashita but does not start it with the game, so it
 -- costs nothing until someone wants it. The Squad tab's Ventures button is how it is asked for:
@@ -5715,7 +5723,7 @@ function X.restTick(t)
     end
 end
 
--- the right-click menu of the launcher (on either half)
+-- Right-click any launcher button.
 function X.launcherMenu(id)
     if has('BeginPopupContextItem') and imgui.BeginPopupContextItem(id) then
         if has('MenuItem') then
@@ -5735,6 +5743,9 @@ function X.launcherMenu(id)
             if X.troveLoaded() and imgui.MenuItem(X.troveShortcut() and 'Hide Trove shortcut' or 'Show Trove shortcut') then
                 setCfg('launcher_trove', X.troveShortcut() and 'false' or 'true');
             end
+            if X.ordersAvailable() and imgui.MenuItem(X.ordersShortcut() and 'Hide Orders shortcut' or 'Show Orders shortcut') then
+                setCfg('launcher_orders', X.ordersShortcut() and 'false' or 'true');
+            end
             -- (1.83u) the stacked bar (a picture over each name), or the bar as it was
             if X.barIcon('squads') ~= nil and imgui.MenuItem(X.barStacked() and 'Names only  (no pictures)' or 'Pictures over the names') then
                 setCfg('launcher_icons', X.barStacked() and 'false' or 'true');
@@ -5748,15 +5759,11 @@ function X.launcherMenu(id)
     end
 end
 
--- (1.30) The launcher: ONE small rounded control with two halves, "Squads" and "Gambits", and a thin line between
--- them. Each half is a button of its own: its own highlight under the mouse, its own click. Squads opens and closes
--- the menu and is lit while the menu is open. Gambits opens the Rule Set editor on the mate it had last (the
--- editor's own choice; "/gambits show", which this add-on has always sent with a slot from a mate's card). Either
--- half can be dragged to move the control (unless locked); a drag is never a click. The saved position is the
--- control's top left corner, as it was the Squads button's. Shown only while the character is in the world.
+-- One movable launcher for Squads, Gambits, Trove and Orders. Each shortcut lights while its own window is open.
+-- The saved position is the top left corner. Drag any button to move the group unless locked.
 X.LAUNCHER_H = 20;   -- (1.31; a button of the menu is 19 high at the usual size: the text and 3 px above and below)
 -- (1.83u, 2026-12-18, the owner chose "Stacked labels" of three mock-ups) Each half shows a small picture over its
--- name: icons/bar_squads.png, bar_gambits.png and bar_trove.png beside this file (64 x 64, see-through). When a picture
+-- name from icons/bar_<name>.png beside this file (64 x 64, see-through). When a picture
 -- cannot be made (no ffi or d3d8, a missing file) or a drawing call is missing, the whole bar is as it was, names only;
 -- so it is with the launcher's own right-click choice "Names only" (launcher_icons = false). Dragging, the right-click
 -- menu, the tooltips and the lit half are the button's own, unchanged: the picture and the name are only drawn over it.
@@ -5803,7 +5810,8 @@ end
 function X.barStacked()
     if S.cfg.launcher_icons == 'false' then return false; end
     if not (has('GetWindowDrawList') and has('ColorConvertFloat4ToU32') and has('CalcTextSize')) then return false; end
-    return X.barIcon('squads') ~= nil and X.barIcon('gambits') ~= nil and X.barIcon('trove') ~= nil;
+    return X.barIcon('squads') ~= nil and X.barIcon('gambits') ~= nil and X.barIcon('trove') ~= nil
+        and (not X.ordersShortcut() or X.barIcon('orders') ~= nil);
 end
 -- one half's face: its picture, and its name centred under it (x, y: the half's top left corner; w: its width in pixels;
 -- alpha: the bar's own fade, which a draw list does not apply by itself)
@@ -5867,6 +5875,14 @@ local function buttonWindow()
         -- (1.83u) the stacked bar: taller halves, each with its picture over its name (X.barStacked says when)
         local stacked = X.barStacked();
         local H = stacked and X.LAUNCHER_H_STACKED or X.LAUNCHER_H;
+        local width = 2;   -- one pixel of window padding at each edge
+        local function divider()
+            imgui.SameLine(0, 0);
+            local pos = U.cursor(imgui);
+            if pos then U.frame(imgui, pos[1], pos[2] + px(stacked and 8 or 3), 1, px(H - (stacked and 16 or 6)), C.line, nil, 0); end
+            if has('Dummy') then imgui.Dummy({ 1, px(H) }); width = width + 1; end
+            imgui.SameLine(0, 0);
+        end
         local textColor = C.text;
         for _, item in ipairs(X.menu.button) do if item[1] == 'ImGuiCol_Text' then textColor = item[2]; end end
         -- one half: a button `w` wide (as laid out for the usual font) and X.LAUNCHER_H high: (1.31) about a menu button's height
@@ -5878,10 +5894,12 @@ local function buttonWindow()
             local t2 = U.push(imgui, colors);
             local corner = stacked and U.cursor(imgui) or nil;   -- (where this half's button starts)
             if corner then w = wide or w; end
-            local okB, clicked = pcall(imgui.Button, (corner and '' or label) .. '##' .. id, { px(w), px(H) });
+            w = px(w);
+            width = width + w;
+            local okB, clicked = pcall(imgui.Button, (corner and '' or label) .. '##' .. id, { w, px(H) });
             U.pop(imgui, t2);
             if not okB then error(clicked, 0); end
-            if corner then X.barFace(corner[1], corner[2], px(w), icon, label, muted and C.faint or textColor, muted and fade * 0.5 or fade); end
+            if corner then X.barFace(corner[1], corner[2], w, icon, label, muted and C.faint or textColor, muted and fade * 0.5 or fade); end
             if has('IsItemHovered') and imgui.IsItemHovered() then hot = true; end
             -- dragging this half moves the control (unless locked); a drag is not a click
             if S.cfg.button_locked ~= 'true' and has('IsItemActive') and has('IsMouseDragging') and has('GetMouseDragDelta') then
@@ -5914,12 +5932,7 @@ local function buttonWindow()
         -- (1.34) Options > "Show Gambits shortcut" off: the Squads half alone, at the same saved place (the window sizes
         -- itself to what it holds, so the control is simply shorter). /gambits and the cards' Gambits buttons stay.
         if X.gambitsShortcut() then
-            -- the thin line between the two halves
-            imgui.SameLine(0, 0);
-            local pos = U.cursor(imgui);   -- (xifo_ui's: the menu's own position helpers stand further down in this file)
-            if pos then U.frame(imgui, pos[1], pos[2] + px(stacked and 8 or 3), 1, px(H - (stacked and 16 or 6)), C.line, nil, 0); end
-            if has('Dummy') then imgui.Dummy({ 1, px(H) }); end
-            imgui.SameLine(0, 0);
+            divider();
             local loaded = X.gambitsLoaded();
             -- (1.34) Gambits opens AND closes its window, like the Squads half, and is lit while the window is really
             -- shown, however it was opened or closed (its X, /gambits, a card's button): the editor's own word
@@ -5934,20 +5947,30 @@ local function buttonWindow()
         end
         -- (1.82b) the Trove half: while XITrove is loaded for this character, unless Options > Show Trove shortcut is off
         if X.troveShortcut() and X.troveLoaded() then
-            imgui.SameLine(0, 0);
-            local pos = U.cursor(imgui);
-            if pos then U.frame(imgui, pos[1], pos[2] + px(stacked and 8 or 3), 1, px(H - (stacked and 16 or 6)), C.line, nil, 0); end
-            if has('Dummy') then imgui.Dummy({ 1, px(H) }); end
-            imgui.SameLine(0, 0);
+            divider();
             local shownNow = X.troveShown();
             half('Trove', 'sm_trove', 50, shownNow, false,
                 shownNow and 'Trove: close the XITrove window   (drag to move)' or 'Trove: your account-wide storage (XITrove)   (drag to move)',
                 function () X.toggleTrove(); end, 'trove', 54);
         end
+        if X.ordersShortcut() then
+            divider();
+            local open = X.plan.barOpen();
+            half('Orders', 'sm_orders', 54, open, false,
+                open and 'Hide the orders bar.' or 'Show the orders bar. Customize it in Plan > Orders bar.',
+                X.plan.toggleBar, 'orders', 58);
+        end
         S.buttonHot = hot;
         -- when ImGui moved the window by its edge, remember where it went
         if not S.dragging and has('GetWindowPos') then
             local wx, wy = xy(imgui.GetWindowPos());
+            -- A saved three-button position can put the fourth button past the right edge.
+            -- Measure the buttons drawn this frame, including scale, optional Trove and names-only mode.
+            local sw = X.display();
+            if sw and wx and wx > 0 and wx + width > sw then
+                wx = math.max(0, sw - width - px(6));
+                S.placeButton = true;
+            end
             if wx and wy and (math.abs(wx - x) >= 1 or math.abs(wy - y) >= 1) then
                 setCfg('button_x', math.floor(wx));
                 setCfg('button_y', math.floor(wy));
@@ -9516,6 +9539,8 @@ end
 ashita.events.register('load', 'servermenu_load', function ()
     S.menuLoadedAt = os.time();   -- (1.26c) an autobox flag older than this is left over from an earlier game
     local hadWide, hadCfg = loadCfg();
+    -- Like the other launcher windows, manual Orders starts closed on each addon load.
+    if X.plan and X.plan.orders and not X.plan.orders.autoOn() then setCfg('orders_bar', 'false'); end
     -- (1.27) the theme. A settings file from before themes has no theme line: that installation keeps the look it has
     -- (Squad is this menu's look as it always was). No settings file at all is a new installation: Crimson. Either is
     -- then written down, and from then on only the player changes it. Nothing here touches the character's shared

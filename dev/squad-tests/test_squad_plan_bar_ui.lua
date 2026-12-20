@@ -456,6 +456,68 @@ do
     W.close()
 end
 
+section('Orders shortcut and bar share one window')
+do
+    local W, srv, plan = open('party', { cfg = 'orders_bar=true\nbutton_wide=true\nbutton_x=650\nbutton_y=160\n' })
+    local X, im = plan.K.X, plan.K.imgui
+    local id = 'Orders##sm_orders'
+    W.command('/menu'); W.frame()
+    check(not plan.K.S.open[1] and W.button(id) and not plan.barOpen(), 'manual Orders starts closed, accessible without Squads')
+    check(W.sizes[id] and W.sizes[id][2] == 20 and not W.button('##sm_trove'), 'names only works without Trove')
+    local function lit()
+        local face, selected = W.look[id], plan.K.C.sel
+        return face and face[1] == selected[1] and face[2] == selected[2] and face[3] == selected[3] and face[4] == selected[4]
+    end
+    check(not lit(), 'closed Orders starts unlit')
+    W.click('##sm_orders', 1)
+    check(plan.barOpen() and W.wins[BAR] == 1 and not plan.K.S.open[1] and lit(), 'click opens only the bar and lights Orders')
+    W.click('##sm_orders', 1)
+    check(not plan.barOpen() and not W.wins[BAR] and W.button(id) and not lit(), 'click closes and unlights it')
+    W.command('/menu squad'); W.frame()
+    W.click('##ordersbar', 1)
+    check(plan.barOpen() and lit() and W.wins[BAR] == 1, 'the Squads toggle lights the same shortcut')
+    local begin = im.Begin
+    im.Begin = function(title, state, flags)
+        if title == BAR then state[1] = false end
+        return begin(title, state, flags)
+    end
+    W.frame(); im.Begin = begin; W.frame()
+    check(not plan.barOpen() and W.button(id) and not lit() and not W.wins[BAR], 'X clears the shortcut highlight')
+    W.command('/menu'); W.frame()
+    W.dragOn, W.dragDelta = id, { -40, 20 }; W.frame()
+    W.dragOn = nil; W.clicks[id] = true; W.frame(); W.frame(1.2)
+    check(not plan.barOpen() and W.winPos['##servermenu_button'][1] == 610, 'drag moves the launcher without opening the bar')
+    -- Supply the four managed textures in the stand-in. The game normally loads them through d3d8.
+    X.troveLoaded = function() return true end
+    X.barIcon = function(name) return { ptr = name } end
+    local icons, labels, getList = {}, {}, im.GetWindowDrawList
+    im.GetWindowDrawList = function()
+        local d = getList()
+        d.AddImage = function(_, ptr) icons[#icons + 1] = ptr end
+        d.AddText = function(_, _, _, text) labels[#labels + 1] = text end
+        return d
+    end
+    im.GetIO = function() return { DisplaySize = { x = 800, y = 600 } } end
+    W.frame()
+    check(table.concat(icons, ',') == 'squads,gambits,trove,orders' and table.concat(labels, ',') == 'Squads,Gambits,Trove,Orders',
+          'stacked pictures and captions in launcher order')
+    W.frame()
+    check(W.sizes['##sm_orders'] and W.sizes['##sm_orders'][2] == 45 and W.winPos['##servermenu_button'][1] + 237 <= 800,
+          'stacked Orders stays on the right edge of the screen')
+    W.click('##sm_orders', 1)
+    check(plan.barOpen() and W.wins[BAR] == 1 and not plan.K.S.open[1], 'stacked icon toggles the same bar')
+    W.click('##sm_orders', 1)
+    X.barIcon = function(name) if name ~= 'orders' then return { ptr = name } end end
+    W.frame()
+    check(W.button(id) and W.button('Trove##sm_trove'), 'missing sprite leaves working labels')
+    W.command('/menu plan orders'); W.frame()
+    W.click('##k6shortcut', 1)
+    check(not W.button('##sm_orders') and W.button('##ordersbar') and has(W.cfg(), 'launcher_orders=false'), 'hide only the shortcut')
+    W.click('##k6shortcut', 1)
+    check(W.button(id) and has(W.cfg(), 'launcher_orders=true'), 'restore the shortcut')
+    W.close()
+end
+
 section('when the bar comes up by itself; Options')
 do
     local W, srv, plan = open('party')
@@ -464,7 +526,12 @@ do
     W.line(string.format(AL, 0)); W.frame()
     check(not plan.barOpen(), 'nobody out: no bar')
     W.line(string.format(AL, 2)); W.frame()
-    check(plan.barOpen(), 'the first member out: the bar comes up (one party too)')
+    check(not plan.barOpen() and not plan.orders.autoOn(), 'the first member out leaves the bar closed by default')
+    plan.openBarTab(); W.frame()
+    W.click('##k2optauto', 1)
+    W.line(string.format(AL, 0)); W.frame(); W.line(string.format(AL, 2)); W.frame()
+    check(plan.barOpen(), 'Show automatically still opens the bar when the first member comes out')
+    W.command('/menu squad'); W.frame()
     plan.setBarOpen(false); W.line(string.format(AL, 3)); W.frame()
     check(not plan.barOpen(), 'closed by the player: it stays closed while members stay out')
     W.line(string.format(AL, 0)); W.frame(); W.line(string.format(AL, 1)); W.frame()
@@ -546,7 +613,7 @@ do
     check(table.concat(O.rowKeys(), ',') == O.DEFAULT_ROW and onBar(W, 'Attack my target'), 'Restore the default bar: the usual row')
     -- the bar's options write the keys the old places wrote
     W.click('##k2optauto', 0)
-    check(plan.K.S.cfg.orders_bar_auto == 'false', 'Show automatically: orders_bar_auto')
+    check(plan.K.S.cfg.orders_bar_auto == 'true', 'Show automatically: orders_bar_auto')
     W.click('##k2optsilent', 0)
     check(plan.K.S.cfg.orders_in_chat == 'true', 'Say my orders in party chat: orders_in_chat')
     plan.K.setCfg('orders_bar_x', '400'); plan.K.setCfg('orders_bar_y', '500'); W.click('##k6pos', 0); W.frame()
@@ -967,6 +1034,7 @@ do
     local mine = false
     for _, b in ipairs(W.buttons) do if b:find('##k2', 1, true) then mine = true end end
     check(not mine and W.wins[BAR] == nil, 'no plan bar, no orders bar')
+    check(not W.button('##sm_orders'), 'no Orders shortcut without plans1')
     check(said(W, 'plan ui') == 0 and said(W, '/p ') == 0, 'nothing asked or sent')
     W.close()
 end
