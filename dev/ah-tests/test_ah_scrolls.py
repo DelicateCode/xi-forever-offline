@@ -24,7 +24,8 @@ spells = [(1, "cure", jobs(WHM=1, RDM=3), None), (5, "cure_v", jobs(WHM=61), Non
           (43, "protect_v", jobs(WHM=76, RDM=77), None), (275, "absorb-tp", jobs(DRK=45), "TOAU"), (287, "klimaform", jobs(SCH=46), None),
           (339, "utsusemi_ni", jobs(NIN=37), "ROTZ"), (477, "regen_iv", jobs(WHM=86), "ABYSSEA"), (500, "esuna", jobs(WHM=61), "WOTG"),
           (511, "haste_ii", jobs(RDM=96), "SOA"), (119, "aurorastorm", jobs(SCH=48), None), (495, "adloquium", jobs(SCH=88), None),
-          (768, "indi-regen", jobs(GEO=1), None), (288, "fire_spirit", jobs(SMN=1), None), (98, "regen_ii", jobs(WHM=44), None)]
+          (768, "indi-regen", jobs(GEO=1), None), (288, "fire_spirit", jobs(SMN=1), None), (98, "regen_ii", jobs(WHM=44), None),
+          (879, "inundation", jobs(RDM=64), None)]
 for s in spells: db.execute("INSERT INTO spell_list VALUES (?,?,?,?)", s)
 items = [(4609, 1, "scroll_of_cure", 1, 17, 30), (4613, 5, "scroll_of_cure_v", 1, 4875, 30), (4614, 6, "scroll_of_cure_vi", 1, 6670, 30),
          (4651, 43, "scroll_of_protect_v", 1, 5000, 30), (4883, 275, "scroll_of_absorb-tp", 1, 3000, 31), (4900, 287, "scroll_of_klimaform", 1, 2000, 31),
@@ -38,7 +39,7 @@ db.commit()
 settings = a.merge(a.DEFAULTS, {})
 era = settings["era"]
 out = a.out_of_era_scrolls(db, era)
-check(set(out) == {4614, 4651, 4900, 5085, 5100, 4692, 5106, 6055, 6061, 6073}, "out of era: Cure VI, Protect V (76+), Klimaform (SCH only), Regen IV, Esuna (WotG), Haste II, unknown spell: " + str(sorted(out)))
+check(set(out) == {4614, 4651, 4900, 5085, 5100, 4692, 5106, 6055, 6061, 6073}, "out of era: Cure VI, Protect V (76+), Klimaform (SCH only), Regen IV, Esuna (WotG), Haste II, Inundation: " + str(sorted(out)))
 check(4609 not in out and 4613 not in out and 4883 not in out and 4952 not in out, "kept: Cure, Cure V (61), Absorb-TP (ToAU), Utsusemi: Ni (RoZ)")
 check(6055 in out and 6061 in out and 6073 in out, "Scholar schemas (Aurorastorm, Adloquium) and Geomancer plates are out")
 check(4896 not in out and 5477 not in out, "spirit pacts and Corsair dice are not spell items and are left alone")
@@ -46,6 +47,7 @@ check(4181 not in out, "Instant Warp (a scroll without a spell) is left to the o
 check(4692 in out, "Haste II's odd sub id (847) is matched by its name")
 
 eligible = a.eligible_items(db, settings)
+check(5106 not in eligible and out.get(5106) == 30, "Inundation is excluded even with its untagged RDM 64 spell row")
 check(4614 not in eligible and 4609 in eligible and 4096 in eligible, "the simulator stocks Cure and crystals, never Cure VI")
 
 era["allow_ids"] = [4651]
@@ -55,6 +57,7 @@ era["allow_ids"] = []
 hidden = dict(a.items_to_hide(db, settings))
 check(set(hidden) == set(out) and hidden[4614] == 30, "the newer scrolls are hidden from the auction house menus, remembering their category")
 a.hide_above_level(db, settings)
+check(db.execute("SELECT aH FROM item_basic WHERE itemid = 5106").fetchone()[0] == 0, "Inundation is absent from AH menus")
 check(db.execute("SELECT aH FROM item_basic WHERE itemid = 4614").fetchone()[0] == 0 and db.execute("SELECT aH FROM item_basic WHERE itemid = 4609").fetchone()[0] == 30, "after hiding: Cure VI gone from the menus, Cure still there")
 a.unhide(db)
 check(db.execute("SELECT aH FROM item_basic WHERE itemid = 4614").fetchone()[0] == 30, "unhide puts them back")
