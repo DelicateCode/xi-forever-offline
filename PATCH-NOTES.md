@@ -2,7 +2,7 @@
 
 Newest first. The launcher shows this file on SYSTEM > Patch notes; the same notes go to #patch-notes on Discord.
 
-## Next · Unreleased
+## v0.5.3 · 19 December 2026
 
 ### Stinkshell linkpearl
 • With Stinkshell enabled in OPTIONS > Addons, you get a free green Stinkshell linkpearl at login. Choose Linkshell 1 (/l) or Linkshell 2 (/l2) to equip it. Your other linkshell stays private.
