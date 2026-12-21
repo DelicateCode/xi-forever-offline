@@ -94,6 +94,7 @@ NAV_BUTTONS = (("home", "HOME", ("Play",)), ("squad", "SQUADS", ("Squad",)), ("c
                ("addons", "ADDONS", ("Addons", "Plugins", "Mods", "Other")), ("settings", "SETTINGS", ("Settings",)))
 PRESS_ANCHOR = 0.38      # press pictures are wider than the frame is tall: keep the part 38% of the way down (sky and skyline are above, people below)
 PRESS_NOTE = ""
+PRESS_FORMATS = (".png", ".jpg", ".jpeg", ".webp")
 ONCE_TAG = "__once"      # a press picture with this in its name (xifo__once.png) is a one-time banner: see load_once
 UNTIL_TAG = "__until-"   # ... and one with __until-2026-12-02 in its name is a limited-time banner: see press_names
 THEME_TAG = "__theme-"   # ... and one with __theme-8bit in its name is a banner of that theme: see press_names
@@ -124,6 +125,16 @@ def press_anchor(name):
         if stem.endswith(tag):
             return value
     return PRESS_ANCHOR
+
+
+def press_picture(path):
+    """The __fit tag keeps a title card whole. Other banners still fill the frame and use their crop anchor."""
+    from PIL import Image, ImageOps
+    name = os.path.basename(path)
+    with Image.open(path) as image:
+        if "fit" in os.path.splitext(name)[0].lower().split("__")[1:]:
+            return ImageOps.pad(image.convert("RGB"), (GALLERY_W, GALLERY_H), method=Image.LANCZOS, color=BG)
+        return fit_picture(image, GALLERY_W, GALLERY_H, press_anchor(name))
 
 
 def press_today():
@@ -173,7 +184,7 @@ def press_names(names):
     back by themselves. A limited-time picture that is over is never shown; one-time pictures (__once) are never in the rotation.
     A theme's own pictures (__theme-KEY in the name) come before all of that: while that theme is worn only they are shown, and they are
     never shown with any other look."""
-    names = sorted(n for n in names if n.lower().endswith((".png", ".jpg", ".jpeg")) and ONCE_TAG not in n.lower())
+    names = sorted(n for n in names if n.lower().endswith(PRESS_FORMATS) and ONCE_TAG not in n.lower())
     today = press_today()
     worn = press_worn()
     own = [n for n in names if worn and press_theme(n) == worn and (not press_until(n) or press_until(n) >= today)]
@@ -196,14 +207,14 @@ def load_press():
     if not names:
         return []
     try:
-        from PIL import Image, ImageTk
+        from PIL import ImageTk
     except ImportError:
         PRESS_NOTE = "Pictures in assets\\press need Pillow:  python -m pip install pillow"
         return []
     pictures = []
     for name in names:
         try:
-            pictures.append(ImageTk.PhotoImage(fit_picture(Image.open(os.path.join(folder, name)), GALLERY_W, GALLERY_H, press_anchor(name))))
+            pictures.append(ImageTk.PhotoImage(press_picture(os.path.join(folder, name))))
         except Exception:
             continue
     return pictures
@@ -217,14 +228,14 @@ def load_once(cfg):
     seen = {str(s).lower() for s in (cfg.get("banners_seen") or [])}
     try:
         names = sorted(n for n in os.listdir(folder)
-                       if n.lower().endswith((".png", ".jpg", ".jpeg")) and ONCE_TAG in n.lower() and n.lower() not in seen
+                       if n.lower().endswith(PRESS_FORMATS) and ONCE_TAG in n.lower() and n.lower() not in seen
                        and (not press_until(n) or press_until(n) >= press_today()))
     except OSError:
         return None, None
     for name in names:
         try:
-            from PIL import Image, ImageTk
-            return ImageTk.PhotoImage(fit_picture(Image.open(os.path.join(folder, name)), GALLERY_W, GALLERY_H, press_anchor(name))), name
+            from PIL import ImageTk
+            return ImageTk.PhotoImage(press_picture(os.path.join(folder, name))), name
         except Exception:
             continue
     return None, None

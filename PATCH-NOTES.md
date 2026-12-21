@@ -2,6 +2,13 @@
 
 Newest first. The launcher shows this file on SYSTEM > Patch notes; the same notes go to #patch-notes on Discord.
 
+## Next update
+
+### See You Again in Vana’diel
+• NOX and J-NULL have a thank-you gift for the community. Open VanaSync’s Music library and look for A006 to hear HELLO, FOREVER!, おはよう、世界！ (Good Morning, World!) and LINK//HEART.
+• All three songs are available on Radio. To leave the album out of the shuffle, uncheck A006 under Radio.
+• To hear the opening song when you start the launcher, choose HELLO, FOREVER! — NOX under OPTIONS > Theme. Your current theme and Game Sync choices stay as you set them.
+
 ## v0.5.3 · 19 December 2026
 
 ### Stinkshell linkpearl

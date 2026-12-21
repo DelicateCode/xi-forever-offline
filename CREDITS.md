@@ -168,6 +168,13 @@ song that plays and who made it.
 - The courier, music box and nine menu icons are AI-generated pixel illustrations. `art-src/scripts/star_art.py` uses the project’s bitmap lettering, mode shields and crystal renderer, plus Galmuri11 by Lee Minseo (quiple) under the SIL Open Font License.
 - **A Starlight to Remember** by **J-NULL × NOX** is the Starlight theme song and is also in VanaSync’s Launcher Themes collection.
 
+## NOX
+
+- **また、ヴァナ・ディールで。｜See You Again in Vana’diel** by **NOX**, created with **J-NULL** for XI Forever Offline.
+  The first three songs are **HELLO, FOREVER!**, **おはよう、世界！ (Good Morning, World!)** and **LINK//HEART**.
+- NOX and J-NULL supplied the album and song artwork. The optional **HELLO, FOREVER! — NOX** launcher theme
+  uses the opening track and its original illustration.
+
 ## Crystal Boy mini games
 
 Free Game Boy games shipped with the kit (`crystalboy-games`):

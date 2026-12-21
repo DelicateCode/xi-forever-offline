@@ -1,6 +1,6 @@
 PRESS-KIT PICTURES FOR THE LAUNCHER
 ===================================
-Put pictures here (png or jpg) and the launcher uses them:
+Put pictures here (PNG, JPEG or WebP) and the launcher uses them:
   * the Home page shows one of them while nothing is running (a click shows the next; it also changes by itself about every 12 seconds)
   * they join the pictures that rotate while the game loads
 
@@ -9,6 +9,8 @@ bottom, so by default the launcher keeps the part 38% of the way down. To choose
     castle__top.jpg       keep the top      (sky, towers, a logo across the top)
     harbour__bottom.png   keep the bottom   (people or ground at the bottom)
     plains__center.jpg    keep the middle
+    poster__fit.webp      show the whole picture with the current background colour around it
+                          (combine tags as in hello_forever__fit__theme-nox.webp)
 
 A one-time banner: put __once in the file name (party__once.png, or party__top__once.png) and the launcher shows that picture on ONE start
 only: first thing on the Home page, until it is clicked or the launcher is closed. After that it is back to the usual pictures, and it never

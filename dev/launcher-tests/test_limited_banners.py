@@ -17,7 +17,7 @@ import tempfile
 import time
 
 KIT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-PICS = (".png", ".jpg", ".jpeg")
+PICS = (".png", ".jpg", ".jpeg", ".webp")
 
 
 def day(offset):
@@ -137,7 +137,18 @@ def launch(work, step, out):
         check(gui.press_names(["u1.png", "x__once.png"]) == ["u1.png"], "no limited-time pictures: the usual ones, as before")
         check(gui.press_names(mixed + ["t__center__theme-nobody.png"]) == [f"l1__until-{day(0)}.png", f"l2__until-{day(3)}.jpg"]
               and gui.press_names(["u1.png", "t__theme-nobody.png"]) == ["u1.png"], "a picture of a theme that is not worn is never shown")
-        really_worn, gui.press_worn = gui.press_worn, lambda: "nobody"
+        really_worn = gui.press_worn
+        card = "hello_forever__fit__theme-nox.webp"
+        gui.press_worn = lambda: "nox"
+        check(gui.press_names(mixed + [card]) == [card], "the NOX theme selects its WebP title card")
+        frame = gui.press_picture(os.path.join(press, card))
+        from PIL import ImageColor
+        bg = ImageColor.getrgb(gui.BG)
+        check(frame.size == (gui.GALLERY_W, gui.GALLERY_H)
+              and frame.getpixel((0, 0)) == frame.getpixel((gui.GALLERY_W - 1, 0)) == bg
+              and frame.getpixel((gui.GALLERY_W // 2, 0)) != bg,
+              "the 16:9 card fills the frame vertically with padding on both sides")
+        gui.press_worn = lambda: "nobody"
         check(gui.press_names(mixed + ["t__center__theme-nobody.png", "s__theme-someone.png", f"old__theme-nobody__until-{day(-1)}.png"]) == ["t__center__theme-nobody.png"],
               "while its theme is worn, only that theme's pictures are shown (not another theme's, not one whose date has passed)")
         check(gui.press_names(mixed) == [f"l1__until-{day(0)}.png", f"l2__until-{day(3)}.jpg"], "a worn theme with no pictures of its own leaves the banners as they are")

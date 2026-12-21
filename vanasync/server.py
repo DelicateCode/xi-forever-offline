@@ -41,6 +41,9 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/media.js": ("media.js", "text/javascript; charset=utf-8"),         # (0.15.0) media keys, Windows Now Playing
           "/loudness.js": ("loudness.js", "text/javascript; charset=utf-8"),   # (0.6.0) loudness levelling
           "/style.css": ("style.css", "text/css; charset=utf-8"),
+          "/art/nox/Album_Cover.png": ("art/nox/Album_Cover.png", "image/png"),
+          "/art/nox/01_HELLO_FOREVER.webp": ("art/nox/01_HELLO_FOREVER.webp", "image/webp"),
+          "/art/nox/02_Good_Morning_World.png": ("art/nox/02_Good_Morning_World.png", "image/png"),
           "/shell.js": ("shell.js", "text/javascript; charset=utf-8")}   # (0.11.0) the themed window
 ID = re.compile(r"[a-f0-9]{32}")
 MAX_IMPORT = 128 * 1024 * 1024
@@ -71,6 +74,14 @@ def write_atomic(path, text):
         raise
 
 
+def cover_url(record):
+    """Only the player's bundled images can be shown or offered to the OS media session."""
+    path = clean_text(record.get("art"))
+    if path in STATIC and STATIC[path][1].startswith("image/") and (APP / STATIC[path][0]).is_file():
+        return path
+    return ""
+
+
 def load_shared():
     """catalog.json: {track id: details} and the list of sets (without their tracks). Broken or missing: empty."""
     try:
@@ -86,6 +97,8 @@ def load_shared():
         sets.append({"id": entry["id"], "group": group, "name": clean_text(entry.get("name")) or entry["id"],
                      "section": clean_text(entry.get("section")), "artist": clean_text(entry.get("artist"))})
         if group == "album":
+            if cover := cover_url(entry):
+                sets[-1]["art"] = cover
             # (0.8.0, J's Growing Album Library handoff) the album's locked size, its project identity, and the titles
             # approved but not released yet (no audio): shown as Upcoming, never queued
             planned = [{"no": t["no"], "title": clean_text(t.get("title"))} for t in entry.get("planned") or []
@@ -104,6 +117,8 @@ def load_shared():
                                    "album": sets[-1]["name"] if group in ("album", "podcast") else clean_text(entry.get("album")),
                                    "role": clean_text(track.get("role")) or ("listening" if group == "album" else "episode"
                                                                               if group == "podcast" else "")}
+            if group == "album" and (cover := cover_url(track) or sets[-1].get("art")):
+                tracks[track["id"]]["art"] = cover
             # (0.9.0) a bonus track (sorted after the main tracks, never counted in the album's size); a battle theme's
             # mode, song and variant (0 = that mode's default, N = Alternative NN) for the assignment menus
             if track.get("bonus") is True:
@@ -648,6 +663,9 @@ class Catalog:
             known = shared.get(track_id)
             if known:
                 out[track_id] = {**known, "file": filename, "origin": "bundled"}
+                # A personal import may have been hidden before the same bytes became official.
+                if track_id not in playable and self.removed(track_id):
+                    out[track_id].update(removed=True, removedAt=clean_text(self.meta(track_id).get("removedAt")))
                 continue
             record = self.meta(track_id)
             edit, found = record.get("edit") or {}, record.get("tags") or {}
@@ -1163,7 +1181,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy",
                          "default-src 'none'; script-src 'self'; style-src 'self'; "
-                         "media-src 'self'; connect-src 'self'; frame-ancestors 'none'; "
+                         "media-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; "
                          "base-uri 'none'; form-action 'none'")
         for name, value in extra.items():
             self.send_header(name.replace("_", "-"), value)
@@ -1191,6 +1209,8 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.partition("?")[0]
         if path in STATIC:
             name, media_type = STATIC[path]
+            if media_type.startswith("image/") and not (APP / name).is_file():
+                return self.reply(404, {"error": "Artwork unavailable"})
             return self.reply(200, (APP / name).read_bytes(), media_type)
         if path == "/api/tracks":
             self.server.launcher.check()        # (0.5.0) a new launcher song shows up within a few seconds

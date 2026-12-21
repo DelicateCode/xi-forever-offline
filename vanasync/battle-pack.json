@@ -308,6 +308,19 @@
   {
    "file": "GILDED EMPIRE 12 - Beyond the Gold.mp3",
    "sha256": "ef1e978e6cb0dcd0aed7a247ea9c719b52bfc40045f392e4527fd706e75e31b4"
+  },
+  {
+   "file": "01_HELLO_FOREVER.mp3",
+   "sha256": "2a387f0e825feff9fa43374e7c6fa5147512066149aa0b74ca2c4ae9a8ac5bf9",
+   "from": "launcher"
+  },
+  {
+   "file": "02_Good_Morning_World.mp3",
+   "sha256": "c38a4ec23c0965419e338d2236a955212f41a786d3fd3c1cd96ddf2117b86d2c"
+  },
+  {
+   "file": "03 - LINK_HEART.mp3",
+   "sha256": "9167618fa4e4e8b21f7402c52dc4785dd3129431b5d35f07a6548d07dafdeb89"
   }
  ]
 }

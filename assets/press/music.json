@@ -3,6 +3,7 @@
   "by": "JØ",
   "credit": "All of the launcher's music was made for XI: Forever Offline by JØ, our Head of Music.",
   "songs": {
+    "01_HELLO_FOREVER.mp3": {"title": "HELLO, FOREVER!", "by": "NOX"},
     "playoffline_viewer.mp3": {"title": "PlayOffline Viewer (Instrumental)", "by": "JO (jnull)"},
     "default.mp3": "We Are Who We Choose",
     "beyond_the_veil.mp3": "Beyond the Veil",

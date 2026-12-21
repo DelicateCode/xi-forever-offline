@@ -604,6 +604,16 @@ function renderStatus() {
   const albumText = playing ? albumLine(selected.id, library) : "";
   if ($("now-album").textContent !== albumText) $("now-album").textContent = albumText;
   $("now-album").hidden = !albumText;
+  const art = library.tracks[playing ? selected.id : paused ? lastPlayed.id : ""]?.art;
+  const cover = $("now-cover");
+  if (art && cover.getAttribute("src") !== art) {
+    cover.hidden = false;
+    cover.onerror = () => { cover.hidden = true; };
+    cover.src = art;
+  } else if (!art && cover.hasAttribute("src")) {
+    cover.hidden = true;
+    cover.removeAttribute("src");
+  }
   $("reason").dataset.go = playing && selected.key.startsWith("activity/mount") ? "mount"
     : playing && selected.channel === "album" ? "playlist" : playing && selected.channel === "radio" ? "radio"
     : playing && selected.channel === "podcast" ? "podcast" : playing && selected.channel === "battle" ? "game" : "";
@@ -659,7 +669,8 @@ function mediaState() {
   if (shown) {
     const info = credit(shown, library, catalog);
     const set = library.sets.find(s => s.id === library.tracks[shown]?.set);
-    track = { title: info.title, artist: info.artist, album: set?.name || (listen === "radio" ? "VanaSync Radio" : ""), art: "" };
+    track = { title: info.title, artist: info.artist, album: set?.name || (listen === "radio" ? "VanaSync Radio" : ""),
+      art: library.tracks[shown]?.art || "" };
   }
   return { enabled, emergency, listen, paused: isPaused() || !track, canNext, canPrevious,
     keys: prefs.media.keys, session: prefs.media.session, track };
@@ -954,6 +965,12 @@ function activePlaylist() {
   return prefs.active.startsWith("pl:") ? prefs.playlists.find(p => "pl:" + p.id === prefs.active) : null;
 }
 
+function albumLabel(set, showProject = false) {
+  const project = showProject && set.project ? " (" + set.project + ")" : "";
+  const artist = set.artist && !set.name.includes(set.artist) ? " — " + set.artist : "";
+  return set.id + " · " + set.name + project + artist;
+}
+
 function albums() {
   return library.sets.filter(set => set.group === "album"
     && Object.values(library.tracks).some(track => track.set === set.id));
@@ -966,8 +983,7 @@ function renderLists() {
   if (listed.length) {
     const group = document.createElement("optgroup");
     group.label = "Albums";
-    group.append(...listed.map(set => option(set.id + " · " + set.name + (set.artist ? " — " + set.artist : ""),
-      "set:" + set.id)));
+    group.append(...listed.map(set => option(albumLabel(set), "set:" + set.id)));
     groups.push(group);
   }
   if (prefs.playlists.length) {
@@ -1113,8 +1129,7 @@ function deletePlaylist() {
 
 function renderRadio() {
   const box = $("radio-albums");
-  const choices = albums().map(set => ({ key: set.id, label: set.id + " · " + set.name
-    + (set.artist ? " — " + set.artist : ""), help: null }));
+  const choices = albums().map(set => ({ key: set.id, label: albumLabel(set), help: null }));
   const mine = Object.values(library.tracks).filter(t => t.origin === "import" && radioEligible(t)).length;
   if (mine) choices.push({ key: "mine", label: "My listening music (" + mine + ")", help: "mine" });
   box.replaceChildren(...choices.map(choice => {
@@ -1253,9 +1268,18 @@ function filterLibrary() {
 function renderLibrary() {
   const root = $("library");
   const parts = [];
-  const section = (title, help) => {
+  const section = (title, help, art) => {
     const head = document.createElement("h3");
     head.textContent = title;
+    if (art) {
+      const cover = document.createElement("img");
+      cover.alt = "";
+      cover.className = "album-cover";
+      cover.loading = "lazy";
+      cover.onerror = () => cover.remove();
+      cover.src = art;
+      head.prepend(cover);
+    }
     if (help) head.append(" ", helpButton(help, "About " + title));
     parts.push(head);
   };
@@ -1356,8 +1380,7 @@ function renderLibrary() {
   }
   parts.push(zones);
   for (const set of library.sets.filter(s => s.group === "album")) {
-    section(set.id + " · " + set.name + (set.project ? " (" + set.project + ")" : "") + (set.artist ? " — " + set.artist : ""),
-      set.launcher ? "launcher" : null);
+    section(albumLabel(set, true), set.launcher ? "launcher" : null, set.art);
     if (set.launcher) parts.push(launcherBar());
     const ids = inSet(set);
     if (!set.launcher && (set.size || set.planned?.length)) {
@@ -1414,7 +1437,7 @@ function renderLibrary() {
   }
   for (const [id, track] of imports) parts.push(creditCard(id, track, false));
   // (0.4.0, J's Library handoff) songs taken out of the library, each with Restore
-  const removed = Object.entries(library.tracks).filter(([, t]) => t.origin === "import" && t.removed)
+  const removed = Object.entries(library.tracks).filter(([, t]) => t.removed)
     .sort((a, b) => String(b[1].removedAt).localeCompare(String(a[1].removedAt)));
   if (removed.length) {
     const box = document.createElement("details");

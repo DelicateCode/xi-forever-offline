@@ -1,0 +1,27 @@
+{
+  "name": "HELLO, FOREVER! — NOX",
+  "about": "NOX's solo song and original banner, made with J-NULL for XI Forever Offline. Choose this theme any time under Options > Theme.",
+  "colours": {
+    "BG": "#101931",
+    "PANEL": "#182948",
+    "PANEL2": "#21385c",
+    "FG": "#fff9ee",
+    "DIM": "#bbcee9",
+    "BORDER": "#678ac1",
+    "LINE": "#395177",
+    "OFF": "#7286a6",
+    "GOLD": "#ffc16a",
+    "GOLD_LIT": "#ffedba",
+    "GOLD_DIM": "#b68752",
+    "PARCH": "#fff0dc",
+    "ACCENT": "#ffadd9",
+    "GREEN": "#7be1c7",
+    "RED": "#ff8597",
+    "GREY": "#95a5c2"
+  },
+  "art": {
+    "ramp": [[0, "#101931"], [0.42, "#418bd3"], [0.72, "#f5a4d9"], [1, "#fff6db"]],
+    "mix": 0.68
+  },
+  "sound": "01_HELLO_FOREVER.mp3"
+}

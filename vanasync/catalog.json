@@ -772,6 +772,52 @@
    ]
   },
   {
+   "id": "A006",
+   "group": "album",
+   "name": "また、ヴァナ・ディールで。｜See You Again in Vana’diel – NOX【FFXI Forever Offline】",
+   "artist": "NOX",
+   "size": 8,
+   "planned": [],
+   "art": "/art/nox/Album_Cover.png",
+   "about": "NOX solo LP. The first three songs are available. HELLO, FOREVER! shares its recording with the optional launcher theme.",
+   "tracks": [
+    {
+     "no": 1,
+     "id": "2a387f0e825feff9fa43374e7c6fa514",
+     "title": "HELLO, FOREVER!",
+     "artist": "NOX",
+     "art": "/art/nox/01_HELLO_FOREVER.webp",
+     "aliases": [
+      "J-NULL",
+      "jnull",
+      "THANK YOU VANA'DIEL!"
+     ]
+    },
+    {
+     "no": 2,
+     "id": "c38a4ec23c0965419e338d2236a95521",
+     "title": "おはよう、世界！ (Good Morning, World!)",
+     "artist": "NOX",
+     "art": "/art/nox/02_Good_Morning_World.png",
+     "aliases": [
+      "J-NULL",
+      "jnull"
+     ]
+    },
+    {
+     "no": 3,
+     "id": "9167618fa4e4e8b21f7402c52dc4785d",
+     "title": "LINK//HEART",
+     "artist": "NOX",
+     "aliases": [
+      "J-NULL",
+      "jnull",
+      "Link Heart"
+     ]
+    }
+   ]
+  },
+  {
    "id": "P001",
    "group": "podcast",
    "series": "out-of-sync",
@@ -802,6 +848,11 @@
    "by": "e50fabfc73c43daa5fd49030cb49f165",
    "title": "A Starlight to Remember",
    "about": "(0.13.0, J's Starlight Launcher handoff) the album record (A004 Launcher Themes) replaces the launcher's copy in the player; the launcher's file and the Starlight theme stay as they are."
+  },
+  {
+   "launcher": "01_hello_forever",
+   "by": "2a387f0e825feff9fa43374e7c6fa514",
+   "title": "HELLO, FOREVER!"
   }
  ]
 }

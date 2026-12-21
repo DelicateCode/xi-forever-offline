@@ -516,6 +516,9 @@ ol.upcoming li { opacity: .6; }
 /* (0.12.0, J's display standard) album rows count 01, 02 ... 10; the playing album song's quiet second line */
 li.numbered, ol.upcoming li { list-style-type: decimal-leading-zero; }
 #now-album { margin: 2px 0 0; }
+#now-cover { float: right; width: auto; max-width: 29%; height: 64px; object-fit: contain; margin: 7px 0 5px 10px; border-radius: 5px; }
+#library h3:has(.album-cover) { display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; }
+.album-cover { width: 64px; height: 64px; object-fit: contain; border-radius: 5px; flex-shrink: 0; }
 /* (0.12.0, J's Podcasts handoff) a series and its episodes; a long episode title wraps, the controls keep their place */
 #podcast-series details { border-top: 0; margin-top: 0; }
 #podcast-series ol { margin-top: 4px; }
