@@ -3507,8 +3507,15 @@ class UpdatesTab(tk.Frame):
                 messagebox.showinfo("Start the world over", "Nothing was erased (you need to type ERASE).", parent=self)
             return
         self.busy = True
+        self.erasing = True                         # (2026-12-20) the launcher is not closed meanwhile (on_close)
         for button in self.buttons:
             button.configure(state="disabled")
+
+        def say(text):
+            # (2026-12-20, Discord "Server Crashing after World Reset": none of the start-over's lines were in the log
+            # bundle) each line goes to launcher.log at once too, from this thread, so it is there whatever comes next
+            self.lines.put(("line", text))
+            self.app.write_launcher_log("Start the world over: " + str(text))
 
         def work():
             started = None
@@ -3516,7 +3523,7 @@ class UpdatesTab(tk.Frame):
                 import launcher_setup
                 import launcher_world_keep as wk
                 started = launcher_setup.start_portable(cfg)
-                wk.erase_world(cfg, HERE, cfg["server_dir"], log=lambda text: self.lines.put(("line", text)))
+                wk.erase_world(cfg, HERE, cfg["server_dir"], log=say)
                 done = "Your world was started over. Press PLAY and make a new character."
             except Exception as e:
                 done = f"Your world was not started over: {e}"
@@ -3526,7 +3533,8 @@ class UpdatesTab(tk.Frame):
                         launcher_setup.stop_portable(cfg)
                     except Exception:
                         pass
-            self.lines.put(("line", done))
+                self.erasing = False
+            say(done)
 
             def finish():
                 self.busy = False
@@ -5526,6 +5534,13 @@ class App(tk.Tk):
             pass
 
     def on_close(self):
+        # (2026-12-20, Discord "Server Crashing after World Reset") closing while the world was being started over stopped
+        # the database half way: the world stayed empty and the game could not start. Not until it is done.
+        if getattr(getattr(self, "updates_tab", None), "erasing", False) and not getattr(self, "theme_rebuild", None):
+            messagebox.showwarning("Starting the world over", "The world is being started over (SYSTEM > Settings). Closing "
+                                   "the launcher now would leave your world half made, and the game would not start.\n\n"
+                                   "Wait for the message that says it is done (a few minutes), then close.", parent=self)
+            return
         if self.running and not messagebox.askyesno("Quit", "The servers are running. Stop them and quit?"):
             return
         if getattr(self, "coop_tab", None) is not None:
@@ -5810,6 +5825,13 @@ class App(tk.Tk):
                 self.say("Database started.")
             if not dev:                       # (a dev install: after its database service is up, below)
                 self.xitrove_gate(cfg)        # (before anything below touches the database: an unfinished restore stops PLAY)
+                # (2026-12-20, Discord "Server Crashing after World Reset") a world without its game tables (a start-over
+                # cut short) stops here with what happened and how to get the old world back, instead of the world
+                # server's "Table 'xiforever.zone_settings' doesn't exist"; nothing below adds tables to it meanwhile
+                import launcher_world_keep as wk
+                problem = wk.unfinished_world(cfg, HERE)
+                if problem:
+                    raise RuntimeError(problem)
             try:                              # the map server stops at start when a trigger is missing
                 if not dev:                   # (a dev install's database is brought up to date by dbtool below)
                     launcher_setup.ensure_triggers(cfg, cfg["server_dir"], log=self.say)

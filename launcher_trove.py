@@ -2935,7 +2935,8 @@ def world_history(q):
         count = int(q(f"SELECT COUNT(*) FROM {_name(ADMIN_TABLE)}")[0][0])
         if count:
             found.append(f"{count} audit record(s)")
-    epoch = int(q("SELECT COUNT(*) FROM server_variables WHERE name IN (?, ?)", EPOCH_VARS)[0][0])
+    # (2026-12-20) a start-over the launcher's closing cut short leaves no server_variables: no table, no epoch in it
+    epoch = has_table(q, "server_variables") and int(q("SELECT COUNT(*) FROM server_variables WHERE name IN (?, ?)", EPOCH_VARS)[0][0])
     if epoch:
         found.append("a world epoch")
     return found

@@ -1388,9 +1388,19 @@ def run_setup(kit, choices, tp, log=print, fetch=None, run=subprocess.run, popen
             set_root_password(mdb, keys["port"], keys["root"], run=run)
         log("5/9 Database and tables (a few minutes)...")
         create_database(mdb, keys["port"], keys["root"], keys["xi"], run=run)
-        tables = sql(mdb, keys["port"], DB_USER, keys["xi"], "SHOW TABLES LIKE 'accounts'", database=DB_NAME, run=run).strip()
-        if not tables:
+        tables = sql(mdb, keys["port"], DB_USER, keys["xi"], "SHOW TABLES", database=DB_NAME, run=run).split()
+        lacking = [t for t in ("zone_settings", "chars") if t not in tables]
+        if "accounts" not in tables:
             import_sql(mdb, keys["port"], keys["xi"], import_order(server), log=log, run=run)
+        elif lacking:
+            # (2026-12-20, Discord "Server Crashing after World Reset") a start-over cut short left accounts but not chars,
+            # zone_settings...: setup said "already there" and PLAY still failed. Loading tables into it here would also
+            # cut XITrove's way back to the old world (the start-over's record), so it is left as it is, and said plainly.
+            import launcher_world_keep as wk
+            copy = wk._newest_erase_copy(kit)
+            log("Your world's database is incomplete (missing: " + ", ".join(lacking) + "): a \"Start the world over\" did "
+                "not finish. Setup leaves it as it is. " + (wk._how_to_put_back(copy, None) if copy else
+                "SYSTEM > Settings > Start the world over... makes a new world."))
         else:
             log("The tables are already there.")
         log("6/9 Your game account...")

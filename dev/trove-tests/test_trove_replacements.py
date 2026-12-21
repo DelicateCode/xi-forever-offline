@@ -445,7 +445,10 @@ class Replacements(unittest.TestCase):
             for later in ("setup.sql(", "backup_now(", "check_backup(", "dump_command(", "import_order("):
                 self.assertNotIn(later, fn, (name, later))
             self.assertIn(f"return {work}(", fn)
-            self.assertEqual(source.count(f"{work}("), 2, work)             # (its definition and that one call)
+            # (its definition and that one call; (2026-12-20) _restore once more: a start-over whose load failed puts the
+            # kit's copy back at once, inside erase_world's lock)
+            self.assertEqual(source.count(f"{work}("), 3 if work == "_restore" else 2, work)
+        self.assertIn("_restore(cfg, kit, copy, log, run, setup)", body("_put_back_after_failed_start_over"))
         # nothing else in the kit drops or loads a whole database of the game's (launcher_trove's own restore builds a new folder)
         for name in os.listdir(KIT_FOLDER):
             if name.endswith((".py", ".pyw")) and name not in ("launcher_world_keep.py", "launcher_trove.py") and not name.startswith("test_"):
@@ -460,7 +463,7 @@ class Replacements(unittest.TestCase):
         self.assertLess(at("trove.start_over_backup("), at("DROP DATABASE IF EXISTS"))
         self.assertLess(at("DROP DATABASE IF EXISTS"), at("trove.start_over_begun("))
         self.assertLess(at("trove.start_over_begun("), at("for index, path in enumerate(files, 1)"))
-        self.assertLess(at("SOURCE {accounts."), at("trove.start_over_done("))
+        self.assertLess(at("SOURCE {saved."), at("trove.start_over_done("))
         self.assertIn("held.history", body("erase_world"))
         # the ways in: the button, the command, the take-back of an update
         self.assertIn("wk.erase_world(cfg, HERE, cfg[\"server_dir\"]", read("launcher_gui.pyw"))
@@ -560,8 +563,14 @@ class Replacements(unittest.TestCase):
         self.assertEqual(self.admin(trove.START_OVER), [])
 
     def test_9_a_start_over_that_stops_part_way(self):
-        """The server's SQL fails to load after the database was emptied: the world has history (the first record), so
-        the in-place ways stay closed, and the message names XITrove's restore of the backup, which this world accepts."""
+        """The server's SQL fails to load after the database was emptied. (2026-12-20, Discord "Server Crashing after World
+        Reset") The world before is put back at once with XITrove's restore of the backup just made (the start-over
+        record lets it take that backup), so the player is never left with a half-made world, and nothing of the
+        start-over is left behind."""
+        before = (self.count("chars"), self.count("warehouse_item"))
+        old_world = trove.world_id(trove.cli_runner(self.cfg, database=WORLD, root=True))
+        self.assertGreater(before[1], 0)
+
         def failing(cmd, kw):
             if any("world.sql" in str(part) for part in cmd) or "world.sql" in str(kw.get("input") or ""):
                 class Failed:
@@ -573,20 +582,50 @@ class Replacements(unittest.TestCase):
             keep.erase_world(self.cfg, self.kit, self.server, log=self.lines.append, run=watch, running=False)
         said = str(caught.exception)
         self.assertIn("stopped part way", said)
-        self.assertIn("python launcher_trove.py restore backups\\db-before-erase-", said)
-        self.assertNotIn("SYSTEM > the world's copies", said)
+        self.assertIn("Your old world was put back as it was", said)
+        self.assertNotIn("python launcher_trove.py", said)
         self.assertIsNone(trove.busy(self.kit))
-        self.assertEqual(len(self.admin(trove.START_OVER)), 1)
-        self.assertEqual(self.admin(trove.START_OVER_DONE), [])
-        # the half-loaded world: its history cannot even be read in full (no server_variables yet), and the in-place
-        # ways refuse either way - as 'check' here, as 'history' once the tables are there
-        for action in ("restore", "update"):
-            with self.assertRaises(trove.TroveRefusal) as caught:
-                trove.require_replaceable(self.cfg, self.kit, action)
-            self.assertIn(caught.exception.code, ("check", "history"))
-        dump = os.path.join(self.kit, "backups", re.search(r"db-before-erase-[\d-]+\.sql", said).group(0))
-        self.assertTrue(trove._started_over_from(trove.cli_runner(self.cfg, database=WORLD, root=True), trove.read_manifest(dump)))
+        self.assertEqual((self.count("chars"), self.count("warehouse_item"), KIT.broken()), before + ([],))
+        self.assertEqual(trove.world_id(trove.cli_runner(self.cfg, database=WORLD, root=True)), old_world)
+        self.assertEqual(self.admin(trove.START_OVER), [])                 # (the world of before the start-over)
+        self.assertIsNone(keep.unfinished_start_over(self.kit))
+        self.assertIsNone(trove.restore_pending(self.kit))
+        self.assertEqual(trove.previous_folders(self.cfg), [])
 
+    def test_10_the_launcher_closed_part_way(self):
+        """(2026-12-20, Discord "Server Crashing after World Reset") the launcher ended while the server's tables were
+        loading: no except and no put-back ran. PLAY names the backup and the way back; the launcher's Restore a
+        backup puts the world back from it; and a world left half made can be started over again, logins kept."""
+        before = (self.count("chars"), self.count("warehouse_item"))
+
+        class Closed(BaseException):
+            pass
+
+        def closing(cmd, kw):
+            if any("world.sql" in str(part) for part in cmd):
+                raise Closed()
+            return subprocess.run(cmd, **kw)
+        with self.assertRaises(Closed):
+            keep.erase_world(self.cfg, self.kit, self.server, log=self.lines.append, run=Watch(closing), running=False)
+        mark = keep.unfinished_start_over(self.kit)
+        self.assertTrue(mark and mark["xitrove"] and os.path.isfile(mark["copy"]) and os.path.isfile(mark["accounts"]))
+        problem = keep.unfinished_world(self.cfg, self.kit)
+        self.assertIn("did not finish", problem)
+        self.assertIn("Restore a backup", problem)
+        self.assertIn(os.path.basename(mark["copy"]), problem)
+        # the way back the message names: CHARACTERS > Restore a backup (launcher_trove.restore_backup_file)
+        trove.restore_backup_file(self.cfg, mark["copy"], kit=self.kit, backup_first=True, log=self.lines.append)
+        self.assertEqual((self.count("chars"), self.count("warehouse_item"), KIT.broken()), before + ([],))
+        self.assertIsNone(keep.unfinished_world(self.cfg, self.kit))
+        self.assertIsNone(keep.unfinished_start_over(self.kit), "PLAY drops the note once the world is whole")
+        # cut short again, then started over again from the half-made world: it works, and the logins are kept
+        with self.assertRaises(Closed):
+            keep.erase_world(self.cfg, self.kit, self.server, log=self.lines.append, run=Watch(closing), running=False)
+        keep.erase_world(self.cfg, self.kit, self.server, log=self.lines.append, run=Watch(), running=False)
+        self.assertEqual((self.count("warehouse_item"), self.count("accounts WHERE login = 'worldplayer'"), KIT.broken()), (0, 1, []))
+        self.assertEqual(len(self.admin(trove.START_OVER_DONE)), 1)
+        self.assertIsNone(keep.unfinished_start_over(self.kit))
+        self.assertFalse([n for n in os.listdir(keep.backup_folder(self.kit)) if n.startswith("erase-accounts-")])
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

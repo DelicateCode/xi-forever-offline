@@ -1278,6 +1278,12 @@ def _main(argv):
     except (OSError, RuntimeError, urllib.error.URLError) as e:
         print(f"{what}: {e}", file=sys.stderr)
         return 1
+    except Exception as e:
+        # (2026-12-20, Discord "Server Crashing after World Reset") a database without its chars table (a start-over cut
+        # short) raised mariadb.ProgrammingError here: the exe showed "Unhandled exception in script" over the launcher.
+        # The launcher only reads the last line of stderr ("Character pages skipped: ..."), so that is all it gets now.
+        print(f"{what}: {type(e).__name__}: {e}", file=sys.stderr)
+        return 1
     return 0
 
 
