@@ -2,7 +2,7 @@
 
 Newest first. The launcher shows this file on SYSTEM > Patch notes; the same notes go to #patch-notes on Discord.
 
-## Next update
+## v0.5.4 · 21 December 2026
 
 ### World Monitor 2.80.3
 • Kenny Wong's World Monitor now ships with updated NM tracking for the latest server data. No separate download is needed.
