@@ -46,8 +46,10 @@ class Proc:
         return self.returncode
 
 
-def client(protocol="1", prepare=0):
+def client(protocol="1", prepare=0, calls=None):
     def run(args, **kwargs):
+        if calls is not None:
+            calls.append(list(args))
         if args[2] == "protocol":
             return types.SimpleNamespace(returncode=0, stdout=protocol + "\n", stderr="")
         return types.SimpleNamespace(returncode=prepare, stdout="2 add-ons\n", stderr="boom")
@@ -131,6 +133,42 @@ class Play(Base):
         self.assertEqual(read(os.path.join(home, "mods", "shipped", "a")), b"new")
         self.assertTrue(os.path.exists(os.path.join(config, "config.json")))
         self.assertFalse(vana.import_settings(self.kit, self.said.append, (config, data)))
+
+
+class Boot(Base):
+    """The boot profile the launcher starts Ashita with (config.json's ashita_boot, a visit's xiforever-coop.ini, the GM
+    game's) reaches the client, and only a client that knows the flag (protocol 3 and up) is ever given it."""
+
+    def play_line(self, protocol, boot):
+        seen = []
+        vana.play(self.kit, {}, lambda: None, self.said.append, boot=boot,
+                  popen=lambda args, **k: seen.append(args) or Proc(0), run=client(protocol=protocol),
+                  clock=lambda: 0, sleep=lambda s: None, folders=self.none)
+        return seen[0][1:]
+
+    def test_play_carries_the_boot_profile_only_to_a_client_that_knows_it(self):
+        kit = os.path.abspath(self.kit)
+        self.assertEqual(self.play_line("3", "xiforever.ini"), ["play", "--xifo", kit, "--boot", "xiforever.ini"])
+        self.assertEqual(self.play_line("2", "xiforever.ini"), ["play", "--xifo", kit])     # nothing on the line changes
+
+    def test_the_command_line_is_what_it_was_when_no_boot_profile_is_given(self):
+        kit = os.path.abspath(self.kit)
+        self.assertEqual(self.play_line("3", None), ["play", "--xifo", kit])
+        self.assertEqual(self.play_line("2", None), ["play", "--xifo", kit])
+        self.assertEqual(self.play_line("1", None), [])
+
+    def test_prepare_carries_the_boot_profile_only_to_a_client_that_knows_it(self):
+        for protocol, want in (("3", True), ("2", False), ("1", False)):
+            calls = []
+            vana.prepare(self.kit, self.said.append, client(protocol=protocol, calls=calls), boot="xiforever.ini")
+            line = calls[-1]                                    # the xifo prepare line, not the protocol one
+            self.assertEqual("--boot" in line, want)
+            if want:
+                self.assertEqual(line[line.index("--boot") + 1], "xiforever.ini")
+
+    def test_a_visits_profile_name_reaches_the_client_unchanged(self):
+        self.assertEqual(self.play_line("3", "xiforever-coop.ini"),
+                         ["play", "--xifo", os.path.abspath(self.kit), "--boot", "xiforever-coop.ini"])
 
 
 def release(files, sums=True, digest=None):

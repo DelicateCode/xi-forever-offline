@@ -6116,7 +6116,11 @@ class App(tk.Tk):
         if getattr(self, "world_only", False):
             self.run_world_only()
             return
-        if self.play_vana(cfg):          # the player's vana-client switch (launcher_vana.py); off or not installed: False
+        # (2026-12-20) the player's vana-client switch (launcher_vana.py): this start's own boot profile goes with it, so
+        # the client signs in as the game would have (the player's own world, a visit's profile, the GM game's). Off, not
+        # installed, or it could not start: the game starts as usual.
+        boot = getattr(self, "launch_boot", None) or cfg.get("ashita_boot", core.DEFAULT_BOOT)
+        if self.play_vana(cfg, boot):
             pass
         elif self.native_client:
             launcher_macos.play_native(HERE, cfg, self.check, self.say)
@@ -6165,12 +6169,17 @@ class App(tk.Tk):
                 launcher_client.apply_all(HERE, self.cfg.get("ffxi_client_dir", ""), self.cfg.get("server_dir", ""), log=self.say, ashita=self.cfg.get("ashita_dir"))
             except Exception:
                 pass
-        self.launch_boot = co.write_visit_boot(self.ashita, self.cfg.get("ashita_boot", core.DEFAULT_BOOT), host)
+        boot = co.write_visit_boot(self.ashita, self.cfg.get("ashita_boot", core.DEFAULT_BOOT), host)
+        self.launch_boot = boot
         self.visit_mode = True
         try:
-            self.launch_ashita()
+            # (2026-12-20) the visit's own profile, so the client signs in to the friend's world with the visit's login
+            # and checks that server's key (launcher_vana.py); the game starts as usual when it cannot.
+            if not self.play_vana(self.cfg, boot):
+                self.launch_ashita()          # which reads self.launch_boot, and clears it
         finally:
             self.visit_mode = False
+            self.launch_boot = None
         # (2026-11-23, the user: "when you log out it takes your character back, I don't want you to have to press a
         #  button") the game closed: the character comes home by itself
         if getattr(self, "coop_tab", None) is not None and self.cfg.get("coop_auto_home", True):
@@ -6411,11 +6420,11 @@ class App(tk.Tk):
             self.say(f"Could not change the game client ({e}).")
         self.show_downloads()
 
-    def play_vana(self, cfg):
+    def play_vana(self, cfg, boot=None):
         """PLAY in vana-client (launcher_vana.py) when the player switched it on, and wait for it to close. False:
-        start the game as usual (switched off, not installed, or it could not start)."""
-        if getattr(self, "pending_visit", None):
-            return False
+        start the game as usual (switched off, not installed, or it could not start). `boot` is the Ashita boot profile
+        this start uses (config.json's ashita_boot, a visit's xiforever-coop.ini, the GM game's): the client signs in as
+        that start would, told the same profile Ashita is."""
         try:
             import launcher_vana as vana
             if not vana.use(HERE, cfg):
@@ -6423,7 +6432,7 @@ class App(tk.Tk):
         except Exception as e:
             self.say(f"vana-client could not be started ({e}) - starting the game as usual.")
             return False
-        return vana.play(HERE, cfg, self.check, self.say)
+        return vana.play(HERE, cfg, self.check, self.say, boot=boot)
 
     def vana_row(self, row):
         """The Mods page's row for vana-client: its download from its own releases, and the game client switch."""
