@@ -246,6 +246,10 @@ function C.new(deps)
             mergeAfter = nil,     -- (Store all) Merge Stacks follows once the list allows it: { untilAt }
             noDirect = {},        -- stacks whose direct transfer the server refused as stale / gone: asked about first from then on
             refused = {},         -- item id -> the code with which the server refuses that kind of item (this session)
+            names = {},           -- (2026-12-21) item id -> what the server calls an item the game's files do not name:
+                                  -- { name, cat }; 'want' to be asked, 'asked' on its way, false: no answer to have
+            namesOff = nil,       -- ...this server cannot name items (the code it answered): nothing more is asked
+            namesFails = 0,       -- ...answers that did not come: after three, what waits is given up
             status = { text = '', level = 'muted' },
             open = false, engaged = nil,
             stats = { sent = 0, answers = 0, spoiled = 0, timeouts = 0, refused = 0, ignored = 0 },
@@ -260,7 +264,12 @@ function C.new(deps)
 
     local function name_of(id)
         local ok, text = pcall(function() return deps.item_name and deps.item_name(id) end)
-        return (ok and type(text) == 'string' and text ~= '') and text or ('item ' .. tostring(id))
+        if ok and type(text) == 'string' and text ~= '' then
+            return text
+        end
+
+        local known = M.server_item and M.server_item(id) or nil -- (2026-12-21: the server's name, when the game has none)
+        return (known and known.name) or ('item ' .. tostring(id))
     end
 
     -- ------------------------------------------------------------ requests
@@ -674,6 +683,74 @@ function C.new(deps)
         end, function()
             S.chan = false
         end)
+    end
+
+    -- (2026-12-21, Jaymz on Discord: "Trove - blank custom items") The window names items through the game's own item
+    -- files. Where those lack an item (XI: Forever Offline's own ones, when the launcher's entries did not reach the
+    -- files Ashita reads), the window asks here: the server's name and category, or nil. The first such call notes the
+    -- id; the server is asked for the noted ids when nothing else waits (tick), NAMES_MAX at a time.
+    function M.server_item(id)
+        id = tonumber(id)
+        if id == nil or S.namesOff ~= nil then
+            return nil
+        end
+
+        local known = S.names[id]
+        if known == nil then
+            S.names[id] = 'want'
+            return nil
+        end
+
+        return type(known) == 'table' and known or nil
+    end
+
+    local function ask_names()
+        local ids = {}
+        for id, v in pairs(S.names) do
+            if v == 'want' then
+                ids[#ids + 1] = id
+            end
+        end
+
+        if #ids == 0 then
+            return
+        end
+
+        table.sort(ids)
+        while #ids > P.NAMES_MAX do
+            table.remove(ids)
+        end
+
+        for _, id in ipairs(ids) do
+            S.names[id] = 'asked'
+        end
+
+        local function lost()
+            S.namesFails = (S.namesFails or 0) + 1
+            for _, id in ipairs(ids) do
+                if S.names[id] == 'asked' then
+                    S.names[id] = S.namesFails < 3 and 'want' or false
+                end
+            end
+        end
+
+        enqueue('names', ids, 'read', function(r)
+            if r.ok then
+                for _, one in ipairs(r.names) do
+                    S.names[one.itemId] = { name = one.name, cat = one.cat }
+                end
+
+                for _, id in ipairs(ids) do
+                    if S.names[id] == 'asked' then
+                        S.names[id] = false -- (not in the answer: nothing to wait for)
+                    end
+                end
+            elseif r.code == 'badreq' then
+                S.namesOff = r.code -- (a server from before this)
+            else
+                lost()
+            end
+        end, lost)
     end
 
     -- (0.5.9) the game sent an add-on channel packet (any add-on's, this one's too): the next one of ours waits the gap
@@ -3784,6 +3861,12 @@ function C.new(deps)
             and type(deps.is_material) == 'function' then
             S.craftAsked = true
             refresh_craft()
+        end
+
+        -- (2026-12-21) names the game's files lack (M.server_item noted them): asked when nothing else waits
+        if S.open and S.namesOff == nil and S.info ~= nil and S.scopeFresh and S.avail == nil and S.pending == nil and S.cur == nil
+            and #S.queue == 0 then
+            ask_names()
         end
 
         if deps.engaged then
