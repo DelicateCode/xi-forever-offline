@@ -5,13 +5,68 @@
 const $ = (sel) => document.querySelector(sel);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const ctl = { data: null, ask: null, sending: false, note: '' };
+const ctl = { data: null, ask: null, sending: false, note: '', patchOf: null };
 
 // A game server's card: its state in words (the Map card also says the database's). DOM-free (tested).
 export function programState(p) {
   const own = p.running ? 'running' : 'stopped';
   if (p.key !== 'xi_map') return own;
   return `map ${own}, database ${p.db ? 'answers' : 'stopped'}`;
+}
+
+// The Map card's version line and its tooltip: what the running map server was built from, or what a start would run.
+// DOM-free (tested).
+export function versionText(p) {
+  const v = p.version;
+  if (!v?.text) return null;
+  const notes = [p.running ? 'The version of the map server that is running.' : 'The version the map server starts with.'];
+  if (v.commit) notes.push(`Built from commit ${v.commit}${v.dirty ? ', with changes that were not committed' : ''}.`);
+  if (v.files) notes.push(`The server's files are ${v.files} now: build the server and restart it to run that.`);
+  return { text: `${v.text}${v.dirty ? ' (changed)' : ''}`, files: v.files ? `files: ${v.files}` : '', title: notes.join(' ') };
+}
+
+const list = (items) => `<ul>${items.join('')}</ul>`;
+const change = (c) => `<li>${esc(c.text)}${c.where === 'launcher' ? ' <span class="patch-where">launcher</span>' : ''}</li>`;
+
+// (2.59.0) What is in the version that runs: the release's patch notes and, when the server has a version line of its
+// own, that line's changes beside them (its older versions folded). '' when nothing is known. DOM-free (tested).
+export function patchHtml(p) {
+  const head = (v, by, date) => `<h2>v${esc(String(v).replace(/^v/, ''))}${by ? ` <span class="patch-by">by ${esc(by)}</span>` : ''}</h2>${date ? `<span class="hint">${esc(date)}</span>` : ''}`;
+  const cols = [];
+  const r = p?.release;
+  if (r) {
+    const notes = r.groups.map((g) => `${g.title ? `<h3>${esc(g.title)}</h3>` : ''}${list(g.items.map((t) => `<li>${esc(t)}</li>`))}`).join('');
+    cols.push(`<article class="patch-col" aria-label="The release"><div class="patch-head">${head(r.version, r.by, r.date)}</div>`
+      + `<div class="patch-list" tabindex="0">${notes || '<p class="muted">No patch notes for this release in the kit.</p>'}</div></article>`);
+  }
+  const o = p?.own;
+  if (o) {
+    const [now, ...older] = o.versions;
+    const shown = now && now.version === o.version ? now : null;
+    const rest = shown ? older : o.versions;
+    const body = (shown?.changes.length ? list(shown.changes.map(change)) : '<p class="muted">No changes listed for this version.</p>')
+      + (rest.length ? `<h3>Earlier versions</h3>${rest.map((v) => `<details><summary><b>v${esc(v.version)}</b> <span class="muted">${esc(v.date)}, ${v.changes.length} change${v.changes.length === 1 ? '' : 's'}</span></summary>`
+        + `${list(v.changes.map(change))}</details>`).join('')}` : '');
+    cols.push(`<article class="patch-col" aria-label="The server's own version"><div class="patch-head">${head(o.version, o.by, shown?.date)}</div>`
+      + `<div class="patch-list" tabindex="0">${body}</div></article>`);
+  }
+  return cols.join('');
+}
+
+// Asked again only when the Map card's version changed (another build, or the first look).
+async function refreshPatch() {
+  const box = $('#srv-patch');
+  const v = ctl.data?.programs?.find((x) => x.key === 'xi_map')?.version;
+  const of = v ? `${v.text}|${v.commit}` : '';
+  if (!box || of === ctl.patchOf) return;
+  try {
+    const res = await fetch('/api/server/patch');
+    if (!res.ok) return;
+    const html = patchHtml(await res.json());
+    box.innerHTML = html;
+    box.hidden = !html;
+    ctl.patchOf = of;
+  } catch { /* asked again at the next refresh */ }
 }
 
 function drawPrograms(d) {
@@ -26,8 +81,10 @@ function drawPrograms(d) {
       : button(p, 'start', 'Start', 'go', p.can_start, p.key === 'xi_map' ? 'Start the map server (and the database first when it does not answer)' : `Start ${p.key}`);
     // (2026-12-04) a stopped server that cannot be started says why on its card, not only in the button's tooltip
     const why = !p.running && !p.can_start && p.why ? `<span class="muted srv-prog-why">${esc(p.why)}</span>` : '';
+    const v = versionText(p);
+    const version = v ? `<span class="srv-prog-version" title="${esc(v.title)}">${esc(v.text)}${v.files ? ` <span class="srv-prog-files">${esc(v.files)}</span>` : ''}</span>` : '';
     return `<div class="srv-prog ${p.running ? 'on' : 'off'}"><span class="pg-dot"></span><span class="srv-prog-name"><b>${esc(p.label)}</b>`
-      + `<span class="muted">${esc(programState(p))}</span>${why}</span><span class="srv-prog-acts">${buttons}</span></div>`;
+      + `<span class="muted">${esc(programState(p))}</span>${version}${why}</span><span class="srv-prog-acts">${buttons}</span></div>`;
   }).join('');
 }
 
@@ -137,6 +194,7 @@ export async function refreshControl() {
     if (res.ok) ctl.data = await res.json();
   } catch { /* drawn as it was */ }
   draw();
+  refreshPatch();
 }
 
 export function setupControl() {

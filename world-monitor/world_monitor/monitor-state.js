@@ -28,6 +28,13 @@ export function monitorNotice(w, pageVersion) {
   return null;
 }
 
+// (2.75.1, user 2026-12-14: "if u can, refresh the existing page in browser") the monitor now runs a newer version
+// than this page (it was restarted from another page, the launcher or a tool): the page reloads by itself, once per
+// version (tried: the version a reload was last tried for, so a page that still comes back old never loops)
+export function autoReload(notice, running, tried) {
+  return Boolean(notice && notice.action === 'reload' && running && running !== tried);
+}
+
 // the version badge in the header: one version when all agree, else both
 export function versionBadge(w, pageVersion) {
   const p = w && w.program;
@@ -75,7 +82,43 @@ export function addonNotice(a) {
   if (a.pending) {
     const at = (t) => new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     const when = a.map_started && a.changed ? ` (map server running since ${at(a.map_started)}; add-on changed ${at(a.changed)})` : '';
-    return { kind: '', text: `The server add-on changed after the map server started, so the map server still runs the old one${when}. Restart the map server to load it (from the launcher: PLAY, or close the launcher and start again).` };
+    // (2.66.0, user 2026-12-13: "Add restart add-on on monitor") with a button that does it
+    return { kind: '', text: `The server add-on changed after the map server started, so the map server still runs the old one${when}. Restart the map server to load it: Restart add-on installs the add-on again and restarts the map server (anyone in the game is logged out).`, button: 'Restart add-on' };
   }
   return null;
+}
+
+// (2.66.0) The add-on banner as drawn. n: addonNotice(); act: the banner's Restart add-on under way or just tried:
+// null, { stage: 'ask', text } (players are in the game: "Restart anyway" or Cancel), { stage: 'busy', text } or
+// { stage: 'note', text, until } (what came of it, shown until that time at least). done: act is over (the add-on
+// no longer waits for a restart, or a note's time is up): the caller forgets it.
+export function addonBanner(n, act, now = Date.now()) {
+  const pending = Boolean(n && n.button);
+  const done = Boolean(act) && !pending && (act.stage === 'ask' || (act.stage === 'note' && now >= (act.until || 0)));
+  const a = done ? null : act;
+  if (!a) {
+    if (!n) return { hidden: true, done };
+    return { hidden: false, kind: n.kind, text: n.text, button: n.button || '', disabled: false, cancel: false, done };
+  }
+  if (a.stage === 'ask') return { hidden: false, kind: '', text: a.text, button: 'Restart anyway', disabled: false, cancel: true, done };
+  if (a.stage === 'busy') return { hidden: false, kind: '', text: a.text, button: 'Restarting...', disabled: true, cancel: false, done };
+  return { hidden: false, kind: '', text: a.text, button: pending ? n.button : '', disabled: false, cancel: false, done };
+}
+
+// (2.39.1) Asks /api/world one request at a time and gives up after ms. Before, the page asked every 5 s with no
+// limit: a monitor that stopped answering piled up requests until all the browser's connections to it were waiting,
+// and the page said "Connecting..." for good, even after the monitor came back. ask() returns null while the last
+// request is still out (skip this tick), else a promise of the answer; a request past ms rejects with a TimeoutError.
+export const WORLD_TIMEOUT_MS = 15000;
+export function worldAsker(fetchFn, ms = WORLD_TIMEOUT_MS) {
+  let pending = null;
+  return () => {
+    if (pending) return null;
+    pending = (async () => {
+      const res = await fetchFn('/api/world', { cache: 'no-store', signal: AbortSignal.timeout(ms) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    })().finally(() => { pending = null; });
+    return pending;
+  };
 }

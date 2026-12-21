@@ -1,4 +1,4 @@
-// World monitor page: asks world_monitor.py for the world every 5 s and draws it. Four tabs (Bots, NMs, Local AI with
+// World monitor page: asks world_monitor.py for the world every 5 s and draws it. Tabs (Bots, NMs, World map, My stats, Local AI with
 // the Party chat feed at its bottom, Server); only the open tab's data is asked for, besides /api/world, which the header needs.
 import { refreshPerf, setupPerf } from './perf.js';
 import { refreshAi } from './ai.js';
@@ -6,14 +6,15 @@ import { refreshActivity, setupActivity } from './activity.js';
 import { refreshParty, setupParty } from './party.js';
 import { clock, refreshNms, setNmPlayers, setupNms } from './nms.js';
 import { drawAreas as drawAreaPanel, inPlace, placeLabel, rateOf } from './areas.js';
-import { featureMissing } from './monitor-state.js';
+import { featureMissing, worldAsker } from './monitor-state.js';
 import { drawHeader, setupHeader } from './header.js';
 import { refreshControl, setupControl } from './server-control.js';
 import { setupCommands, showCommands } from './commands.js';
-import { areaJa, dual, dualText } from './lang.js';
+import { areaJa, dual, dualText, lang } from './lang.js';
+import { refreshMe, setupMe } from './me.js';
 
 const REFRESH_MS = 5000;
-const TABS = ['world', 'nms', 'ai', 'server', 'commands'];
+const TABS = ['world', 'nms', 'map', 'me', 'ai', 'server', 'commands'];
 const tabOf = (t) => (t === 'chat' ? 'ai' : t); // (2026-12-03) Party chat is now at the bottom of Local AI
 
 const KINDS = {
@@ -246,7 +247,7 @@ function drawLevels(t) {
   const levels = t.levels || [];
   const max = Math.max(1, ...levels);
   $('#levels').innerHTML = levels.map((n, i) => `<div class="h-col" title="Levels ${i * 5 + 1}-${i * 5 + 5}: ${fmt(n)} bots">
-      <span class="h-bar" style="height:${(100 * n) / max}%"></span><span class="h-label">${i * 5 + 1}</span></div>`).join('');
+      <span class="h-bar" style="height:${(100 * n) / max}%"><span class="h-n${n ? '' : ' zero'}">${fmt(n)}</span></span><span class="h-label">${i * 5 + 1}</span></div>`).join('');
 }
 
 async function drawNews() {
@@ -302,7 +303,7 @@ async function drawDetail() {
 
 // ------------------------------------------------------------------ the monitor program against its files
 // (2026-12-03) the version badge, the Restart monitor and update banners are header.js; this page's own version:
-const PAGE_VERSION = '2.26.0';  // this page's version, for a program too old to say (kept equal to VERSION by a test)
+const PAGE_VERSION = '2.80.3';  // this page's version, for a program too old to say (kept equal to VERSION by a test)
 
 // ------------------------------------------------------------------ refresh
 function drawAll() {
@@ -328,6 +329,8 @@ function refreshTab() {
     if (view.selected) drawDetail();
   } else if (view.tab === 'nms') {
     refreshNms();
+  } else if (view.tab === 'me') {
+    refreshMe();
   } else if (view.tab === 'ai') {
     refreshAi();
     refreshActivity();
@@ -340,15 +343,18 @@ function refreshTab() {
   }
 }
 
+const askWorld = worldAsker((url, opts) => fetch(url, opts));
+
 async function refresh() {
+  const pending = askWorld();
+  if (!pending) return;       // (2.39.1) the last request is still out: no pile of requests, nor of the tab's own
   try {
-    const res = await fetch('/api/world');
-    world = await res.json();
+    world = await pending;
     setNmPlayers(world.players);
     drawAll();
-  } catch {
+  } catch (e) {
     setNmPlayers([]);
-    drawHeader(null);
+    drawHeader(null, e && e.name === 'TimeoutError' ? 'timeout' : null);
   }
   refreshTab();
 }
@@ -356,12 +362,15 @@ async function refresh() {
 // ------------------------------------------------------------------ tabs
 function showTab(tab) {
   view.tab = tab;
+  // (2.34.0) the World map: the atlas in a frame, loaded the first time the tab opens (it measures its size then)
+  const frame = $('#atlas-frame');
+  if (tab === 'map' && frame && !frame.getAttribute('src')) frame.setAttribute('src', frame.dataset.src);
   document.querySelectorAll('.view').forEach((v) => { v.hidden = v.dataset.view !== tab; });
   document.querySelectorAll('.tabs a[data-tab]').forEach((a) => {
     if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
-  const names = { world: 'Bots', nms: 'NMs', ai: 'Local AI', server: 'Server', commands: 'Commands' };
+  const names = { world: 'Bots', nms: 'NMs', map: 'World map', me: 'My stats', ai: 'Local AI', server: 'Server', commands: 'Commands' };
   document.title = `${names[tab]} - World monitor - XI: Forever Offline`;
   drawDetail();
 }
@@ -373,6 +382,7 @@ document.querySelector('.tabs').addEventListener('click', (e) => {
   if (a.dataset.tab === view.tab) return;
   showTab(a.dataset.tab);
   saveView();
+  if (view.tab === 'me') refreshMe(true);
   refreshTab();
 });
 
@@ -412,8 +422,12 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && view.selected) { view.selected = null; saveView(); drawAll(); drawDetail(); }
 });
 
-// (2.10.0) EN / JA, or the area names arriving: the Bots tab draws again
-window.addEventListener('wm-lang', () => drawAll());
+// (2.10.0) EN / JP, or the area names arriving: the Bots tab draws again.
+// (2.43.0) The World map's atlas follows the top bar's switch: told when its frame loads and at each change (it also
+// reads the same storage key, but storage can be blocked).
+const tellAtlas = () => $('#atlas-frame')?.contentWindow?.postMessage({ wmLang: lang() }, location.origin);
+$('#atlas-frame')?.addEventListener('load', tellAtlas);
+window.addEventListener('wm-lang', () => { drawAll(); tellAtlas(); });
 
 // a typed address or a link with another #tab= switches tabs too
 window.addEventListener('hashchange', () => {
@@ -425,6 +439,7 @@ window.addEventListener('hashchange', () => {
 
 showTab(view.tab);
 setupPerf();
+setupMe();
 setupControl();
 setupActivity();
 setupParty();
@@ -433,3 +448,6 @@ setupCommands();
 refresh();
 setInterval(refresh, REFRESH_MS);
 setupHeader(PAGE_VERSION);
+// (2.51.1) boot.js: the page started, so no reload (and its count of failed loads starts again)
+window.wmStarted = true;
+window.dispatchEvent(new Event('wm-started'));

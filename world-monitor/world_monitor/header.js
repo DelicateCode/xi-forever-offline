@@ -5,23 +5,29 @@
 // calls startHeader(), which asks /api/world every 5 s for the header alone. Plain DOM, no libraries.
 import { drawServer } from './ai.js';
 import { loadAreas, setupLangButton } from './lang.js';
-import { addonNotice, monitorNotice, updateNotice, versionBadge } from './monitor-state.js';
+import { addonBanner, addonNotice, autoReload, monitorNotice, updateNotice, versionBadge, worldAsker, WORLD_TIMEOUT_MS } from './monitor-state.js';
 
 const $ = (sel) => document.querySelector(sel);
 
 let pageVersion = null;   // the files' version when this page was loaded: the page's own code is that version
 let fallbackVersion = null; // the page's own version, for a program too old to say (app.js PAGE_VERSION)
 let restarting = null;    // the restart under way: { pid, text }
+const RELOAD_KEY = 'xifo:wm:auto-reload:v1';   // (2.75.1) the version this tab last reloaded itself for
 let world = null;         // the last /api/world answer
 let update = null;        // the last /api/update answer
+let addonAct = null;      // (2.66.0) the add-on banner's Restart add-on: { stage: 'ask' | 'busy' | 'note', text, until }
 const LATER_KEY = 'xifo:wm:updateLater:v1';
 
 // ------------------------------------------------------------------ the server pill and the Server tab's dot
-function drawPill(w) {
+function drawPill(w, why = null) {
   const el = $('#live');
   if (!el) return;
   el.title = '';
-  if (!w) {
+  if (!w && why === 'timeout') {
+    el.className = 'live off';
+    el.textContent = 'World monitor not answering';
+    el.title = `No answer from the World monitor program in ${WORLD_TIMEOUT_MS / 1000} s. The page keeps asking; restart the monitor if this stays.`;
+  } else if (!w) {
     el.className = 'live off';
     el.textContent = 'World monitor program not running';
   } else if (!w.server) {
@@ -54,14 +60,9 @@ function drawMonitor(w) {
   const badge = versionBadge(w, pageVersion);
   const el = $('#version');
   el.textContent = badge.text;
-  el.title = badge.title;
+  el.title = `${badge.title}\nClick to open the World monitor on GitHub`; // (2.46.1) the version links to the repo
   el.classList.toggle('stale', badge.stale);
-  const addon = addonNotice(w && w.addon);
-  $('#addon-banner').hidden = !addon;
-  if (addon) {
-    $('#addon-banner').className = `mon-banner ${addon.kind}`;
-    $('#addon-text').textContent = addon.text;
-  }
+  drawAddon(w);
   const banner = $('#mon-banner');
   const btn = $('#mon-act');
   if (restarting) {
@@ -73,6 +74,15 @@ function drawMonitor(w) {
     return;
   }
   const n = monitorNotice(w, pageVersion);
+  const running = w && w.program && w.program.version;
+  let tried = '';
+  let canKeep = true;
+  try { tried = sessionStorage.getItem(RELOAD_KEY) || ''; } catch { canKeep = false; /* storage blocked: the button only */ }
+  if (canKeep && autoReload(n, running, tried)) {
+    try { sessionStorage.setItem(RELOAD_KEY, running); } catch { /* storage blocked */ }
+    location.reload();
+    return;
+  }
   banner.hidden = !n;
   if (!n) return;
   banner.className = `mon-banner ${n.kind}`;
@@ -83,8 +93,64 @@ function drawMonitor(w) {
   btn.dataset.action = n.action;
 }
 
+// ------------------------------------------------------------------ the server add-on
+function drawAddon(w) {
+  const b = addonBanner(addonNotice(w && w.addon), addonAct);
+  if (b.done) addonAct = null;
+  const banner = $('#addon-banner');
+  banner.hidden = b.hidden;
+  if (b.hidden) return;
+  banner.className = `mon-banner ${b.kind || ''}`;
+  $('#addon-text').textContent = b.text;
+  const act = $('#addon-act');
+  act.hidden = !b.button;
+  act.textContent = b.button;
+  act.disabled = b.disabled;
+  $('#addon-no').hidden = !b.cancel;
+}
+
+// (2.66.0, user 2026-12-13: "Add restart add-on on monitor") installs the add-on again and restarts the map server
+// (/api/addon/restart, which asks first when players are in the game), then follows the restart on /api/server/control
+async function restartAddon(confirm) {
+  addonAct = { stage: 'busy', text: 'Installing the server add-on again and restarting the map server...' };
+  drawAddon(world);
+  let r;
+  try {
+    const res = await fetch('/api/addon/restart', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-World-Monitor': 'server' }, body: JSON.stringify({ confirm }) });
+    r = await res.json();
+  } catch {
+    r = { ok: false, error: 'the World monitor did not answer' };
+  }
+  if (r.ok) {
+    followAddonRestart(Date.now() + 120000);
+    return;
+  }
+  addonAct = r.confirm ? { stage: 'ask', text: r.error } : { stage: 'note', text: `Not restarted: ${r.error}`, until: Date.now() + 15000 };
+  drawAddon(world);
+}
+
+async function followAddonRestart(deadline) {
+  let d = null;
+  try {
+    const res = await fetch('/api/server/control', { cache: 'no-store' });
+    if (res.ok) d = await res.json();
+  } catch { /* asked again below, or the note says what is known */ }
+  if ((!d || d.busy) && Date.now() < deadline) {
+    if (d && d.busy) addonAct = { stage: 'busy', text: d.busy };
+    drawAddon(world);
+    setTimeout(() => followAddonRestart(deadline), 2000);
+    return;
+  }
+  addonAct = { stage: 'note', text: (d && d.message) || 'The map server was asked to restart: see the Server tab.', until: Date.now() + 15000 };
+  drawAddon(world);
+}
+
 // (2.6.0) request: what asks for the restart (Restart monitor, or Update now, which restarts once the files are in)
-async function restartMonitor(request = null, text = 'Restarting the World monitor: a fresh copy starts on this port, then this page reloads...') {
+// onRefused: (2.80.2) called with the program's reason when it does not take the request (an update it would not
+// install); without it the reason shows as a failed restart
+async function restartMonitor(request = null, text = 'Restarting the World monitor: a fresh copy starts on this port, then this page reloads...',
+  onRefused = null) {
   const pid = world && world.program ? world.program.pid : null;
   restarting = { pid, text };
   drawMonitor(world);
@@ -94,6 +160,11 @@ async function restartMonitor(request = null, text = 'Restarting the World monit
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
   } catch (e) {
     restarting = null;
+    if (onRefused) {
+      drawMonitor(world);
+      onRefused(e.message);
+      return;
+    }
     world = { ...world, program: { ...(world && world.program), restart_error: `the monitor did not take the request (${e.message})` } };
     drawMonitor(world);
     return;
@@ -103,7 +174,18 @@ async function restartMonitor(request = null, text = 'Restarting the World monit
     await new Promise((r) => { setTimeout(r, 1000); });
     try {
       const p = await (await fetch('/api/program', { cache: 'no-store' })).json();
-      if (p.pid !== pid) { location.reload(); return; }
+      if (p.pid !== pid) {
+        // (2.51.1) the fresh copy answers: wait until it also answers /api/world (it is ready for the whole page), so
+        // the page does not load while it is still starting
+        while (Date.now() < until) {
+          try {
+            if ((await fetch('/api/world', { cache: 'no-store', signal: AbortSignal.timeout(5000) })).ok) break;
+          } catch { /* not ready yet */ }
+          await new Promise((r) => { setTimeout(r, 500); });
+        }
+        location.reload();
+        return;
+      }
       if (p.restart_error) {
         restarting = null;
         world = { ...world, program: p };
@@ -118,12 +200,15 @@ async function restartMonitor(request = null, text = 'Restarting the World monit
 }
 
 // ------------------------------------------------------------------ (2.6.0) a newer version on GitHub
+let updateError = '';   // (2.80.2) the program's reason when it would not install the new version
+
 function laterVersion() {
   try { return localStorage.getItem(LATER_KEY); } catch { return null; }
 }
 
 function drawUpdate() {
   const n = updateNotice(update, laterVersion());
+  if (n && updateError) n.why = updateError;     // (2.80.2) why the last Update now installed nothing
   $('#upd-banner').hidden = !n || Boolean(restarting);
   if (!n) return;
   $('#upd-text').textContent = n.text;
@@ -146,9 +231,10 @@ async function refreshUpdate() {
 
 // ------------------------------------------------------------------ what the pages call
 // The header from an /api/world answer (null: the program did not answer).
-export function drawHeader(w) {
+// why: 'timeout' when the last /api/world got no answer in time (w is then null).
+export function drawHeader(w, why = null) {
   if (w) world = w;
-  drawPill(w);
+  drawPill(w, why);
   drawServer(w);
   if (w || restarting) drawMonitor(world);
 }
@@ -163,6 +249,11 @@ export function setupHeader(version = null) {
     if (e.currentTarget.dataset.action === 'reload') location.reload();
     else restartMonitor();
   });
+  $('#addon-act').addEventListener('click', () => restartAddon(Boolean(addonAct && addonAct.stage === 'ask')));
+  $('#addon-no').addEventListener('click', () => {
+    addonAct = null;
+    drawAddon(world);
+  });
   $('#upd-later').addEventListener('click', () => {
     try { localStorage.setItem(LATER_KEY, update && update.latest ? update.latest.version : ''); } catch { /* storage blocked */ }
     drawUpdate();
@@ -173,7 +264,11 @@ export function setupHeader(version = null) {
     restartMonitor(
       () => fetch('/api/update', { method: 'POST', headers: { 'X-World-Monitor': 'update', 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'apply' }) }),
-      `Updating the World monitor to ${version}: downloading it from GitHub, then a fresh copy starts and this page reloads...`);
+      `Updating the World monitor to ${version}: downloading it from GitHub and trying it, then a fresh copy starts and this page reloads...`,
+      (why) => {
+        updateError = why;
+        drawUpdate();
+      });
   });
   refreshUpdate();
   setInterval(refreshUpdate, 30 * 60 * 1000);
@@ -182,11 +277,14 @@ export function setupHeader(version = null) {
 // For a page without its own /api/world polling: the header alone, every 5 s.
 export function startHeader(version = null) {
   setupHeader(version);
+  const ask = worldAsker((url, opts) => fetch(url, opts));
   const tick = async () => {
+    const pending = ask();
+    if (!pending) return;     // (2.39.1) the last request is still out
     try {
-      drawHeader(await (await fetch('/api/world', { cache: 'no-store' })).json());
-    } catch {
-      drawHeader(null);
+      drawHeader(await pending);
+    } catch (e) {
+      drawHeader(null, e && e.name === 'TimeoutError' ? 'timeout' : null);
     }
   };
   tick();

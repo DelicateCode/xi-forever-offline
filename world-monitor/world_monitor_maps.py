@@ -10,17 +10,23 @@ the horizontal coordinates the server uses) lands on the 512 x 512 picture at
 
 DAT files: VTABLE.DAT[file id] = the ROM number, FTABLE.DAT holds a uint16 at file id * 2: ROM/<v >> 7>/<v & 0x7F>.DAT
 (ROM2 and later have their own ROMn/VTABLEn.DAT and FTABLEn.DAT). A map DAT has a flag byte at 0x30, a 40-byte
-BITMAPINFOHEADER at 0x41 and then either (0xB1) a 256-colour BGRA palette and 8-bit pixels stored bottom-up, or
-(0xA1) "3TXD", 8 bytes and DXT3 blocks stored top-down.
+BITMAPINFOHEADER at 0x41 and then a 4-byte kind: either (0xB1) the number 10, a 256-colour BGRA palette and 8-bit
+pixels stored bottom-up, or (0xA1) "3TXD", 8 bytes and DXT3 blocks stored top-down. (2.67.2: before, the palette was
+read from the kind on, so every colour came from the entry before its own and the pixels started 4 bytes early. The
+game's own palettes run smoothly from entry to entry, so their maps only moved 4 px; Remapster's do not, and its maps
+came out grainy with their walls in the parchment's colour; user, 2026-12-14: "why the big map is so clear but mini
+map is so blur".)
 
 (2.16.0) HD map packs: XIPivot (Ashita's config/pivot/pivot.ini) hands the game a pack's file in place of its own,
 so with the Remapster maps the game shows 2048 x 2048 pictures drawn over the same 512 x 512 map pixels. The page
 shows what the game shows: the picture comes from the first pack that has the file. Which floor a spawn area is on
 is still worked out from the game's own pictures (their parchment colours are what by_height expects).
 """
+import collections
 import hashlib
 import itertools
 import json
+import math
 import operator
 import os
 import re
@@ -61,11 +67,76 @@ REGION_ALIASES = {"Qufim Island": "Qufim", "Tavnazia": "Tavnazian Marquisate", "
                   "Arrapago": "Arrapago Islands", "Alzadaal": "Ruins of Alzadaal"}
 OTHER_BASE = 0x1592
 HEADER_AT = 0x41
+PALETTE_FLAGS = (0xB1, 0x91)    # palette pictures: maps (0xB1) and item icons (0x91, world_monitor_items)
+KIND_BIT = 0x20     # (2.67.2) set in 0xB1 and 0xA1: a 4-byte kind follows the header (10, or "3TXD"); not in 0x91
+
+
+def palette_at(flag):
+    """(2.67.2) Where a palette picture's colours start, after its BITMAPINFOHEADER: past the 4-byte kind when its
+    flag has one (maps), right away when not (item icons, 2105 bytes: header, palette, 32 x 32 pixels)."""
+    return 4 if flag & KIND_BIT else 0
+
+DECODE_MARK = "k4"   # (2.67.2) in cached PNG names and Maps.version(): pictures made by the old reading are not used
 
 
 # ---------------------------------------------------------------- the table (tested)
+# (2.60.2) Unfinished maps the client ships as placeholders: a rough shape with "Dummy Map" written across it
+# (Beadeaux map 16 "m_147_16", area 171 map 0 "m_171_00"). The game never shows them; they were all one dark patch,
+# so Maps.scores put every spawn and player of the area on them. Found by matching the watermark's pixels against
+# all 829 pictures of the client: only these two have it, the next best match is far off.
+DUMMY_FILES = frozenset({5353, 5408})
+
+# (2.65.0) Pieces of a floor (user, 2026-12-13: "Crawlers' Nest has no map 4"). In seven areas the client's map 14 is a
+# small piece of another floor: a dead end or side room drawn alone on its own picture, with that floor's scale and
+# offset. The HD map pack draws the whole floor for it, pixel for pixel the same picture as the floor's, labelled with
+# the floor's number (Crawlers' Nest 14 and 17 are both "Map #3"). The piece is left out and its floor stands for it.
+# {piece's file: floor's file}. Found by comparing the HD pack's pictures of maps that share a scale and offset; King
+# Ranperre's Tomb (190) has no HD picture but the same kind of piece with only one floor at its offset. Ordelle's Caves,
+# Outer Horutoto and Fei'Yin also have a map 14 piece, but two floors share its offset and nothing says which one it
+# belongs to, so they stay as they are.
+SAME_FLOOR = {5425: 5429,     # King Ranperre's Tomb 14 -> 2
+              5427: 5431,     # Dangruf Wadi 14 -> 1
+              5533: 5442,     # The Eldieme Necropolis 14 -> 16 ("Map #2")
+              5534: 5444,     # Gusgen Mines 14 -> 15 ("Map #2")
+              5535: 5528,     # Crawlers' Nest 14 -> 17 ("Map #3")
+              5536: 5450,     # Maze of Shakhrami 14 -> 16 ("Map #2")
+              5537: 5461}     # Garlaige Citadel 14 -> 3 ("Map #3")
+
+# (2.65.0) The number each map is shown with: the "Map #N" the HD pack writes on it (user, 2026-12-13: "match the map 1 to
+# map 3 to actual map label on the map"). It is the map's place in the area's list (pieces left out) except in these
+# areas, read off the pictures. Several Pso'Xja maps are all "Map #16" (its tower entrances, at different offsets) and
+# Delkfutt's Tower's two stairs both "Map #5": the page tells them apart with a letter (16a, 16b, ...).
+MAP_LABELS = {
+    # Pso'Xja (9)
+    5694: 1, 5695: 3, 5696: 5, 5697: 6, 5698: 8, 5699: 9, 5700: 10, 5701: 16, 5702: 16, 5703: 16, 5704: 16,
+    5705: 12, 5706: 13, 5707: 14, 5708: 15, 5709: 16,
+    # Arrapago Reef (54)
+    53303: 1, 53304: 4, 53305: 5, 53398: 6, 53399: 7, 53400: 8, 53401: 9, 53402: 10, 53403: 11, 53404: 2, 53405: 3,
+    # Upper Delkfutt's Tower (158)
+    5519: 5, 5520: 5,
+}
+
+
+def label_maps(maps):
+    """(2.65.0) Gives an area's maps (in map order) each its "label", the number the page shows ("3", or "16a" when
+    several maps share a number), and returns them sorted by it."""
+    nums = [MAP_LABELS.get(m["file"], k + 1) for k, m in enumerate(maps)]
+    seen = collections.Counter(nums)
+    used = collections.Counter()
+    for m, n in zip(maps, nums):
+        if seen[n] > 1:
+            m["label"] = "%d%s" % (n, "abcdefghijklmnopqrstuvwxyz"[used[n]])
+            used[n] += 1
+        else:
+            m["label"] = str(n)
+    order = {id(m): (n, k) for k, (m, n) in enumerate(zip(maps, nums))}
+    return sorted(maps, key=lambda m: order[id(m)])
+
+
 def load_table(path=TABLE_FILE):
-    """{zone id: [map, ...]} with each map {"map", "order", "scale", "file", "offX", "offY"}, in the game's order."""
+    """{zone id: [map, ...]} with each map {"map", "order", "scale", "file", "offX", "offY", "label"}, sorted by label
+    (the game's order but for a few areas, MAP_LABELS). The placeholder maps (DUMMY_FILES) and the pieces of a floor
+    (SAME_FLOOR) are left out."""
     try:
         with open(path, "r", encoding="utf-8") as f:
             raw = json.load(f)
@@ -75,10 +146,13 @@ def load_table(path=TABLE_FILE):
     for row in raw.get("maps") or []:
         zone, idx, order, cat, scale, pic, off_x, off_y = row
         base = PICTURE_BASE.get(cat, OTHER_BASE)
+        if base + pic in DUMMY_FILES or base + pic in SAME_FLOOR:
+            continue
         out.setdefault(int(zone), []).append({"map": idx, "order": order, "scale": scale, "file": base + pic,
                                               "offX": off_x, "offY": off_y})
-    for maps in out.values():
+    for zone, maps in out.items():
         maps.sort(key=lambda m: m["map"])
+        out[zone] = label_maps(maps)
     return out
 
 
@@ -187,7 +261,9 @@ def decode_map(data, step=1):
     if not (16 <= width <= 4096 and 16 <= height <= 4096):
         raise ValueError("odd picture size %dx%d" % (width, height))
     at = HEADER_AT + 40
-    if flag == 0xB1 and step > 1:
+    if flag in PALETTE_FLAGS:
+        at += palette_at(flag)
+    if flag in PALETTE_FLAGS and step > 1:
         # (2.18.1) the whole picture, then averaged down (shrink), so no grain turns into specks
         palette = data[at:at + 1024]
         at += 1024
@@ -196,7 +272,7 @@ def decode_map(data, step=1):
         rows = [b"".join(colour[p] for p in data[at + (height - 1 - y) * width: at + (height - y) * width])
                 for y in range(height)]
         return shrink(width, height, b"".join(rows), step)
-    if flag == 0xB1:
+    if flag in PALETTE_FLAGS:
         palette = data[at:at + 1024]
         at += 1024
         out = bytearray(width * height * 4)
@@ -291,33 +367,156 @@ def crop(width, rgba, x, y, w, h):
     return b"".join(rgba[((y + row) * width + x) * 4:((y + row) * width + x + w) * 4] for row in range(h))
 
 
+def _rgba_reader(width, rgba):
+    """rgb(x, y) of decoded RGBA bytes."""
+    def rgb(x, y):
+        o = (y * width + x) * 4
+        return rgba[o], rgba[o + 1], rgba[o + 2]
+    return rgb
+
+
 def background(width, height, rgba):
     """The picture's most common colour (the parchment), from a coarse sample."""
+    return background_of(width, height, _rgba_reader(width, rgba))
+
+
+def background_of(width, height, rgb):
+    """background() from a pixel reader rgb(x, y) -> (r, g, b) (decoded bytes, or MapPixels)."""
     counts = {}
     for y in range(0, height, 8):
         for x in range(0, width, 8):
-            o = (y * width + x) * 4
-            key = (rgba[o] >> 4, rgba[o + 1] >> 4, rgba[o + 2] >> 4)
+            r, g, b = rgb(x, y)
+            key = (r >> 4, g >> 4, b >> 4)
             counts[key] = counts.get(key, 0) + 1
     r, g, b = max(counts, key=counts.get)
     return r * 16 + 8, g * 16 + 8, b * 16 + 8
 
 
+GRID_STEP = 32      # px of the 512 map between two grid lines
+GRID_SAMPLES = 24   # pixels read along each line for grid_lines
+# (2.60.3) Maps._patch_owner: floors differ at a pixel when their colours spread this much (bare parchment of two
+# floors: about 8, up to 24; a room drawn on one: 70 and more); rays per spot, how far they go (px of the 512 map),
+# how many pixels in a row make the patch's edge, and how sharp the owner's change there must be
+PATCH_DIFFER = 36
+PATCH_RAYS = 16
+PATCH_REACH = 160
+PATCH_EDGE = 3
+PATCH_JUMP = 30
+PATCH_CLOSE = 0.5   # the patch's floor goes first only when its own score is at least this share of the best one's
+
+
+def grid_lines(width, height, rgb, bg):
+    """(2.60.3) Where a map's grid lines are: (columns, rows), each a set of offsets within one grid step, in the
+    picture's own pixels (x % step in columns is on a vertical line); empty for a picture without a grid. The lines
+    are 1 px wide every 32 px of the 512 map, but they start at 16 or 20 px depending on the picture, so they are
+    found in the picture: the offsets whose pixels are clearly further from the parchment than the rest. DOM-free."""
+    step = max(1, int(round(GRID_STEP * width / 512.0)))
+
+    def lines(axis):
+        size = width if axis == 0 else height
+        other = height if axis == 0 else width
+        across = [int(other * (i + 0.5) / GRID_SAMPLES) for i in range(GRID_SAMPLES)]
+        means = []
+        for off in range(step):
+            tot = n = 0
+            for start in range(step, size - step, step):
+                for o in across:
+                    x, y = (start + off, o) if axis == 0 else (o, start + off)
+                    r, g, b = rgb(x, y)
+                    tot += abs(r - bg[0]) + abs(g - bg[1]) + abs(b - bg[2])
+                    n += 1
+            means.append(tot / n if n else 0)
+        low = sorted(means)[len(means) // 2]
+        top = max(means)
+        if top < low * 1.5 + 8:
+            return set()
+        return {off for off, v in enumerate(means) if v > low + (top - low) / 2}
+
+    return lines(0), lines(1)
+
+
 def ink_at(width, height, rgba, bg, px, py, size=512):
     """How much is drawn at and right around (px, py) on a picture scaled to size x size: the mean distance from the
     parchment colour bg (0 = plain parchment). A spawn area on another floor lands on plain parchment."""
+    return ink_of(width, height, _rgba_reader(width, rgba), bg, px, py, size)
+
+
+def ink_of(width, height, rgb, bg, px, py, size=512):
+    """ink_at() from a pixel reader rgb(x, y) -> (r, g, b) (decoded bytes, or MapPixels)."""
     sx, sy = width / float(size), height / float(size)
     total = n = 0
     for dx, dy in ((0, 0), (-3, 0), (3, 0), (0, -3), (0, 3)):
         x, y = int((px + dx) * sx), int((py + dy) * sy)
         if 0 <= x < width and 0 <= y < height:
-            o = (y * width + x) * 4
-            total += abs(rgba[o] - bg[0]) + abs(rgba[o + 1] - bg[1]) + abs(rgba[o + 2] - bg[2])
+            r, g, b = rgb(x, y)
+            total += abs(r - bg[0]) + abs(g - bg[1]) + abs(b - bg[2])
             n += 1
     return total / n if n else 0
 
 
+class MapPixels:
+    """(2.40.1) Single pixels of a map DAT, each decoded only when asked for. Finding an area's floor (Maps.scores)
+    looks at 5 pixels per point and the parchment colour at every 8th pixel, but decoded whole pictures in plain
+    Python, 0.3 s each: the NMs tab's start-up work decoded 341 of them (about 100 s) and the World map's live layer
+    155 at its first answer (about 45 s), and while they ran the program answered nothing else, so the page waited
+    (user, 2026-12-08: "why it suddenly happens"). A DXT3 picture is 4 x 4 blocks of 16 bytes each, so one pixel needs
+    one block; a palette picture is one byte per pixel. Gives exactly the colours decode_map() gives (tested).
+    Raises ValueError for anything decode_map() refuses, or a picture shorter than its size says."""
+
+    def __init__(self, data):
+        if len(data) < HEADER_AT + 40:
+            raise ValueError("too short for a map")
+        flag = data[0x30]
+        _, width, height, _, _ = struct.unpack_from("<IiiHH", data, HEADER_AT)
+        width, height = abs(width), abs(height)
+        if not (16 <= width <= 4096 and 16 <= height <= 4096):
+            raise ValueError("odd picture size %dx%d" % (width, height))
+        at = HEADER_AT + 40
+        self.data, self.width, self.height = data, width, height
+        if flag in PALETTE_FLAGS:
+            at += palette_at(flag)
+            self.palette, self.at, self.dxt = data[at:at + 1024], at + 1024, False
+            if len(data) < self.at + width * height:
+                raise ValueError("picture cut short")
+        elif flag == 0xA1:
+            if data[at:at + 4] != b"3TXD":
+                raise ValueError("no 3TXD mark")
+            self.at, self.dxt = at + 12, True
+            self.bw, self.bh = max(1, width // 4), max(1, height // 4)
+            if len(data) < self.at + self.bw * self.bh * 16:
+                raise ValueError("picture cut short")
+        else:
+            raise ValueError("unknown map format 0x%02X" % flag)
+
+    def rgb(self, x, y):
+        """(r, g, b) of pixel (x, y), rows top-down as decode_map() gives them."""
+        if not self.dxt:
+            p = self.data[self.at + (self.height - 1 - y) * self.width + x] * 4
+            return self.palette[p + 2], self.palette[p + 1], self.palette[p]
+        bx, by = x >> 2, y >> 2
+        if bx >= self.bw or by >= self.bh:      # (decode_dxt3 leaves a ragged edge black)
+            return 0, 0, 0
+        c0, c1, bits = struct.unpack_from("<HHI", self.data, self.at + (by * self.bw + bx) * 16 + 8)
+        shade = (bits >> (2 * ((y & 3) * 4 + (x & 3)))) & 3
+        if shade == 0:
+            return _rgb565(c0)
+        if shade == 1:
+            return _rgb565(c1)
+        (r0, g0, b0), (r1, g1, b1) = _rgb565(c0), _rgb565(c1)
+        if shade == 2:
+            return (2 * r0 + r1) // 3, (2 * g0 + g1) // 3, (2 * b0 + b1) // 3
+        return (r0 + 2 * r1) // 3, (g0 + 2 * g1) // 3, (b0 + 2 * b1) // 3
+
+
 FRAME = 16          # the picture's frame with its grid letters, in pixels of the 512 map (grid() starts inside it)
+
+
+INK_SPOT = ((0, 0), (-3, 0), (3, 0), (0, -3), (0, 3))     # the pixels ink_at looks at round a point
+# (2.50.4) and two rings round it, 8 and 16 px of the 512 map, where a room's walls are for a spawn inside it
+OWN_RING = tuple((round(r * dx), round(r * dy)) for r in (8, 16)
+                 for dx, dy in ((1, 0), (0.7, 0.7), (0, 1), (-0.7, 0.7), (-1, 0), (-0.7, -0.7), (0, -1), (0.7, -0.7)))
+SHARED_SLACK = 2    # px of the 512 map: ink of another floor this near counts as drawn on both (the same decoration)
+SHARED_WINDOW = tuple((dx, dy) for dy in (-SHARED_SLACK, 0, SHARED_SLACK) for dx in (-SHARED_SLACK, 0, SHARED_SLACK))
 
 
 HEIGHT_GAP = 20     # yalms: a spawn this far above or below its floor's usual height is on another floor
@@ -446,8 +645,11 @@ class Maps:
         self.lock = threading.Lock()
         self.decoded = {}    # file id -> (w, h, rgba) or None
         self.backgrounds = {}  # file id -> parchment colour
+        self.grids = {}      # (2.60.3) file id -> its grid lines (grid_lines), which Maps.scores does not count as ink
         self.pngs = {}       # file id -> PNG bytes
         self.textures = {}   # (path, texture name) -> texture, while logos are made (several share one texture)
+        self.pixel_lock = threading.Lock()
+        self.pixel_files = collections.OrderedDict()  # (2.40.1) file id -> MapPixels or None, the newest PIXEL_FILES
 
     def available(self):
         return bool(self.table) and os.path.isfile(os.path.join(self.game, "VTABLE.DAT"))
@@ -471,11 +673,34 @@ class Maps:
             self.decoded[file_id] = pic
             return pic
 
+    PIXEL_FILES = 64     # map files kept for scores() (about 260 KB each)
+
+    def pixels(self, file_id):
+        """(2.40.1) A map picture's pixels read one at a time (MapPixels), or None when the client does not have it.
+        For finding floors: no whole picture is decoded."""
+        with self.pixel_lock:
+            if file_id in self.pixel_files:
+                self.pixel_files.move_to_end(file_id)
+                return self.pixel_files[file_id]
+        pix = None
+        path = dat_path(self.game, file_id)
+        if path:
+            try:
+                with open(path, "rb") as f:
+                    pix = MapPixels(f.read())
+            except (OSError, ValueError, struct.error):
+                pix = None
+        with self.pixel_lock:
+            self.pixel_files[file_id] = pix
+            while len(self.pixel_files) > self.PIXEL_FILES:
+                self.pixel_files.popitem(last=False)
+        return pix
+
     def png(self, file_id):
         """PNG bytes of a map picture (from the disk cache when it was made before), or None."""
         if file_id in self.pngs:
             return self.pngs[file_id]
-        cached = os.path.join(self.cache_dir, "%d.png" % file_id)
+        cached = os.path.join(self.cache_dir, "%d-%s.png" % (file_id, DECODE_MARK))
         try:
             with open(cached, "rb") as f:
                 data = f.read()
@@ -496,8 +721,11 @@ class Maps:
 
     def version(self):
         """(2.16.0) A short mark of the packs in use: the page puts it in its picture addresses, so a picture the
-        browser kept from before a pack was added or taken off is not shown."""
-        return hashlib.sha1("|".join(self.overlays).encode("utf-8")).hexdigest()[:8] if self.overlays else "game"
+        browser kept from before a pack was added or taken off is not shown. (2.67.2) DECODE_MARK is in it too, so a
+        pack's pictures made by the old reading go; without packs it stays "game" (the game's own maps only moved)."""
+        if not self.overlays:
+            return "game"
+        return hashlib.sha1("|".join(self.overlays + [DECODE_MARK]).encode("utf-8")).hexdigest()[:8]
 
     def source(self, file_id):
         """(2.16.0) (path, pack folder or None): the file the game shows for a file id, from the first pack that has
@@ -529,7 +757,7 @@ class Maps:
             return self.png(file_id)
         tag = hashlib.sha1(("%s|%d|%d" % (path, st.st_size, int(st.st_mtime))).encode("utf-8")).hexdigest()[:10]
         # (2.18.1 "a": the small copies are averaged now; the old point-sampled ones in the cache are not used)
-        name = "%d-%s%s.png" % (file_id, tag, "-%da" % size if size else "")
+        name = "%d-%s%s-%s.png" % (file_id, tag, "-%da" % size if size else "", DECODE_MARK)
         if name in self.pngs:
             return self.pngs[name]
         with self.lock:
@@ -659,8 +887,65 @@ class Maps:
         map, that map. With several, by how much is drawn under the points (see ink_at), counting only the part
         inside the picture's frame: (2026-12-03) the frame and its grid letters (the outer 16 px, see grid()) are ink
         on every floor and had put spawn areas of other floors on Map 1's top edge (Gusgen Mines). A map the spawn
-        area fits only on the frame of comes last, with score -0.5. The heights then correct it (by_height)."""
+        area fits only on the frame of comes last, with score -0.5. The heights then correct it (by_height).
+        (2.50.4) Ink found at the same spot of the picture on every floor of the area does not count: the floors share
+        one parchment, so its burnt edges (wider than the frame on HD maps), title ribbon, grid and compass are on all
+        of them, and had put the spawns of Bhaflau Remnants' floor 4 on floor 3's ribbon and top edge (all its NMs
+        stand at one height, so by_height could not put them right). Only what a floor draws itself counts, at the
+        point (as ink_at) and on two rings round it (OWN_RING): a spawn inside a room has only parchment under it, and
+        the room's walls round it then say which floor it is on."""
         maps = self.maps_of(zone)
+        readers, seen = {}, {}
+
+        def reader(m):
+            if m["file"] not in readers:
+                pix = self.pixels(m["file"])     # (2.40.1) only the pixels looked at, not the whole picture
+                if pix is not None and m["file"] not in self.backgrounds:
+                    self.backgrounds[m["file"]] = background_of(pix.width, pix.height, pix.rgb)
+                if pix is not None and m["file"] not in self.grids:
+                    self.grids[m["file"]] = grid_lines(pix.width, pix.height, pix.rgb, self.backgrounds[m["file"]])
+                readers[m["file"]] = pix and (pix, self.backgrounds[m["file"]], self.grids[m["file"]])
+            return readers[m["file"]]
+
+        def on_grid(pix, cols, rows, x, y):
+            step = max(1, int(round(GRID_STEP * pix.width / 512.0)))
+            return x % step in cols or y % step in rows
+
+        def ink(m, px, py):
+            """How far one pixel at (px, py) of the 512 picture is from the parchment, or None off the picture or on
+            one of its grid lines (2.60.3): a floor draws its rooms over the grid, so where another floor has rooms
+            this one showed bare grid lines, and those counted as drawn."""
+            pix, bg, (cols, rows) = reader(m)
+            x, y = int(px * pix.width / 512.0), int(py * pix.height / 512.0)
+            key = (m["file"], x, y)
+            if key not in seen:
+                if on_grid(pix, cols, rows, x, y):
+                    seen[key] = None
+                elif 0 <= x < pix.width and 0 <= y < pix.height:
+                    r, g, b = pix.rgb(x, y)
+                    seen[key] = abs(r - bg[0]) + abs(g - bg[1]) + abs(b - bg[2])
+                else:
+                    seen[key] = None
+            return seen[key]
+
+        def near(o, px, py):
+            """The most ink of floor o within SHARED_SLACK px of (px, py): the floors' copies of the ribbon or the
+            frame can sit a pixel or two apart."""
+            got = [v for v in (ink(o, px + dx, py + dy) for dx, dy in SHARED_WINDOW) if v is not None]
+            return max(got) if got else None
+
+        def own(m, px, py):
+            """The ink of this floor at (px, py) less what every other floor of the area draws there too."""
+            mine = ink(m, px, py)
+            if mine is None:
+                return None
+            others = [v for v in (near(o, px, py) for o in maps if o is not m and reader(o)) if v is not None]
+            return max(0, mine - min(others)) if others else mine
+
+        def drawn(m, px, py, ring):
+            got = [v for v in (own(m, px + dx, py + dy) for dx, dy in ring) if v is not None]
+            return sum(got) / len(got) if got else 0.0
+
         ranked = []
         for m in maps:
             onto = [to_pixel(m, x, z) for x, z in points]
@@ -673,14 +958,91 @@ class Maps:
             if not inside:
                 ranked.append((m["map"], -0.5))
                 continue
-            pic = self.picture(m["file"])
-            if pic is None:
+            if not reader(m):
                 score = 0.0
             else:
-                bg = self.backgrounds.get(m["file"])
-                if bg is None:
-                    bg = self.backgrounds[m["file"]] = background(*pic)
-                score = sum(ink_at(pic[0], pic[1], pic[2], bg, px, py) for px, py in inside) / len(points)
+                score = sum(drawn(m, px, py, INK_SPOT) + drawn(m, px, py, OWN_RING) for px, py in inside) / len(points)
             ranked.append((m["map"], score))
         ranked.sort(key=lambda r: -r[1])
+        if len(ranked) > 1:
+            owner = self._patch_owner(maps, reader, on_grid, points)
+            # (only a close call: where the floors do not share one parchment, or by the picture's burnt edge, the
+            # patches can mislead, and a floor the ink clearly prefers stays first)
+            if owner is not None and owner != ranked[0][0] and dict(ranked)[owner] >= PATCH_CLOSE * ranked[0][1]:
+                ranked.sort(key=lambda r: r[0] != owner)
         return ranked
+
+    def _patch_owner(self, maps, reader, on_grid, points):
+        """(2.60.3) The floor that drew the patch a spot lies in, when the pictures say so clearly, else None. Ink
+        alone cannot tell: a room's fill can be near the parchment's usual colour while a bare floor's parchment is
+        stained darker there (Beadeaux: the spawns in floor 1's rooms went to the tunnels floor). But the floors share
+        one parchment, nearly pixel for pixel where they are bare, so where they differ one of them drew, and at the
+        patch's edge that floor's picture changes sharply (its outline, or its fill giving way to parchment) while a
+        bare floor's parchment just goes on. From the spot's place on each floor, rays go out to where the floors agree
+        again and compare each floor's change there; a floor whose patch it is in at most rays wins."""
+        pics = [(m, reader(m)) for m in maps]
+        pics = [(m, got) for m, got in pics if got]
+        if len(pics) < 2:
+            return None
+
+        def colours(qx, qy):
+            out = []
+            for m, (pix, _, (cols, rows)) in pics:
+                x, y = int(qx * pix.width / 512.0), int(qy * pix.height / 512.0)
+                if not (0 <= x < pix.width and 0 <= y < pix.height) or on_grid(pix, cols, rows, x, y):
+                    return None
+                out.append(pix.rgb(x, y))
+            return out
+
+        def spread(cs):
+            return sum(max(c[i] for c in cs) - min(c[i] for c in cs) for i in range(3))
+
+        def mean(rows, k):
+            got = [r[k] for r in rows]
+            return [sum(c[i] for c in got) / len(got) for i in range(3)]
+
+        best = {}
+        for m, _ in pics:
+            onto = [to_pixel(m, x, z) for x, z in points]
+            onto = [(px, py) for px, py in onto if FRAME <= px < 512 - FRAME and FRAME <= py < 512 - FRAME]
+            if not onto:
+                continue
+            sx, sy = sum(p[0] for p in onto) / len(onto), sum(p[1] for p in onto) / len(onto)
+            here = colours(sx, sy)
+            if here is None or spread(here) < PATCH_DIFFER:
+                continue
+            wins = rays = 0
+            for a in range(PATCH_RAYS):
+                dx, dy = math.cos(2 * math.pi * a / PATCH_RAYS), math.sin(2 * math.pi * a / PATCH_RAYS)
+                trail, agree = [], 0
+                for t in range(1, PATCH_REACH):
+                    cs = colours(sx + dx * t, sy + dy * t)
+                    if cs is None:
+                        continue
+                    trail.append((spread(cs) < PATCH_DIFFER, cs))
+                    agree = agree + 1 if trail[-1][0] else 0
+                    if agree == PATCH_EDGE:
+                        break
+                if agree < PATCH_EDGE or len(trail) < 2 * PATCH_EDGE:
+                    continue
+                inside = [cs for same, cs in trail[-2 * PATCH_EDGE:-PATCH_EDGE]]
+                outside = [cs for same, cs in trail[-PATCH_EDGE:]]
+                jumps = []
+                for k in range(len(pics)):
+                    # (the strongest pixel against the parchment outside: a dark outline and a light fill averaged
+                    # would come out near the parchment's colour)
+                    o_c = mean(outside, k)
+                    jumps.append(max(sum(abs(cs[k][c] - o_c[c]) for c in range(3)) for cs in inside))
+                order = sorted(range(len(jumps)), key=lambda k: -jumps[k])
+                rays += 1
+                if pics[order[0]][0] is m and jumps[order[0]] >= PATCH_JUMP and jumps[order[0]] >= 2 * jumps[order[1]]:
+                    wins += 1
+            if rays >= PATCH_RAYS // 4:
+                best[m["map"]] = wins / float(rays)
+        if not best:
+            return None
+        top = max(best, key=best.get)
+        others = [v for k, v in best.items() if k != top]
+        if best[top] >= 0.5 and all(v < 0.25 for v in others):
+            return top
+        return None

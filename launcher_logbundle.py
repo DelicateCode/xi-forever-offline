@@ -33,8 +33,10 @@ PREFIX = "XIFO-logs-"
 
 
 def left_out(rel):
-    """True for what World Monitor keeps in logs that is not a log: its cache folders and its .json/.csv files."""
-    parts = rel.lower().split("/")
+    """Keep World Monitor caches and personal travel and combat history out of support reports."""
+    parts = rel.lower().replace("\\", "/").split("/")
+    if len(parts) > 1 and parts[0] in ("atlas", "stats"):
+        return True
     if any(p.startswith("world_monitor") for p in parts[:-1]):
         return True
     name = parts[-1]
@@ -132,7 +134,7 @@ def make_bundle(kit, server_dir, logs_dir=None, out_dir=None, now=None, ashita_d
             if cut:
                 log_notes.append(f"logs/{rel}: only its last {FILE_TAIL // (1024 * 1024)} MB")
         notes.append(f"logs folder: {count} file(s)"
-                     + (f", {skipped} World Monitor cache file(s) left out" if skipped else ""))
+                     + (f", {skipped} cache or private file(s) left out" if skipped else ""))
         notes += log_notes + server_notes + crash_notes + ashita_notes
         if full_up:
             notes.append(f"left out to keep the zip under {ZIP_LIMIT // (1024 * 1024)} MB: " + ", ".join(full_up))

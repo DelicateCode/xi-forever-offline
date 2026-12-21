@@ -4,6 +4,11 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 
 ## Next update
 
+### World Monitor 2.80.3
+• Kenny Wong's World Monitor now ships with updated NM tracking for the latest server data. No separate download is needed.
+• Replay your travels on the World map and see your party's kills in My stats. The monitor stays off by default.
+• When enabled, the server records this history locally even with the page closed. To pause the new launcher-installed logs, turn off both World Monitor options under OPTIONS > Addons and restart the world. Your history stays out of troubleshooting ZIPs.
+
 ### See You Again in Vana’diel
 • NOX and J-NULL have a thank-you gift for the community. Open VanaSync’s Music library and look for A006 to hear HELLO, FOREVER!, おはよう、世界！ (Good Morning, World!) and LINK//HEART.
 • All three songs are available on Radio. To leave the album out of the shuffle, uncheck A006 under Radio.

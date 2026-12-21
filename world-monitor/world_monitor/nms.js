@@ -34,7 +34,7 @@ const KIND_HELP = {
   voidwalker: "Sensed with an Abyssite from Assai Nybaem (Ru'Lude Gardens): /heal in its area, then follow it",
   battlefield: 'Inside a battlefield (BCNM / KSNM / ENM)',
   instance: 'Inside instanced content (Dynamis, Limbus, Assault, Nyzul...)',
-  unused: 'Placed in the zone data but nothing spawns it',
+  unused: 'In the zone data, but the server never makes it: it has no spot there, or nothing spawns it',
 };
 const STATE_LABEL = { up: 'Up', respawn: 'Respawn', cooldown: 'Cooldown', ready: 'Can pop', waiting: 'Waiting', down: 'Not up', unknown: '' };
 
@@ -53,6 +53,32 @@ export function nmRegion(zone, name) {
   return 'Other';
 }
 
+// (2.63.0, user 2026-12-13: "the Qulun Dome map should go after Beadeaux") a region's areas by name, except that an inner area
+// goes right after the dungeon it is entered from (zone.after, from the server's inner_areas), when both are in the
+// same region: Beadeaux, Qulun Dome, then Pashhow Marshlands. Each area sorts by the names on its way in.
+export function areaOrder(ids, zoneOf, nameOf, regionOf) {
+  const parentOf = (z) => {
+    const p = zoneOf(z)?.after;
+    return p != null && p !== z && regionOf(p) === regionOf(z) ? p : null;
+  };
+  const path = (z) => {
+    const names = [];
+    const seen = new Set();
+    for (let c = z; c != null && !seen.has(c); c = parentOf(c)) { seen.add(c); names.unshift(nameOf(c)); }
+    return names;
+  };
+  const paths = new Map(ids.map((z) => [z, path(z)]));
+  return ids.slice().sort((a, b) => {
+    const pa = paths.get(a);
+    const pb = paths.get(b);
+    for (let k = 0; k < Math.min(pa.length, pb.length); k += 1) {
+      const c = pa[k].localeCompare(pb[k]);
+      if (c) return c;
+    }
+    return pa.length - pb.length;
+  });
+}
+
 export function clock(s) {
   s = Math.max(0, Math.round(s || 0));
   if (s < 60) return `${s} s`;
@@ -68,15 +94,29 @@ export function levelText(lvl) {
   return lvl[0] === lvl[1] ? String(lvl[0]) : `${lvl[0]}-${lvl[1]}`;
 }
 
+// (2.67.0, user 2026-12-13: "add the game clock") Vana'diel time as the map server counts it: from this Earth second, 25
+// times as fast (a game hour is 144 s). Earth unix seconds -> { h, m, text: "07:45" }. DOM-free (tested).
+const VANA_EPOCH = 1009810800;
+export function vanaClock(now) {
+  const mins = Math.floor((now - VANA_EPOCH) * 25 / 60);
+  const h = Math.floor(mins / 60) % 24;
+  const m = mins % 60;
+  return { h, m, text: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}` };
+}
+const hh = (h) => `${String(h).padStart(2, '0')}:00`;
+
 // the words of an NM's state, and its colour class
 export function stateText(st, kind) {
   if (!st) return { text: kind === 'lottery' || kind === 'timed' || kind === 'king' || kind === 'condition' ? 'no data' : '', cls: 's-none' };
   const paused = st.paused ? ' (paused)' : '';
+  // (2.67.0) inside its game hours: until when
+  const until = st.closes != null && st.hours ? `, until ${hh(st.hours[1])} (${clock(st.closes)})` : '';
   switch (st.s) {
     case 'up': return { text: st.hpp != null ? `Up, ${st.hpp}% HP${st.count > 1 ? ` (${st.count})` : ''}` : 'Up at the last save', cls: 's-up' };
-    case 'respawn': return { text: st.left <= 0 ? 'Due now' : `In ${clock(st.left)}${paused}`, cls: st.left < 3600 ? 's-soon' : 's-wait' };
+    case 'respawn': return { text: st.left <= 0 ? `Due now${until}` : `In ${clock(st.left)}${paused}`, cls: st.left < 3600 ? 's-soon' : 's-wait' };
     case 'cooldown': return { text: `Cooldown ${clock(st.left)}${paused}`, cls: 's-wait' };
-    case 'ready': return { text: 'Can pop now', cls: 's-ready' };
+    case 'ready': return { text: `Can pop now${until}`, cls: 's-ready' };
+    case 'hours': return { text: `Out of its hours: from ${hh(st.hours[0])} Vana'diel, in ${clock(st.left)}`, cls: 's-wait' };
     case 'waiting': return { text: 'Waiting its turn', cls: 's-wait' };
     case 'down': return { text: 'Not up', cls: 's-none' };
     default: return { text: '', cls: 's-none' };
@@ -111,7 +151,17 @@ export function spawnHow(nm, pop) {
     system: nm.yours || '',
   }[nm.kind];
   if (fixed != null) return fixed;
-  if (nm.kind === 'forcepop') return nm.yours ? `called ${nm.yours}` : 'called at its ???';
+  if (nm.kind === 'forcepop') {
+    // (2026-12-08) "trade Glowstone to its ???" -> "called at its ??? with Glowstone"
+    const m = /^trade (.+) to (.+?)( \(key item.*)?$/.exec(nm.yours || '');
+    if (m) return `called at ${m[2]} with ${m[1]}`;
+    // (2.65.0) "examine its ??? with the key item X" -> "called at its ??? with the key item X"; a written sentence
+    // (tools/nm_how.json, "Examine the ??? on the quest ...") gives its first sentence
+    const e = /^examine (.+)$/.exec(nm.yours || '');
+    if (e) return `called at ${e[1]}`;
+    if (/^[A-Z]/.test(nm.yours || '')) return firstSentence(nm.yours);
+    return nm.yours ? `called ${nm.yours}` : 'called at its ???';
+  }
   return firstSentence(nm.yours);
 }
 
@@ -157,6 +207,10 @@ export function eventView(ev, nm = null, pop = null) {
     }[ev.why];
     return { cls: 'ev-despawn', label: 'Despawned', text: why || `gone without a kill${up}` };
   }
+  if (ev.e === 'slain') {
+    // (2026-12-06, user: "also show I die from this NM history") your character died to it
+    return { cls: 'ev-slain', label: 'You died', text: `${ev.player || 'your character'} was defeated by it` };
+  }
   if (ev.e === 'drop') {
     // (2026-12-05) one item the kill put in a treasure pool
     const to = ev.to ? ` to ${ev.to}${ev.mine === 0 ? ' (a bot)' : ''}` : '';
@@ -174,7 +228,7 @@ export function eventView(ev, nm = null, pop = null) {
 
 // Adds new events to the kept list (oldest first, at most `max`), skipping ones already kept. Returns the keys of
 // the new ones, so the log can flash them once.
-export const eventKey = (ev) => [ev.t, ev.e, ev.i, ev.zone, ev.name, ev.ph, ev.by, ev.roll, ev.item, ev.to].join('|');
+export const eventKey = (ev) => [ev.t, ev.e, ev.i, ev.zone, ev.name, ev.ph, ev.by, ev.roll, ev.item, ev.to, ev.player].join('|');
 export function mergeEvents(list, fresh, max = 300) {
   const have = new Set(list.map(eventKey));
   const added = [];
@@ -210,16 +264,24 @@ export function nextUpdateIn(live, now) {
   return Math.max(0, live.time + every - now);
 }
 
-// The spawn dot an NM's live position is on (within 12 map pixels, the nearest one), or null. dots: [[x, y]] in map
-// pixels; returns the same array object, so the caller can tell which dot it is. DOM-free (tested).
-export function onSpawnDot(px, py, dots, near = 12) {
-  let best = null;
-  let bestD = near;
-  for (const c of dots) {
-    const d = Math.hypot(c[0] - px, c[1] - py);
-    if (d <= bestD) { best = c; bestD = d; }
+// (2026-12-06, user: "if the NM is spawned and we know its real-time location, move the green dot there; if it is
+// ready to pop or the rest, keep the rough location") where the area map's NM marks stand: an up NM whose place the
+// server sends has one mark, at that place (its first spawn area's entry stands for it; its other spawn dots are left
+// out), every other NM one per spawn area. shown: [{i, c}] in drawing order, live: {NM index: [px, py]}. Returns
+// [{sp, c, live}] (live: true at a live place). DOM-free (tested)
+export function markSpots(shown, live) {
+  const out = [];
+  const seen = new Set();
+  for (const sp of shown) {
+    const at = live[sp.i];
+    if (!at) {
+      out.push({ sp, c: sp.c, live: false });
+    } else if (!seen.has(sp.i)) {
+      seen.add(sp.i);
+      out.push({ sp, c: at, live: true });
+    }
   }
-  return best;
+  return out;
 }
 
 // Labels of the area map's NM marks. A name sits right of its dot unless it would cover another name or dot, or run
@@ -270,6 +332,21 @@ export function placeLabels(marks, size = 512, charW = 6.6, lineH = 13, avoid = 
 // ------------------------------------------------------------------ the NM checklist (DOM-free, tested)
 // An entry is {kills, drops: [item slug], first, last} (world_monitor_nms.py clean_entry); none = not beaten.
 export const isBeaten = (entry) => (entry?.kills || 0) > 0;
+// (2026-12-06, user: "show red X on NM name once died and not win ever") it killed your character and you have
+// never beaten it: a red cross after its name. DOM-free (tested)
+export const isLost = (entry, died) => !isBeaten(entry) && (died || 0) > 0;
+// (2026-12-06, user: "add kill times and die times on the NM column") after an NM's name: how many times you beat it
+// (a green tick and the count) and how many times it killed you (a red cross and the count), each only when not 0.
+// DOM-free (tested)
+export function tallyHtml(entry, died) {
+  const kills = entry?.kills || 0;
+  const deaths = died || 0;
+  const times = (k) => (k === 1 ? 'once' : `${k} times`);
+  const parts = [];
+  if (kills > 0) parts.push(`<span class="t-kill" title="You beat it ${times(kills)}">&#10003;${kills}</span>`);
+  if (deaths > 0) parts.push(`<span class="t-died" title="It killed you ${times(deaths)}">&#10007;${deaths}</span>`);
+  return parts.length ? ` <span class="tally">${parts.join('')}</span>` : '';
+}
 
 // What to send for a checklist action on an NM: {kills, drops}. toggle: beaten <-> not beaten (unticking clears the
 // kills and drops), more / less: one kill more or fewer (never under 1 while beaten), drop: tick or untick an item
@@ -356,13 +433,14 @@ const S = {
   upOnly: false,
   areas: {}, // zone -> /api/nms/area answer
   checklist: {}, // NM key -> entry (/api/nms/checklist, kept in <kit>/nm_checklist.json)
+  deaths: {}, // (2026-12-06) NM key -> how many times it killed your character (/api/nms/checklist, from the NM log)
   historyStamp: null, // (2026-12-05) the kill / drop history's stamp (/api/nms/events): a change reads the checklist again
   done: ['all', 'todo', 'beaten'].includes(saved.done) ? saved.done : 'all',
   checkError: '',
   events: [], // the NM log, oldest first (/api/nms/events)
   eventsReason: null, // why there is no log, when there is none
   newEvents: new Set(), // keys of events that came since the last drawing (they flash once)
-  logKind: ['all', 'spawn', 'death', 'drop', 'despawn', 'ph'].includes(saved.logKind) ? saved.logKind : 'all',
+  logKind: ['all', 'spawn', 'death', 'drop', 'despawn', 'ph', 'slain'].includes(saved.logKind) ? saved.logKind : 'all',
   feed: saved.feed === 'log' ? 'log' : 'up', // (2.19.0) the right column's lower panel: the Up now list or the NM log
   prevWorld: null, // each region's NM counts at the last drawing of the world map (for the +1 / -1 animation)
   worldSig: '', // the filters at that drawing: a change of filters is not animated
@@ -420,6 +498,8 @@ const regionOf = (z) => nmRegion(z, S.cat?.zones[String(z)]?.name);
 const shown = () => (S.cat ? S.cat.nms.filter((n) => keepNm(n, S, S.live?.states, S.checklist)) : []);
 const stateOf = (i) => S.live?.states?.[i] || null;
 const entryOf = (n) => S.checklist[n.key] || null;
+const lostTo = (n) => isLost(entryOf(n), S.deaths[n.key]);
+const nameCell = (n) => `<td class="nm-name">${esc(n.name)}${tallyHtml(entryOf(n), S.deaths[n.key])}</td>`;
 const doneBox = (n) => `<input type="checkbox" class="done-box" data-key="${esc(n.key)}"${isBeaten(entryOf(n)) ? ' checked' : ''} `
   + `aria-label="${esc(n.name)} beaten" title="${isBeaten(entryOf(n)) ? 'Beaten: untick to clear it (kills and drops)' : 'Tick when you have beaten it'}">`;
 
@@ -708,11 +788,11 @@ const ANIM_MS = 3200; // how long a region's +1 / -1 shows (style.css: w-delta 3
 
 // ------------------------------------------------------------------ the NM log: what happened to NMs, newest first
 // (2026-12-03, kenny-wong: "Kill tab is actually kill/despawned? Can separate them?") despawns have their own button
-const LOG_KINDS = { all: 'All', spawn: 'Spawns', death: 'Kills', drop: 'Drops', despawn: 'Despawns', ph: 'Placeholders' };
+const LOG_KINDS = { all: 'All', spawn: 'Spawns', death: 'Kills', drop: 'Drops', despawn: 'Despawns', ph: 'Placeholders', slain: 'Your deaths' };
 function drawLog() {
   const el = $('#nm-log');
   if (!el) return;
-  const counts = { all: S.events.length, spawn: 0, death: 0, drop: 0, despawn: 0, ph: 0 };
+  const counts = { all: S.events.length, spawn: 0, death: 0, drop: 0, despawn: 0, ph: 0, slain: 0 };
   for (const ev of S.events) counts[ev.e] = (counts[ev.e] || 0) + 1;
   $('#nm-log-kinds').innerHTML = Object.entries(LOG_KINDS).map(([k, label]) =>
     `<button data-log="${k}" class="${S.logKind === k ? 'on' : ''}" aria-pressed="${S.logKind === k}">${label} <span class="muted">${fmt(counts[k])}</span></button>`).join('');
@@ -780,9 +860,9 @@ function drawUpList(ups) {
     }
     const st = stateText(u.st, n.kind);
     const since = upSince(S.events, n.i);
-    const cls = [n.i === S.sel ? 'sel' : '', u.hidden ? 'filtered' : '', isBeaten(entryOf(n)) ? 'beaten' : ''].filter(Boolean).join(' ');
+    const cls = [n.i === S.sel ? 'sel' : '', u.hidden ? 'filtered' : '', isBeaten(entryOf(n)) ? 'beaten' : '', lostTo(n) ? 'lost' : ''].filter(Boolean).join(' ');
     html += `<tr data-zone="${n.zone}" data-i="${n.i}" class="${cls}"${u.hidden ? ' title="Your filters (Added with / How they spawn / checklist) hide it on the maps and lists"' : ''}>`
-      + `<td class="done">${doneBox(n)}</td><td class="nm-name">${esc(n.name)}</td><td class="num">${levelText(n.lvl)}</td><td>${zoneHtml(n.zone)}</td>`
+      + `<td class="done">${doneBox(n)}</td>${nameCell(n)}<td class="num">${levelText(n.lvl)}</td><td>${zoneHtml(n.zone)}</td>`
       + `<td title="${esc(KIND_HELP[n.kind])}">${esc(KIND_LABEL[n.kind])}</td><td class="added">${addedCell(n)}</td><td class="${st.cls}">${esc(st.text)}</td>`
       + `<td class="muted">${since != null ? esc(clock(Math.max(0, now - since))) : ''}</td></tr>`;
   }
@@ -817,6 +897,37 @@ function tickNext() {
 }
 
 // ------------------------------------------------------------------ the region: one card per area, with its map
+// (2026-12-06, user: "add placeholder current position in the mini map of NMs tab, also add NM position") where a game
+// position (x, z) falls on an area map picture (512 x 512 pixels), as the game's map table puts it. DOM-free (tested)
+export const mapPixel = (m, x, z) => [(x * m.scale) / 5 - m.offX, (-z * m.scale) / 5 - m.offY];
+const phsOf = (i) => S.live?.phs?.[i] || [];
+// (2026-12-06, user: "show its original name > NM name") a placeholder's label: its own name (from the server add-on,
+// else the NM's only placeholder name) > the NM's name
+export const phLabel = (n, name) => `${name || (n.ph?.length === 1 ? n.ph[0].name : 'Placeholder')} > ${n.name}`;
+
+// The live marks on an area's small map (the region's cards): the dot of each up NM where it stands (dotsSvg leaves
+// out its spawn dots), a small square where each of its placeholders does. Only for NMs with a spawn area on that map
+// (the one the card shows).
+function liveThumb(a, list) {
+  const m = a?.maps?.find((mm) => mm.map === (a.maps[0]?.map ?? 0));
+  if (!m) return '';
+  let ph = '';
+  let nms = '';
+  for (const n of list) {
+    if (!a.spawns.some((sp) => sp.i === n.i && sp.map === m.map)) continue;
+    for (const [x, z] of phsOf(n.i)) {
+      const [px, py] = mapPixel(m, x, z);
+      ph += `<rect x="${px - 7}" y="${py - 7}" width="14" height="14" class="ph-now"/>`;
+    }
+    const st = stateOf(n.i);
+    if (st?.s === 'up' && st.x != null) {
+      const [px, py] = mapPixel(m, st.x, st.z);
+      nms += `<circle cx="${px}" cy="${py}" r="17" class="here"/><circle cx="${px}" cy="${py}" r="9" class="dot s-up"/>`;
+    }
+  }
+  return ph + nms;
+}
+
 function dotsSvg(zone, a, list, size) {
   const m = a.maps.find((mm) => mm.map === (a.maps[0]?.map ?? 0));
   if (!m) return '';
@@ -824,7 +935,9 @@ function dotsSvg(zone, a, list, size) {
   let html = '';
   for (const sp of a.spawns) {
     if (sp.map !== m.map || !keep.has(sp.i)) continue;
-    const st = stateText(stateOf(sp.i), S.cat.nms[sp.i].kind);
+    const live = stateOf(sp.i);
+    if (live?.s === 'up' && live.x != null) continue; // (2026-12-06) its dot stands where it is: liveThumb
+    const st = stateText(live, S.cat.nms[sp.i].kind);
     html += `<circle cx="${sp.c[0]}" cy="${sp.c[1]}" r="${size}" class="dot ${st.cls}"/>`;
   }
   return html;
@@ -840,7 +953,7 @@ async function drawRegion(list) {
     el.className = 'nm-found scroll';
     el.innerHTML = list.length ? `<table class="grid"><thead><tr><th class="done" title="Beaten (tick to mark)">&#10003;</th><th>NM</th><th class="num">Lv</th><th>Area</th><th>How</th><th>Added</th><th>Now</th></tr></thead><tbody>${list.slice(0, 300).map((n) => {
       const st = stateText(stateOf(n.i), n.kind);
-      return `<tr data-zone="${n.zone}" data-i="${n.i}" class="${isBeaten(entryOf(n)) ? 'beaten' : ''}"><td class="done">${doneBox(n)}</td><td class="nm-name">${esc(n.name)}</td><td class="num">${levelText(n.lvl)}</td><td>${zoneHtml(n.zone)}</td><td>${esc(KIND_LABEL[n.kind])}</td><td class="added">${addedCell(n)}</td><td class="${st.cls}">${esc(st.text)}</td></tr>`;
+      return `<tr data-zone="${n.zone}" data-i="${n.i}" class="${isBeaten(entryOf(n)) ? 'beaten' : ''}${lostTo(n) ? ' lost' : ''}"><td class="done">${doneBox(n)}</td>${nameCell(n)}<td class="num">${levelText(n.lvl)}</td><td>${zoneHtml(n.zone)}</td><td>${esc(KIND_LABEL[n.kind])}</td><td class="added">${addedCell(n)}</td><td class="${st.cls}">${esc(st.text)}</td></tr>`;
     }).join('')}</tbody></table>` : '<p class="empty">No NM by that name with these filters.</p>';
     return;
   }
@@ -848,7 +961,7 @@ async function drawRegion(list) {
   el.className = 'nm-cards scroll';
   const zones = {};
   for (const n of list) if (regionOf(n.zone) === S.region) (zones[n.zone] = zones[n.zone] || []).push(n);
-  const ids = Object.keys(zones).map(Number).sort((a, b) => zoneName(a).localeCompare(zoneName(b)));
+  const ids = areaOrder(Object.keys(zones).map(Number), (z) => S.cat.zones[String(z)], zoneName, regionOf);
   if (!ids.length) { el.innerHTML = '<p class="empty">No NMs here with these filters.</p>'; el.dataset.drawn = ''; el.style.gridTemplateColumns = ''; return; }
   // (every area's spawn data first, so the cards are drawn once, pictures and all: no flicker at each refresh)
   if (S.cat.maps_ok) await Promise.all(ids.filter((z) => S.cat.zones[String(z)]?.maps).map((z) => area(z).catch(() => null)));
@@ -861,7 +974,7 @@ async function drawRegion(list) {
     const you = S.players.some((p) => p.zone === z);
     const youDots = m ? playersOn(S.players, z, m.map).map((p) => `<circle cx="${p.c[0]}" cy="${p.c[1]}" r="16" class="you-dot"/>`).join('') : '';
     const thumb = S.cat.maps_ok && m
-      ? `<img src="${mapUrl(m.file, true)}" alt="" loading="lazy"><svg viewBox="0 0 512 512" aria-hidden="true">${dotsSvg(z, a, zones[z], 9)}${youDots}</svg>`
+      ? `<img src="${mapUrl(m.file, true)}" alt="" loading="lazy"><svg viewBox="0 0 512 512" aria-hidden="true">${dotsSvg(z, a, zones[z], 9)}<g class="live" data-zone="${z}"></g>${youDots}</svg>`
       : '<span class="muted">no map</span>';
     return `<button class="nm-card${z === S.zone ? ' sel' : ''}${you ? ' you-here' : ''}" data-zone="${z}">
       <div class="nm-thumb">${thumb}</div>
@@ -872,6 +985,15 @@ async function drawRegion(list) {
   if (el.dataset.drawn !== html) { // (unchanged cards are left alone, pictures and all)
     el.innerHTML = html;
     el.dataset.drawn = html;
+  }
+  // (2026-12-06) the live marks move every 10 s: only their layer is drawn again, never the cards and pictures
+  for (const g of el.querySelectorAll('.nm-thumb g.live')) {
+    const z = Number(g.dataset.zone);
+    const marks = liveThumb(S.areas[z], zones[z] || []);
+    if (g.dataset.drawn !== marks) {
+      g.innerHTML = marks;
+      g.dataset.drawn = marks;
+    }
   }
   fitRegionCards();
 }
@@ -928,7 +1050,7 @@ async function drawArea(list) {
   if (a.zone !== z && S.cat.maps_ok) return;
   if (!a.maps.some((m) => m.map === S.map)) S.map = a.maps[0]?.map ?? 0;
   $('#nm-floors').innerHTML = a.maps.length > 1
-    ? a.maps.map((m, k) => `<button data-map="${m.map}" class="${m.map === S.map ? 'on' : ''}">Map ${k + 1}`
+    ? a.maps.map((m, k) => `<button data-map="${m.map}" class="${m.map === S.map ? 'on' : ''}">Map ${esc(m.label ?? String(k + 1))}`
       + `${S.players.some((p) => p.zone === z && p.map === m.map) ? ' <span class="you" title="You are on this map">you</span>' : ''}</button>`).join('') : '';
 
   const spawnsOf = {};
@@ -938,8 +1060,8 @@ async function drawArea(list) {
   $('#nm-table tbody').innerHTML = here.map((n) => {
     const st = stateText(stateOf(n.i), n.kind);
     const where = [...new Set((spawnsOf[n.i] || []).map((sp) => sp.grid).filter(Boolean))];
-    const cls = [n.i === S.sel ? 'sel' : '', isBeaten(entryOf(n)) ? 'beaten' : ''].filter(Boolean).join(' ');
-    return `<tr data-i="${n.i}" class="${cls}"><td class="done">${doneBox(n)}</td><td class="nm-name">${esc(n.name)}</td><td class="num">${levelText(n.lvl)}</td>`
+    const cls = [n.i === S.sel ? 'sel' : '', isBeaten(entryOf(n)) ? 'beaten' : '', lostTo(n) ? 'lost' : ''].filter(Boolean).join(' ');
+    return `<tr data-i="${n.i}" class="${cls}"><td class="done">${doneBox(n)}</td>${nameCell(n)}<td class="num">${levelText(n.lvl)}</td>`
       + `<td title="${esc(KIND_HELP[n.kind])}">${esc(KIND_LABEL[n.kind])}</td><td class="ph" title="${esc(phText(n))}">${esc(phText(n, true))}</td><td class="added">${addedCell(n)}</td><td class="${st.cls}">${esc(st.text)}</td>`
       + `<td>${esc(where.slice(0, 3).join(', '))}${where.length > 3 ? '...' : ''}</td><td class="wrap">${esc(n.retail)}</td>`
       + `<td class="wrap yours${n.yours !== n.retail ? ' changed' : ''}">${n.yours !== n.retail ? esc(n.yours) : '<span class="muted">same</span>'}</td></tr>`;
@@ -954,49 +1076,69 @@ async function drawArea(list) {
     const shown = a.spawns.filter((sp) => sp.map === m.map && keep.has(sp.i));
     // (the selected NM's name is placed first, so it keeps the best spot)
     shown.sort((p, q) => (q.i === S.sel) - (p.i === S.sel));
-    const labelOf = (i) => `${isBeaten(entryOf(S.cat.nms[i])) ? '✓ ' : ''}${S.cat.nms[i].name}`;
+    const labelOf = (i) => `${isBeaten(entryOf(S.cat.nms[i])) ? '✓ ' : ''}${lostTo(S.cat.nms[i]) ? '✗ ' : ''}${S.cat.nms[i].name}`;
     const yous = playersOn(S.players, z, m.map);
     const youName = (p) => (S.players.length > 1 ? p.name : 'You');
-    // where each up NM stands now (the live position, on the map its spawn area is on), and the spawn dot it stands
-    // on, if any: that dot gets a ring instead of a diamond on top of it
+    // where each up NM stands now (the live position, on the map its spawn area is on): its dot and name move there
     const now = {};
     for (const n of here) {
       const st = stateOf(n.i);
       if (st?.s !== 'up' || st.x == null || !(spawnsOf[n.i] || []).some((sp) => sp.map === m.map)) continue;
-      const px = (st.x * m.scale) / 5 - m.offX;
-      const py = (-st.z * m.scale) / 5 - m.offY;
-      now[n.i] = { px, py, hpp: st.hpp, on: onSpawnDot(px, py, shown.filter((sp) => sp.i === n.i).map((sp) => sp.c)) };
+      now[n.i] = mapPixel(m, st.x, st.z);
     }
+    const spots = markSpots(shown, now);
     if (VIEW.file !== m.file) Object.assign(VIEW, homeView(), { file: m.file });
     // (2.16.0) the marks are drawn at their places in the zoomed view (map-zoom.js), at their usual size on screen,
     // and drawn again each time the view changes
     const paint = () => {
       const P = (c) => project(VIEW, c);
       const youBoxes = yous.map((p) => { const [x, y] = P(p.c); return { x: x - 12, y: y - 26, w: Math.max(24, youName(p).length * 7.5 + 4), h: 38 }; });
-      const labels = placeLabels(shown.map((sp) => { const [x, y] = P(sp.c); return { x, y, text: labelOf(sp.i), big: sp.i === S.sel }; }), 512, 6.6, 13, youBoxes);
+      // (2026-12-06) the placeholders standing on this map, labelled with the NMs' names in one go, so neither covers
+      // the other: [{n, x, y, text}]
+      const phs = [];
+      for (const n of here) {
+        if (!(spawnsOf[n.i] || []).some((sp) => sp.map === m.map)) continue;
+        for (const [x0, z0, name] of phsOf(n.i)) {
+          const [x, y] = P(mapPixel(m, x0, z0));
+          phs.push({ n, x, y, text: phLabel(n, name) });
+        }
+      }
+      const labels = placeLabels(spots.map(({ sp, c }) => { const [x, y] = P(c); return { x, y, text: labelOf(sp.i), big: sp.i === S.sel }; })
+        .concat(phs.map((ph) => ({ x: ph.x, y: ph.y, text: ph.text }))), 512, 6.6, 13, youBoxes);
       let shapes = '';
       let marks = '';
-      shown.forEach((sp, k) => {
+      // the spawn areas stay where they are; each NM's dot and name stand at its spot (live when it is up)
+      for (const sp of shown) {
+        if (!sp.poly) continue;
+        const st = stateText(stateOf(sp.i), S.cat.nms[sp.i].kind);
+        shapes += `<polygon points="${sp.poly.map((pt) => P(pt).join(',')).join(' ')}" class="area ${st.cls}${sp.i === S.sel ? ' sel' : ''}" data-i="${sp.i}"/>`;
+      }
+      spots.forEach(({ sp, c, live }, k) => {
         const n = S.cat.nms[sp.i];
         const st = stateText(stateOf(sp.i), n.kind);
         const sel = sp.i === S.sel ? ' sel' : '';
         const lb = labels[k];
-        const [cx, cy] = P(sp.c);
-        if (sp.poly) shapes += `<polygon points="${sp.poly.map((pt) => P(pt).join(',')).join(' ')}" class="area ${st.cls}${sel}" data-i="${sp.i}"/>`;
-        marks += `<g class="mark ${st.cls}${sel}${isBeaten(entryOf(n)) ? ' beaten' : ''}" data-i="${sp.i}">`
+        const [cx, cy] = P(c);
+        marks += `<g class="mark ${st.cls}${sel}${isBeaten(entryOf(n)) ? ' beaten' : ''}${lostTo(n) ? ' lost' : ''}${live ? ' live' : ''}" data-i="${sp.i}">`
           + (lb.line ? `<line x1="${lb.line[0]}" y1="${lb.line[1]}" x2="${lb.line[2]}" y2="${lb.line[3]}" class="leader"/>` : '')
-          + (now[sp.i]?.on === sp.c ? `<circle cx="${cx}" cy="${cy}" r="${sel ? 10.5 : 8.5}" class="here"/><title>${esc(n.name)} is here now (${now[sp.i].hpp}% HP)</title>` : '')
+          + (live ? `<circle cx="${cx}" cy="${cy}" r="${sel ? 10.5 : 8.5}" class="here"/>` : '')
           + `<circle cx="${cx}" cy="${cy}" r="${sel ? 7 : 5}" class="dot"/>`
-          + `<text x="${lb.tx}" y="${lb.ty}" text-anchor="${lb.anchor}" class="label">${esc(labelOf(sp.i))}</text></g>`;
+          + `<text x="${lb.tx}" y="${lb.ty}" text-anchor="${lb.anchor}" class="label">${esc(labelOf(sp.i))}</text>`
+          + (live ? `<title>${esc(n.name)} is here now (${stateOf(sp.i)?.hpp ?? '?'}% HP)</title>` : '') + '</g>';
       });
-      // an up NM away from its spawn dots: a diamond where it stands
-      for (const n of here) {
-        const w = now[n.i];
-        if (!w || w.on) continue;
-        const [x, y] = P([w.px, w.py]);
-        marks += `<g class="now" data-i="${n.i}"><path d="M ${x} ${y - 9} L ${x + 7} ${y} L ${x} ${y + 9} L ${x - 7} ${y} Z" class="diamond"/>`
-          + `<title>${esc(n.name)} is here now (${w.hpp}% HP)</title></g>`;
-      }
+      // (2026-12-06) where each lottery NM's placeholders stand now: pink squares with "placeholder > NM", under the
+      // NMs' marks (the picked NM's larger), on the map its spawn area is on; a click picks the NM
+      let phMarks = '';
+      phs.forEach((ph, k) => {
+        const lb = labels[spots.length + k];
+        const sel = ph.n.i === S.sel;
+        const r = sel ? 5.5 : 4;
+        phMarks += `<g class="ph-now${sel ? ' sel' : ''}" data-i="${ph.n.i}">`
+          + (lb.line ? `<line x1="${lb.line[0]}" y1="${lb.line[1]}" x2="${lb.line[2]}" y2="${lb.line[3]}" class="leader"/>` : '')
+          + `<rect x="${ph.x - r}" y="${ph.y - r}" width="${2 * r}" height="${2 * r}"/>`
+          + `<text x="${lb.tx}" y="${lb.ty}" text-anchor="${lb.anchor}" class="ph-label">${esc(ph.text)}</text>`
+          + `<title>${esc(ph.text)}: the placeholder is here now</title></g>`;
+      });
       // (2.15.0) you: a gold dot with a pulsing ring and your name, on top of everything (clicks go through to the NMs)
       for (const p of yous) {
         const [x, y] = P(p.c);
@@ -1007,7 +1149,7 @@ async function drawArea(list) {
       const box = $('#nm-map .nm-mapbox');
       if (!box) return;
       const svg = box.querySelector('svg');
-      svg.innerHTML = shapes + marks;
+      svg.innerHTML = shapes + phMarks + marks;
       svg.style.transform = '';
       Object.assign(PAINTED, { z: VIEW.z, x: VIEW.x, y: VIEW.y });
       box.querySelector('img').style.transform = pictureTransform(VIEW);
@@ -1062,28 +1204,157 @@ export function phText(n, short = false) {
   return (n.ph || []).map((p) => (short || !p.lvl ? p.name : `${p.name} (Lv ${levelText(p.lvl)})`)).join(', ');
 }
 
-// (2026-12-05) a drop's chance on retail and on this world (Monster item drops in RULES, no Treasure Hunter); the
+// (2026-12-05) a drop's chance on retail and on this world (the drop rate in RULES, no Treasure Hunter); the
 // title gives it with TH1 to TH4
+// (2026-12-08) an item or set rolled more than once a kill (it.rolls, world_monitor_nms.py detail): each roll's
+// chances; "100% + 10%" when they differ, else the one chance
+export function ratesText(list) {
+  return list.every((r) => r === list[0]) ? rateText(list[0]) : list.map(rateText).join(' + ');
+}
+const rollsOf = (it, k) => (it.rolls?.length > 1 ? it.rolls.map((r) => (k === 'yours' ? r.yours ?? r.rate : r[k])) : [k === 'yours' ? it.yours ?? it.rate : it[k]]);
+
 export function thText(it) {
-  return (it.th || []).map((r, k) => `TH${k + 1} ${rateText(r)}`).join(', ');
+  return (it.th || []).map((r, k) => `TH${k + 1} ${it.rolls?.length > 1 ? ratesText(it.rolls.map((x) => x.th[k])) : rateText(r)}`).join(', ');
 }
 
 export function chanceCells(it) {
   if (it.rate == null) return '<td class="num"></td><td class="num"></td>';
-  const yours = it.yours ?? it.rate;
+  const retail = rollsOf(it, 'rate');
+  const yours = rollsOf(it, 'yours');
   const th = thText(it);
-  return `<td class="num muted">${rateText(it.rate)}</td>`
-    + `<td class="num${yours !== it.rate ? ' changed' : ''}"${th ? ` title="With Treasure Hunter: ${th}"` : ''}>${rateText(yours)}</td>`;
+  return `<td class="num muted">${ratesText(retail)}</td>`
+    + `<td class="num${yours.some((r, k) => r !== retail[k]) ? ' changed' : ''}"${th ? ` title="With Treasure Hunter: ${th}"` : ''}>${ratesText(yours)}</td>`;
+}
+
+// (2026-12-07) what an item is used for (world_monitor_nms.py uses_of): one line each, the same NPC in many areas
+// on one line ("Traded to Relic in 16 areas"); a pop names the NM as a link that opens its card
+export function usesLines(uses) {
+  const out = [];
+  const trades = new Map();
+  for (const u of uses || []) {
+    if (u.k === 'trade') {
+      // (2.79.0) one NPC in many areas shares a line only when its trades read the same
+      const sum = tradeSummary(u);
+      const key = `${u.name}\n${sum}`;
+      if (!trades.has(key)) { trades.set(key, []); out.push({ trade: u.name, key, use: u }); }
+      trades.get(key).push(u.area);
+      continue;
+    }
+    out.push(u);
+  }
+  const sumHtml = (u) => { const h = tradeSummaryHtml(u); return h ? `<span class="iuse-sum">${h}</span>` : ''; };
+  return out.map((u) => {
+    if (u.trade) {
+      const areas = trades.get(u.key);
+      const where = areas.length > 1 ? `<span title="${esc(areas.join(', '))}">in ${areas.length} areas</span>` : `(${esc(areas[0])})`;
+      return `<span class="iuse-k">Trade</span> ${u.trade === '???' ? 'at a ???' : `to ${esc(u.trade)}`} ${where}${sumHtml(u.use)}`;
+    }
+    if (u.k === 'pop') {
+      const nm = u.i != null ? `<a href="#" class="iuse-nm" data-goto-zone="${u.zone}" data-goto-i="${u.i}">${esc(u.nm)}</a>` : esc(u.nm);
+      return `<span class="iuse-k iuse-pop">Pops</span> ${nm} at ${esc(u.npc)}${u.area ? ` (${esc(u.area)})` : ''}`;
+    }
+    const label = { battle: 'Opens', quest: 'Quest', mission: 'Mission' }[u.k] || esc(u.k);
+    return `<span class="iuse-k">${label}</span> ${esc(u.name)}${u.area ? ` (${esc(u.area)})` : ''}${sumHtml(u)}`;
+  });
+}
+
+// (2.79.0, user 2026-12-20: "add the short summary" of what a trade is for) one line from a use's summary
+// (world_monitor_nms.py _trade_summary): the quest, what goes with the item, what it gives. Names in the chosen
+// language. "" when the script shows none. tradeSummary is the plain text; tradeSummaryHtml (2.80.0, user: "[Brown
+// Belt] should be highlighted and link to item equip data") makes each item a highlighted link: pointing at it shows its
+// hover box (gear, the client's text), clicking opens its BG-Wiki page.
+function summaryOf(u, which, item, text) {
+  const nm = (x) => order(x.name, x.ja, which)[0];
+  const gil = (n) => Number(n).toLocaleString('en');
+  const gives = [...(u.get || []).map((x) => item(x, nm, 'iuse-get')), ...(u.ki || []).map((k) => text(`${k} (key item)`))];
+  if (u.gil) gives.push(text(`${Array.isArray(u.gil) ? u.gil.map(gil).join('-') : gil(u.gil)} gil`));
+  const parts = [];
+  if (u.with?.length) parts.push(`${text('with')} ${u.with.map((x) => item(x, nm, 'iuse-with')).join(' + ')}`);
+  if (gives.length) parts.push(`${text('gives')} ${gives.join(', ')}`);
+  const quest = u.quest ? text(`Quest ${nm(u.quest)}`) : '';
+  if (!parts.length) return quest;
+  const body = parts.join(', ');
+  return quest ? `${quest}: ${body}` : body[0].toUpperCase() + body.slice(1);
+}
+
+export function tradeSummary(u, which = lang()) {
+  return summaryOf(u, which, (x, nm) => nm(x), (t) => t);
+}
+
+export function tradeSummaryHtml(u, which = lang()) {
+  const link = (x, nm, cls) => {
+    if (!x.slug) return esc(nm(x));
+    CARD_ITEMS[x.slug] = x;
+    return `<a class="iuse-item ${cls}" data-item="${esc(x.slug)}" href="${esc(x.link || '#')}" target="_blank" rel="noopener noreferrer">`
+      + `${itemIcon(x)}${esc(nm(x))}</a>`;
+  };
+  return summaryOf(u, which, link, esc);
+}
+
+// (2026-12-08) where to get a pop item (world_monitor_nms.py sources_of): one line each; the fishing spots on one
+// line ("Fishing in 3 areas", the areas in its title)
+export function sourcesLines(sources) {
+  const k = (label) => `<span class="iuse-k">${label}</span>`;
+  const fish = (sources || []).filter((s) => s.k === 'fish').map((s) => s.area);
+  const out = [];
+  for (const s of sources || []) {
+    if (s.k === 'drop') out.push(`${k('Drop')} ${esc(s.mob)}${s.area ? ` (${esc(s.area)})` : ''}, ${rateText(s.rate)}`);
+    else if (s.k === 'battle') out.push(`${k('Battlefield')} ${esc(s.name)} (${esc(s.area)})`);
+    else if (s.k === 'zeni') {
+      out.push(`${k('Zeni')} from Sanraku (Aht Urhgan Whitegate)${s.price ? `, ${fmt(s.price[0])}-${fmt(s.price[1])} zeni` : ''}`
+        + `${s.seals?.length ? `; needs ${esc(s.seals.join(' + '))}` : ''}`);
+    } else if (s.k === 'craft' || s.k === 'desynth') {
+      out.push(`${k(s.k === 'craft' ? 'Craft' : 'Desynth')} ${esc(s.craft)} ${s.lvl}${s.with?.length ? `: ${esc(s.with.join(', '))}` : ''}`);
+    } else if (s.k === 'shop') out.push(`${k('Shop')} ${esc(s.name)} (${esc(s.area)}), ${fmt(s.price)} gil`);
+    else if (s.k === 'fish' && s.area === fish[0]) {
+      out.push(`${k('Fishing')} ${fish.length > 1 ? `<span title="${esc(fish.join(', '))}">in ${fish.length} areas</span>` : `in ${esc(fish[0])}`}`);
+    } else if (s.k === 'box') out.push(`${k('Box')} using ${esc(s.item)}`);
+    else if (s.k === 'more') out.push(`<span class="muted">and ${s.n} more monsters</span>`);
+  }
+  return out;
+}
+
+// (2026-12-08) the card's Pop item line: each item its ??? or NPC takes, pointing at it shows what it is and where to
+// get it, clicking opens its BG-Wiki page; a key item it needs is a link too
+export function popHtml(pops) {
+  const lines = [];
+  for (const p of pops || []) {
+    const items = (p.items || []).map((it) => {
+      CARD_ITEMS[it.slug] = it;
+      return `<a class="ipop" data-item="${esc(it.slug)}" href="${esc(it.link)}" target="_blank" rel="noopener noreferrer">${itemIcon(it)}${esc(it.name)}</a>`;
+    });
+    const kis = (p.kis || []).map((ki) => `<a class="ipop" href="${esc(ki.link)}" target="_blank" rel="noopener noreferrer" title="Open its BG-Wiki page">`
+      + `${esc(ki.name)}</a> <span class="muted">(key item)</span>`);
+    if (items.length || kis.length) lines.push([...items, ...kis].join(', ') + (pops.length > 1 ? ` <span class="muted">at ${esc(p.npc)}</span>` : ''));
+  }
+  return lines.join('<br>');
+}
+
+// the uses under an item's name on the card: the first `max` lines, then "+N more" (all of them in the hover tip)
+export function usesHtml(uses, max = 3) {
+  const lines = usesLines(uses);
+  if (!lines.length) return '';
+  const more = lines.length > max ? `<div class="iuse muted">+${lines.length - max} more (point at the item)</div>` : '';
+  return lines.slice(0, max).map((l) => `<div class="iuse">${l}</div>`).join('') + more;
+}
+
+// (2026-12-08) an item or set the server rolls more than once a kill (listed again, as King Behemoth's
+// Abjurations): "x2" tag; the chance of at least one, from each roll's chance in %
+export const atLeastOnce = (list) => (1 - list.reduce((p, c) => p * (1 - c / 100), 1)) * 100;
+export function rollsMark(it) {
+  const n = it.rolls?.length || 0;
+  return n > 1 ? ` <span class="drop-rolls" title="Rolled ${n} times a kill">&times;${n}</span>` : '';
 }
 
 function itemRow(it, sub, got) {
   CARD_ITEMS[it.slug] = it;
   const badges = `<span class="ib ib-${it.kind}">${KIND_ITEM[it.kind] || 'Item'}</span>`
+    + (it.lvl ? `<span class="ib ib-lv" title="Level needed to equip it">Lv ${it.lvl}</span>` : '')
     + (it.rare ? '<span class="ib ib-rare">Rare</span>' : '') + (it.ex ? '<span class="ib ib-ex">Ex</span>' : '');
   const gear = it.lvl ? `Lv ${it.lvl}${it.slot ? ` ${esc(it.slot)}` : ''}${it.jobs ? `: ${esc(it.jobs)}` : ''}` : '';
   return `<tr class="${it.key ? 'key' : ''}${sub ? ' sub' : ''}" data-item="${esc(it.slug)}">`
     + `<td class="star">${it.key ? '&#9733;' : ''}</td>`
-    + `<td>${itemIcon(it)}<span class="iname">${dual(it.name, it.ja)}</span>${gear ? `<div class="igear">${gear}</div>` : ''}</td>`
+    + `<td>${itemIcon(it)}<span class="iname">${dual(it.name, it.ja)}</span>${sub ? '' : rollsMark(it)}${gear ? `<div class="igear">${gear}</div>` : ''}${usesHtml(it.uses)}</td>`
     + `<td>${badges}</td>${chanceCells(it)}`
     + `<td class="got"><input type="checkbox" class="got-box" data-slug="${esc(it.slug)}"${got.has(it.slug) ? ' checked' : ''} aria-label="Got ${esc(it.name)}" title="Tick when it dropped for you"></td></tr>`;
 }
@@ -1097,8 +1368,13 @@ export function itemTipHtml(it) {
     + `<div class="itip-kind">${badges}</div></div></div>`
     + (it.desc ? `<div class="itip-desc">${esc(it.desc)}</div>` : '')
     + (gear ? `<div class="itip-gear">${gear}</div>` : '')
-    + (it.rate != null ? `<div class="itip-rate">Chance a kill: ${rateText(it.yours ?? it.rate)} on your world`
-      + `${(it.yours ?? it.rate) !== it.rate ? ` (retail ${rateText(it.rate)})` : ''}`
+    + (it.sources ? `<div class="itip-uses"><div class="muted">Where to get it</div>${it.sources.length
+      ? sourcesLines(it.sources).map((l) => `<div>${l}</div>`).join('') : "<div>Not in the server's data: see its BG-Wiki page</div>"}</div>` : '')
+    + (it.uses?.length ? `<div class="itip-uses"><div class="muted">Used for</div>${usesLines(it.uses).map((l) => `<div>${l}</div>`).join('')}</div>` : '')
+    + (it.link ? '<div class="itip-rate">Click it to open its BG-Wiki page</div>' : '')
+    + (it.rate != null ? `<div class="itip-rate">Chance a kill: ${ratesText(rollsOf(it, 'yours'))} on your world`
+      + `${rollsOf(it, 'yours').some((r, k) => r !== rollsOf(it, 'rate')[k]) ? ` (retail ${ratesText(rollsOf(it, 'rate'))})` : ''}`
+      + `${it.rolls?.length > 1 ? `<br>Rolled ${it.rolls.length} times a kill, so at least one ${rateText(atLeastOnce(rollsOf(it, 'yours')))}` : ''}`
       + `${thText(it) ? `<br>With Treasure Hunter: ${thText(it)}` : ''}</div>` : '');
 }
 
@@ -1122,17 +1398,27 @@ function dropsHtml(d, entry) {
   for (const dr of d.drops) {
     if (!dr.group) { rows += itemRow(dr, false, got); continue; }
     rows += `<tr class="grp${dr.items.some((x) => x.key) ? ' key' : ''}"><td class="star">${dr.items.some((x) => x.key) ? '&#9733;' : ''}</td>`
-      + `<td colspan="2">One of these</td>${chanceCells(dr)}<td></td></tr>`;
+      + `<td colspan="2">One of these${rollsMark(dr)}</td>${chanceCells(dr)}<td></td></tr>`;
     rows += dr.items.slice().sort((a, b) => (b.key - a.key) || b.rate - a.rate).map((x) => itemRow(x, true, got)).join('');
   }
+  const rule = `${d.drop_rule ?? 'Monster item drops'} x${d.drop_rate ?? 1}`;   // (2.58.1) NMs can have their own rate
   return `<table class="grid drops"><thead><tr><th></th><th>Drop</th><th></th><th class="num" title="Chance a kill on retail (one item of a group shares the group's chance)">Retail</th>`
-    + `<th class="num" title="Chance a kill on your world: Monster item drops x${d.drop_rate ?? 1} (RULES), without Treasure Hunter. Point at a chance for TH1 to TH4">Yours</th>`
+    + `<th class="num" title="Chance a kill on your world: ${rule} (RULES), without Treasure Hunter. Point at a chance for TH1 to TH4">Yours</th>`
     + `<th class="got" title="Tick the drops you got">Got</th></tr></thead><tbody>${rows}</tbody></table>`
-    + `<p class="hint">Yours: Monster item drops x${d.drop_rate ?? 1} in RULES, without Treasure Hunter; point at a chance to see it with TH1 to TH4.</p>`;
+    + `<p class="hint">Yours: ${rule} in RULES, without Treasure Hunter; point at a chance to see it with TH1 to TH4.</p>`;
 }
 
 // (2026-12-05) an NM's kills and drops, newest first, from the NM log (kept for good in <kit>/nm_history.json)
 const WHEN = (t) => new Date(t * 1000).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+// (2026-12-06, user: "mark how many times I die in NM info") the card's Your deaths line: how many times, and when
+// the last was; '' while the history is not read yet. DOM-free (tested)
+export function deathsText(h) {
+  if (!h) return '';
+  if (!h.death_count) return '<span class="muted">none yet</span>';
+  const last = h.deaths?.[0];
+  return `<span class="s-died">${fmt(h.death_count)} time${h.death_count === 1 ? '' : 's'}</span>${last ? ` <span class="muted">(last ${esc(WHEN(last.t))})</span>` : ''}`;
+}
+
 export function historyHtml(h, shown = 10) {
   if (!h) return '';
   const kills = (h.kills || []).slice(0, shown).map((k) => `<li class="${k.mine ? 'mine' : ''}"><time>${esc(WHEN(k.t))}</time>`
@@ -1140,13 +1426,17 @@ export function historyHtml(h, shown = 10) {
   const drops = (h.drops || []).slice(0, shown).map((x) => `<li class="${x.mine ? 'mine' : ''}"><time>${esc(WHEN(x.t))}</time>`
     + `<span>${x.item ? `<img class="iicon" src="/api/item/icon?id=${x.item}" alt="" loading="lazy">` : ''}${esc(x.name)}`
     + `${x.to ? ` <span class="muted">to ${esc(x.to)}${x.mine ? '' : ' (a bot)'}</span>` : ''}</span></li>`).join('');
+  // (2026-12-06) your deaths to it: when, and which of your characters
+  const deaths = (h.deaths || []).slice(0, shown).map((x) => `<li class="died"><time>${esc(WHEN(x.t))}</time><span>${esc(x.player || 'you')}</span></li>`).join('');
   const more = (n, all) => (all > n ? `<li class="muted">and ${fmt(all - n)} more</li>` : '');
-  return `<h4 class="nm-h4">History <span class="hint">from the NM log: kills and what dropped; yours are marked on your checklist by themselves</span></h4>`
+  return `<h4 class="nm-h4">History <span class="hint">from the NM log: kills, what dropped and your deaths to it; your kills and drops are marked on your checklist by themselves</span></h4>`
     + '<div class="nm-history">'
     + `<div><h5>Kills <span class="muted">${fmt(h.kill_count || 0)}${h.kill_count ? `, yours ${fmt(h.mine_count || 0)}` : ''}</span></h5>`
     + `${kills ? `<ul>${kills}${more(shown, h.kill_count || 0)}</ul>` : '<p class="hint">None seen yet.</p>'}</div>`
     + `<div><h5>Drops <span class="muted">${fmt(h.drop_count || 0)}</span></h5>`
     + `${drops ? `<ul>${drops}${more(shown, h.drop_count || 0)}</ul>` : '<p class="hint">None seen yet (drops are logged from the add-on of 2.26.0 on).</p>'}</div>`
+    + `<div><h5>Your deaths <span class="muted">${fmt(h.death_count || 0)}</span></h5>`
+    + `${deaths ? `<ul>${deaths}${more(shown, h.death_count || 0)}</ul>` : '<p class="hint">None seen yet (logged from the add-on of 2.28.0 on).</p>'}</div>`
     + '</div>';
 }
 
@@ -1241,6 +1531,7 @@ function drawDetail(spawnsOf = {}) {
     ${checkBar(n, d)}
     <dl class="nm-dl">
       ${row('Now', s.text ? `<span class="${s.cls}">${esc(s.text)}</span>${st?.src === 'saved' ? ' <span class="muted">(saved timer)</span>' : ''}` : '')}
+      ${row('Your deaths', deathsText(d?.history))}
       ${row('Level', esc(levelText(n.lvl)))}
       ${row('HP', hp)}
       ${row('MP', d?.mp ? fmt(d.mp) : '')}
@@ -1250,9 +1541,11 @@ function drawDetail(spawnsOf = {}) {
       ${row('Behaviour', esc(behave.join(', ')))}
       ${row('Added', added)}
       ${row('Placeholder', esc(phText(n)))}
-      ${row('Where', esc(where.join(', ')) || (n.placed ? '' : '<span class="muted">placed by a script</span>'))}
+      ${row('Respawn', esc(n.respawn || ''))}
+      ${row('Where', esc(where.join(', ')) || (n.placed ? '' : `<span class="muted">${n.kind === 'unused' ? 'nowhere: it never spawns' : 'placed by a script'}</span>`))}
       ${row('How (yours)', esc(n.yours))}
-      ${row('Retail', n.retail !== n.yours ? esc(n.retail) : '')}
+      ${row('Pop item', popHtml(d?.pops))}
+      ${row('Era default', n.retail !== n.yours ? esc(n.retail) : '')}
       ${row('Notes', esc((n.notes || []).join('; ')))}
       ${row('Restart', n.kept ? 'its timer or cooldown is kept when the server restarts' : '')}
       ${row('Mob id', esc((n.ids || []).join(', ')))}
@@ -1323,6 +1616,7 @@ export async function refreshNms() {
       if (cat.status !== 'fulfilled') throw cat.reason;
       S.cat = cat.value;
       S.checklist = (checklist.status === 'fulfilled' && checklist.value.nms) || {};
+      S.deaths = (checklist.status === 'fulfilled' && checklist.value.deaths) || {};
       if (!S.kinds.size) S.cat.open_world.forEach((k) => S.kinds.add(k));
       if (S.zone != null) S.region = regionOf(S.zone);
       if (S.linkedNm) S.sel = S.cat.nms.find((n) => n.zone === S.zone && n.name === S.linkedNm)?.i ?? null;
@@ -1361,6 +1655,7 @@ async function refreshHistory() {
   try {
     const c = await getJson('/api/nms/checklist');
     S.checklist = c.nms || {};
+    S.deaths = c.deaths || {};
   } catch { /* (kept as it was) */ }
   for (const k of Object.keys(DETAILS)) if (Number(k) !== S.sel) delete DETAILS[k];
   if (S.sel != null && DETAILS[S.sel]) {
@@ -1490,6 +1785,14 @@ export function setupNms() {
     return false;
   };
   $('#nm-detail').addEventListener('click', checklistClick);
+  // (2026-12-07) a drop that pops another NM: its name opens that NM's card
+  $('#nm-detail').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-goto-i]');
+    if (!a) return;
+    e.preventDefault();
+    $('#tip').hidden = true;
+    pickZone(Number(a.dataset.gotoZone), Number(a.dataset.gotoI));
+  });
   // (2.20.0) closing the picked NM's column
   const closePick = () => { S.sel = null; drawAll(); };
   $('#nm-pick-close').addEventListener('click', closePick);
@@ -1604,4 +1907,13 @@ export function setupNms() {
     pickZone(z, Number(t.dataset.i));
   });
   setInterval(tickNext, 1000);
+  setInterval(tickVanaClock, 1000);
+  tickVanaClock();
+}
+
+// (2.67.0) the game clock beside the live line, from the monitor's clock (S.clockOff: its offset from this browser's)
+function tickVanaClock() {
+  const el = $('#nm-vclock');
+  if (!el || el.closest('.view')?.hidden) return;
+  el.textContent = `Vana'diel ${vanaClock(Date.now() / 1000 + (S.clockOff || 0)).text}`;
 }

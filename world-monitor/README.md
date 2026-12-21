@@ -6,7 +6,7 @@
 that shows what is happening while you play: hundreds of bot adventurers and what each one is doing, every notorious
 monster and its timers, your server's programs and performance, the local AI, and every in-game command.
 
-![Bots tab: 390 bot players online, where they are on the map, and what each is doing](docs/screenshots/bots.png)
+![Bots tab: 370 bot players online by region on the map of Vana'diel, your area's own map (Selbina) with every bot where it stands, the bot list, what they are doing and the world news](docs/screenshots/bots.png)
 
 It runs on your own PC at `http://127.0.0.1:8870/` and refreshes itself every few seconds. Nothing outside this PC can
 open it.
@@ -16,22 +16,28 @@ open it.
 ### Bots
 
 Who is online, by nation, region and area, on a map of Vana'diel. San d'Oria, Bastok, Windurst and Jeuno each tint
-their lands and regions, with each city drawn as its nation's crest, and your region has a gold ring. Pick an area to
-open its own game map beside the list, with every bot (and you) where it really stands, coloured by what it is doing;
-click a dot to open that bot. Each bot shows its level, jobs, HP, gil and what
+their lands and regions, with each city drawn as its nation's crest, and your region has a gold ring. Aht Urhgan has
+a map of its own, east of the main one. The area you are in shows its own game map by default; pick another area to
+open its map in a column beside the list, with every bot (and you) where it really stands, coloured by what it is
+doing, and who is there by level and job; click a dot to open that bot. Each bot shows its level, jobs, HP, gil and what
 it is doing: hunting, in a bot party, on a quest, crafting, fishing, at the auction house, or in your party. A news
 feed follows their lives: levels, ranks, linkshells and deaths. While nobody plays, the tab shows the database
 instead: every bot's level, jobs and last area.
 
 ### NMs
 
-![NMs tab: the world map by nation, Yhoator Jungle's area map with its NMs, one NM's details and the live NM log](docs/screenshots/nms.png)
+![NMs tab: NMs up and to come on the map of Vana'diel, Gustav Tunnel's area map with its NMs and their placeholders, and every NM up now](docs/screenshots/nms.png)
 
 Every notorious monster on Vana'diel's map and on each area's own map, filtered by expansion and by how it spawns.
-For each NM: its level, family, drops and steal, how it spawns, and live from the game whether it is up, its HP, its
-respawn timer and its lottery cooldown. The NM log lists spawns, kills (and who killed them), drops, despawns and
+For each NM: its level, family, drops with the retail chance and yours (equipment with its level, and what each drop
+is used for: the NM it calls at a ???, quests, missions, battlefields, NPC trades; an item the list rolls more than
+once is one block with each roll's chance), steal, how it spawns (a lottery NM's placeholder and when its roll comes;
+for a pop NM, the item to trade to its ??? and, on pointing at it, where to get that item), and live from the game whether it is up, its HP, its respawn timer and its
+lottery cooldown. The area maps and the region's small maps mark where each NM that is up stands now, and where each
+lottery NM's placeholders are. The NM log lists spawns, kills (and who killed them), drops, despawns and
 placeholder rolls, and says why an NM left or how it came. Your checklist of beaten NMs and drops marks itself when
-you, your squad or your pet kill an NM, and each NM's card keeps its whole kill and drop history.
+you, your squad or your pet kill an NM, and each NM's card keeps its whole kill and drop history, and counts the
+times it killed you.
 
 - **The game's own maps.** The area maps are the pictures your game client shows. With an XIPivot map pack such as
   Remapster's 2048 x 2048 maps, they are the pack's maps, the same as the game's map screen.
@@ -63,6 +69,81 @@ Ollama, its models and their memory use on your graphics card, every AI answer w
 it took, reading and writing speed), and your squad's party chat. **Start Ollama** and **Stop Ollama** buttons, a
 **Load** picker to load any installed model ahead of play, and **Unload** to free a model's graphics memory.
 
+### World map
+
+![World map tab, Live page: the best five hunting areas for your level numbered on the map, NM timers and the NM log; King Behemoth's card with how it comes up and its pop item, Savory Shank, whose box says where to get it and what it pops](docs/screenshots/world-map.png)
+
+The **World map** tab (after NMs) shows the [Vana'diel Atlas](atlas/README.md) (an older copy of it stays at
+[vanadiel-map.pages.dev](https://vanadiel-map.pages.dev), no longer updated) inside the monitor's page, with your world on it. Its side panel has pages: **Live** and **Travels** (below), **Map**
+(colours, expansions, layers, key places), **Monsters** (where to hunt, the monster library) and **Areas**.
+On the **Live** and **Travels** pages:
+
+- **You on the map**: a green mark with your name and the way you are heading, exact in the areas fitted to the game
+  (dashed where only roughly placed). Other real players in blue. **Find me** flies to you; **Follow me** keeps the map
+  on you until you drag it.
+- **The area map where you are**: opened with no area in the address, the map selects your area and its card shows
+  your floor with your dot. It follows you from area to area until you pick another area yourself.
+- **NMs live**: when a big NM pops, red sonar rings pulse on the ground where it stands (at its card's feet when its
+  exact spot is not known) and a green dot beats before its name; its HP is in the tooltip. The others carry a
+  countdown chip (respawn, placeholder cooldown, ready). An NM killed in the last day is greyed with who killed it and
+  when. Other NMs that are up are red marks; the NMs up on an area map pulse there. **Hide NMs that are not up** leaves
+  only the ones up now. The **NM log** lists the newest spawns, kills and drops.
+- **A big NM's card** (click it): its state now and how it comes up with your server's rules ("Not up - Comes up:
+  called at its ??? with ..."), a countdown beside its picture while a timer runs, the **pop items** (point at one for
+  what it is, where to get it and what it is used for, in English and Japanese; a click opens its BG-Wiki page), and
+  its **History**: kills, drops (with their icons) and the times it knocked you out, for today, 7 days or all.
+- **Where to camp**: the atlas's Where to hunt ranking at your level, **Solo** or **Party (6)**, the best five numbered
+  on the map, each with how many areas away it is and **Route there** from where you stand (also on each area's card).
+![Travels page with the heatmap on: the map darkened, a red glow where you stayed in Dangruf Wadi on the world map and on the area's own map, Replay everything and the sessions to replay](docs/screenshots/travels.png)
+
+- **Your travels**: your travel lines (this session, today, the last 7 days or everything kept) on the world map and
+  on each area's map, joined by dashes where you changed area; a mark where you were knocked out (when, by what, at
+  what level).
+- **Heatmap**: a switch at the bottom of the map (or on the Travels page). While it is on, the map is darkened and
+  shows only a red glow, deep red to white, at every spot you went, inside each area and on the area maps, from all
+  your kept history; brightest where you spend the most time or, with **Visits**, where you pass most often.
+- **Replay**: pick one of your play sessions (when, how long, which areas, knockouts), or **Replay everything** to play
+  all your kept travels from the first to now with the time away from the game skipped (each break cut to 5 s).
+  Watch your dot move at 1x to 300x, the map following it, with the NM pops, kills, drops and your knockouts of that
+  time flashing where they happened. Drag the bar to any moment; **Back to live** ends it.
+- **Recorded by the server add-on** (`player_trail.lua`). The monitor keeps your travels in the kit folder
+  (`logs/atlas/`): the last 3,000 hours of play, and the heatmap for good. **Clear my history** forgets them. It
+  writes them once a minute; Replay everything and long ranges read a thinned copy of each day, so they stay quick.
+
+The atlas's area maps and item icons come from your game client through the monitor, as on the NMs tab.
+
+### My stats
+
+Your character's own record, one of your characters at a time, on three pages: **Overview**, **Missions** and
+**Quests** (each of the last two with a find box that takes English or Japanese):
+
+- **Totals**: monsters defeated, NMs beaten, knockouts, time online, time on the move, areas visited, quests and
+  missions done.
+- **Limit breaks**: the Jeuno quests that raise the level cap, done, in progress or not yet, and when each was done.
+- **Monsters defeated**: each monster with its level, area, how many and when last, and the latest kills one by one.
+- **NMs beaten**, **knockouts** (when, where, by what and at which level), **areas visited** (time spent and first
+  visit), and **levels reached** for each job.
+- **Missions**: every mission of your nation's story (by rank, 1-1 to 9-2) and of each expansion your server has on
+  (Promathia by chapter), with a tick on each one done and the current one marked. **Quests**: every quest of each
+  quest log, ticked when done. Quest, mission and chapter names come from your game client's own quest and mission
+  logs, in English and Japanese: with **JP** on, the Japanese name comes first.
+- **A guide for each one**: click a mission, quest or limit break and a panel opens with the game's own log text in
+  English and Japanese, a checklist of the items and key items it needs (ticked when you have them, with the bag
+  they are in) and how to get each one (where the quest hands it out, with its position; the key items an item is
+  made of; the monsters that drop it; the shops that sell it; the recipes that make it; the auction house now),
+  where to go, the reward, and the walkthroughs of BG Wiki and FF11用語辞典 side by side with their pictures. The
+  checklist comes from the game server's own scripts and database; the wiki pages are fetched the first time you
+  open a guide and kept in the kit folder (`logs/stats/wiki/`). The panel takes two thirds of the window: drag its left edge for
+  another width, use **A− / A+** for its text size (both are remembered), and its **Google** links search the
+  quest or mission by its English and its Japanese name.
+
+Totals, quests, missions and areas come from the game's database, so they reach back to the character's start. The
+database keeps no dates: the monitor looks once a minute and keeps the time each quest, mission or area first shows
+done. Anything done before that shows "before" the day it started looking; a limit break's date then comes from
+the travel history, as the first time a level above its old cap showed. The list of monsters comes from the server
+add-on's kill log (`kill_log.lua`), so it starts once the game server has loaded it. The monitor keeps these in the
+kit folder (`logs/stats/`).
+
 ### Commands
 
 Every `!` command of the server by GM level, where it comes from (LSB, Phoenix, XIFO) and how to use it. Pick one of
@@ -80,6 +161,10 @@ The monitor works with a plain XI: Forever Offline server. Its live data comes f
 | Commands, server programs and performance, local AI | yes | yes |
 | Live NM state (up, HP, place, respawn, cooldown) and the NM log, where you are on the NM maps | no | yes |
 | Live bots: positions on the map, HP/MP, level, party, what each is doing | no | yes |
+| World map: the atlas with its NMs, areas, routes and monster library | yes | yes |
+| World map: you on the map, live NMs, your travel history and heatmap | no | yes |
+| My stats: totals, limit breaks, quests, missions, areas visited | yes | yes |
+| My stats: each monster you defeat, time on the move, knockouts, first visits and dates | no | yes |
 
 When a feed is missing, the tab that needs it says why. `python tools/install_server_addon.py <server> --status`
 lists what a server writes.
@@ -145,11 +230,12 @@ only when it starts). The page says so until you do.
 | Path | What |
 |---|---|
 | `world_monitor.py` | the web server and the World tab's data |
-| `world_monitor_*.py` | one module per part: `nms`, `maps`, `items`, `commands`, `perf`, `ai`, `ollama`, `control`, `features` (which live feeds a server writes), `addon` (installs the server add-on), `update` (newer versions from GitHub), `paths` (where the kit is) |
+| `world_monitor_*.py` | one module per part: `nms`, `maps`, `items`, `commands`, `perf`, `ai`, `ollama`, `control`, `features` (which live feeds a server writes), `addon` (installs the server add-on), `update` (newer versions from GitHub), `paths` (where the kit is), `atlas` (the World map's files, live data and travel history), `stats` (the My stats tab) |
 | `world_monitor/` | the page: plain HTML, CSS and JavaScript modules, no build step |
-| `server-addon/` | the Lua the monitor installs into the game server: `world_status.lua`, `party_feed.lua`, `nm_status.lua`, `nm_events.lua` |
+| `atlas/` | the Vana'diel Atlas, served as the World map at `/atlas/` ([its README](atlas/README.md)); vanadiel-map.pages.dev keeps an older copy, no longer updated |
+| `server-addon/` | the Lua the monitor installs into the game server: `world_status.lua`, `party_feed.lua`, `nm_status.lua`, `nm_events.lua`, `player_trail.lua` |
 | `start_world_monitor.pyw` | what the desktop icon runs: open the page, starting the monitor first when it is not running |
-| `tools/` | data makers (`make_nm_data.py`, `make_map_table.py`, `make_regions.py`), the add-on installer, the icon and desktop shortcut (`make_icon.py` from `art/icon-source.png`, `make_desktop_shortcut.py`), `make_release.py` (publishes a version), the test runner |
+| `tools/` | data makers (`make_nm_data.py` with `nm_quest_pops.py`, `make_map_table.py`, `make_regions.py`), `nm_data_check.py` (are the NM list's mob ids the server's?), the add-on installer, the icon and desktop shortcut (`make_icon.py` from `art/icon-source.png`, `make_desktop_shortcut.py`), `make_release.py` (publishes a version), the test runner |
 | `tests/` | one script per part |
 | `docs/screenshots/` | the pictures in this README |
 
@@ -161,12 +247,15 @@ python tests/test_world_monitor_nms.py        # one file
 ```
 
 The tests need no running server. Some also check a real game server folder when it is given (or `XIFO_SERVER`), and a
-few use Node to test the page's DOM-free modules.
+few use Node to test the page's DOM-free modules. With Node installed the runner also runs the atlas's own tests
+(`atlas/tests`, `npm test` in `atlas/`).
 They pass with the kit as it is. Checks of launcher parts a kit may not have (the launcher's World monitor button,
 a world's stop request) run only when the kit has them, and print a "skipped" line otherwise.
 
 ## License
 
-GNU GPL v3 (see `LICENSE`). Final Fantasy XI and its pictures belong to Square Enix. The monitor reads the map
-pictures from your own game client and ships none of them. The screenshots above show those pictures as the page
-draws them.
+GNU GPL v3 (see `LICENSE`). Final Fantasy XI and its pictures belong to Square Enix. The monitor reads the area map
+pictures and item icons from your own game client. The atlas (`atlas/`) carries a fan-made world map of Vana'diel
+(author unknown), the expansion logos and area names read from the game client, and NM pictures from BG Wiki,
+FFXIclopedia and the Final Fantasy Wiki (credited on the page); this is an unofficial fan project, not affiliated with
+Square Enix. The screenshots above show those pictures as the page draws them.

@@ -5,13 +5,15 @@ mob ids and where it spawns, for the World monitor's NMs tab. Needs PyYAML (pip 
 
 Read from the server's zone data (data/zones/*/mobs.yaml for the NMs, their spawns, levels and spawn slots,
 regions.yaml for the spawn areas) and scripts (each NM's script for its timer, placeholders' xi.mob.phOnDespawn calls
-for script lotteries, ??? NPCs for force pops, quests, battlefields, Garrison, Besieged). Kinds:
+for script lotteries, ??? NPCs for force pops, quests (with the NPCs of quest and mission files that call an NM:
+nm_quest_pops.py), battlefields, Garrison, Besieged). Kinds:
     king (Land Kings), voidwalker (sensed with an Abyssite and /heal), lottery (a placeholder rolls it), timed (its own respawn timer), condition (a timer plus time of
     day, weather or moon), forcepop (called at a ??? or NPC), linked (another monster or the area's script spawns it),
     system (Garrison, Besieged, Mimics), battlefield, instance, quest, other (scripted, not traced), unused.
 Times are written as the zone data and scripts give them (retail). world_monitor_nms.py applies the player's RULES
 (NM_TIMED_RESPAWN, NM_LOTTERY_CHANCE, NM_LOTTERY_COOLDOWN, LAND_KINGS_TIMED) when the page shows them.
-Run again whenever the server's zone data changes.
+Run again whenever the server's zone data changes. tests/test_world_monitor_nm_ids.py fails while the mob ids here
+differ from the server's (an upstream merge renumbered six Adoulin areas' monsters in December 2026).
 """
 import glob
 import json
@@ -30,12 +32,16 @@ import world_monitor_paths as paths  # noqa: E402  (the kit's config.json server
 if paths.KIT:
     sys.path.insert(1, paths.KIT)
 import build_mobdb_data as mobdb  # noqa: E402  (species attributes with the modules' patches)
+import nm_item_uses as uses_mod  # noqa: E402  (2026-12-07: what a drop is used for)
+import nm_item_sources as sources_mod  # noqa: E402  (2026-12-08: where to get a pop item)
+import nm_quest_pops as quest_pops_mod  # noqa: E402  (2.80.1: the NMs a quest's NPC calls)
 ROOT = sys.argv[1] if len(sys.argv) > 1 else (paths.server_dir() or ".")
 OUT = os.path.join(ROOT_DIR, "world_monitor", "nm_data.json")
 # (2026-12-03) how each script-spawned NM comes out, written by hand from its scripts: copied into the records
 HOW = {k: v for k, v in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "nm_how.json"),
                                        encoding="utf-8")).items() if not k.startswith("_")}
 P = lambda *a: os.path.join(ROOT, *a)
+ERA_TIMERS = "era/lua/globals/old_nm_respawn_timers.lua"
 
 
 def read(path):
@@ -44,6 +50,57 @@ def read(path):
             return f.read()
     except OSError:
         return ""
+
+def looseTargets(src, own_ids, key_first):
+    """(2.74.0) the mob ids a monster's script names by number: mob:getID() +/- N (also through a local set to
+    mob:getID(), or to mob:getID() + N), ID.mob.KEY +/- N, and every id of a run 'for i = A, B do' between two of
+    those. own_ids: the ids that run this script; key_first: IDs.lua key -> its first mob id."""
+    found = set()
+    base_vars = {"mob:getID()": 0}
+    for var, sign, n in re.findall(r"local\s+(\w+)\s*=\s*mob:getID\(\)(?:\s*([+-])\s*(\d+))?", src):
+        base_vars[var] = int(sign + n) if n else 0
+    own = "|".join(re.escape(v) for v in base_vars)
+    ref = r"(?:(%s)|ID\.mob\.(\w+))(?:\s*([+-])\s*(\d+))?" % own
+
+    def ids_of(m):
+        off = int(m.group(3) + m.group(4)) if m.group(4) else 0
+        if m.group(1):
+            if m.group(1) == "mob:getID()" and not m.group(4):
+                return []
+            return [mid + base_vars[m.group(1)] + off for mid in own_ids]
+        first = key_first.get(m.group(2))
+        return [first + off] if first is not None else []
+    for m in re.finditer(ref, src):
+        found.update(ids_of(m))
+    for a, b in re.findall(r"for\s+\w+\s*=\s*([^,\n]+?)\s*,\s*([^,\n]+?)\s+do\b", src):
+        ma, mb = re.fullmatch(ref, a), re.fullmatch(ref, b)
+        lo, hi = (ids_of(ma) if ma else []), (ids_of(mb) if mb else [])
+        if len(lo) == len(hi) == 1 and 0 < hi[0] - lo[0] <= 40:
+            found.update(range(lo[0], hi[0] + 1))
+    return found
+
+
+
+def era_timers():
+    """(2026-12-05) the era module's NM timers from before the November 2013 update (Roc 21 to 24 h, Rampaging Ram's
+    one-hour lottery cooldown...), when modules/init.txt loads it: {(zone folder, mob file) in lower case: {"pre":
+    expansion tag, "timer": [lo, hi]} or {"pre", "cooldown": seconds}}. The module only runs while that expansion is
+    restricted (xi.pre); the page checks the settings."""
+    loaded = False
+    for line in read(P("modules", "init.txt")).splitlines():
+        line = line.split("#")[0].strip().replace("\\", "/").strip("/").lower()
+        if line and (ERA_TIMERS + "/").startswith(line + "/"):
+            loaded = True
+    src = read(P("modules", *ERA_TIMERS.split("/")))
+    gate = re.search(r"Module:new\([^,]+,\s*xi\.pre\(xi\.expansion\.(\w+)\)\)", src)
+    if not loaded or not gate:
+        return {}
+    pre, out = gate.group(1).lower(), {}
+    for m in re.finditer(r"\{\s*'([\w-]+)',\s*'(\w+)',\s*(\d+),\s*(\d+)\s*\}", src):
+        out[(m.group(1).lower(), m.group(2).lower())] = {"pre": pre, "timer": [int(m.group(3)), int(m.group(4))]}
+    for m in re.finditer(r"\{\s*'([\w-]+)',\s*'(\w+)',\s*(\d+)\s*\}", src):
+        out[(m.group(1).lower(), m.group(2).lower())] = {"pre": pre, "cooldown": int(m.group(3))}
+    return out
 
 
 def norm(s):
@@ -298,12 +355,18 @@ for f in glob.glob(P("scripts", "battlefields", "**", "*.lua"), recursive=True):
     z = os.path.basename(os.path.dirname(f))
     bf_text[z] = bf_text.get(z, "") + read(f) + "\n"
 
+# (2.80.1) the NMs the NPCs of quest and mission scripts call, by area (xi.zone.ALTAR_ROOM -> altar_room)
+QUEST_CALLS = {}
+for c in quest_pops_mod.scan(ROOT, read):
+    QUEST_CALLS.setdefault(c["zone"].lower(), []).append(c)
+
 garrisonBoss = {}
 for m in re.finditer(r"\[xi\.zone\.(\w+)\]\s*=\s*\{[^}]*?mobBoss\s*=\s*'([^']+)'", read(P("scripts", "globals", "garrison_data.lua")), re.S):
     garrisonBoss[m.group(1).lower()] = m.group(2)
 
 nms, kinds_seen = [], {}
 used_items = set()
+popNpcs = {}  # (2026-12-07) (zone script folder, npc file) -> [(NM name, zone id)] it can call, for the drops' uses
 # drop rates in tenths of a percent (data/enums/drop_rate.yaml: always 1000, very_common 240, ... ultra_rare 1)
 DROP_RATE = {k: int(v) for k, v in re.findall(r"^\s+(\w+):\s+(\d+)", read(P("data", "enums", "drop_rate.yaml")), re.M)}
 # for the stats: species attributes (with the modules' patches, as build_mobdb_data.py reads them), job grades and the
@@ -314,6 +377,11 @@ GRADES = {job: {s: RANK.get(str(g).lower(), 0) for s, g in (row or {}).items()}
 _mobutils = read(P("src", "map", "utils", "mobutils.cpp"))
 _subzones = _mobutils[_mobutils.find("auto CheckSubJobZone("):]
 SUB_JOB_ZONES = {z.lower() for z in re.findall(r"ZoneId::(\w+)", _subzones[:_subzones.find("\n}\n")]) if z != "Unknown"}
+ERA = era_timers()
+ITEM_ENUM = uses_mod.enum_ids(read(P("scripts", "enum", "item.lua")))
+# (2.65.0) every item id, for plain item numbers in a ???'s trade check (not all have an xi.item name)
+ITEM_IDS = {int(i) for i in re.findall(r"VALUES \((\d+),", read(P("sql", "item_basic.sql")))}
+mobDrops = {}  # (2026-12-08) item slug -> [(monster, zone id, rate)] of every placed monster, for the pop items
 zones = {}
 for folder, zid in enum.items():
     yf = P("data", "zones", folder, "mobs.yaml")
@@ -339,6 +407,12 @@ for folder, zid in enum.items():
             spawnOf.setdefault(s["template"], []).append((int(sid), s))
     templateOfId = {sid: s.get("template") for sid, s in spawns.items() if isinstance(s, dict)}
 
+    def made(s):
+        """(2.67.1) whether the map server makes this spawn: it needs a spot (at), an area (region) or a route (path,
+        circuit). One with none only keeps its id free for scripts (zoneutils InsertMobs skips it), so it never exists.
+        Not in an instanced area: an instance takes its monsters from the database (instance_loader.cpp), not this file."""
+        return "instanced" in ztype or any(s.get(k) is not None for k in ("at", "region", "path", "circuit"))
+
     def respawn_of(mid):
         """A spawn's respawn wait in seconds: its own spawn attributes, else its template's (None when neither sets it)."""
         s = spawns.get(mid) or spawns.get(str(mid)) or {}
@@ -358,8 +432,35 @@ for folder, zid in enum.items():
             window = sa.get("window", window)
         return sorted(types) or ["normal"], respawn, window
 
+    def hours_of(types, window):
+        """(2.67.0) the game hours it may be out, [start, end) as the map server's spawn handler reads them: its own
+        window, else at_night 20-4, at_evening 18-6; None when any hour will do"""
+        if window:
+            return [int(window.get("start", 0)), int(window.get("end", 0))]
+        if "at_night" in types:
+            return [20, 4]
+        if "at_evening" in types:
+            return [18, 6]
+        return None
+
+    def hours_of_id(mid):
+        """(2.67.0) one spawn's hours (a placeholder's): its own spawn attributes over its template's"""
+        s = spawns.get(mid) or spawns.get(str(mid)) or {}
+        tm = templates.get(s.get("template")) or {}
+        types, _, window = spawn_attr(tm, [(mid, s)])
+        return hours_of(types, window)
+
     # placeholder (phOnDespawn) calls and other references in this zone
-    phCalls, popRefs, mobSpawnRefs = {}, {}, {}
+    phCalls, popRefs, mobSpawnRefs, looseSpawnRefs = {}, {}, {}, {}
+    # (2026-12-06) the mob ids of each NM's placeholders, for their live positions on the NMs tab's maps: the slot
+    # mates of a slot lottery, every spawn that runs the placeholder script of a script lottery
+    phIds = {}
+    idsOfScript = {}
+    for sid, s in spawns.items():
+        if isinstance(s, dict) and (s.get("script") or s.get("template")):
+            idsOfScript.setdefault(s.get("script") or s.get("template"), []).append(int(sid))
+    scriptOfId = {mid: script for script, mids in idsOfScript.items() for mid in mids}
+    keyFirst = {k: min(idsOfScript[v]) for k, v in keyName.items() if idsOfScript.get(v)}
     for f in glob.glob(os.path.join(zdir, "mobs", "*.lua")):
         src = read(f); caller = os.path.basename(f)[:-4]
         consts = local_consts(src)
@@ -373,6 +474,7 @@ for folder, zid in enum.items():
             for key in target:
                 nm = keyName.get(key)
                 if nm:
+                    phIds.setdefault(nm, set()).update(idsOfScript.get(caller, []))
                     phCalls.setdefault(nm, []).append({"ph": caller, "chance": chance, "cooldown": cooldown,
                                                        "night": "nightOnly" in params, "day": "dayOnly" in params,
                                                        "immediate": "immediate" in params})
@@ -380,16 +482,63 @@ for folder, zid in enum.items():
             nm = keyName.get(m.group(1))
             if nm and nm != caller:
                 mobSpawnRefs.setdefault(nm, set()).add(caller)
+        # (2.72.1, 2.74.0) a monster that spawns other mobs by number rather than by name: the mob a few ids from its
+        # own (Weeping Willow: local lumberJackID = mob:getID() + 6 ... SpawnMob(lumberJackID); Gigaplasm: local
+        # mobId = mob:getID() ... SpawnMob(mobId + 1)), or its pets as ID.mob.KEY + N (Bomb Queen, Mother Globe,
+        # Vrtra), or a run of them (for i = ID.mob.JAILER_OF_LOVE + 1, ID.mob.JAILER_OF_LOVE + 27 do). Counted
+        # only in a script that spawns something, and used only for an NM nothing else explains (looseSpawnRefs)
+        if re.search(r"SpawnMob\s*\(|callPets\s*\(|spawnPet\s*\(", src):
+            for mid in looseTargets(src, idsOfScript.get(caller, []), keyFirst):
+                nm = scriptOfId.get(mid)
+                if nm and nm != caller:
+                    looseSpawnRefs.setdefault(nm, set()).add(caller)
     for f in glob.glob(os.path.join(zdir, "npcs", "*.lua")):
         src = read(f); npc = os.path.basename(f)[:-4]
-        if not re.search(r"popFromQM|SpawnMob", src):
+        # (2.65.0) and the Abyssea ??? (xi.abyssea.qmOnTrade / qmOnTrigger), which call their NM themselves
+        if not re.search(r"popFromQM|SpawnMob|abyssea\.qmOn(?:Trade|Trigger)", src):
             continue
-        items = sorted(set(re.findall(r"xi\.item\.(\w+)", src)))
-        kis = sorted(set(re.findall(r"xi\.ki\.(\w+)", src)))
-        for key in set(re.findall(r"ID\.mob\.(\w+)", src)):
+        # (2026-12-07) the items its onTrade takes (not the ones it only names, like a reward); (2.65.0) with plain
+        # item numbers in a trade check (npcUtil.tradeHas(trade, { 1186, { 1187, 3 } })), kept as numbers
+        bodies = "\n".join(uses_mod.trade_bodies(src))
+        items = sorted(set(re.findall(r"xi\.item\.(\w+)", bodies)))
+        items += sorted({int(n) for args in uses_mod.TRADE_CALL.findall(bodies) for n in uses_mod.NUMBER.findall(args)
+                         if int(n) in ITEM_IDS})
+        # (2.65.0) the key items it needs: the server writes xi.keyItem.NAME (never xi.ki.NAME, which this looked for
+        # before), checked with hasKeyItem (not one it must not have, nor one it gives) or listed to an Abyssea ???
+        kis = re.findall(r"(?<!not )(?<![\w.:])\w+:hasKeyItem\(\s*xi\.keyItem\.(\w+)", src)
+        for args in re.findall(r"abyssea\.qmOnTrigger\s*\(([^)]*)\)", src):
+            kis += re.findall(r"xi\.keyItem\.(\w+)", args)
+        kis = sorted(set(kis))
+        # (2026-12-08) a ??? that calls one of two NMs by the item traded (Behemoth / King Behemoth): each NM gets
+        # only the item checked right before its popFromQM
+        paired = {}
+        for pm in re.finditer(r"xi\.item\.(\w+)\s*\)\s*and\s*npcUtil\.popFromQM\s*\([^)]*?ID\.mob\.(\w+)", bodies):
+            paired.setdefault(pm.group(2), []).append(pm.group(1))
+        # (2.67.1) in a fixed order: a set's order changes between runs, and with it a pop item's list of NMs
+        for key in sorted(set(re.findall(r"ID\.mob\.(\w+)", src))):
             nm = keyName.get(key)
             if nm:
-                popRefs.setdefault(nm, []).append({"npc": npc, "items": items[:4], "kis": kis[:3]})
+                own = sorted(set(paired[key])) if key in paired else items
+                popRefs.setdefault(nm, []).append({"npc": npc, "items": own[:4], "kis": kis[:3]})
+                # (2026-12-08) with the items that call this NM there, so a drop's use names only its own NM
+                popNpcs.setdefault((zscript, npc), []).append((nm.replace("_", " "), zid, frozenset(
+                    ITEM_ENUM[i] for i in paired[key] if i in ITEM_ENUM) if key in paired else None))
+    # (2.80.1) the NMs a quest's NPC calls here: where and with what, and the quests (A Moral Manifest's Stone Lid
+    # calls the Altar Room's seven Yagudo NMs since the quest moved into its own file)
+    questPops, questsOf = {}, {}
+    for c in QUEST_CALLS.get(folder.lower(), []):
+        if c["off"]:
+            first = keyFirst.get(c["key"])
+            nm = (templateOfId.get(first + c["off"]) or templateOfId.get(str(first + c["off"]))) if first else None
+        else:
+            nm = keyName.get(c["key"])
+        if not nm:
+            continue
+        pop = {"npc": c["npc"], "items": c["items"][:4], "kis": c["kis"][:3]}
+        if pop not in questPops.setdefault(nm, []):
+            questPops[nm].append(pop)
+        if c["quest"] not in questsOf.setdefault(nm, []):
+            questsOf[nm].append(c["quest"])
     refsBy = {}  # NM name -> set of 'npcs' / 'mobs' / 'zone'
     nameKeys = {}
     for k, v in keyName.items():
@@ -428,6 +577,8 @@ for folder, zid in enum.items():
                         pt = templateOfId.get(oid) or templateOfId.get(str(oid))
                         if pt and pt != templateOfId.get(mid):
                             phs.append(pt)
+                            if t:
+                                phIds.setdefault(t, set()).add(int(oid))
                             # (2026-12-05) the slot mate's own level, for the NM card's Placeholder line
                             lv = level_range([(oid, spawns.get(oid) or spawns.get(str(oid)) or {})])
                             if lv:
@@ -453,10 +604,33 @@ for folder, zid in enum.items():
     for name, tm in templates.items():
         if not isinstance(tm, dict):
             continue
-        entries = spawnOf.get(name, [])
+        # (2.67.1, user 2026-12-14: Lanky Lenglen said Timed and "placed by a script" at once) only the spawns the
+        # server makes; a template whose every spawn has no spot never exists and is listed as never spawning
+        entries = [e for e in spawnOf.get(name, []) if made(e[1])]
+        nowhere = not entries and bool(spawnOf.get(name))
+        if nowhere:
+            entries = spawnOf[name]
+        if entries and not nowhere:
+            for dr in (tm.get("loot") or {}).get("drops") or []:
+                dr = dr or {}
+                rate = DROP_RATE.get(dr.get("chance"), dr.get("chance") if isinstance(dr.get("chance"), (int, float)) else 0)
+                group = dr.get("one_of") if isinstance(dr.get("one_of"), dict) else {dr.get("item"): 1}
+                total = sum(w for w in group.values() if isinstance(w, (int, float))) or 1
+                for slug, w in group.items():
+                    if slug and isinstance(w, (int, float)):
+                        mobDrops.setdefault(slug, []).append((name, zid, round(rate * w / total, 1)))
         types, respawn, window = spawn_attr(tm, entries)
         notorious = "notorious" in (tm.get("type") or [])
         src = read(os.path.join(zdir, "mobs", name + ".lua"))
+        # (2026-12-13) or the script its spawns name: ZaDha_Adamantking_QD runs mobs/ZaDha_Adamantking.lua, and without
+        # it the NM was "unused" and hidden. Only a script no other monster of the area is named after (Vee Ladu the
+        # Titterer 2 is four copies of Vee Ladu, listed already), and one that sets when it comes back (a [POP] server
+        # variable or a respawn time when it leaves): other copies run by a script (Pandemonium Warden 2-7, an avatar's
+        # pet, the Gargoyle 5158 set) stay as they were, out of the open-world lists
+        for script in sorted({e.get("script") for _, e in entries if isinstance(e, dict) and e.get("script")} - {name}):
+            other = read(os.path.join(zdir, "mobs", script + ".lua")) if script not in templates else ""
+            if not src and re.search(r"'\[POP\]|setRespawnTime", fn_body(other, "onMobDespawn")):
+                src = other
         init, desp = fn_body(src, "onMobInitialize"), fn_body(src, "onMobDespawn")
         consts = local_consts(src)
         timer = None
@@ -481,8 +655,10 @@ for folder, zid in enum.items():
         m = re.search(r"SetServerVariable\(\s*'\[POP\][^']*'\s*,\s*GetSystemTime\(\)\s*\+\s*([^)]+)\)", desp)
         if m:
             popVar = ev(m.group(1), consts)
-        timedByData = (respawn or 0) >= 3600 and "normal" in types and not entries == []
-        if not notorious and not (isinstance(timer, list) and timer[0] >= 3600) and not timedByData:
+        # (2.65.1, user 2026-12-13: "Puroboros in Crawlers' Nest is not a NM") only monsters the zone data marks
+        # notorious. A plain monster with a long respawn (Puroboros, Anemone, Foul Meat, Goblin Gruel, the Ghelsba Orcs)
+        # is no longer listed.
+        if not notorious:
             continue
         if not entries:
             continue  # a template nothing places
@@ -501,6 +677,10 @@ for folder, zid in enum.items():
         rec = {"zone": zid, "name": name.replace("_", " "), "ids": [sid for sid, _ in entries], "types": types,
                "cond": cond, "species": tm.get("species") or "", "jobs": ((tm.get("attributes") or {}).get("jobs") or [])[:2],
                "lvl": level_range(entries), "spawn": [p for p in (spawn_place(sid, s, regions) for sid, s in entries) if p]}
+        # (2.67.0, user 2026-12-13: "add the game clock") the game hours it may come out in, for the page's clock
+        hours = hours_of(types, window)
+        if hours:
+            rec["hours"] = hours
         # (2026-12-03) the details: HP / MP when the zone data sets them, behaviour, drops and steal
         attrs = tm.get("attributes") or {}
         stats = attrs.get("stats") or {}
@@ -543,11 +723,13 @@ for folder, zid in enum.items():
                            "ranks": "".join("?abcdefg"[r] for r in ranks)}
         if tm.get("content") and tm.get("content") != "none":
             rec["content"] = tm["content"]  # the content it came with (rotz, wotg, abyssea, rov...), over its area's
-        if not notorious:
-            rec["big"] = True  # not marked notorious: an hour or more between spawns
-        if name in KINGS and folder in ("dragons_aery", "valley_of_sorrows", "behemoths_dominion"):
+        if nowhere:
+            kind = "unused"
+            rec["time"] = {"nowhere": True}
+        elif name in KINGS and folder in ("dragons_aery", "valley_of_sorrows", "behemoths_dominion"):
             kind = "king"
-            rec["time"] = {"window": [75600, 86400]}
+            # (2026-12-08) and the ??? and item that call it when Land Kings on a timer is off
+            rec["time"] = {"window": [75600, 86400], "pops": popRefs.get(name, [])}
         elif "xi.voidwalker." in src:
             # (2026-12-03) Voidwalker NMs: sensed with an Abyssite (Assai Nybaem, Ru'Lude Gardens) and /heal, placed
             # by voidwalker.lua (their spawns are at [1, 1, 1]); main.ENABLE_VOIDWALKER switches it
@@ -567,6 +749,14 @@ for folder, zid in enum.items():
                     phLv[c["ph"]] = lv
             if phLv:
                 rec["ph_lvl"] = phLv
+            if phIds.get(name):
+                rec["ph_ids"] = sorted(phIds[name] - set(int(i) for i in rec["ids"]))
+                # (2.67.0) the hours its placeholders may be out in, when every one of them has some: a placeholder
+                # sent away at the end of its hours is not killed, so it opens no roll (Black Triple Stars' Midnight
+                # Wings leave at 04:00, two game hours before the NM's own 06:00)
+                phHours = [hours_of_id(mid) for mid in rec["ph_ids"]]
+                if phHours and all(phHours):
+                    rec["ph_hours"] = sorted({tuple(h) for h in phHours})
         elif popVar is not None:
             kind = "timed"
             rec["time"] = {"timer": popVar, "data": None, "first": None, "serverVar": True}
@@ -602,9 +792,15 @@ for folder, zid in enum.items():
             rec["time"] = {"by": sorted(x.replace("_", " ") for x in mobSpawnRefs.get(name, []))[:4], "zoneScript": name in zone_refs}
             if zone_fns.get(name):
                 rec["time"]["zoneFns"] = zone_fns[name]
-        elif re.search(r"\b%s\b" % re.escape(name), quest_text):
+        elif name in questPops or re.search(r"\b%s\b" % re.escape(name), quest_text):
             kind = "quest"
             rec["time"] = {}
+            if name in questPops:
+                # (2.80.1) the quests that call it, and the NPC and what it needs, as a ???'s pops
+                rec["time"] = {"quests": questsOf[name][:3], "pops": questPops[name][:4]}
+        elif name in looseSpawnRefs:
+            kind = "linked"
+            rec["time"] = {"by": sorted(x.replace("_", " ") for x in looseSpawnRefs[name])[:4], "zoneScript": False}
         elif not src and "scripted" in types:
             kind = "unused"
             rec["time"] = {}
@@ -618,6 +814,14 @@ for folder, zid in enum.items():
         for key, value in HOW.get("%d:%s" % (zid, rec["name"]), {}).items():
             if key in ("how", "note"):
                 rec[key] = value
+            # (2.74.0) who spawns it, read by hand when the script finds it by a sum the tracing can't follow
+            # (Macroplasm: SpawnMob(mobId + offset + 1)) or names one that only checks on it (Leshy, Defoliate Leshy)
+            if key == "by":
+                kind = rec["kind"] = "linked"
+                rec["time"] = {"by": value, "zoneScript": False}
+        era = ERA.get((zscript.lower(), name.lower()))
+        if era:
+            rec["era"] = era
         if popVar and kind != "forcepop":
             rec["time"]["popVar"] = popVar
         nms.append(rec)
@@ -626,24 +830,96 @@ nms.sort(key=lambda n: (n["zone"], n["name"]))
 used = {n["zone"] for n in nms}
 
 # the items NMs drop or have stolen: [id, Japanese name, kind (equip / weapon / item), rare, ex, level, jobs, slot]
+# (2026-12-07) item_equipment is matched by item id: its name column is the short name (katayama, dst._codpiece)
 equip = {}
 for m in re.finditer(r"VALUES \((\d+),'([^']*)',(\d+),(\d+),(\d+),\d+,\d+,\d+,(\d+),", read(P("sql", "item_equipment.sql"))):
-    equip[m.group(2)] = (int(m.group(3)), int(m.group(5)), int(m.group(6)))
+    equip[int(m.group(1))] = (int(m.group(3)), int(m.group(5)), int(m.group(6)))
 items = {}
-for m in re.finditer(r"VALUES \((\d+),\d+,'([^']*)','[^']*','([^']*)',@(\w+),\d+,([^,]*),", read(P("sql", "item_basic.sql"))):
-    slug = m.group(2)
-    if slug not in used_items:
-        continue
+ITEM_ROWS = list(re.finditer(r"VALUES \((\d+),\d+,'([^']*)','[^']*','([^']*)',@(\w+),\d+,([^,]*),", read(P("sql", "item_basic.sql"))))
+# (2.80.1) a name two rows share (bastore_sardine 4360 and 5792 since December 2026) is the first row's; every id
+# keeps its own name
+SLUG_IDS = {}
+for m in ITEM_ROWS:
+    SLUG_IDS.setdefault(m.group(2), int(m.group(1)))
+SLUG_OF = {int(m.group(1)): m.group(2) for m in ITEM_ROWS}
+# (2026-12-08) the pop items by their item_basic name (the ??? scripts give xi.item names), kept in items as well
+pop_slugs = set()
+for n in nms:
+    for p in (n.get("time") or {}).get("pops") or []:
+        p["items"] = [SLUG_OF.get(x if isinstance(x, int) else ITEM_ENUM.get(x)) or str(x).lower() for x in p["items"]]
+        pop_slugs.update(p["items"])
+used_items |= pop_slugs
+def item_row(m):
+    """An item_basic row as nm_data.json's items row"""
     flags = m.group(5)
     kind = {"EQUIPMENT_TYPE": "equip", "WEAPON_TYPE": "weapon"}.get(m.group(4), "item")
-    lvl, jobs, slot = equip.get(slug, (0, 0, 0))
-    items[slug] = [int(m.group(1)), m.group(3), kind, int("FLAG_RARE" in flags), int("FLAG_EX" in flags), lvl, jobs, slot]
+    lvl, jobs, slot = equip.get(int(m.group(1)), (0, 0, 0))
+    return [int(m.group(1)), m.group(3), kind, int("FLAG_RARE" in flags), int("FLAG_EX" in flags), lvl, jobs, slot]
+
+
+for m in ITEM_ROWS:
+    if m.group(2) in used_items and m.group(2) not in items:
+        items[m.group(2)] = item_row(m)
+# (2026-12-07) what each of those items is used for: the NM it calls at a ???, quests, missions, battlefields, trades
+nm_names = {(n["zone"], n["name"]) for n in nms}
+pops = {k: [(nm, z, own) for nm, z, own in dict.fromkeys(v) if (z, nm) in nm_names] for k, v in popNpcs.items()}
+item_ids = {row[0]: slug for slug, row in items.items()}
+all_uses = uses_mod.scan(ROOT, uses_mod.enum_ids(read(P("scripts", "enum", "item.lua"))), area_name,
+                         {k: v for k, v in pops.items() if v}, known_ids=set(item_ids), read=read,
+                         quests=uses_mod.quest_table(read(P("scripts", "globals", "quests.lua"))))
+uses = {item_ids[i]: u for i, u in all_uses.items() if i in item_ids}
+# (2.79.0) a trade's summary names its items as [id, slug], as the recipes do (the card's names come from the client)
+for rows in uses.values():
+    for u in rows:
+        if u and isinstance(u[-1], dict):
+            for k in ("w", "r"):
+                if k in u[-1]:
+                    u[-1][k] = [[i, SLUG_OF.get(i, "")] for i in u[-1][k]]
+# (2.80.0) and keeps those items too (the card links them, with their gear in the hover box)
+ROW_OF = {}
+for m in ITEM_ROWS:
+    ROW_OF.setdefault(m.group(2), m)
+for rows in uses.values():
+    for u in rows:
+        if u and isinstance(u[-1], dict):
+            for _, slug in (u[-1].get("w") or []) + (u[-1].get("r") or []):
+                if slug and slug not in items and slug in ROW_OF:
+                    items[slug] = item_row(ROW_OF[slug])
+# (2026-12-08) where to get each pop item: drops, battlefields, recipes, shops, fishing, item boxes
+all_area = {zid: area_name(scriptName.get(zid) or folder) for folder, zid in enum.items()}
+by_id = {}
+for slug, rows in mobDrops.items():
+    if slug in pop_slugs and slug in SLUG_IDS:
+        by_id[SLUG_IDS[slug]] = rows
+found = sources_mod.scan(ROOT, ITEM_ENUM, area_name, {SLUG_IDS[s] for s in pop_slugs if s in SLUG_IDS}, by_id,
+                         all_area, SLUG_IDS)
+sources = {}
+for iid, rows in found.items():
+    out, drops = [], 0
+    for r in rows:
+        if r[0] == "drop":
+            drops += 1
+            if drops > sources_mod.MAX_DROPS:
+                continue
+            r = r + [all_area.get(r[2], "")]
+        elif r[0] in ("craft", "desynth"):
+            r = r[:3] + [[[i, SLUG_OF.get(i, "")] for i in r[3]]]
+        elif r[0] == "box":
+            r = ["box", [r[1], SLUG_OF.get(r[1], "")]]
+        out.append(r)
+    if drops > sources_mod.MAX_DROPS:
+        out.append(["more", "drop", drops - sources_mod.MAX_DROPS])
+    sources[SLUG_OF[iid]] = out
 with open(OUT, "w", encoding="utf-8", newline="\n") as f:
     f.write('{"note": "Made by tools/make_nm_data.py from the server zone data and scripts. Do not edit.",\n')
     f.write(' "zones": {\n')
     f.write(",\n".join('  "%d": %s' % (z, json.dumps(zones[z], ensure_ascii=True)) for z in sorted(used)))
     f.write('\n },\n "items": {\n')
     f.write(",\n".join('  "%s": %s' % (k, json.dumps(items[k], ensure_ascii=True)) for k in sorted(items)))
+    f.write('\n },\n "uses": {\n')
+    f.write(",\n".join('  "%s": %s' % (k, json.dumps(uses[k], ensure_ascii=True)) for k in sorted(uses)))
+    f.write('\n },\n "sources": {\n')
+    f.write(",\n".join('  "%s": %s' % (k, json.dumps(sources[k], ensure_ascii=True)) for k in sorted(sources)))
     f.write('\n },\n "nms": [\n')
     f.write(",\n".join("  " + json.dumps(n, ensure_ascii=True, separators=(",", ":")) for n in nms))
     f.write("\n]}\n")
