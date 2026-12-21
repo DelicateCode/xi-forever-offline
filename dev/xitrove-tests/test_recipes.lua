@@ -630,12 +630,16 @@ do
             return false
         end
         g.Selectable = function(label) m.rows[#m.rows + 1] = label return hit(label) end
+        -- Ashita shows the text of Text and TextColored as it is; TextWrapped reads it as a format
         g.Text = function(t)
-            assert(not string.find(string.gsub(t, '%%%%', ''), '%%'), 'a format in a text: ' .. t)
-            m.texts[#m.texts + 1] = (string.gsub(t, '%%%%', '%%'))
+            assert(not string.find(t, '%%%%'), 'a doubled % shows as two: ' .. t)
+            m.texts[#m.texts + 1] = t
         end
         g.TextColored = function(color, t) assert(type(color) == 'table' and #color == 4, 'a colour for ' .. t) g.Text(t) end
-        g.TextWrapped = g.Text
+        g.TextWrapped = function(t)
+            assert(not string.find(string.gsub(t, '%%%%', ''), '%%'), 'a format in a wrapped text: ' .. t)
+            m.texts[#m.texts + 1] = (string.gsub(t, '%%%%', '%%'))
+        end
         g.GetContentRegionAvail = function() return 860, 520 end
         g.CalcTextSize = function(t) return #tostring(t) * 7, 14 end
         g.IsItemHovered = function() return false end
