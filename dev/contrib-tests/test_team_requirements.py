@@ -94,6 +94,42 @@ class Requirements(unittest.TestCase):
     def has(self, repo, number):
         return os.path.exists(os.path.join(self.dirs[repo][1], f"pr{number}.txt"))
 
+    def fork_pull(self, number, sha_ok=True):
+        """A pull request whose pull/<n>/head link GitHub never made (#176): its commit is only on the contributor's copy."""
+        hub = self.dirs[SERVER][0]
+        fork = os.path.join(self.temp.name, "fork")
+        git(self.temp.name, "clone", "-q", hub, fork)
+        self.write(fork, f"pr{number}.txt", str(number))
+        git(fork, "branch", "-q", "-f", "fix/branch", "HEAD")
+        sha = git(fork, "rev-parse", "HEAD") if sha_ok else "0" * 40
+        self.pulls[SERVER][number] = {"number": number, "title": f"Change {number}", "user": {"login": "dev"}, "html_url": f"u/{number}",
+                                      "draft": False, "body": "", "state": "open", "merged_at": None,
+                                      "head": {"repo": {"clone_url": fork}, "ref": "fix/branch", "sha": sha}}
+        saved = tu.fork_allowed
+        self.addCleanup(lambda: setattr(tu, "fork_allowed", saved))
+        tu.fork_allowed = lambda url: url == fork
+
+    def test_a_missing_pull_link_is_fetched_from_the_contributors_copy(self):
+        self.fork_pull(176)
+        self.pull(SERVER, 177)
+        code, said = self.run_update()
+        self.assertEqual(code, 0, said)
+        self.assertTrue(self.has(SERVER, 176) and self.has(SERVER, 177), said)
+        self.assertIn("GitHub has no link for #176", said)
+
+    def test_a_copy_at_another_commit_is_not_taken(self):
+        self.fork_pull(176, sha_ok=False)
+        code, said = self.run_update()
+        self.assertEqual(code, 1, said)
+        self.assertIn("CANCELLED", said)
+        self.assertFalse(self.has(SERVER, 176))
+
+    def test_only_github_copies_are_fetched_from(self):
+        self.assertTrue(tu.fork_allowed("https://github.com/wildcabbagepatch/xi-forever-offline-server.git"))
+        for url in ("http://github.com/a/b.git", "https://github.com.evil/a/b.git", "file:///c/x.git", "C:/x", None,
+                    "https://example.com/a/b.git"):
+            self.assertFalse(tu.fork_allowed(url), url)
+
     def test_without_the_section_nothing_changes(self):
         self.pull(SERVER, 2, "It needs #77, says the text."), self.pull(LAUNCHER, 5, None)
         code, said = self.run_update()
