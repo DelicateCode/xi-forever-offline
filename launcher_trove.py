@@ -537,7 +537,8 @@ REFUSALS = {
              "with another trove). Putting it here would bring back items that are now in the trove, or lose items "
              "taken out of it. Nothing was changed.",
     "foreign": "{name}'s XITrove items are kept on another PC, and XITrove is switched on here. One character cannot "
-               "use two troves. Switch XITrove off on this PC (RULES page) to play {name} here. Nothing was changed.",
+               "use two troves. On this PC, go to RULES and switch off XITrove account storage. If this message "
+               "returns, close and reopen the launcher, then try again. Nothing was changed.",
     "identity": "The {name} in this file is not the {name} of this world (they were created at different times), and "
                 "this world's {name} has XITrove history. Nothing was changed.",
     "locked": "The XITrove of {name}'s account is locked and has to be looked at first "
