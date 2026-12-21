@@ -263,11 +263,13 @@ end
 
 -- frame `index` of a sheet (art.lua's layout `L`) in a box; half a texel is kept off every edge so a neighbour
 -- frame never shows when the picture is scaled
-function M.sprite(tex, L, index, x0, y0, x1, y1, col)
+function M.sprite(tex, L, index, x0, y0, x1, y1, col, flip)
     if not tex then return; end
     local fx = (index % L.cols) * L.cw + L.ox;
     local fy = math.floor(index / L.cols) * L.ch + L.oy;
-    M.image(tex, x0, y0, x1, y1, (fx + 0.5) / L.w, (fy + 0.5) / L.h, (fx + L.fw - 0.5) / L.w, (fy + L.fh - 0.5) / L.h, col);
+    local u0, u1 = (fx + 0.5) / L.w, (fx + L.fw - 0.5) / L.w;
+    if flip then u0, u1 = u1, u0; end
+    M.image(tex, x0, y0, x1, y1, u0, (fy + 0.5) / L.h, u1, (fy + L.fh - 0.5) / L.h, col);
 end
 
 function M.triangle(ax, ay, bx, by, cx, cy, col)

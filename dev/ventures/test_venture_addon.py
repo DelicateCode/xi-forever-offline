@@ -241,6 +241,49 @@ class AddOn(unittest.TestCase):
         self.assertFalse(win.has("BACK FROM VALKURM DUNES"), "read once: it is in the album now")
         self.assertEqual(win.printed(), [])
 
+    def test_replay_pauses_while_hidden_and_sends_nothing(self):
+        w = self.make()
+        vid = "vreplay00001"
+        w.relay.local.start("local", {"id": vid, "char": "Hurami", "slots": [0], "camp": "valkurm_beach", "hours": 1})
+        w.launcher(3601)
+        win = w.window()
+        win.frame(click="Read the report")
+        win.frame()
+        before = w.requests()
+        self.assertIn(f"Hurami|seen|{vid}", before)
+        self.assertEqual(win.images().count("bg/valkurm.png"), 4)
+
+        win.frame(click="REPLAY ")
+        win.frame(advance=0.25)
+        self.assertTrue(win.has("END REPLAY"))
+        self.assertEqual(win.images().count("bg/valkurm.png"), 5)
+        self.assertAlmostEqual(win.mod.V.replay.elapsed, 0.25)
+        win.command("/venture hide")
+        self.assertEqual(win.frame(advance=1), [])
+        win.command("/venture show")
+        win.frame(advance=5)
+        self.assertAlmostEqual(win.mod.V.replay.elapsed, 0.25)
+        win.frame(advance=0.25)
+        self.assertAlmostEqual(win.mod.V.replay.elapsed, 0.5)
+
+        win.frame(click="END REPLAY")
+        win.frame()
+        self.assertIsNone(win.mod.V.replay)
+        self.assertEqual(win.mod.V.report, vid)
+        self.assertEqual(win.images().count("bg/valkurm.png"), 4)
+
+        # A second viewing runs to its own end and leaves the report open.
+        win.frame(click="REPLAY ")
+        win.frame(advance=0.5)
+        self.assertTrue(win.has("END REPLAY"))
+        for _ in range(19):
+            win.frame(advance=0.5)
+        self.assertIsNone(win.mod.V.replay)
+        self.assertTrue(win.has("REPLAY "))
+        self.assertFalse(win.has("END REPLAY"))
+        self.assertEqual(w.requests(), before)
+        self.assertEqual(win.printed(), [])
+
     # ---------------------------------------------------------------- the launcher's answers and silences
     def test_the_launchers_no_is_shown(self):
         w = self.make()
@@ -386,13 +429,68 @@ class Scene(unittest.TestCase):
         self.assertEqual((s.phase, s.camp, s.fighting.t, s.last), ("fight", "a", 700, None))
         self.assertAlmostEqual(s.hp, 0.5)
         s = at(ev, 820, False)
-        self.assertEqual((s.phase, s.last.t, s.fighting.t), ("rest", 700, 1000))
+        self.assertEqual((s.phase, s.last.t, s.fighting), ("rest", 700, None))
+        self.assertIsNone(at(ev, 880, False).fighting)  # the next monster is in a different camp
         s = at(ev, 950, False)
         self.assertEqual((s.phase, s.camp), ("fight", "b"))
-        self.assertAlmostEqual(s.hp, 1 - 250 / 300)
+        self.assertAlmostEqual(s.hp, 0.5)  # encounter starts on arrival at b
         s = at(ev, 1050, False)
-        self.assertEqual((s.fighting.t, s.hp), (1000, 1))
+        self.assertEqual((s.fighting, s.last.t, s.kills, s.exp), (None, 1000, 2, 190))
         self.assertEqual(at(ev, 1100, True).phase, "home")
+
+    def test_party_and_reward_boundaries(self):
+        ev = self.events([{"t": 4, "k": "arrive", "camp": "a"}, {"t": 20, "k": "party"},
+                          {"t": 40, "k": "kill", "x": 131}, {"t": 40, "k": "rest", "d": 12},
+                          {"t": 80, "k": "kill", "x": 211}])
+        at = self.stage.stateAt
+        before = at(ev, 19, False)
+        self.assertFalse(before.joined)
+        self.assertEqual((before.latest, before.kills, before.exp, before.fighting.t), (1, 0, 0, 40))
+        self.assertTrue(at(ev, 20, False).joined)
+        rest = at(ev, 40, False)
+        self.assertEqual((rest.phase, rest.latest, rest.kills, rest.exp, rest.fighting), ("rest", 4, 1, 131, None))
+        self.assertAlmostEqual(at(ev, 66, False).hp, 0.5)
+        self.assertEqual(at(ev, 80, False).exp, 342)
+        self.assertIsNone(at(ev, 70, True).fighting)
+
+    def test_stage_uses_recorded_outcomes_and_original_mate_indices(self):
+        # A mage is first in the plan, but the tank moves to the front when drawn.
+        draw = self.lua.eval("""function(mod, sec, preview)
+            local gfx = mod.gfx
+            FRAME = {}
+            gfx.begin(0)
+            mod.Stage.draw(0, 0, 2, {
+                sec = sec, time = 0, unix = 1009810800, preview = preview,
+                camps = { a = { scene = 'valkurm', mobs = {{ name = 'Snipper', look = 'crab' }} } },
+                events = {{ t = 0, k = 'arrive', camp = 'a' }, { t = 10, k = 'party' },
+                          { t = 30, k = 'kill', m = 0, x = 119, sc = 'Fusion', up = {{0, 23}} }},
+                mates = {{name = 'Rose', job = 4}, {name = 'Lily', job = 7}},
+                party = {{name = 'Willow', job = 'RNG', race = 7}}
+            })
+            assert(gfx.clipBox == nil)
+            gfx.finish()
+            return FRAME
+        end""")
+
+        def render(sec, preview=False):
+            self.win.cmds = [tuple(cmd.values()) for cmd in draw(self.win.mod, sec, preview).values()]
+            return set(self.win.texts()), self.win.images()
+
+        labels, images = render(5, True)
+        self.assertTrue({"Camp preview", "Firesday  00:00", "Lily"} <= labels)
+        self.assertNotIn("gm/RNG_7.png", images)
+        labels, images = render(29.9)
+        self.assertIn("gm/RNG_7.png", images)
+        self.assertIn("Snipper", labels)
+        self.assertFalse(any("EXP" in label or "Fusion" in label or label.isdigit() for label in labels))
+        labels, _ = render(30.4)
+        self.assertTrue({"Skillchain: Fusion", "+119 EXP"} <= labels)
+        self.assertNotIn("Snipper", labels)
+        labels, images = render(33)
+        self.assertIn("Rose  Lv.23", labels)
+        self.assertFalse(any(img.startswith(("mt/", "m/")) for img in images))
+        self.assertTrue(any(c[0] == "image" and c[6] > c[8] for c in self.win.cmds), "faces the fire")
+        self.assertNotIn("Rose  Lv.23", render(35)[0])
 
     def test_members(self):
         mates = self.lua.table_from([self.lua.table_from({"race": 6, "job": 4, "face": 9}), self.lua.table_from({"race": 1, "job": 99})])

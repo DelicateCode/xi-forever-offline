@@ -59,7 +59,7 @@ class Marks(unittest.TestCase):
     def test_loaded_says_so_at_once(self):
         win = Window(tempfile.mkdtemp())
         self.assertEqual(win.marks(), ["venture.loaded"], "loaded with a character in the game: the file is there before the first frame")
-        self.assertRegex(read(os.path.join(folder(win.ashita), "venture.loaded")), r"\AVentures 1\.1\n(pid=\d+\n)?\Z")
+        self.assertRegex(read(os.path.join(folder(win.ashita), "venture.loaded")), r"\AVentures 1\.2\n(pid=\d+\n)?\Z")
         self.assertEqual(win.queued(), ["/xifoventure"], "and it says so, once")
         for _ in range(5):
             win.frame(advance=0.7)
@@ -75,7 +75,7 @@ class Marks(unittest.TestCase):
         win.frame(advance=0.05)
         self.assertTrue(win.has("Waiting for the launcher"), "the window is drawn")
         self.assertEqual(win.marks(), ["venture.loaded", "venture.open"])
-        self.assertRegex(read(os.path.join(folder(win.ashita), "venture.open")), r"\AVentures 1\.1\n(pid=\d+\n)?\Z")
+        self.assertRegex(read(os.path.join(folder(win.ashita), "venture.open")), r"\AVentures 1\.2\n(pid=\d+\n)?\Z")
         self.assertEqual(win.queued(clear=True), ["/xifoventure"])
         win.command("/venture show")
         win.frame(advance=0.05)
@@ -223,8 +223,10 @@ class Marks(unittest.TestCase):
             self.assertIn(word, addon)
         for line in ("'/venture show'", "'/venture hide'", "'/addon load venture'"):
             self.assertIn(line, menu)
-        self.assertEqual(re.search(r"addon\.version = '([\d.]+)'", addon).group(1), "1.1")
-        self.assertEqual(re.search(r"addon\.version = '([\d.]+)'", menu).group(1), "1.36")
+        self.assertEqual(re.search(r"addon\.version = '([\d.]+)'", addon).group(1), "1.2")
+        # The Ventures button shipped in 1.36. The menu also has independent updates.
+        version = re.search(r"addon\.version = '(\d+)\.(\d+)[a-z]*'", menu)
+        self.assertGreaterEqual(tuple(map(int, version.groups())), (1, 36))
 
 
 # ---------------------------------------------------------------------------------------------------------------------

@@ -234,8 +234,11 @@ class Game(unittest.TestCase):
         self.assertEqual(sorted(line.split("|")[0] for line in lines), ["vgame0001", "vgame0003"])
         first = [line for line in lines if line.startswith("vgame0001")][0].split("|")
         self.assertEqual(first[1], "Hurami")
-        exp = dict(part.split(":") for part in first[4].split(","))
-        self.assertAlmostEqual(int(exp["0"]), 6000, delta=30)
+        # The local planner tags each award with the mate's original job.
+        awards = {int(slot): (int(exp), int(job)) for slot, exp, job in
+                  (part.split(":") for part in first[4].split(","))}
+        self.assertEqual({slot: award[1] for slot, award in awards.items()}, {0: 1, 1: 7})
+        self.assertAlmostEqual(awards[0][0], 6000, delta=30)
         self.assertEqual(read(self.kitfile("away.txt")), "")
         self.assertEqual(self.delivered, [])
         # a mate who is back can leave again at once, and starts from where the last venture ended (the game has not
