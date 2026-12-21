@@ -1096,6 +1096,7 @@ RATE_FIELDS = [
     # (2026-11-22, suggestions: Dugahst, delukard, PTgamerguy, Ricc) comforts, off = the era (server: custom/late/comforts.lua,
     # merit.cpp)
     ("main.CASKET_SHOW_CODE",           "main.lua", "CASKET_SHOW_CODE",            "Caskets tell you their combination (1 = on)", 0, 0, 1, "int"),
+    ("main.BLUE_CASKET_ITEMS",          "main.lua", "BLUE_CASKET_ITEMS",           "Blue caskets hold everyday items (1 = on)", 0, 0, 1, "int"),  # (2026-12-21, Xombie)
     # (2026-12-17, suggestions: Ricc, blitz; the owner) two more comforts, off = the era (server: custom/late/comforts.lua)
     ("main.LEVEL_CAPS_OFF",             "main.lua", "LEVEL_CAPS_OFF",              "Level caps off (1 = on)", 0, 0, 1, "int"),
     ("main.SIGNET_NEVER_EXPIRES",       "main.lua", "SIGNET_NEVER_EXPIRES",        "Signet, Sanction and Sigil never run out (1 = on)", 0, 0, 1, "int"),

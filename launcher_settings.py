@@ -316,6 +316,11 @@ S("main.NEW_CHARACTER_CUTSCENE", "rules", "Comforts", FLAG, "New-character cutsc
 S("main.CASKET_SHOW_CODE", "rules", "Comforts", FLAG, "Caskets tell you the code",
   tip="A locked treasure casket tells your party its two-digit combination when you touch it; enter it to open. "
       "Off = the era's guessing game.")
+# (2026-12-21, Xombie's suggestion, Hurami: yes) off = the era: blue caskets hold the area's temporary items
+S("main.BLUE_CASKET_ITEMS", "rules", "Comforts", FLAG, "Blue caskets hold everyday items",
+  tip="On: a blue treasure casket holds everyday items you keep (materials and the like). "
+      "Off = the era: the area's temporary items (potions, ethers, remedies and so on), gone when you leave the area. "
+      "Gil and golden super caskets stay either way.")
 S("main.LEVEL_CAPS_OFF", "rules", "Comforts", FLAG, "Level caps off",
   tip="Level-capped fights and areas (capped battlefields, Promyvion, the Riverne sites and so on) no longer lower "
       "your level: you, your gear and your squad stay as they are. The game still takes your buffs off on the way in. "

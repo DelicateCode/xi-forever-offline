@@ -111,6 +111,10 @@ local function stateCell(mate, wait, calling)
     elseif calling then
         K.colorText(C.warn, 'Calling...');
         K.tooltip('This squadmate was sent for and is not here yet. It changes to Out when it arrives.');
+    elseif ((K.S and K.S.ventureSlots) or {})[mate.slot] then
+        -- (servermenu 1.92, 2026-12-21, Yurial's suggestion) the server's vn| line: away on a venture
+        K.colorText(C.warn, 'On a Venture');
+        K.tooltip('Out on a venture from the XIFO app or the Ventures window. It comes home when the venture ends, or call it home early from Ventures.');
     else
         K.colorText(C.dim, 'Away');
         if wait > 0 then
