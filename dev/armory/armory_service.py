@@ -1363,7 +1363,7 @@ def make_handler(arm, static):
                     owner = self.owner()
                     if not owner:
                         return self.reply(403, {"error": "no key"})
-                    return self.reply(200, arm.ventures.phone(owner, qs.get("camps", ["0"])[0] == "1"))
+                    return self.reply(200, arm.ventures.phone(owner, qs.get("camps", ["0"])[0] == "1", relay=True))
                 phone = self.phone()
                 owner = phone and arm.owner_of_phone(phone)
                 if not owner:
