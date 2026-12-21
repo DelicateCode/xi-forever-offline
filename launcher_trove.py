@@ -2173,7 +2173,14 @@ def restore_world(cfg, dump_path, kit=None, confirm=None, log=print, run=subproc
     path; confirm is required). `restart` is accepted for callers of the earlier version and not used."""
     try:
         with _Busy(kit or KIT_DIR, "restore"):
-            return _restore_world(cfg, dump_path, kit, confirm, log, run, running, operator, hooks, preview, unstartable)
+            out = _restore_world(cfg, dump_path, kit, confirm, log, run, running, operator, hooks, preview, unstartable)
+            if not preview:                        # (2026-12-20) a whole world again: a cut-short start-over's note goes
+                try:
+                    import launcher_world_keep
+                    launcher_world_keep._drop_start_over_mark(kit or KIT_DIR, keep_logins=True)
+                except Exception:
+                    pass
+            return out
     except _BusyHeld as e:
         raise TroveRefusal("busy", "A backup or another restore of this database is running (" + _holder(e.held) + "). Nothing was changed.")
 
@@ -2936,7 +2943,8 @@ def world_history(q):
         count = int(q(f"SELECT COUNT(*) FROM {_name(ADMIN_TABLE)}")[0][0])
         if count:
             found.append(f"{count} audit record(s)")
-    epoch = int(q("SELECT COUNT(*) FROM server_variables WHERE name IN (?, ?)", EPOCH_VARS)[0][0])
+    # (2026-12-20) a start-over the launcher's closing cut short leaves no server_variables: no table, no epoch in it
+    epoch = has_table(q, "server_variables") and int(q("SELECT COUNT(*) FROM server_variables WHERE name IN (?, ?)", EPOCH_VARS)[0][0])
     if epoch:
         found.append("a world epoch")
     return found
@@ -3077,14 +3085,19 @@ def start_over_backup(cfg, kit=None, history=(), log=print, run=subprocess.run, 
             "made": manifest.get("made"), "old_epoch": old, "history": list(history or ())}
 
 
-def start_over_begun(cfg, record, run=subprocess.run):
+def start_over_begun(cfg, record, run=subprocess.run, first=None):
     """Step 2, right after the database was emptied and created again: the audit record that gives the new world
     history from its first moment (so a start-over that stops half way can only be put back with XITrove's restore)
-    and that names the backup that restore will accept (_started_over_from)."""
+    and that names the backup that restore will accept (_started_over_from).
+    first (2026-12-20): the statements that empty the database, sent in the same call, so no world is ever left empty
+    without the record (the launcher closed in between, or this step failing, left only a refusing way back)."""
     detail, before = _start_over_row(record)
     text = (ADMIN_DDL + ";\n" + _bind(f"INSERT INTO {ADMIN_TABLE} (accid, action, detail, state_before, state_after, operator) "
                                       "VALUES (0, ?, ?, ?, ?, ?);\n", (START_OVER, detail, before, "begun", "")))
-    run_sql(cfg, text, database=cfg["db_name"], root=True, run=run)
+    if first:
+        run_sql(cfg, first + "\nUSE " + _name(cfg["db_name"]) + ";\n" + text, root=True, run=run)
+    else:
+        run_sql(cfg, text, database=cfg["db_name"], root=True, run=run)
 
 
 def _start_over_row(record):
