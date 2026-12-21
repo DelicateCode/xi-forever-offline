@@ -1134,7 +1134,7 @@ function C.new(deps)
         local p = S.pending
         clear_pending()
         S.armed = nil
-        say(P.message(code), 'bad')
+        say(P.refusal(p, code), 'bad')
         if p ~= nil and p.op == 'merge' and (code == 'badreq' or code == 'nomerge') then
             -- this server cannot merge (it is older, or its database is): not offered again in this session
             S.mergeOff = code
