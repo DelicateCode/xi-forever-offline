@@ -175,3 +175,10 @@ squad bags; not released yet). At level 3 mates eat, drink and take medicine onl
 free. Below level 3 the window shows nothing about bags at all (the server says so in its `info` answer); what is in
 the bags waits untouched until the world is at level 3 again. A server from before squad bags simply does not offer
 them.
+
+(0.8.2) **A called squad mate's own bags.** An enlisted squad mate (a recruit: a character of its own) keeps its things
+in its own inventory and Mog Wardrobes, shown in its bag's place. Until now they could only change while it was away.
+With a server that allows it they change while it is called too: Deposit, Withdraw and Move to work as for a mate at
+home, and a piece it wears comes off first. Not while it fights ("That squad mate is fighting") or is busy casting,
+using an item, trading or knocked out; you yourself must be out of combat as always. An older server still answers that
+the mate must be away.

@@ -21,7 +21,7 @@ still being checked). The theme a character picked is shared with the other XI: 
 
 addon.name    = 'XITrove'
 addon.author  = 'XI: Forever Offline'
-addon.version = '0.8.1'
+addon.version = '0.8.2'
 addon.desc    = 'XITrove: account-wide item storage.'
 addon.link    = ''
 

@@ -1034,7 +1034,10 @@ P.MESSAGES = {
     closed     = 'That bag is not open for this character. Nothing was moved.',
     nomate     = 'There is no squad mate in that slot. Nothing was moved.',
     worn       = 'That squad mate wears this piece. Take it off first (Squads menu -> Gear). Nothing was moved.',
-    out        = 'That squad mate is out (called). Dismiss it first: its own bags can only be changed while it is away. Nothing was moved.',
+    -- (0.8.2) a called squad mate's own bags change too; an older server still answers "out" for any called one
+    out        = 'That squad mate is on its way in or out (an older server: it must be away). Try again in a moment. Nothing was moved.',
+    rcombat    = 'That squad mate is fighting. Its own bags can be changed once the fight is over. Nothing was moved.',
+    rbusy      = 'That squad mate is busy (casting, using an item, trading or knocked out). Try again in a moment. Nothing was moved.',
     norecruit  = 'That squad mate\'s own bags cannot be reached now. Nothing was moved.',
     notcraft   = 'Only crafting materials and crystals go here, unsigned ones. Use the Trove tab for everything else.',
     nocraft    = 'This world has no craft storage yet (its database has to be updated first). Nothing was moved.',
