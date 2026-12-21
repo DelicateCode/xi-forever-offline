@@ -60,7 +60,7 @@ def attach(page, grid, row):
             if results is None:
                 return
             ok = [n for n, r in results.items() if r == "ok"]
-            bad = [f"{n}: {r}" for n, r in results.items() if r != "ok"]
+            bad = [f"{n}: {LA.sync_message(r)}" for n, r in results.items() if r != "ok"]
             coop.note((f"Synced to xiforever.com: {', '.join(ok)}." if ok else "Nothing synced.") + (" " + " ".join(bad) if bad else ""))
         coop.job(lambda: LA.sync(coop.cfg, log=coop.log), done, "Sending your characters to xiforever.com...")
 
