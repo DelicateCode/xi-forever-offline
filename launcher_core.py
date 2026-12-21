@@ -1124,18 +1124,12 @@ RATE_FIELDS = [
     # (2026-11-23, Rysan, Frost) server: custom/late/comforts.lua scales the chest/coffer "illusion" wait
     ("main.TREASURE_WAIT_MULTIPLIER",   "main.lua", "TREASURE_WAIT_MULTIPLIER",    "Chest and coffer wait (1 = the era, 0 = none)", 1.0, 0.0, 2.0, "float"),
     ("main.EPHEMERAL_MOOGLES",          "main.lua", "EPHEMERAL_MOOGLES",           "Ephemeral Moogles keep your crystals (1 = on)", 1, 0, 1, "int"),
-    # (2026-11-23, Meli; the user: mates can be raised) server: trust_entity.cpp Die, squad.lua xi.squad.onRaised
     # (2026-12-19) main.SQUAD_FALLEN_RECALL ("Call fallen mates anytime") is no longer written: folded into the call/death
     # timer (squad_call_cooldown, 0 = no wait). The server keeps the key at its default for Classic squadmates only; a
     # main.lua written with it on goes back to the default at the next PLAY (it was the launcher's value, not a hand edit).
     # FALLEN_RECALL_MERGED below moves a player who had it on to a timer of 0, once.
     # (2026-12-11, Tetsu) server: squad.lua xi.squad.quiet (squad lines) and xi.squad.quietBots (BotChat, BotEmote)
     ("main.QUIET_CHATTER",              "main.lua", "QUIET_CHATTER",               "No squad or bot chatter (1 = on)", 0, 0, 1, "int"),
-    ("main.SQUAD_MATES_RAISABLE",       "main.lua", "SQUAD_MATES_RAISABLE",        "Fallen squad mates can be Raised (1 = on)", 1, 0, 1, "int"),
-    # (2026-12-16, the owner and Hurami: New squadmates are the default, Classic a choice) one rule for every character of
-    # the world: 2 = New (a character's body), 1 = Classic (a Trust); 0 = each character's own choice, as before this
-    # setting (BODIES_FOR_EXISTING_INSTALLS). Server: modules/custom/lua/squad_recruits.lua R.bodyMode
-    ("main.SQUAD_BODIES",               "main.lua", "SQUAD_BODIES",                "Squadmates (2 = New, 1 = Classic, 0 = each character's own choice)", 2, 0, 2, "int"),
     # (2026-12-14) the master switch of alliances, a test feature (server: squad.lua xi.squad.alliancesOn); off = the squad as
     # before them. An older server without the key ignores it
     ("main.SQUAD_ALLIANCES",            "main.lua", "SQUAD_ALLIANCES",             "Alliances (test): up to three parties (1 = on)", 0, 0, 1, "int"),
@@ -1359,12 +1353,8 @@ import launcher_presets as _presets   # noqa: E402
 V4_DEFAULTS = {k: RATE_DEFAULTS[k] for k in _presets.preset("Era+") if k in RATE_DEFAULTS and RATE_DEFAULTS[k] != _presets.ERA_PLUS[k]}
 RATE_DEFAULTS.update(_presets.preset("Era+"))
 RATE_DEFAULTS["defaults_version"] = 6
-# (2026-12-16, v6) "Squadmates: New | Classic" (main.SQUAD_BODIES). THE ONE SWITCH for an install that was already there
-# before the option (its rates.json is older than v6 and has no main.SQUAD_BODIES; load_rates):
-#   "new"  = every world comes as New at the update; the player picks Classic afterwards to go back (the default above);
-#   "keep" = an existing world keeps what each character had (0: the per-character rule and the Squads menu's Bodies
-#            toggle, as before), and only a new install starts on New.
-BODIES_FOR_EXISTING_INSTALLS = "new"
+# V2 only. Keep the value for older readers of rates.json, outside the editable fields.
+RATE_DEFAULTS["main.SQUAD_BODIES"] = 2
 for _name in _presets.NAMES:
     RATE_PRESETS[_name] = _presets.preset(_name)
 RATE_PRESETS["Era default"] = {}                       # (the old name: the defaults, which are Era+ now)
@@ -1376,7 +1366,7 @@ try:
     import launcher_mods as _mods
     for _name, _rates in _mods.extra_presets(KIT_DIR).items():
         if _name not in RATE_PRESETS:
-            RATE_PRESETS[_name] = {k: v for k, v in _rates.items() if k in RATE_DEFAULTS}
+            RATE_PRESETS[_name] = {k: v for k, v in _rates.items() if k in RATE_DEFAULTS and k != "main.SQUAD_BODIES"}
             PLAYER_RATE_PRESETS.append(_name)
     PLAYER_HIDDEN_RATES = PLAYER_HIDDEN_RATES - _mods.extra_shown_rates(KIT_DIR)
 except Exception as _problem:      # never let a mod stop the launcher
@@ -1389,6 +1379,7 @@ def lock_player_rates(rates):
     for key in PLAYER_HIDDEN_RATES:
         out[key] = RATE_DEFAULTS[key]
     out["era_exp"] = True
+    out["main.SQUAD_BODIES"] = 2
     return out
 
 
@@ -1583,8 +1574,6 @@ def load_rates(here):
             for key, value in V4_DEFAULTS.items():
                 if key not in saved:
                     rates[key] = value
-        if int(saved.get("defaults_version", 1) or 1) < 6 and "main.SQUAD_BODIES" not in saved and BODIES_FOR_EXISTING_INSTALLS == "keep":
-            rates["main.SQUAD_BODIES"] = 0   # (2026-12-16: an existing world keeps each character's own choice)
         if int(saved.get("defaults_version", 1) or 1) < 2:
             # launcher 1.3.1: era exp tables and the conquest simulator are on by default; switch them on once for older settings
             rates["era_exp"], rates["conquest_sim"] = True, True
@@ -1677,8 +1666,11 @@ def load_rates(here):
 
 
 def save_rates(here, rates):
+    data = dict(rates)
+    data["main.SQUAD_BODIES"] = 2
+    data.pop("main.SQUAD_MATES_RAISABLE", None)
     with open(rates_path(here), "w", encoding="utf-8") as f:
-        json.dump(rates, f, indent=2)
+        json.dump(data, f, indent=2)
 
 
 # --- Rate profiles (2026-11-18): save the Rates tab under a name, load it later, share it as a .txt file -----------
@@ -1773,7 +1765,7 @@ def apply_preset(rates, name):
     for key, default in (("crowds_chat", True), ("crowds_chat_amount", "normal"), ("crowds_chat_ai", True),
                          ("crowds_field", True), ("crowds_field_parties", 1),
                          ("bots", True), ("bots_roster", 300), ("bots_online", 180), ("bots_growth", "realistic"), ("buff_range", "retail"),
-                         ("squad_aggro", False), ("main.SQUAD_BODIES", 2), ("main.SQUAD_ALLIANCES", 0), ("squad_chat_written", False), ("squad_chat", True), ("bots_head_start", False), ("bots_head_start_done", False),
+                         ("squad_aggro", False), ("main.SQUAD_ALLIANCES", 0), ("squad_chat_written", False), ("squad_chat", True), ("bots_head_start", False), ("bots_head_start_done", False),
                          ("squad_call_cooldown", 5), ("full_bags", True), ("modern_stacks", True), ("spell_scrolls", False), ("squad_keep_gear", False), ("training_dummies", False), ("training_dummies_explicit", False), ("bots_pass_loot", True), ("squad_all_gear", False),
                          ("xitrove", False),      # (a preset never switches XITrove on or off: it keeps what this PC has)
                          ("xitrove_squad_bags", False),
@@ -1788,6 +1780,7 @@ def apply_preset(rates, name):
         out[key] = rates.get(key, True)
     out["main.MAX_LEVEL"] = rates.get("main.MAX_LEVEL", 75)
     out.update(RATE_PRESETS.get(name, {}))
+    out["main.SQUAD_BODIES"] = 2
     return out
 
 
@@ -1805,7 +1798,7 @@ LOGIN_EXPANSION_KEYS = {
 LOGIN_OPTIONAL_KEYS = {"TREASURES_OF_AHT_URGHAN", "TREASURES_OF_AHT_URHGAN"}   # two spellings: whichever the file has is used, no complaint about the other
 
 MAP_OPTIONAL_KEYS = {"TRUST_AOE_RANGE"}   # only in newer servers' settings/default/map.lua: skipped without a message when missing
-MAIN_OPTIONAL_KEYS = {"SQUAD_BODIES"}   # (2026-12-16) only in servers from Squadmates: New | Classic on: skipped without a message
+MAIN_OPTIONAL_KEYS = {"SQUAD_BODIES"}   # older servers may not have this key
 
 RATES_MARKER = "-- Generated by the XI: Forever Offline launcher (Rates tab) from settings/default/"
 OLD_RATES_MARKER = ("-- Generated by the FFXI Solo launcher (Rates tab) from settings/default/",
@@ -1942,7 +1935,8 @@ def apply_rates(server_dir, rates):
     A fresh copy is made every launch, so server updates to the defaults are never missed. Returns a list of messages."""
     messages = []
     settings_dir = os.path.join(server_dir, "settings")
-    wanted = {"main.lua": [], "map.lua": [], "login.lua": []}
+    # Both PLAY and headless worlds pass through here, including sessions with custom profiles.
+    wanted = {"main.lua": [("SQUAD_BODIES", 2, "int")], "map.lua": [], "login.lua": []}
     for field in RATE_FIELDS:
         wanted[field[1]].append((field[2], rates.get(field[0], field[4]), field[7]))
     # The character screen's expansion icons come from the login server's own settings. They follow the same switches.

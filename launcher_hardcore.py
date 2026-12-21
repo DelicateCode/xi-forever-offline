@@ -126,7 +126,7 @@ ERA_PROFILE = {
     "main.ENABLE_FIELD_SUPPORT": 0, "main.DYNAMIS_LOCKOUT": 1, "main.NEW_CHARACTER_CUTSCENE": 1,
     # the squad (it comes as characters: late/hardcore.lua and squad_recruits.lua on the server)
     "spell_scrolls": True, "squad_all_gear": False, "squad_keep_gear": False, "main.SQUAD_UNLIMITED_JUICE": 0,
-    "main.SQUAD_MATES_RAISABLE": 1, "squad_call_cooldown": 3, "training_dummies": False,
+    "squad_call_cooldown": 3, "training_dummies": False,
 }
 FIXED[ERA] = ERA_PROFILE
 ERA_PLUS_RATES = {"map.EXP_RATE": 2.0, "main.EXP_RATE": 2.0, "main.BOOK_EXP_RATE": 2.0, "map.MOB_GIL_MULTIPLIER": 2.0,
@@ -319,6 +319,9 @@ def session_rates(kit, rates, mode, perma=False):
     if mode in HARDCORE:
         out["ah_sim"] = False                 # nobody here may use the auction house anyway (Randomized may: it keeps it;
         #                                       2026-12-18, the user: Era and Era+ may too, so theirs is your own switch)
+    # Even older custom profiles use the same squad characters as regular PLAY.
+    out["main.SQUAD_BODIES"] = 2
+    out.pop("main.SQUAD_MATES_RAISABLE", None)
     return out
 
 

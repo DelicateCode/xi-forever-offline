@@ -244,7 +244,7 @@ function M.bar()
     X.fit(124);
     -- (1.83a) a dropdown field (the framework's combo); its list is the pop-out of the four two-way choices
     plan.style.dropdown('sqoptions', 'Squad options', 124, M.options,
-        { title = 'Squad options', popW = 380, tip = 'New or Classic squadmates, idle emotes, towns, mounts and squad chatter.' });
+        { title = 'Squad options', popW = 380, tip = 'Idle emotes, towns, mounts and squad chatter.' });
 end
 
 -- one row of the options pop-out: a label and two choices; lit = the choice the server said (nil: not told, none lit)
@@ -263,19 +263,7 @@ end
 
 -- the settings that are not for the bar (squad.lua: !squad idle, town, mount, chat); their states come with the panel answer
 function M.options()
-    local S, X = K.S, K.X;
-    -- (1.83m) New or Classic (!recruit body): the release's Bodies row is not drawn with plans, so the way back is here. The
-    -- server refuses while a squadmate is out and says why. With bodies1 the launcher decides for everyone: one line says where
-    if X.caps and X.caps.bodymode and X.body then
-        if X.caps.bodies1 then
-            K.wrapped(X.bodySetLine(), K.C.dim);
-        else
-            local function again() K.ask(3); end
-            choiceRow('Squadmates', 'sqbody', { 'New', '!recruit body new', 'new', again },
-                { 'Classic', '!recruit body classic', 'classic', again }, X.body.mode,
-                'New: each squadmate is a character of its own. Classic: each comes as a Trust and cannot join an alliance, and there is no Plan or Friends tab.\nDismiss your squad first.');
-        end
-    end
+    local S = K.S;
     if S.idle ~= nil then
         choiceRow('Idle emotes', 'sqidle', { 'On', '!squad idle on', true, function() S.idle = true; K.ask(1.5); end },
             { 'Off', '!squad idle off', false, function() S.idle = false; K.ask(1.5); end }, S.idle == true,
@@ -286,7 +274,7 @@ function M.options()
     local function set(key, v) return function() o[key] = v; plan.data.options = o; end end
     choiceRow('In towns', 'sqtown', { 'Come in', '!squad town off', 0, set('town', 0) }, { 'Wait outside', '!squad town on', 1, set('town', 1) }, o.town,
         'Come in: your squad comes into towns with you. Wait outside: they wait outside a town and rejoin you when you leave.'
-        .. (o.town == 2 and '\nNot chosen yet: New squadmates come in.' or ''));
+        .. (o.town == 2 and '\nSquadmates come into towns by default.' or ''));
     choiceRow('Mounts', 'sqmount', { 'Ride along', '!squad mount ride', 0, set('mount', 0) }, { 'Wait', '!squad mount wait', 1, set('mount', 1) }, o.mount,
         'Ride along: they ride chocobos with you at your pace. Wait: they wait while you ride and come back when you get off.');
     choiceRow('Squad chatter', 'sqchat', { 'On', '!squad chat on', 1, set('chat', 1) }, { 'Off', '!squad chat off', 0, set('chat', 0) }, o.chat,

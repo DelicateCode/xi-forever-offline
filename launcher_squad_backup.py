@@ -1,14 +1,15 @@
 """Squad backup and restore (2026-11-24, Rennie's suggestion; the user: "yes to squad backups and restores").
 
-One file (.xisquad, JSON) holds a character's whole squad, so it can be put back after a mistake, a reinstall or on
+One file (.xisquad, JSON) holds a character's roster, so it can be put back after a mistake, a reinstall or on
 another character:
   * every mate: name, look, jobs and levels with their exp, gear for each job, and the items unlocked for the squad
     (the same squad tables a co-op passport carries, launcher_passport.SQUAD_TABLES);
   * the character variables that belong to a mate (SQUAD_<WHAT>_<mate id>[_<job>]: which Rule Set each job uses, the
     weapon skill choice, a picked look...). A mate gets a new number when it is restored, so these are renumbered;
+  * medicine and juice still stored as counters on the owner;
   * each mate's personality sheet for squad chat (squad-chat/mates/<name>.json) and its own greetings.
-Not inside: the Rule Sets themselves. They stay in the world's Rule Set store (and can be shared with Export / Import in
-/gambits); a restored mate on the same world keeps using its sets.
+V2 character links, inventories and Rule Set definitions are outside this file. For recovery, keep a full world
+backup and its matching files with the game stopped.
 
 Restoring REPLACES the character's squad (a backup of the squad as it was is made first, next to the file).
 No GUI code.
@@ -23,7 +24,7 @@ import launcher_personality as pers
 import launcher_squad as sq
 
 FORMAT = "xifo-squad-backup"
-VERSION = 1
+VERSION = 2  # Older launchers would silently drop medicine and juice counters on restore.
 SUFFIX = ".xisquad"
 # SQUAD_RS_12_3, SQUAD_LOOK_12, SQUAD_WS_12_5 ... and (2026-12-02, Hasuko: a restored squad on a Randomized character
 # rolled new level 1 jobs) the random squad's rolls, [HC]RSJobs<mate id>, RSFirst, RSLook, RSGrants, RSPrev, the same
@@ -32,14 +33,14 @@ SUFFIX = ".xisquad"
 # missed names with an underscore inside)
 MATE_VAR = pp.MATE_VAR
 FATE_VAR = re.compile(r"^\[HC\]RS(?:Jobs|First|Look|Grants|Prev)(\d+)$")
-MATE_VAR_LIKE = "(varname LIKE 'SQUAD%' OR varname LIKE '[HC]RS%')"
+MATE_VAR_LIKE = ("(varname LIKE 'SQUAD%' OR varname LIKE '[HC]RS%' "
+                 "OR varname LIKE '[SqM]%' OR varname LIKE '[SqJ]%')")
 
 
 def _mate_match(var):
     """A mate's own setting (SQUAD_<NAME>_<mate id>[_n]), never the character's food unlocks or saved blue magic builds
     (launcher_passport.NOT_MATE_VARS: their number is an item id or a build number)."""
-    var = str(var)
-    return None if var.startswith(pp.NOT_MATE_VARS) else MATE_VAR.match(var)
+    return pp._mate_match(str(var))
 
 
 class SquadBackupError(Exception):
@@ -147,7 +148,7 @@ def restore(conn, kit, charid, data, greeting_user=None, report=None):
     squad = data["squad"]
     cur = conn.cursor()
     try:
-        _character(cur, charid)
+        owner = _character(cur, charid)
         if pp.in_game(cur, charid):
             raise SquadBackupError("That character is in the game right now. Log it out first.")
         layout = pp.squad_layout(cur)
@@ -182,14 +183,21 @@ def restore(conn, kit, charid, data, greeting_user=None, report=None):
                 source_fate = _fate_by_id(cur, int(src[0][0]), need)
         here_names = {str(r[1]).lower(): int(r[0]) for r in _rows(cur, "SELECT id, name FROM squad_mate WHERE charid = ?", (charid,))}
         here_fate = _fate_by_id(cur, charid, set(here_names.values())) if need else {}
-        for var, in _rows(cur, "SELECT varname FROM char_vars WHERE charid = ? AND " + MATE_VAR_LIKE, (charid,)):
+        # Version 1 never saved supply counters. Carry existing stock only when restoring the same owner
+        # and the same mate id and name. A later snapshot with zero stock must restore zero.
+        variables = list(data.get("vars") or [])
+        legacy = int(data.get("version") or 1) < 2 and data.get("character") == owner
+        same = {mid for mid, name in backup_mates if here_names.get(name.lower()) == mid} if legacy else set()
+        for var, value in _rows(cur, "SELECT varname, value FROM char_vars WHERE charid = ? AND " + MATE_VAR_LIKE, (charid,)):
             m = _mate_match(var)
             if m and int(m.group(2)) in old_ids:
+                if int(m.group(2)) in same and pp.SUPPLY_VAR.fullmatch(str(var)):
+                    variables.append((var, value))
                 cur.execute("DELETE FROM char_vars WHERE charid = ? AND varname = ?", (charid, var))
         # (2026-12-17) a backup with two mates of one name: both come back, the later one with a letter at its end
         squad, renamed = pp.single_squad_names(squad)
         mapping = pp._put_squad(cur, layout, charid, squad, keep_ids=False)
-        for var, value in data.get("vars") or []:
+        for var, value in variables:
             m = _mate_match(var)
             if not m or int(m.group(2)) not in mapping:
                 continue

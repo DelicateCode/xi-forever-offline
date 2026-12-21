@@ -1,22 +1,21 @@
-"""Recruits: before the conversion (2026-12-10). Plan: claude/PLAN-recruits-and-bot-alliance-2026-12-10.md.
+"""Squadmates V2 upgrade checks for world administrators.
 
-The conversion is a world switch in the game (!recruit conversion on, GM): from then on every squad mate becomes a
-recruit, a real character, the first time it is called. Nothing is moved or deleted, and !recruit conversion off with
-!recruit conversion undo is the way back. Before switching it on:
+The game automatically enlists a squadmate on its first call if it needs a character.
+Existing V2 links are reused. There is no conversion switch or bulk undo.
 
-  python dev\\recruits\\conversion_tools.py check      what it would do with every squad mate of this world (reads only)
-  python dev\\recruits\\conversion_tools.py backup     a copy of the whole database that is never tidied away
-                                                      (backups\\world\\db-by-hand-<time>.sql.gz, the launcher's own way),
-                                                      and beside it the recruits' own files (<the same name>-recruits\\)
-  (--kit <folder> when the kit is not the folder two above this file)
+  python dev\\recruits\\conversion_tools.py check
+      Estimate name conflicts and roster capacity without writing to the world.
+      The report assumes suffixes. The server can also let a bot give up its name.
+      A listed link does not verify that its character still exists.
+  python dev\\recruits\\conversion_tools.py backup
+      Save a database dump and any legacy ownership file, merits sheet and wishes
+      beside it. The database contains V2 ownership in squad_body.
+  Add --kit <folder> for a different kit. Both commands need the database running.
 
-(2026-12-11) Who owns which recruit: on a map server with Squadmates V2 it is the database table squad_body (so the
-database copy holds it; the old file modules\\custom\\lua\\squad_recruits_state.lua is read into it once and renamed
-*.imported). On an older map server it is that file. The merits sheet and wishes are files beside it either way. So
-backup copies those files too; to go back to that copy, put the database back and these files into modules\\custom\\lua
-with the game stopped.
-
-check reads the database and changes nothing. Both need the database running (PLAY, or the launcher open).
+Before upgrading, stop the game servers and keep a matched backup of the world
+database, server files and launcher data. The backup command alone omits other
+files such as squad_rulesets_data.lua. Test a full restore on a separate world.
+A squad export or a recruit release cannot roll back an upgrade.
 """
 import argparse
 import os
@@ -190,8 +189,8 @@ def main(argv=None):
         if copied:
             print("Recruits' own files (not in the database): %s" % folder)
         else:
-            print("No recruits' files yet (nobody has a recruit in this world): nothing else to copy.")
-        print("Copies made by hand are never removed by the launcher's tidying. Keep this one until the conversion has proven itself.")
+            print("No separate recruit files were found. V2 links are stored in the database.")
+        print("Keep this dump together with a full copy of the server files and launcher data for rollback.")
         return 0
     import launcher_squad as sq
     try:
@@ -209,9 +208,11 @@ def main(argv=None):
     finally:
         conn.close()
     if table is None:
+        print("Warning: squad_body was unavailable. Legacy file estimates may miss existing V2 links.")
         lines, counts = report(chars, mates, _recruited_bots(cfg.get("server_dir", "")))
     else:
         lines, counts = report(chars, mates, table[0], table[1])
+    print("Estimate only. The game can resolve name conflicts differently. Links do not verify that characters exist.")
     print("\n".join(lines + summary(counts)))
     return 0
 

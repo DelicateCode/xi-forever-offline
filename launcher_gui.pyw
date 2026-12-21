@@ -748,7 +748,7 @@ class SquadTab(tk.Frame):
         bar.pack(pady=6)
         tk.Button(bar, text="New", command=self.new_mate, bg=ACCENT, fg="white", relief="flat", padx=12).pack(side="left", padx=3)
         tk.Button(bar, text="Delete", command=self.delete_mate, bg=PANEL, fg=FG, relief="flat", padx=12).pack(side="left", padx=3)
-        # (2026-11-24) the whole squad to one file and back (launcher_squad_backup.py)
+        # The squad roster to one file and back (launcher_squad_backup.py).
         bar2 = tk.Frame(left, bg=BG)
         bar2.pack()
         tk.Button(bar2, text="Back up squad", command=self.backup_squad, bg=PANEL, fg=FG, relief="flat", padx=8).pack(side="left", padx=3)
@@ -1456,7 +1456,9 @@ class SquadTab(tk.Frame):
             if not path:
                 return
             path = sb.save(path, data)
-            self.say(f"Squad backed up: {sb.describe(data)} -> {path}")
+            self.say(f"Squad roster backed up: {sb.describe(data)} -> {path}\n"
+                     "This file excludes V2 character links, inventories and Gambit Rule Set definitions. "
+                     "For full recovery, back up the world and its files with the game closed.")
         self.guard(go)
 
     def restore_squad(self):
@@ -1476,7 +1478,9 @@ class SquadTab(tk.Frame):
             who = self.char_var.get() or "this character"
             if not messagebox.askyesno("Restore squad", f"Put this squad on {who}?\n\n{sb.describe(data)}\n(from {data.get('character', '?')})\n\n"
                                        f"{who}'s squad as it is now is REPLACED. A backup of it is saved first, in "
-                                       "backups\\squads. Log the character out before you restore.", parent=self):
+                                       "backups\\squads. Both files exclude V2 character links, inventories and Gambit Rule Set definitions. "
+                                       "For full recovery, back up the world and its files with the game closed.\n\n"
+                                       "Log the character out before you restore.", parent=self):
                 return
             current = sb.backup(self.conn, HERE, charid, self.greeting_user)
             if current["summary"]:
