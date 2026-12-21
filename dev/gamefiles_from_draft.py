@@ -73,6 +73,7 @@ def main(argv):
             return 0
         manifest = only_changed(draft, live)
         print(f"Changed since {live['tag']} (live now): {len(manifest['files'])} files.")
+    viewer = gf.release_viewer(viewer, lg.install_lang(cfg))
     plan = gf.plan(manifest, ffxi, viewer, KIT)
     size = plan["download"] / 2**30
     print(f"To update on this PC: {len(plan['files'])} files, from {len(plan['bundles'])} download(s), {size:.1f} GB:")

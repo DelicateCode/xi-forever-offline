@@ -1499,6 +1499,7 @@ def update_game_files(kit, ffxi_dir, log=print, context=None, update=None):
         viewer = lg.find_viewer(ffxi_dir, lang)
         if not viewer:
             raise RuntimeError("the PlayOnline folder that goes with the game wasn't found")
+        viewer = gf.release_viewer(viewer, lang, log=log)
         (update or gf.update)(kit, ffxi_dir, viewer, log=log, context=context)
         return True
     except Exception as problem:

@@ -5191,6 +5191,12 @@ class App(tk.Tk):
             visit = self.coop_tab.ask_play_there()      # a character is visiting a friend's world: play there?
             if visit == "cancel":
                 return
+        import launcher_gamefiles as gf
+        if gf.update_pending(self.cfg.get("ffxi_client_dir")):
+            if not self.offer_game_files("The previous game update stopped part-way.", ask=False):
+                messagebox.showerror("Incomplete game update", "The game update could not resume. Check your game folder "
+                                     "and internet connection, then press PLAY again. The game was not started.", parent=self)
+            return
         if self.cfg.get("game_update_needed"):
             if self.offer_game_files("Your game hasn't had its first update yet (Square Enix's installer puts in an "
                                      "older version)."):
@@ -5478,6 +5484,7 @@ class App(tk.Tk):
                                    f"{most:.1f} GB). Your era files and your game settings stay.\n\nNo = other ways "
                                    "to update.", parent=self):
             return False
+        viewer = gf.release_viewer(viewer, lg.install_lang(self.cfg), log=self.say)
         self.play_btn.configure(state="disabled")
         self.progress.start(14)
 
