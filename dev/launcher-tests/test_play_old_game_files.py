@@ -79,7 +79,7 @@ class PlayOldGame(unittest.TestCase):
         self.assertEqual(Started.count, 0, "no check of the game files that cannot help")
         self.assertEqual(len(app.box.errors), 1)
         for part in ("Client version does not match server version", "%04d-%02d-%02d" % OLD, "%04d-%02d-%02d" % MIN,
-                     "#bug-reports"):
+                     "#crashes-and-launcher"):
             self.assertIn(part, app.box.errors[0])
         self.assertIn("Client version does not match server version", app.said[-1], "in launcher.log too")
         self.assertNotIn("\n", app.said[-1])
