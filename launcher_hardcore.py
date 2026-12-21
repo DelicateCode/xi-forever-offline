@@ -110,7 +110,9 @@ ERA_PROFILE = {
     "main.MAX_LEVEL": 75, "era_exp": True, "main.RESTRICT_CONTENT": 1, "main.ENABLE_COP": 1, "main.ENABLE_TOAU": 1,
     "main.ENABLE_WOTG": 0, "main.ENABLE_ACP": 0, "main.ENABLE_AMK": 0, "main.ENABLE_ASA": 0, "main.ENABLE_ABYSSEA": 0,
     "main.ENABLE_SOA": 0, "main.ENABLE_ROV": 0, "main.ENABLE_VOIDWATCH": 0, "main.ENABLE_TVR": 0, "main.ENABLE_TRUST_QUESTS": 0,
-    "main.ENABLE_DAILY_TALLY": 0, "main.HALLOWEEN_2005": 1, "weddings": False, "main.AH_OUT_OF_ERA": 0,
+    "main.ENABLE_DAILY_TALLY": 0, "main.HALLOWEEN_2005": 1, "main.AH_OUT_OF_ERA": 0,
+    # (2026-12-20, the owner: "i want weddings on for everyone") weddings and squad romance stay on in Era worlds too
+    "weddings": True,
     # travel
     "main.HOMEPOINT_TELEPORT": 0, "main.ENABLE_SURVIVAL_GUIDE": 0, "main.MOUNTS": 0, "map.BASE_SPEED": 40,
     "map.MOUNT_SPEED": 80, "main.CHOCOBO_RAISING_PACE": 0, "main.ZONE_AUTO_DISMOUNT": 0,
