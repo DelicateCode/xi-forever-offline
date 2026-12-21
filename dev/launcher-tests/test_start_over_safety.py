@@ -104,14 +104,52 @@ class StartOver(unittest.TestCase):
         mark = wk.unfinished_start_over(self.kit)
         self.assertTrue(mark and mark["copy"].endswith("db-before-erase-20261220-234900.sql.gz"), "the note stays for PLAY")
 
-    def test_logins_of_a_start_over_that_was_cut_short(self):
-        # the launcher was closed during the load: its note and its saved logins stayed; the half-made world has no
-        # accounts table, so this start-over cannot save them again and takes the earlier file
+    def earlier_note(self, **more):
+        """A note left by a start-over the launcher's closing cut short, with the logins it saved."""
         os.makedirs(wk.backup_folder(self.kit), exist_ok=True)
         earlier = os.path.join(wk.backup_folder(self.kit), "erase-accounts-20261220-235000-1234.sql")
         with open(earlier, "w") as handle:
             handle.write("REPLACE INTO accounts VALUES (1000);\n-- Dump completed on then\n")
-        wk._write_json(wk.start_over_mark(self.kit), {"started": "x", "copy": "c.sql", "xitrove": False, "accounts": earlier})
+        note = {"started": "2026-12-20 23:50:00", "copy": os.path.join(self.kit, "backups", "db-before-erase-20261220-234936.sql"),
+                "xitrove": True, "accounts": [earlier], "token": 7, **more}
+        wk._write_json(wk.start_over_mark(self.kit), note)
+        return note, earlier
+
+    def test_logins_of_a_start_over_that_was_cut_short(self):
+        note, earlier = self.earlier_note()
+        stray = os.path.join(wk.backup_folder(self.kit), "erase-accounts-20261219-010101-99.sql")   # (an older launcher's)
+        open(stray, "w").close()
+        self.erase()
+        texts = [text_of(c) for c in self.calls]
+        loads = [i for i, t in enumerate(texts) if "SOURCE" in t and "erase-accounts-" in t]
+        self.assertEqual(len(loads), 2)
+        self.assertIn(earlier.replace(os.sep, "/"), texts[loads[0]], "the earlier logins first")
+        self.assertNotIn("1234", texts[loads[1]], "this world's own logins last: they win")
+        self.assertFalse(os.path.exists(earlier), "the file goes when the new world is complete")
+        self.assertFalse(os.path.exists(stray), "and the ones nobody names")
+        self.assertIsNone(wk.unfinished_start_over(self.kit))
+
+    def test_rerun_keeps_naming_the_real_old_world(self):
+        note, earlier = self.earlier_note()
+        self.erase()
+        self.assertEqual(self.mark_at_drop["copy"], note["copy"], "the old world, not this run's copy of a half-made one")
+        self.assertTrue(self.mark_at_drop["xitrove"])
+        self.assertEqual(self.mark_at_drop["started"], note["started"])
+        self.assertTrue(self.mark_at_drop["this_copy"].endswith("db-before-erase-20261220-234900.sql.gz"))
+
+    def test_rerun_that_fails_puts_back_the_half_made_world_and_its_note(self):
+        note, earlier = self.earlier_note()
+        self.fail = {"zone_settings.sql"}
+        with self.assertRaises(wk.KeepError) as caught:
+            self.erase()
+        self.assertIn("db-before-erase-20261220-234936.sql", str(caught.exception))
+        self.assertIn("still half made", str(caught.exception))
+        self.assertEqual(wk.unfinished_start_over(self.kit), note, "the note of the earlier start-over again")
+        self.assertTrue(os.path.isfile(earlier))
+        self.assertFalse([n for n in os.listdir(wk.backup_folder(self.kit)) if n.startswith("erase-accounts-") and "1234" not in n])
+
+    def test_no_logins_saved_means_nothing_erased(self):
+        self.earlier_note()
         real = self.run_stub
 
         def run(cmd, **kw):
@@ -119,29 +157,49 @@ class StartOver(unittest.TestCase):
                 self.calls.append(cmd)
                 return Result(2, "Table 'xiforever.accounts' doesn't exist")
             return real(cmd, **kw)
-        wk.erase_world(self.cfg, self.kit, self.server, log=self.said.append, run=run, backup=self.backup)
+        with self.assertRaises(wk.KeepError) as caught:
+            wk.erase_world(self.cfg, self.kit, self.server, log=self.said.append, run=run, backup=self.backup)
+        self.assertIn("Your logins could not be saved, so nothing was erased", str(caught.exception))
+        self.assertFalse([c for c in self.calls if "DROP DATABASE" in text_of(c)])
+
+    def test_any_failure_puts_back(self):
+        import subprocess
+        real = self.run_stub
+
+        def run(cmd, **kw):
+            if "chars.sql" in text_of(cmd):
+                raise subprocess.TimeoutExpired(cmd, 600)
+            return real(cmd, **kw)
+        with self.assertRaises(wk.KeepError) as caught:
+            wk.erase_world(self.cfg, self.kit, self.server, log=self.said.append, run=run, backup=self.backup)
+        self.assertIn("Your old world was put back as it was", str(caught.exception))
+
+    def test_proof_written_last(self):
+        self.erase()
         texts = [text_of(c) for c in self.calls]
-        self.assertIn(earlier.replace(os.sep, "/"), texts[-1], "the earlier logins go back in, last")
-        self.assertEqual(self.mark_at_drop["accounts"], os.path.abspath(earlier))
-        self.assertFalse(os.path.exists(earlier), "and the file goes when the new world is complete")
-        self.assertIsNone(wk.unfinished_start_over(self.kit))
+        self.assertIn(wk.WORLD_DONE, texts[-1])
+        self.assertIn(str(self.mark_at_drop["token"]), texts[-1])
 
     def test_logins_kept_while_the_note_names_them(self):
         self.fail = {"zone_settings.sql", "restore-"}
         with self.assertRaises(wk.KeepError):
             self.erase()
         mark = wk.unfinished_start_over(self.kit)
-        self.assertTrue(os.path.isfile(mark["accounts"]), "the next start-over can still put the logins back")
+        self.assertTrue(all(os.path.isfile(p) for p in mark["accounts"]), "the next start-over can still put the logins back")
 
     # ----- a world with XITrove history: XITrove's own backup and restore -----
     def test_xitrove_failed_load_uses_xitroves_restore(self):
         dump = os.path.join(self.kit, "backups", "db-before-erase-20261220-234900.sql")
         record = {"dump": dump, "file": os.path.basename(dump), "sha256": "s", "world_id": "w", "made": "m",
                   "old_epoch": None, "history": ["1 stored stack(s)"]}
-        restored = []
+        restored, begun = [], []
+
+        def begin(cfg, rec, run=None, first=None):
+            begun.append(first)
+            self.mark_at_drop = wk.unfinished_start_over(self.kit)
         self.patch(launcher_trove, "require_no_history", lambda *a, **k: ["1 stored stack(s)"])
         self.patch(launcher_trove, "start_over_backup", lambda *a, **k: record)
-        self.patch(launcher_trove, "start_over_begun", lambda *a, **k: None)
+        self.patch(launcher_trove, "start_over_begun", begin)
         self.patch(launcher_trove, "start_over_done", lambda *a, **k: None)
         self.patch(launcher_trove, "restore_backup_file",
                    lambda cfg, path, kit=None, backup_first=True, log=print, run=None: restored.append((path, backup_first)) or {})
@@ -152,6 +210,10 @@ class StartOver(unittest.TestCase):
         self.assertIn("Your old world was put back as it was", str(caught.exception))
         self.assertTrue(self.mark_at_drop["xitrove"])
         self.assertIsNone(wk.unfinished_start_over(self.kit))
+        # (the record goes in with the same call that empties the database: never an empty world without it)
+        self.assertEqual(len(begun), 1)
+        self.assertIn("DROP DATABASE IF EXISTS `xiforever`; CREATE DATABASE `xiforever`", begun[0])
+        self.assertFalse([c for c in self.calls if "DROP DATABASE" in text_of(c)], "no separate emptying")
 
     def test_xitrove_put_back_refused_names_the_restore_button(self):
         dump = os.path.join(self.kit, "backups", "db-before-erase-20261220-234900.sql")
@@ -175,6 +237,25 @@ class StartOver(unittest.TestCase):
         self.assertTrue(wk.unfinished_start_over(self.kit))
 
 
+class Begun(unittest.TestCase):
+    def test_record_in_the_same_call_as_the_drop(self):
+        sent = []
+        cfg = {"mariadb_dir": tempfile.mkdtemp(), "db_port": 3307, "db_name": "xiforever", "db_user": "xi", "db_pass": "P"}
+        with open(os.path.join(cfg["mariadb_dir"], "xiforever-db.json"), "w") as handle:
+            handle.write('{"root": "R", "xi": "P"}')
+
+        def run(cmd, **kw):
+            sent.append((cmd, (kw.get("input") or b"").decode("utf-8")))
+            return Result()
+        record = {"dump": "d.sql", "file": "d.sql", "sha256": "s", "world_id": "w", "made": "m", "old_epoch": None, "history": []}
+        launcher_trove.start_over_begun(cfg, record, run=run, first="DROP DATABASE IF EXISTS `xiforever`; CREATE DATABASE `xiforever`;")
+        self.assertEqual(len(sent), 1)
+        text = sent[0][1]
+        self.assertLess(text.index("DROP DATABASE"), text.index("USE `xiforever`"))
+        self.assertLess(text.index("USE `xiforever`"), text.index("INSERT INTO warehouse_admin"))
+        self.assertIn("'start-over'", text)
+
+
 class PlayCheck(unittest.TestCase):
     """unfinished_world: what PLAY says about a database without its game tables."""
 
@@ -182,16 +263,38 @@ class PlayCheck(unittest.TestCase):
         self.kit = tempfile.mkdtemp()
         self.cfg = {"mariadb_dir": "m", "db_port": 3307, "db_name": "xiforever", "db_user": "xi", "db_pass": "P"}
 
-    def tables(self, *names):
-        return lambda cmd, **kw: Result(0, "", "\n".join(names) + "\n")
+    def tables(self, *names, proof=None):
+        def run(cmd, **kw):
+            text = text_of(cmd)
+            if "server_variables" in text:
+                return Result(0, "", f"{proof}\n" if proof is not None else "")
+            return Result(0, "", "\n".join(names) + "\n")
+        return run
 
-    def test_whole_world_says_nothing_and_drops_a_stale_note(self):
-        saved = os.path.join(wk.backup_folder(self.kit), "erase-accounts-20261220-235000-1.sql")
-        wk._write_json(wk.start_over_mark(self.kit), {"started": "x", "copy": "c.sql", "xitrove": True, "accounts": saved})
-        open(saved, "w").close()
+    def test_whole_world_without_a_note_says_nothing(self):
         self.assertIsNone(wk.unfinished_world(self.cfg, self.kit, run=self.tables("accounts", "chars", "zone_settings")))
+
+    def test_note_goes_only_with_the_proof(self):
+        saved = os.path.join(wk.backup_folder(self.kit), "erase-accounts-20261220-235000-1.sql")
+        wk._write_json(wk.start_over_mark(self.kit), {"started": "x", "copy": "c.sql", "xitrove": True, "accounts": [saved], "token": 42})
+        open(saved, "w").close()
+        whole = ("accounts", "chars", "zone_settings")
+        # cut short after zone_settings: every table PLAY knows is there, the rest (modules, logins, proof) is not
+        text = wk.unfinished_world(self.cfg, self.kit, run=self.tables(*whole))
+        self.assertIn("were not all loaded", text)
+        self.assertIn("c.sql", text)
+        self.assertTrue(wk.unfinished_start_over(self.kit))
+        self.assertTrue(wk.unfinished_world(self.cfg, self.kit, run=self.tables(*whole, proof=41)), "another start-over's proof")
+        self.assertIsNone(wk.unfinished_world(self.cfg, self.kit, run=self.tables(*whole, proof=42)))
         self.assertIsNone(wk.unfinished_start_over(self.kit))
         self.assertFalse(os.path.exists(saved), "the logins it kept go with it")
+
+    def test_newest_copy_counts_suffixes(self):
+        os.makedirs(os.path.join(self.kit, "backups"))
+        for name in ("db-before-erase-20261220-234936.sql", "db-before-erase-20261220-234936-2.sql",
+                     "db-before-erase-20261220-234936-10.sql", "db-before-erase-20261219-235959-3.sql"):
+            open(os.path.join(self.kit, "backups", name), "w").close()
+        self.assertEqual(os.path.basename(wk._newest_erase_copy(self.kit)), "db-before-erase-20261220-234936-10.sql")
 
     def test_cut_short_start_over_with_xitrove(self):
         copy = os.path.join(self.kit, "backups", "db-before-erase-20261220-234900.sql")
@@ -241,13 +344,14 @@ class Helpers(unittest.TestCase):
         with open(os.path.join(HERE, name), encoding="utf-8") as handle:
             return handle.read()
 
-    def test_setup_again_says_so_and_changes_nothing(self):
+    def test_setup_again_stops_on_a_half_made_world(self):
         text = self.read("launcher_setup.py")
         step = text[text.index('log("5/9 Database and tables'):text.index('log("6/9 Your game account')]
         self.assertIn('"SHOW TABLES"', step)
-        self.assertIn('for t in ("zone_settings", "chars") if t not in tables', step)
-        between = step[step.index("elif lacking:"):step.index("else:", step.index("elif lacking:"))]
+        self.assertIn("if not tables and not note:", step, "everything is imported only into a new, empty database")
+        between = step[step.index("elif lacking or note:"):step.index("else:", step.index("elif lacking or note:"))]
         self.assertNotIn("import_sql", between, "nothing is loaded into a half-made world (XITrove's way back stays)")
+        self.assertIn("raise RuntimeError(", between, "and setup stops before it adds the account (step 6)")
         self.assertIn("_how_to_put_back", between)
 
     def test_character_pages_never_crash_the_exe(self):
@@ -267,6 +371,7 @@ class Helpers(unittest.TestCase):
         finally:
             launcher_armory.HERE, launcher_armory.sync, launcher_armory.load = old_here, old_sync, old_load
         self.assertEqual(len(calls), 1)
+        self.assertIn("traceback.format_exc()", self.read("launcher_armory.py"))
 
 
 class Window(unittest.TestCase):
@@ -284,12 +389,15 @@ class Window(unittest.TestCase):
 
     def test_no_closing_while_starting_over(self):
         close = self.body("on_close")
-        self.assertLess(close.index('"erasing"'), close.index("self.running and not"))
-        self.assertLess(close.index('"erasing"'), close.index("stop_portable"))
+        self.assertLess(close.index("ERASING.is_set()"), close.index("self.running and not"))
+        self.assertLess(close.index("ERASING.is_set()"), close.index("stop_portable"))
+        self.assertNotIn("theme_rebuild", close[:close.index("ERASING.is_set()") + 40], "no way around it")
+        self.assertIn("ERASING.is_set()", self.body("rebuild_for_theme"), "a theme change waits too")
+        self.assertIn("ERASING.is_set()", self.body("setup_again"), "and Run setup again (it closes the launcher)")
         erase = self.body("player_erase")
-        self.assertIn("self.erasing = True", erase)
-        self.assertIn("self.erasing = False", erase)
-        self.assertLess(erase.index("self.erasing = True"), erase.index("threading.Thread"))
+        self.assertIn("ERASING.set()", erase)
+        self.assertIn("ERASING.clear()", erase)
+        self.assertLess(erase.index("ERASING.set()"), erase.index("threading.Thread"))
 
     def test_lines_go_to_launcher_log(self):
         erase = self.body("player_erase")

@@ -23,6 +23,7 @@ import gzip
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -336,6 +337,7 @@ def _restore(cfg, kit, path, log, run, setup):
             raise KeepError(f"The database could not be put back from {os.path.basename(path)}: {e}")
     finally:
         _remove(plain)
+    _drop_start_over_mark(kit, keep_logins=True)       # (2026-12-20: a whole world again, whatever a start-over left)
     log(f"Database put back from {os.path.basename(path)}.")
 
 
@@ -381,11 +383,10 @@ def _erase_world(cfg, kit, server_dir, log, run, backup, setup, history=None, ru
     folder = backup_folder(kit)
     os.makedirs(folder, exist_ok=True)
     accounts = os.path.join(folder, f"erase-accounts-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.sql")
-    # (2026-12-20) a start-over that was cut short left the logins it had saved (its database may have none now): they
-    # go into this new world too, and the file goes when this start-over is complete
-    earlier = (unfinished_start_over(kit) or {}).get("accounts")
-    earlier = earlier if earlier and os.path.abspath(earlier) != os.path.abspath(accounts) and _complete(earlier) else None
-    logins = [accounts]
+    # (2026-12-20) a start-over that was cut short left a note: its old world stays the one named (this run's copy is of
+    # the half-made world), and the logins it saved go into this new world first, this world's own last (they win)
+    earlier = unfinished_start_over(kit)
+    kept_logins = [p for p in _note_logins(earlier) if os.path.abspath(p) != os.path.abspath(accounts) and _complete(p)]
     try:
         # 1. the players' logins (not the bot players'), as REPLACE lines that go back in after the fresh tables
         tool, env = dump_command(cfg, accounts)
@@ -395,22 +396,26 @@ def _erase_world(cfg, kit, server_dir, log, run, backup, setup, history=None, ru
                      **({"env": env} if env else {}))
         if result.returncode != 0 or not _complete(accounts):
             said = (getattr(result, "stderr", "") or "").strip()[-300:]
-            if earlier is None:
-                raise KeepError("Your logins could not be saved, so nothing was erased" + (f": {said}" if said else "."))
-            logins = []                                # (a half-made world: its accounts table may be gone)
-        logins += [earlier] if earlier else []
+            raise KeepError("Your logins could not be saved, so nothing was erased" + (f": {said}" if said else "."))
+        logins = kept_logins + [accounts]
         # 2. an empty database, then the server's own tables, as the first setup made them
         charset = "" if setup.IS_WINDOWS else " CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci"
         # (2026-12-20, Discord "Server Crashing after World Reset") the launcher was closed while the tables were loading:
         # the world stayed half made and the next PLAY only said "Table 'xiforever.zone_settings' doesn't exist". A note
-        # in backups\world says from here on that a start-over is under way and where the old world is; PLAY reads it.
-        _write_json(start_over_mark(kit), {"started": time.strftime("%Y-%m-%d %H:%M:%S"), "copy": os.path.abspath(copy),
-                                          "xitrove": record is not None, "accounts": os.path.abspath(logins[-1])})
+        # in backups\world says from here on that a start-over is under way and where the old world is; PLAY reads it,
+        # and only the proof written last (WORLD_DONE with the note's token) says the new world is whole.
+        token = secrets.randbelow(2_000_000_000) + 1
+        _write_json(start_over_mark(kit), {
+            "started": (earlier or {}).get("started") or time.strftime("%Y-%m-%d %H:%M:%S"),
+            "copy": (earlier or {}).get("copy") or os.path.abspath(copy),
+            "xitrove": bool((earlier or {}).get("xitrove")) if earlier else record is not None,
+            "this_copy": os.path.abspath(copy), "accounts": [os.path.abspath(p) for p in logins], "token": token})
+        empty = f"DROP DATABASE IF EXISTS `{name}`; CREATE DATABASE `{name}`{charset};"
         try:
-            setup.sql(mdb, port, "root", setup.portable_keys(cfg)["root"],
-                      f"DROP DATABASE IF EXISTS `{name}`; CREATE DATABASE `{name}`{charset};", run=run)
-            if record is not None:                     # (XITrove: the new world has history from its first moment)
-                trove.start_over_begun(cfg, record, run=run)
+            if record is not None:                     # (XITrove: the new world has history from its first moment: the
+                trove.start_over_begun(cfg, record, run=run, first=empty)   # record goes in with the same call)
+            else:
+                setup.sql(mdb, port, "root", setup.portable_keys(cfg)["root"], empty, run=run)
             log("The world is empty. Loading the server's tables (a few minutes)...")
             for index, path in enumerate(files, 1):        # (setup.import_sql, but into this install's own database)
                 if index % 20 == 1 or index == len(files):
@@ -419,22 +424,27 @@ def _erase_world(cfg, kit, server_dir, log, run, backup, setup, history=None, ru
                           "SET SESSION lock_wait_timeout=120; SET autocommit=0; SET unique_checks=0; SET foreign_key_checks=0; "
                           f"SOURCE {path.replace(os.sep, '/')}; SET unique_checks=1; SET foreign_key_checks=1; COMMIT;",
                           database=name, run=run)
-            # 3. the logins back
+            # 3. the logins back (the ones a cut-short start-over saved first, this world's own last)
             for saved in logins:
                 setup.sql(mdb, port, cfg["db_user"], cfg["db_pass"],
                           f"SET foreign_key_checks=0; SOURCE {saved.replace(os.sep, '/')}; SET foreign_key_checks=1;",
                           database=name, run=run)
             if record is not None:                     # (XITrove: a new epoch, and the record that the new world is complete)
                 trove.start_over_done(cfg, kit, record, run=run)
-        except (RuntimeError, OSError, ValueError, KeyError, trove.TroveRefusal) as e:
-            raise KeepError(_put_back_after_failed_start_over(cfg, kit, copy, record, e, log, run, setup))
+            # 4. the proof, last of all: the new world is whole
+            setup.sql(mdb, port, cfg["db_user"], cfg["db_pass"],
+                      f"INSERT INTO server_variables (name, value) VALUES ('{WORLD_DONE}', {token}) "
+                      "ON DUPLICATE KEY UPDATE value = VALUES(value);", database=name, run=run)
+        except Exception as e:                         # (any failure at all: the world before goes back)
+            raise KeepError(_put_back_after_failed_start_over(cfg, kit, copy, record, e, log, run, setup, earlier))
     finally:
         left = unfinished_start_over(kit)              # (kept while a note of an unfinished start-over names it)
-        if not (left and os.path.abspath(left.get("accounts") or "") == os.path.abspath(accounts)):
+        if os.path.abspath(accounts) not in [os.path.abspath(p) for p in _note_logins(left)]:
             _remove(accounts)
-    for saved in logins:                               # (the new world is complete: the logins are in it)
-        _remove(saved)
-    _remove(start_over_mark(kit))
+    _drop_start_over_mark(kit)                         # (the new world is complete: the logins are in it)
+    for stray in os.listdir(folder):                   # (and logins of earlier cut-short start-overs, even unnamed ones)
+        if re.fullmatch(r"erase-accounts-\d{8}-\d{6}-\d+\.sql", stray):
+            _remove(os.path.join(folder, stray))
     _set_aside_crystalboy_claims(cfg, folder, log)
     if record is not None:
         log(f"The world was started over, its XITrove with it. Your logins are kept; the old world is saved as "
@@ -445,20 +455,29 @@ def _erase_world(cfg, kit, server_dir, log, run, backup, setup, history=None, ru
 
 
 # ----- a start-over that did not finish (2026-12-20, Discord "Server Crashing after World Reset") -----
-START_OVER_MARK = "start-over-unfinished.json"   # in backups\world while the database is empty or half loaded
-WORLD_TABLES = ("zone_settings", "chars", "accounts")   # what the servers read first; missing = not a whole world
+START_OVER_MARK = "start-over-unfinished.json"   # in backups\world from the drop until the new world is whole
+WORLD_TABLES = ("zone_settings", "chars", "accounts")   # what the servers read first
+WORLD_DONE = "[StartOver]Done"                   # server_variables: the note's token, written last by a start-over
 
 
 def start_over_mark(kit):
     return os.path.join(backup_folder(kit), START_OVER_MARK)
 
 
-def _drop_start_over_mark(kit):
-    """The world is whole again (put back, or found whole at PLAY): the note goes, and the logins it kept with it."""
-    mark = unfinished_start_over(kit)
-    saved = (mark or {}).get("accounts") or ""
-    if os.path.basename(saved).startswith("erase-accounts-") and os.path.dirname(os.path.abspath(saved)) == os.path.abspath(backup_folder(kit)):
-        _remove(saved)
+def _note_logins(note):
+    """The login files a note names (a list; one path in a note of before)."""
+    found = (note or {}).get("accounts") or []
+    return [found] if isinstance(found, str) else [p for p in found if isinstance(p, str)]
+
+
+def _drop_start_over_mark(kit, keep_logins=False):
+    """The world is whole again (complete, or put back by a restore): the note goes, and the logins it kept with it
+    (keep_logins, the restores: a start-over run again over a half-made world puts its note back after them, and the
+    next start-over that completes removes every such file)."""
+    for saved in [] if keep_logins else _note_logins(unfinished_start_over(kit)):
+        if os.path.basename(saved).startswith("erase-accounts-") and \
+                os.path.dirname(os.path.abspath(saved)) == os.path.abspath(backup_folder(kit)):
+            _remove(saved)
     _remove(start_over_mark(kit))
 
 
@@ -481,9 +500,11 @@ def _how_to_put_back(copy, xitrove):
             "launcher_world.py restore " + name + "  (the copy is in backups\\world).")
 
 
-def _put_back_after_failed_start_over(cfg, kit, copy, record, problem, log, run, setup):
+def _put_back_after_failed_start_over(cfg, kit, copy, record, problem, log, run, setup, earlier=None):
     """The database was emptied and the new world could not be loaded: the world before is put back at once from the
-    copy just made, so the player is never left with an empty database. Returns the text for the player (KeepError)."""
+    copy just made, so the player is never left with an empty database. Returns the text for the player (KeepError).
+    earlier: the note of a start-over cut short before this one; the world put back is that half-made one, so the note
+    is written again (the restore paths drop it) and still names the real old world."""
     said = str(problem).strip().splitlines()[-1][:300] if str(problem).strip() else type(problem).__name__
     log(f"Starting over stopped part way ({said}). Putting your old world back...")
     try:
@@ -494,9 +515,17 @@ def _put_back_after_failed_start_over(cfg, kit, copy, record, problem, log, run,
             _restore(cfg, kit, copy, log, run, setup)
     except Exception as again:
         log(f"Your old world could not be put back by itself ({again}).")
+        note = unfinished_start_over(kit) or {}
+        old = note.get("copy") or copy
         return (f"Starting over stopped part way ({said}), and your old world could not be put back by itself, so the "
-                f"world is incomplete now and the game will not start. Your old world is saved as {os.path.basename(copy)}. "
-                + _how_to_put_back(copy, record is not None))
+                f"world is incomplete now and the game will not start. Your old world is saved as {os.path.basename(old)}. "
+                + _how_to_put_back(old, note.get("xitrove", record is not None)))
+    if earlier:
+        _write_json(start_over_mark(kit), earlier)
+        log("The world of before this start-over was put back: the one an earlier start-over left half made.")
+        return (f"Starting over stopped part way ({said}). The world is as it was before you pressed it: still half made "
+                f"by an earlier start-over. Your old world is saved as {os.path.basename(earlier['copy'])}. "
+                + _how_to_put_back(earlier["copy"], earlier.get("xitrove")))
     _drop_start_over_mark(kit)
     log("Your old world was put back as it was.")
     return (f"Starting over stopped part way ({said}). Your old world was put back as it was, so nothing is lost. "
@@ -515,12 +544,14 @@ def unfinished_world(cfg, kit, run=subprocess.run):
     except Exception:
         return None
     missing = [t for t in WORLD_TABLES if t not in have]
-    if not missing:
-        if mark:                                       # (a start-over that did finish after all, or a world put back)
-            _drop_start_over_mark(kit)
+    if mark and not missing and _finished(cfg, mark, run):
+        _drop_start_over_mark(kit)                     # (it finished after all: the proof is in, only the note was left)
+        return None
+    if not mark and not missing:
         return None
     copy, xitrove = (mark["copy"], mark.get("xitrove")) if mark else (_newest_erase_copy(kit), None)
-    text = ("Your world's database is incomplete, so the game cannot start (missing: " + ", ".join(missing) + ").\n\n")
+    text = ("Your world's database is incomplete, so the game cannot start (" +
+            ("missing: " + ", ".join(missing) if missing else "the new world's tables were not all loaded") + ").\n\n")
     if mark:
         text += ("\"Start the world over\" began at " + str(mark.get("started", "?")) + " and did not finish (for example the "
                  "launcher was closed while it was loading the new world).\n\n")
@@ -530,6 +561,18 @@ def unfinished_world(cfg, kit, run=subprocess.run):
         text += ("No copy of the world before was found in the backups folder. SYSTEM > Settings > Start the world over... "
                  "makes a new world; ask in Discord #bug-reports if you need the old one.")
     return text
+
+
+def _finished(cfg, mark, run):
+    """The start-over of this note wrote its proof, last of all."""
+    import launcher_setup as setup
+    try:
+        found = setup.sql(cfg["mariadb_dir"], int(cfg.get("db_port", 3306)), cfg.get("db_user", "xi"), cfg["db_pass"],
+                          f"SELECT value FROM server_variables WHERE name = '{WORLD_DONE}'", database=cfg.get("db_name", "xiforever"),
+                          run=run).split()
+    except Exception:
+        return False
+    return bool(found) and found[0] == str(mark.get("token"))
 
 
 def _newest_erase_copy(kit):
@@ -542,7 +585,10 @@ def _newest_erase_copy(kit):
         except OSError:
             continue
         found += [os.path.join(folder, n) for n in names if re.match(pattern, n)]
-    return max(found, key=lambda p: os.path.basename(p).replace(".gz", ""), default=None)
+    def order(path):                                   # (time, then the -2, -3... of copies made in the same second)
+        m = re.match(r"db-before-erase-(\d{8}-\d{6})(?:-(\d+))?\.sql", os.path.basename(path))
+        return (m.group(1), int(m.group(2) or 1))
+    return max(found, key=order, default=None)
 
 
 def _set_aside_crystalboy_claims(cfg, folder, log):

@@ -2747,6 +2747,11 @@ class GfxModTab(tk.Frame):
             os.startfile(target)
 
 
+# (2026-12-20, Discord "Server Crashing after World Reset") set while the world is being started over. Kept here, not on a
+# window: a theme change makes the windows again, and the start-over goes on in its thread meanwhile.
+ERASING = threading.Event()
+
+
 class UpdatesTab(tk.Frame):
     """The Settings page: a GM account for testing, and updates from Phoenix. setup_gm.py and server_update.py do the work; this page shows what they say."""
 
@@ -2872,6 +2877,10 @@ class UpdatesTab(tk.Frame):
                                         "PLAY, wait for the game window, and try again.", parent=self)
 
     def setup_again(self):
+        if ERASING.is_set():                        # (it closes this launcher: not while the world is being started over)
+            messagebox.showwarning("Starting the world over", "The world is being started over. Wait for the message that "
+                                   "says it is done, then run setup again.", parent=self)
+            return
         if self.app.running:
             messagebox.showwarning("Close the game first", "The servers are running. Close the game (it stops the servers), "
                                    "then run setup again.", parent=self)
@@ -3507,7 +3516,7 @@ class UpdatesTab(tk.Frame):
                 messagebox.showinfo("Start the world over", "Nothing was erased (you need to type ERASE).", parent=self)
             return
         self.busy = True
-        self.erasing = True                         # (2026-12-20) the launcher is not closed meanwhile (on_close)
+        ERASING.set()                               # (2026-12-20) the launcher is not closed meanwhile (on_close)
         for button in self.buttons:
             button.configure(state="disabled")
 
@@ -3533,7 +3542,7 @@ class UpdatesTab(tk.Frame):
                         launcher_setup.stop_portable(cfg)
                     except Exception:
                         pass
-                self.erasing = False
+                ERASING.clear()
             say(done)
 
             def finish():
@@ -5508,8 +5517,9 @@ class App(tk.Tk):
         """(2026-12-10, the user: change the theme "on the fly ... without restarts") Closes this window the way quitting
         does (settings kept, helpers stopped), and main() makes it again in the theme config.json now picks, at the same
         place and on the same page: the same code as a start, so each theme changes exactly what it changes at a start.
-        Not while the world runs (launcher_theme's set_theme waits for the next start then)."""
-        if self.running:
+        Not while the world runs (launcher_theme's set_theme waits for the next start then), nor while the world is being
+        started over (the theme waits for the next start then too)."""
+        if self.running or ERASING.is_set():
             return
         try:
             x, y = self.winfo_x(), self.winfo_y()
@@ -5536,7 +5546,7 @@ class App(tk.Tk):
     def on_close(self):
         # (2026-12-20, Discord "Server Crashing after World Reset") closing while the world was being started over stopped
         # the database half way: the world stayed empty and the game could not start. Not until it is done.
-        if getattr(getattr(self, "updates_tab", None), "erasing", False) and not getattr(self, "theme_rebuild", None):
+        if ERASING.is_set():
             messagebox.showwarning("Starting the world over", "The world is being started over (SYSTEM > Settings). Closing "
                                    "the launcher now would leave your world half made, and the game would not start.\n\n"
                                    "Wait for the message that says it is done (a few minutes), then close.", parent=self)

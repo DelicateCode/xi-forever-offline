@@ -593,38 +593,49 @@ class Replacements(unittest.TestCase):
         self.assertEqual(trove.previous_folders(self.cfg), [])
 
     def test_10_the_launcher_closed_part_way(self):
-        """(2026-12-20, Discord "Server Crashing after World Reset") the launcher ended while the server's tables were
-        loading: no except and no put-back ran. PLAY names the backup and the way back; the launcher's Restore a
-        backup puts the world back from it; and a world left half made can be started over again, logins kept."""
+        """(2026-12-20, Discord "Server Crashing after World Reset") the launcher ended while the start-over ran: no except
+        and no put-back ran. PLAY names the backup and the way back until the start-over's proof is in - also when the
+        tables are all there and only the logins were left; the launcher's Restore a backup puts the world back; and a
+        start-over run again over the half-made world completes, the logins kept, nothing left behind."""
         before = (self.count("chars"), self.count("warehouse_item"))
 
         class Closed(BaseException):
             pass
 
-        def closing(cmd, kw):
-            if any("world.sql" in str(part) for part in cmd):
-                raise Closed()
-            return subprocess.run(cmd, **kw)
+        def closing_at(word):
+            def answer(cmd, kw):
+                if any(word in str(part) and "SOURCE" in str(part) for part in cmd):   # (loading it, not dumping it)
+                    raise Closed()
+                return subprocess.run(cmd, **kw)
+            return Watch(answer)
+        # 1. closed while the server's tables loaded
         with self.assertRaises(Closed):
-            keep.erase_world(self.cfg, self.kit, self.server, log=self.lines.append, run=Watch(closing), running=False)
+            keep.erase_world(self.cfg, self.kit, self.server, log=self.lines.append, run=closing_at("world.sql"), running=False)
         mark = keep.unfinished_start_over(self.kit)
-        self.assertTrue(mark and mark["xitrove"] and os.path.isfile(mark["copy"]) and os.path.isfile(mark["accounts"]))
+        self.assertTrue(mark and mark["xitrove"] and os.path.isfile(mark["copy"]) and all(map(os.path.isfile, mark["accounts"])))
         problem = keep.unfinished_world(self.cfg, self.kit)
         self.assertIn("did not finish", problem)
         self.assertIn("Restore a backup", problem)
         self.assertIn(os.path.basename(mark["copy"]), problem)
-        # the way back the message names: CHARACTERS > Restore a backup (launcher_trove.restore_backup_file)
+        # the record went in with the emptying: XITrove's restore takes the backup (CHARACTERS > Restore a backup)
         trove.restore_backup_file(self.cfg, mark["copy"], kit=self.kit, backup_first=True, log=self.lines.append)
         self.assertEqual((self.count("chars"), self.count("warehouse_item"), KIT.broken()), before + ([],))
+        self.assertIsNone(keep.unfinished_start_over(self.kit), "the restore drops the note")
         self.assertIsNone(keep.unfinished_world(self.cfg, self.kit))
-        self.assertIsNone(keep.unfinished_start_over(self.kit), "PLAY drops the note once the world is whole")
-        # cut short again, then started over again from the half-made world: it works, and the logins are kept
+        # 2. closed after every table, while the logins went back: the tables PLAY knows are there, but no proof
         with self.assertRaises(Closed):
-            keep.erase_world(self.cfg, self.kit, self.server, log=self.lines.append, run=Watch(closing), running=False)
+            keep.erase_world(self.cfg, self.kit, self.server, log=self.lines.append, run=closing_at("erase-accounts-"), running=False)
+        mark = keep.unfinished_start_over(self.kit)
+        problem = keep.unfinished_world(self.cfg, self.kit)
+        self.assertIn("were not all loaded", problem)
+        self.assertIn(os.path.basename(mark["copy"]), problem)
+        # 3. started over again from there: complete, the logins kept, the real old world named until the end
         keep.erase_world(self.cfg, self.kit, self.server, log=self.lines.append, run=Watch(), running=False)
+        # (this test's world.sql replaces warehouse_admin, so the half-made world of step 2 lost its record and is started
+        # over the plain way here; the server's own xitrove.sql keeps the table: CREATE TABLE IF NOT EXISTS)
         self.assertEqual((self.count("warehouse_item"), self.count("accounts WHERE login = 'worldplayer'"), KIT.broken()), (0, 1, []))
-        self.assertEqual(len(self.admin(trove.START_OVER_DONE)), 1)
         self.assertIsNone(keep.unfinished_start_over(self.kit))
+        self.assertIsNone(keep.unfinished_world(self.cfg, self.kit), "the proof is in")
         self.assertFalse([n for n in os.listdir(keep.backup_folder(self.kit)) if n.startswith("erase-accounts-")])
 
 if __name__ == "__main__":

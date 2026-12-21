@@ -78,7 +78,8 @@ class Erase(unittest.TestCase):
         self.assertEqual([os.path.basename(t.split("SOURCE ")[1].split(";")[0]) for t in loads],
                          ["accounts.sql", "chars.sql", "triggers.sql"])                # the server's own order, triggers last
         self.assertTrue(all("-uxi" in t and "xiforever" in t for t in loads))
-        self.assertIn("erase-accounts-", text[-1])                                    # 3. the logins back, last
+        self.assertIn("erase-accounts-", text[-2])                                    # 3. the logins back,
+        self.assertIn("[StartOver]Done", text[-1])                                    # then (2026-12-20) the proof, last
         self.assertFalse([n for n in os.listdir(wk.backup_folder(self.kit)) if n.startswith("erase-accounts-")])
 
     def test_nothing_dropped_when_logins_cannot_be_saved(self):
