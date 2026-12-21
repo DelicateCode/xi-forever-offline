@@ -583,8 +583,8 @@ class CoopTab(tk.Frame):
                 if kept == "adopted":
                     extra = (extra + " " if extra else "") + "This PC now uses the character pages key of your other PC."
                 elif kept == "kept":
-                    extra = (extra + " " if extra else "") + ("This PC keeps its own character pages key (it already shows "
-                                                              "characters), so the other PC's pages stay with that PC.")
+                    extra = (extra + " " if extra else "") + ("This PC keeps its own character pages key (it already uses it for "
+                                                              "character pages or the phone app), so the other PC's pages stay with that PC.")
             except Exception:
                 pass
             self.note(f"{name} was loaded" + (" as a new character." if result["new"] else "; the old copy is in backups.") + (" " + extra if extra else ""))
