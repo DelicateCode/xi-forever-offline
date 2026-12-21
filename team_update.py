@@ -65,8 +65,36 @@ def waiting(repo, fetch=fetch_json):
         say(f"{repo.get('label', repo['repo'])}: skipping {len(drafts)} draft pull request(s) still in progress: "
             + ", ".join(f"#{p['number']}" for p in drafts))
     return [{"number": p["number"], "title": p["title"], "who": (p.get("user") or {}).get("login", "?"), "url": p["html_url"],
-             "asks": merge_section(p.get("body"))}
+             "asks": merge_section(p.get("body")), **head_of(p)}
             for p in pulls if not p.get("draft")]
+
+
+def head_of(pull):
+    """Where the pull request's own commit lives: the contributor's copy on GitHub, its branch and the commit itself."""
+    head = pull.get("head") or {}
+    return {"head_url": (head.get("repo") or {}).get("clone_url"), "head_ref": head.get("ref"), "head_sha": head.get("sha")}
+
+
+def fork_allowed(url):
+    """Only a copy of a repository on GitHub itself is fetched from."""
+    return isinstance(url, str) and url.startswith("https://github.com/") and url.endswith(".git")
+
+
+def fetch_from_fork(g, repo, pull):
+    """(2026-12-20, #176) GitHub can fail to make a pull request's pull/<n>/head link. Then the pull request is fetched from
+    the contributor's own copy, and taken only when that branch is at exactly the commit the pull request names.
+    -> (0, "") when FETCH_HEAD is that commit, else (1, why)."""
+    url, ref, sha = pull.get("head_url"), pull.get("head_ref"), pull.get("head_sha")
+    if not (fork_allowed(url) and ref and sha):
+        return 1, "GitHub has no pull/" + str(pull["number"]) + "/head link and no other copy to use"
+    say(f"{repo['label']}: GitHub has no link for #{pull['number']}; getting it from {url} ({ref}) instead...")
+    rc, _, err = g.run("fetch", "--quiet", url, ref)
+    if rc != 0:
+        return rc, err
+    got = g.out("rev-parse", "FETCH_HEAD")
+    if got != sha:
+        return 1, f"that branch is at {got[:10]}, but the pull request names {sha[:10]}"
+    return 0, ""
 
 
 SECTION_LINES, LINE_LENGTH = 12, 300       # what is shown of one section
@@ -263,6 +291,8 @@ def update(cfg, hooks=None, fetch=fetch_json, force_running=False):
             say(f"{repo['label']}: getting #{pull['number']} {pull['title']} (from {pull['who']})...")
             show_asks(pull)
             rc, _, err = g.run("fetch", "--quiet", repo["remote"], f"pull/{pull['number']}/head")
+            if rc != 0:
+                rc, err = fetch_from_fork(g, repo, pull)
             if rc != 0:
                 return cancel(f"{repo['label']}: could not download #{pull['number']} ({err[:200]}).")
             theirs = g.out("rev-parse", "FETCH_HEAD")

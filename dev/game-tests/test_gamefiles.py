@@ -1,10 +1,12 @@
 """Stand-in tests for launcher_gamefiles.py (no Windows, no GitHub): python test_gamefiles.py [kit folder]"""
+import ast
 import json
 import os
 import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, sys.argv.pop(1) if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", ".."))
 import launcher_gamefiles as gf   # noqa: E402
@@ -131,6 +133,65 @@ class GameFiles(unittest.TestCase):
         self.assertGreaterEqual(seen[0], 0.0)
         self.assertAlmostEqual(seen[-1], 1.0)
 
+    def test_play_retries_after_a_later_bundle_failed_even_with_a_new_dll(self):
+        manifest = self.build(base_dir=self.base_copy, limit=600)
+        got = []
+
+        def interrupted(url, path, **kw):
+            if got:
+                raise OSError("interrupted")
+            return self.fake_download(got)(url, path, **kw)
+
+        with self.assertRaisesRegex(OSError, "interrupted"):
+            gf.update(self.kit, self.base_f, self.base_v, manifest=manifest, download=interrupted, log=lambda *_: None)
+        self.assertEqual(read(os.path.join(self.base_f, "FFXiMain.dll")), b"main-2026")
+        self.assertFalse(os.path.exists(os.path.join(self.base_f, "ROM9", "0", "0.DAT")))
+
+        # A new launcher, including a retry while offline. Stop the test before any real startup work.
+        with open(os.path.join(os.path.dirname(gf.__file__), "launcher_gui.pyw"), encoding="utf-8") as handle:
+            gui = next(n for n in ast.parse(handle.read()).body if isinstance(n, ast.ClassDef) and n.name == "App")
+            start = next(n for n in gui.body if isinstance(n, ast.FunctionDef) and n.name == "start")
+        box = mock.Mock()
+        scope = {"os": os, "IS_WINDOWS": False, "messagebox": box}
+        exec(compile(ast.Module(body=[start], type_ignores=[]), "launcher_gui.pyw", "exec"), scope)
+        app = mock.Mock(running=False, visit=None, coop_tab=None, age_checked=False, cfg={"ffxi_client_dir": self.base_f})
+        app.game_too_old.return_value = False
+        app.rates_tab.collect.side_effect = AssertionError("launched a partially updated game")
+        app.offer_game_files.return_value = False
+        scope["start"](app)
+        box.showerror.assert_called_once()
+        app.age_checked = True
+        app.offer_game_files.return_value = True
+        scope["start"](app)
+        self.assertEqual(app.offer_game_files.call_count, 2)
+        self.assertFalse(app.offer_game_files.call_args.kwargs["ask"])
+        self.assertFalse(gf.update_pending(self.new_f))
+        resumed = []
+        gf.update(self.kit, self.base_f, self.base_v, manifest=manifest, download=self.fake_download(resumed), log=lambda *_: None)
+        self.assertNotIn(got[0], resumed)
+        self.assertFalse(gf.update_pending(self.base_f))
+        self.assertEqual(gf.plan(manifest, self.base_f, self.base_v, self.kit, log=lambda *_: None)["files"], [])
+
+    def test_missing_bundle_cannot_finish_an_update(self):
+        manifest = self.build(limit=600)
+        manifest["bundles"].pop()
+        with self.assertRaisesRegex(RuntimeError, "all required files"):
+            gf.update(self.kit, self.base_f, self.base_v, manifest=manifest, download=self.fake_download([]), log=lambda *_: None)
+        self.assertTrue(gf.update_pending(self.base_f))
+
+    def test_verified_noop_clears_interruption_after_last_file(self):
+        manifest = self.build()
+
+        def stopped(line):
+            if " files updated" in line:
+                raise OSError("interrupted")
+
+        with self.assertRaisesRegex(OSError, "interrupted"):
+            gf.update(self.kit, self.base_f, None, manifest=manifest, download=self.fake_download([]), log=stopped)
+        self.assertTrue(gf.update_pending(self.base_f))
+        self.assertEqual(gf.update(self.kit, self.base_f, None, manifest=manifest, download=self.fail, log=lambda *_: None), 0)
+        self.assertFalse(gf.update_pending(self.base_f))
+
     def test_era_files_stay_and_their_originals_update(self):
         manifest = self.build()
         backup = os.path.join(self.kit, "dat-backup")
@@ -152,6 +213,7 @@ class GameFiles(unittest.TestCase):
             return path
         with self.assertRaises(RuntimeError):
             gf.update(self.kit, self.base_f, self.base_v, log=lambda *_: None, manifest=manifest, download=broken)
+        self.assertFalse(gf.update_pending(self.base_f))
         self.assertEqual(read(os.path.join(self.base_f, "FFXiMain.dll")), b"main-2019")
         name = manifest["bundles"][0]["name"]
         self.assertFalse(os.path.exists(os.path.join(self.kit, "downloads", "gamefiles", "game-2026-11", name)))

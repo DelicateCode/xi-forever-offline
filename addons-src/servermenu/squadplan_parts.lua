@@ -570,7 +570,7 @@ M.CAMP_TIPS = {
     off = 'Lifts the camp. The squad follows you again; the plan\'s camp spot stays saved.',
     start = 'Pulling starts: the puller pulls monsters within the pull range, one at a time when everyone is ready.',
     pause = 'Pulls stop. The squad still holds the camp.',
-    pull = 'The camp\'s puller (a New squadmate or a bot player) pulls your targeted monster once, to the camp, or to you if there is no camp. Works while paused.',
+    pull = 'The camp\'s puller (a squadmate or a bot player) pulls your targeted monster once, to the camp, or to you if there is no camp. Works while paused.',
     me = 'You are the puller: the squad joins in when you bring monsters within 20 yalms of the camp. Sets a camp here if there is none.',
     member = 'That member becomes the puller and pulls monsters within the pull range, one at a time when everyone is ready. Sets a camp here if there is none.',
 };

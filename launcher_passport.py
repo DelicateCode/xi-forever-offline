@@ -104,6 +104,8 @@ SQUAD_TABLES = ("squad_mate", "squad_job", "squad_equip", "squad_unlock")
 # a mate's own setting: SQUAD_AI_<mate id>, SQUAD_LOOK_<mate id>... and (2026-11-30, Ricc: a random squad rolled new
 # level 1 jobs on the hub and back home) the random squad's rolls, [HC]RSJobs<mate id>, RSFirst, RSLook, RSGrants, RSPrev
 MATE_VAR = re.compile(r"^(SQUAD_[A-Z_]*_|\[HC\]RS(?:Jobs|First|Look|Grants|Prev))(\d+)((?:_\d+)?)$")
+# Medicine and juice counters use a different suffix. Only the mate id changes worlds.
+SUPPLY_VAR = re.compile(r"^(\[Sq[JM]\])(\d+)(:\d+)$")
 # (2026-12-01, Hasuko: "after visiting the hub my squad lost the food I unlocked") SQUAD_ variables whose number is NOT a
 # mate's: squad_meals.lua's unlocked foods (SQUAD_FOODU_<item id>, SQUAD_FOODX_<n>, SQUAD_FOODD_<item id>) and the saved
 # blue magic builds (SQUAD_BLUB_<n>_<k>). Read as mate settings they were dropped on every trip.
@@ -697,13 +699,19 @@ def _insert(cur, table, cols, rows, charid):
         cur.execute(statement, tuple([charid] + [_dec(v) for v in row]))
 
 
+def _mate_match(name):
+    """Groups are the prefix, mate id and suffix (job, item or empty) in passports and squad backups."""
+    if name.startswith(NOT_MATE_VARS):
+        return None
+    return MATE_VAR.match(name) or SUPPLY_VAR.fullmatch(name)
+
+
 def _mate_var(name, mates):
     """A variable's name in this world: a mate's own setting follows its mate's new number (None = that mate is gone)."""
-    found = None if name.startswith(NOT_MATE_VARS) else MATE_VAR.match(name)
+    found = _mate_match(name)
     if not found:
         return name
     new = (mates or {}).get(int(found.group(2)))
-    # (group 3: the job of a per-job setting, SQUAD_WSC_<mate id>_<job>, the Gambits weapon skill settings)
     return None if new is None else found.group(1) + str(new) + found.group(3)
 
 
@@ -1030,7 +1038,9 @@ def _replace_rows(cur, layout, charid, tables, accid=None, mates=None, squad_hom
         rows = _travel_rows(table, tables[table], mates)
         if table == "char_vars":               # this world's own variables (bots, co-op) stay as they are
             for (varname,) in _all(cur, "SELECT varname FROM char_vars WHERE charid = ?", (charid,)):
-                if not _is_world_var(varname) and not (squad_home and str(varname).startswith("SQUAD_")):
+                if squad_home and (str(varname).startswith("SQUAD_") or _mate_match(str(varname))):
+                    continue
+                if not _is_world_var(varname):
                     cur.execute("DELETE FROM char_vars WHERE charid = ? AND varname = ?", (charid, varname))
             if squad_home and "varname" in layout[table]:
                 i = layout[table].index("varname")

@@ -197,6 +197,10 @@ do
     check(P.message('combat') == 'You cannot transfer items while in combat.', 'the combat text')
     check(P.message('full') == 'Your XITrove storage is full.', 'full')
     check(P.message('invfull') == 'Your inventory is full.', 'invfull')
+-- (0.8.2) a called squad mate's own bags: its own state, not "dismiss it first"
+check(string.find(P.message('rcombat'), 'fighting', 1, true) ~= nil and string.find(P.message('rbusy'), 'busy', 1, true) ~= nil,
+    'a called squad mate that fights or is busy has its own text')
+check(string.find(P.message('out'), 'Dismiss', 1, true) == nil, 'out no longer tells to dismiss the mate')
     check(P.message('rare') == 'You already carry that Rare item.', 'rare')
     check(P.message('ex') == 'Exclusive items cannot be stored.', 'ex')
     check(P.message('corrupt') == 'This stored item cannot be withdrawn because its data is invalid.', 'corrupt')
@@ -447,6 +451,27 @@ do
     -- the transfers' own statuses are read as before
     r = P.decode('stat', lines_of('stat|x1-ab-1|1|take|7|3|2|5|18'))
     check(r ~= nil and r.op == 'take' and r.row == 7, 'status of a withdrawal, unchanged')
+end
+
+section('(2026-12-21) "names": what the server calls items the game files do not name')
+do
+    check(P.body('abcd1', 'names', { 23031, 23032 }) == '2 abcd1 names 23031 23032' and not P.SCOPED.names, 'the request: no scope')
+    local ids = {}
+    for i = 1, P.NAMES_MAX do
+        ids[i] = 65534
+    end
+
+    check(P.body('abcd1234', 'names', ids) ~= nil, 'NAMES_MAX five-digit ids fit in a request')
+    local r = P.decode('names', answer('abcd1', { 'nm|23032|weapon|Ferrywake', 'nm|999|other|-' }))
+    check(r ~= nil and r.ok and #r.names == 2 and r.names[1].itemId == 23032 and r.names[1].cat == 'weapon' and r.names[1].name == 'Ferrywake',
+        'two names')
+    check(r ~= nil and r.names[2].name == nil and r.names[2].cat == 'other', 'no name: nil')
+    r = P.decode('names', answer('abcd1', { 'err|badreq|-' }))
+    check(r ~= nil and r.ok == false and r.code == 'badreq', 'an older server: badreq')
+    for _, body in ipairs({ 'nm', 'nm|23032|weapon', 'nm|23032|sword|Ferrywake', 'nm|0|weapon|X', 'nm|65535|weapon|X', 'nm|x|weapon|X',
+                            'nm|1|weapon|X|Y', 'chan|1' }) do
+        check(P.decode('names', answer('abcd1', { body })) == nil, body .. ' is not an answer')
+    end
 end
 
 section('(0.5.9) the add-on channel: the "chan" answer and the packet')

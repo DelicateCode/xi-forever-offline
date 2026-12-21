@@ -12,6 +12,8 @@ by the World monitor's server add-on (server-addon/, installed by world_monitor_
                  whose squad code reports each line (calls squadChatLog).
   nm_status      log/nm_status.json: each NM up or not, HP, place, respawn and lottery cooldown (nm_status.lua)
   nm_events      log/nm_events.jsonl: the NM log: spawns, kills, despawns, placeholder rolls (nm_events.lua)
+  player_trail   log/player_trail.jsonl: where each real player goes, for the World map (player_trail.lua)
+  kill_log       log/kill_log.jsonl: the monsters your party defeats, for the My stats tab (kill_log.lua)
 
 A server that writes these with its own modules (bots_status.lua, a squad.lua with its own writer, nm_status.lua and
 nm_events.lua outside the add-on's folder) counts as the server's own ("via": "server").
@@ -38,6 +40,10 @@ FEEDS = {
                   "what": "live NM state: up, HP, place, respawn and cooldown"},
     "nm_events": {"own": "nm_events.lua", "addon": "nm_events.lua",
                   "what": "the NM log: spawns, kills, despawns and placeholder rolls"},
+    "player_trail": {"own": "player_trail.lua", "addon": "player_trail.lua",
+                     "what": "the travel log: where you go, for the World map's travel lines, heatmap and replay"},
+    "kill_log": {"own": "kill_log.lua", "addon": "kill_log.lua",
+                 "what": "the kill log: the monsters you defeat, for the My stats tab"},
 }
 
 

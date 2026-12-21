@@ -94,6 +94,7 @@ NAV_BUTTONS = (("home", "HOME", ("Play",)), ("squad", "SQUADS", ("Squad",)), ("c
                ("addons", "ADDONS", ("Addons", "Plugins", "Mods", "Other")), ("settings", "SETTINGS", ("Settings",)))
 PRESS_ANCHOR = 0.38      # press pictures are wider than the frame is tall: keep the part 38% of the way down (sky and skyline are above, people below)
 PRESS_NOTE = ""
+PRESS_FORMATS = (".png", ".jpg", ".jpeg", ".webp")
 ONCE_TAG = "__once"      # a press picture with this in its name (xifo__once.png) is a one-time banner: see load_once
 UNTIL_TAG = "__until-"   # ... and one with __until-2026-12-02 in its name is a limited-time banner: see press_names
 THEME_TAG = "__theme-"   # ... and one with __theme-8bit in its name is a banner of that theme: see press_names
@@ -124,6 +125,16 @@ def press_anchor(name):
         if stem.endswith(tag):
             return value
     return PRESS_ANCHOR
+
+
+def press_picture(path):
+    """The __fit tag keeps a title card whole. Other banners still fill the frame and use their crop anchor."""
+    from PIL import Image, ImageOps
+    name = os.path.basename(path)
+    with Image.open(path) as image:
+        if "fit" in os.path.splitext(name)[0].lower().split("__")[1:]:
+            return ImageOps.pad(image.convert("RGB"), (GALLERY_W, GALLERY_H), method=Image.LANCZOS, color=BG)
+        return fit_picture(image, GALLERY_W, GALLERY_H, press_anchor(name))
 
 
 def press_today():
@@ -173,7 +184,7 @@ def press_names(names):
     back by themselves. A limited-time picture that is over is never shown; one-time pictures (__once) are never in the rotation.
     A theme's own pictures (__theme-KEY in the name) come before all of that: while that theme is worn only they are shown, and they are
     never shown with any other look."""
-    names = sorted(n for n in names if n.lower().endswith((".png", ".jpg", ".jpeg")) and ONCE_TAG not in n.lower())
+    names = sorted(n for n in names if n.lower().endswith(PRESS_FORMATS) and ONCE_TAG not in n.lower())
     today = press_today()
     worn = press_worn()
     own = [n for n in names if worn and press_theme(n) == worn and (not press_until(n) or press_until(n) >= today)]
@@ -196,14 +207,14 @@ def load_press():
     if not names:
         return []
     try:
-        from PIL import Image, ImageTk
+        from PIL import ImageTk
     except ImportError:
         PRESS_NOTE = "Pictures in assets\\press need Pillow:  python -m pip install pillow"
         return []
     pictures = []
     for name in names:
         try:
-            pictures.append(ImageTk.PhotoImage(fit_picture(Image.open(os.path.join(folder, name)), GALLERY_W, GALLERY_H, press_anchor(name))))
+            pictures.append(ImageTk.PhotoImage(press_picture(os.path.join(folder, name))))
         except Exception:
             continue
     return pictures
@@ -217,14 +228,14 @@ def load_once(cfg):
     seen = {str(s).lower() for s in (cfg.get("banners_seen") or [])}
     try:
         names = sorted(n for n in os.listdir(folder)
-                       if n.lower().endswith((".png", ".jpg", ".jpeg")) and ONCE_TAG in n.lower() and n.lower() not in seen
+                       if n.lower().endswith(PRESS_FORMATS) and ONCE_TAG in n.lower() and n.lower() not in seen
                        and (not press_until(n) or press_until(n) >= press_today()))
     except OSError:
         return None, None
     for name in names:
         try:
-            from PIL import Image, ImageTk
-            return ImageTk.PhotoImage(fit_picture(Image.open(os.path.join(folder, name)), GALLERY_W, GALLERY_H, press_anchor(name))), name
+            from PIL import ImageTk
+            return ImageTk.PhotoImage(press_picture(os.path.join(folder, name))), name
         except Exception:
             continue
     return None, None
@@ -748,7 +759,7 @@ class SquadTab(tk.Frame):
         bar.pack(pady=6)
         tk.Button(bar, text="New", command=self.new_mate, bg=ACCENT, fg="white", relief="flat", padx=12).pack(side="left", padx=3)
         tk.Button(bar, text="Delete", command=self.delete_mate, bg=PANEL, fg=FG, relief="flat", padx=12).pack(side="left", padx=3)
-        # (2026-11-24) the whole squad to one file and back (launcher_squad_backup.py)
+        # The squad roster to one file and back (launcher_squad_backup.py).
         bar2 = tk.Frame(left, bg=BG)
         bar2.pack()
         tk.Button(bar2, text="Back up squad", command=self.backup_squad, bg=PANEL, fg=FG, relief="flat", padx=8).pack(side="left", padx=3)
@@ -1456,7 +1467,9 @@ class SquadTab(tk.Frame):
             if not path:
                 return
             path = sb.save(path, data)
-            self.say(f"Squad backed up: {sb.describe(data)} -> {path}")
+            self.say(f"Squad roster backed up: {sb.describe(data)} -> {path}\n"
+                     "This file excludes V2 character links, inventories and Gambit Rule Set definitions. "
+                     "For full recovery, back up the world and its files with the game closed.")
         self.guard(go)
 
     def restore_squad(self):
@@ -1476,7 +1489,9 @@ class SquadTab(tk.Frame):
             who = self.char_var.get() or "this character"
             if not messagebox.askyesno("Restore squad", f"Put this squad on {who}?\n\n{sb.describe(data)}\n(from {data.get('character', '?')})\n\n"
                                        f"{who}'s squad as it is now is REPLACED. A backup of it is saved first, in "
-                                       "backups\\squads. Log the character out before you restore.", parent=self):
+                                       "backups\\squads. Both files exclude V2 character links, inventories and Gambit Rule Set definitions. "
+                                       "For full recovery, back up the world and its files with the game closed.\n\n"
+                                       "Log the character out before you restore.", parent=self):
                 return
             current = sb.backup(self.conn, HERE, charid, self.greeting_user)
             if current["summary"]:
@@ -2273,6 +2288,7 @@ class ControllerTab(tk.Frame):
         super().__init__(parent, bg=BG)
         values = gp.clean(values)
         self.applied = values["applied"]
+        self.stutter_ask_off = values["stutter_ask_off"]   # (2026-12-20) kept through collect(), not shown on the page
         self.managed = tk.BooleanVar(value=values["managed"])
         self.enabled = tk.BooleanVar(value=values["enabled"])
         self.kind = tk.StringVar(value=gp.CONTROLLER_NAMES[values["type"]])
@@ -2341,7 +2357,8 @@ class ControllerTab(tk.Frame):
         values = {"managed": self.managed.get(), "enabled": self.enabled.get(), "type": self._type(),
                   "steam_input": self.steam.get(), "confirm_right": self.confirm_right.get(),
                   "vibration": self.vibration.get(), "background": self.background.get(),
-                  "invert_camera": self.invert.get(), "buttons": dict(self.chosen), "applied": self.applied}
+                  "invert_camera": self.invert.get(), "buttons": dict(self.chosen), "applied": self.applied,
+                  "stutter_ask_off": self.stutter_ask_off}
         return gp.clean(values)
 
     def kind_changed(self, _event=None):
@@ -2747,6 +2764,11 @@ class GfxModTab(tk.Frame):
             os.startfile(target)
 
 
+# (2026-12-20, Discord "Server Crashing after World Reset") set while the world is being started over. Kept here, not on a
+# window: a theme change makes the windows again, and the start-over goes on in its thread meanwhile.
+ERASING = threading.Event()
+
+
 class UpdatesTab(tk.Frame):
     """The Settings page: a GM account for testing, and updates from Phoenix. setup_gm.py and server_update.py do the work; this page shows what they say."""
 
@@ -2872,6 +2894,10 @@ class UpdatesTab(tk.Frame):
                                         "PLAY, wait for the game window, and try again.", parent=self)
 
     def setup_again(self):
+        if ERASING.is_set():                        # (it closes this launcher: not while the world is being started over)
+            messagebox.showwarning("Starting the world over", "The world is being started over. Wait for the message that "
+                                   "says it is done, then run setup again.", parent=self)
+            return
         if self.app.running:
             messagebox.showwarning("Close the game first", "The servers are running. Close the game (it stops the servers), "
                                    "then run setup again.", parent=self)
@@ -3507,8 +3533,15 @@ class UpdatesTab(tk.Frame):
                 messagebox.showinfo("Start the world over", "Nothing was erased (you need to type ERASE).", parent=self)
             return
         self.busy = True
+        ERASING.set()                               # (2026-12-20) the launcher is not closed meanwhile (on_close)
         for button in self.buttons:
             button.configure(state="disabled")
+
+        def say(text):
+            # (2026-12-20, Discord "Server Crashing after World Reset": none of the start-over's lines were in the log
+            # bundle) each line goes to launcher.log at once too, from this thread, so it is there whatever comes next
+            self.lines.put(("line", text))
+            self.app.write_launcher_log("Start the world over: " + str(text))
 
         def work():
             started = None
@@ -3516,7 +3549,7 @@ class UpdatesTab(tk.Frame):
                 import launcher_setup
                 import launcher_world_keep as wk
                 started = launcher_setup.start_portable(cfg)
-                wk.erase_world(cfg, HERE, cfg["server_dir"], log=lambda text: self.lines.put(("line", text)))
+                wk.erase_world(cfg, HERE, cfg["server_dir"], log=say)
                 done = "Your world was started over. Press PLAY and make a new character."
             except Exception as e:
                 done = f"Your world was not started over: {e}"
@@ -3526,7 +3559,8 @@ class UpdatesTab(tk.Frame):
                         launcher_setup.stop_portable(cfg)
                     except Exception:
                         pass
-            self.lines.put(("line", done))
+                ERASING.clear()
+            say(done)
 
             def finish():
                 self.busy = False
@@ -4682,6 +4716,7 @@ class App(tk.Tk):
             #  buttons in column 2 of this row, e.g. XIPivot's on/off switch, sparkiie 2026-11-17)
             tk.Label(self.dl_rows, text=info, bg=BG, fg=DIM, font=(UI_FONT, 9), anchor="w", wraplength=520,
                      justify="left").grid(row=row * 2 + 1, column=0, columnspan=2, sticky="w")
+        self.vana_row(len(items))
 
     def open_hd_packs(self):
         """(2026-11-22, the user) HD texture packs through XIPivot: the player downloads a pack from Nexus Mods himself;
@@ -5188,6 +5223,12 @@ class App(tk.Tk):
             visit = self.coop_tab.ask_play_there()      # a character is visiting a friend's world: play there?
             if visit == "cancel":
                 return
+        import launcher_gamefiles as gf
+        if gf.update_pending(self.cfg.get("ffxi_client_dir")):
+            if not self.offer_game_files("The previous game update stopped part-way.", ask=False):
+                messagebox.showerror("Incomplete game update", "The game update could not resume. Check your game folder "
+                                     "and internet connection, then press PLAY again. The game was not started.", parent=self)
+            return
         if self.cfg.get("game_update_needed"):
             if self.offer_game_files("Your game hasn't had its first update yet (Square Enix's installer puts in an "
                                      "older version)."):
@@ -5234,6 +5275,10 @@ class App(tk.Tk):
                 self.say(f"Could not set the draw distance ({e}) - starting anyway.")
         if self.pad_tab is not None:
             self.gamepad = self.pad_tab.collect()
+            try:                               # (2026-12-20) no controller connected: the search's micro-stutter
+                self.ask_controller_stutter()
+            except Exception as e:
+                self.say(f"Controller check: {e}")
             try:
                 gp.save(HERE, self.gamepad)
             except OSError:
@@ -5271,6 +5316,36 @@ class App(tk.Tk):
         except Exception:
             self.launch_pct = None
         threading.Thread(target=self.worker, daemon=True).start()
+
+    def ask_controller_stutter(self):
+        """(2026-12-20, the owner: the controller micro-stutter is "a common tech support issue for our team") At PLAY, on
+        the window's thread before the world starts: when the game would search for controllers and Windows reports none
+        connected, the player is asked whether to switch the search off (launcher_gamepad.stutter_ask). "Turn it off"
+        ticks "Set up my controller here" and unticks "Use a controller" on the Controller page; it is applied at this
+        PLAY. "Don't ask again" is remembered in gamepad.json. Never asked while a controller is connected."""
+        # (the GM game starts with its own boot file, which the Controller page never writes)
+        if not IS_WINDOWS or dialogs is None or self.pad_tab is None or not self.boot_ini or getattr(self, "launch_boot", None):
+            return
+        boot_value = gp.read_input(self.boot_ini, gp.STUTTER_KEY)
+        if not gp.stutter_ask(self.gamepad, boot_value, gp.controller_connected):
+            return
+        text = ("No controller is connected. While the game searches for one it can stutter briefly every few seconds "
+                "(the picture stops for a moment).\n\nTurn the controller search off? You can turn it back on any time "
+                "in OPTIONS > Controller (tick \"Use a controller\").\n\nUsing a wireless controller? Switch it on, "
+                "choose Keep it on, and press PLAY again next time with it on.")
+        answer = dialogs.ask("No controller found", text,
+                             [("Don't ask again", "never"), ("Turn it off", "off"), ("Keep it on", "keep")],
+                             kind="question", default="keep", cancel="keep", parent=self,
+                             heading="Stop the controller stutter?", inside=dialogs._game_mode())
+        if answer == "off":
+            self.gamepad = gp.turn_search_off(self.gamepad)
+            self.pad_tab.managed.set(True)
+            self.pad_tab.enabled.set(False)
+            self.pad_tab.refresh()
+            self.say("Controller search off (OPTIONS > Controller): no stutter from it.")
+        elif answer == "never":
+            self.gamepad["stutter_ask_off"] = True
+            self.pad_tab.stutter_ask_off = True
 
     def game_too_old(self):
         """Before PLAY: a game older than the server needs crashes (Equipment) and freezes NPCs. Offers the fix; True
@@ -5441,6 +5516,7 @@ class App(tk.Tk):
                                    f"{most:.1f} GB). Your era files and your game settings stay.\n\nNo = other ways "
                                    "to update.", parent=self):
             return False
+        viewer = gf.release_viewer(viewer, lg.install_lang(self.cfg), log=self.say)
         self.play_btn.configure(state="disabled")
         self.progress.start(14)
 
@@ -5500,8 +5576,9 @@ class App(tk.Tk):
         """(2026-12-10, the user: change the theme "on the fly ... without restarts") Closes this window the way quitting
         does (settings kept, helpers stopped), and main() makes it again in the theme config.json now picks, at the same
         place and on the same page: the same code as a start, so each theme changes exactly what it changes at a start.
-        Not while the world runs (launcher_theme's set_theme waits for the next start then)."""
-        if self.running:
+        Not while the world runs (launcher_theme's set_theme waits for the next start then), nor while the world is being
+        started over (the theme waits for the next start then too)."""
+        if self.running or ERASING.is_set():
             return
         try:
             x, y = self.winfo_x(), self.winfo_y()
@@ -5526,6 +5603,13 @@ class App(tk.Tk):
             pass
 
     def on_close(self):
+        # (2026-12-20, Discord "Server Crashing after World Reset") closing while the world was being started over stopped
+        # the database half way: the world stayed empty and the game could not start. Not until it is done.
+        if ERASING.is_set():
+            messagebox.showwarning("Starting the world over", "The world is being started over (SYSTEM > Settings). Closing "
+                                   "the launcher now would leave your world half made, and the game would not start.\n\n"
+                                   "Wait for the message that says it is done (a few minutes), then close.", parent=self)
+            return
         if self.running and not messagebox.askyesno("Quit", "The servers are running. Stop them and quit?"):
             return
         if getattr(self, "coop_tab", None) is not None:
@@ -5810,6 +5894,13 @@ class App(tk.Tk):
                 self.say("Database started.")
             if not dev:                       # (a dev install: after its database service is up, below)
                 self.xitrove_gate(cfg)        # (before anything below touches the database: an unfinished restore stops PLAY)
+                # (2026-12-20, Discord "Server Crashing after World Reset") a world without its game tables (a start-over
+                # cut short) stops here with what happened and how to get the old world back, instead of the world
+                # server's "Table 'xiforever.zone_settings' doesn't exist"; nothing below adds tables to it meanwhile
+                import launcher_world_keep as wk
+                problem = wk.unfinished_world(cfg, HERE)
+                if problem:
+                    raise RuntimeError(problem)
             try:                              # the map server stops at start when a trigger is missing
                 if not dev:                   # (a dev install's database is brought up to date by dbtool below)
                     launcher_setup.ensure_triggers(cfg, cfg["server_dir"], log=self.say)
@@ -6025,7 +6116,9 @@ class App(tk.Tk):
         if getattr(self, "world_only", False):
             self.run_world_only()
             return
-        if self.native_client:
+        if self.play_vana(cfg):          # the player's vana-client switch (launcher_vana.py); off or not installed: False
+            pass
+        elif self.native_client:
             launcher_macos.play_native(HERE, cfg, self.check, self.say)
         elif self.ashita:
             self.launch_ashita()
@@ -6314,6 +6407,80 @@ class App(tk.Tk):
                 self.cfg.pop("game_client", None)
             self.say("VanaCore is now on: the next PLAY starts the game through it." if on
                      else "VanaCore is now off: PLAY starts the game through Ashita.")
+        except Exception as e:
+            self.say(f"Could not change the game client ({e}).")
+        self.show_downloads()
+
+    def play_vana(self, cfg):
+        """PLAY in vana-client (launcher_vana.py) when the player switched it on, and wait for it to close. False:
+        start the game as usual (switched off, not installed, or it could not start)."""
+        if getattr(self, "pending_visit", None):
+            return False
+        try:
+            import launcher_vana as vana
+            if not vana.use(HERE, cfg):
+                return False
+        except Exception as e:
+            self.say(f"vana-client could not be started ({e}) - starting the game as usual.")
+            return False
+        return vana.play(HERE, cfg, self.check, self.say)
+
+    def vana_row(self, row):
+        """The Mods page's row for vana-client: its download from its own releases, and the game client switch."""
+        import launcher_vana as vana
+        installed, on = vana.installed(HERE), vana.switched_on(self.cfg)
+        tk.Label(self.dl_rows, text="vana-client", bg=BG, fg=FG, font=(UI_FONT, 10, "bold"), anchor="w").grid(
+            row=row * 2, column=0, sticky="w", pady=(6, 0))
+        tk.Label(self.dl_rows, text="installed" if installed else "not installed", bg=BG,
+                 fg=GREEN if installed else DIM, anchor="w").grid(row=row * 2, column=1, sticky="w", padx=10, pady=(6, 0))
+        tk.Button(self.dl_rows, text="Reinstall / update" if installed else "Install", relief="flat",
+                  bg=PANEL if installed else ACCENT, fg=FG if installed else "white", padx=10,
+                  command=self.install_vana).grid(row=row * 2, column=2, sticky="w", pady=(6, 0))
+        if installed:
+            tk.Button(self.dl_rows, text=("On - turn off" if on else "Off - turn on"), relief="flat", bg=PANEL,
+                      fg=GREEN if on else FG, padx=10, command=lambda v=not on: self.toggle_vana(v)).grid(
+                row=row * 2 + 1, column=2, sticky="w")
+        tk.Label(self.dl_rows, text="by the vana-client project and its vana-client-xifo fork - license: MIT - another "
+                 "game client, in testing; runs XIFO's add-ons without Ashita", bg=BG, fg=DIM, font=(UI_FONT, 9),
+                 anchor="w", wraplength=520, justify="left").grid(row=row * 2 + 1, column=0, columnspan=2, sticky="w")
+
+    def install_vana(self):
+        if self.dl_busy:
+            self.say("A download is already running.")
+            return
+        if self.running:
+            messagebox.showinfo("vana-client", "Close the game first, then install.")
+            return
+        self.dl_busy = True
+
+        def work():
+            try:
+                import launcher_vana as vana
+                vana.install(HERE, self.say)
+            except Exception as e:
+                self.say(f"vana-client was not installed: {e}")
+            finally:
+                self.dl_busy = False
+                self.after(0, self.show_downloads)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def toggle_vana(self, on):
+        """config.json "game_client": "vana", or nothing (Ashita)."""
+        if on and not messagebox.askyesno(
+                "vana-client", "Start the game with vana-client in place of Ashita from the next PLAY?\n\nvana-client is "
+                "another team's game client and still in testing. Ashita's plugins and some add-ons don't work in it, "
+                "and the launcher's Shaders, DLSS 5 and HD packs are Ashita's and don't apply. It asks for your login "
+                "on its own screen. If it can't start, the game starts as usual.\n\nYou can switch back here at any time."):
+            return
+        try:
+            save_config_value("game_client", "vana" if on else None)
+            if on:
+                self.cfg["game_client"] = "vana"
+            else:
+                self.cfg.pop("game_client", None)
+            self.say("vana-client is now on: the next PLAY starts it." if on
+                     else "vana-client is now off: PLAY starts the game through Ashita.")
         except Exception as e:
             self.say(f"Could not change the game client ({e}).")
         self.show_downloads()

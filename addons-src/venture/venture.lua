@@ -1,8 +1,8 @@
 --[[
-venture 1.1  (XI: Forever Offline, 2026-11-26)
+venture 1.2  (XI: Forever Offline, 2026-12-21)
 
 Ventures in the game: the XIFO app's Ventures screen in a window. Send squad mates off to level at a real exp camp
-of the era while you play, watch them fight, call them home, read what happened.
+of the era while you play, watch them fight, call them home and replay a highlight in their report.
 
 This add-on is NOT started with the game. The Squads menu's Ventures button (servermenu 1.36, Squad tab) loads it and
 shows its window; "/addon load venture" does the same by hand, and OPTIONS > Addons in the launcher starts it with
@@ -33,7 +33,7 @@ unless you turn the tune on.
 
 addon.name    = 'venture';
 addon.author  = 'XI: Forever Offline (pixel art: Kaza)';
-addon.version = '1.1';
+addon.version = '1.2';
 addon.desc    = 'Ventures: send squad mates off to level, in a window like the XIFO app.';
 addon.link    = 'https://xiforever.com';
 
@@ -92,7 +92,7 @@ local V = {
     who = nil, whoPicked = false, me = nil,
     picked = {},            -- slot -> true
     campId = nil, hours = 2,
-    report = nil, how = false, allPast = false, confirm = nil,
+    report = nil, replay = nil, how = false, allPast = false, confirm = nil,
     resize = nil,           -- a size asked for with /venture size: applied once
     counter = 0,
 };
@@ -644,8 +644,9 @@ local function scene(x, y, w, v, o)
     local P = w / Stage.W;
     local h = Stage.H * P;
     if gfx.dry then return h; end
-    o.tick = math.floor(os.clock() * 1000 / 120);
-    o.unix = os.time();
+    o.time = o.time or os.clock();
+    o.tick = math.floor(o.time * 1000 / 120);
+    o.unix = o.unix or os.time();
     o.minFont = math.max(px(10), 0);
     Stage.draw(x, y, P, o);
     return h;
@@ -674,29 +675,48 @@ local function openReport(v)
     else
         sfx('select', 0.5);
     end
-    V.report = v.id;
+    V.report, V.replay = v.id, nil;
+end
+
+local function closeReport()
+    V.report, V.replay = nil, nil;
+end
+
+-- Advance once per visible frame, before the two layout passes. Replays never touch the venture's clock.
+local function advanceReplay(shown)
+    local r = V.replay;
+    if not r then return; end
+    if not shown then r.last = nil; return; end
+    local t = os.clock();
+    r.elapsed = r.elapsed + math.min(0.5, math.max(0, t - (r.last or t)));
+    r.last = t;
+    if r.elapsed >= r.lead + 4.8 then V.replay = nil; end
 end
 
 local function report(x, y, w, v)
     local camps = campsOf(v);
     local events = timeline(v) or {};
     local total = v['end'] - v.start;
-    local arrive, firstKill, best;
+    local arrive, firstKill, chain, level, danger;
     for _, e in ipairs(events) do
         if e.k == 'arrive' and not arrive then arrive = e; end
-        if e.k == 'kill' then
+        if e.k == 'kill' and e.t <= total then
             firstKill = firstKill or e;
-            if not best and (e.up or e.sc) then best = e; end
+            if e.sc then chain = e; break; end
+            if e.up and #e.up > 0 then level = level or e; end
+            if e.close or e.link then danger = danger or e; end
         end
     end
-    best = best or firstKill;
+    local best = chain or level or danger or firstKill;
+    if V.replay and (V.replay.id ~= v.id or V.replay.event ~= best) then V.replay = nil; end
+    local replay = V.replay;
     local stills = {
         { 'Setting off', math.max(1, ((arrive and arrive.t) or 60) / 2), 'road' },
-        { 'At camp', firstKill and (firstKill.t - 5) or (total / 3), 'fight' },
-        { (best and best.up) and 'Level up!' or ((best and best.sc) and tostring(best.sc) or 'The hunt'), best and (best.t - 2) or (total / 2), 'fight' },
+        { 'At camp', firstKill and math.max(0, firstKill.t - 5) or (total / 3), 'fight' },
+        { chain and tostring(chain.sc) or (level and 'Level up!' or 'The hunt'), best and best.t or (total / 2), 'fight' },
         { 'Home again', total, 'home' },
     };
-    return card(x, y, w, 'Report: ' .. names(v.mates), { close = function() V.report = nil; end }, function(bx, by, bw)
+    return card(x, y, w, 'Report: ' .. names(v.mates), { close = closeReport }, function(bx, by, bw)
         local at = by;
         local res = v.results or { exp = {}, levels = {}, items = {} };
         local exp, items = 0, 0;
@@ -713,6 +733,23 @@ local function report(x, y, w, v)
             para(bx + px(10), at + px(7) + th, bw - px(20), summary, small());
         end
         at = at + sh + px(8);
+        if best then
+            local what = chain and (tostring(chain.sc) .. ' skillchain') or level and 'level-up'
+                or best.close and 'close call' or best.link and 'linked fight' or 'encounter';
+            -- Keep the control in place while the picture opens underneath it.
+            if button('reportreplay', replay and 'End replay' or ('Replay ' .. what), bx, at, bw, px(26), replay and 'on' or nil) then
+                if replay then V.replay = nil;
+                else V.replay = { id = v.id, event = best, lead = math.min(5, best.t), elapsed = 0, last = os.clock() }; end
+            end
+            at = at + px(26) + px(8);
+            if replay then
+                local c = camps[best.c or v.camp];
+                local sec = best.t - replay.lead + replay.elapsed;
+                at = at + scene(bx, at, bw, v, { camps = camps, anyCamp = V.camps.first, events = events,
+                    sec = sec, time = replay.elapsed, unix = v.start + sec, over = false, mates = v.mates, party = v.party,
+                    label = c and c.title }) + px(8);
+            end
+        end
         -- Captions use the UI font, outside the picture, even at the smallest scene size.
         local gap = px(6);
         local cols = bw < px(250) and 1 or 2;
@@ -723,7 +760,7 @@ local function report(x, y, w, v)
             local sx = bx + ((i - 1) % cols) * (cw + gap);
             local sy = at + math.floor((i - 1) / cols) * (ch + gap);
             local cy = sy + scene(sx, sy, cw, v, { camps = camps, anyCamp = V.camps.first, events = events, sec = s[2], over = s[3] == 'home',
-                mates = v.mates, party = v.party, still = s[3] });
+                mates = v.mates, party = v.party, still = s[3], time = 0, unix = v.start + s[2] });
             if not gfx.dry then
                 gfx.rect(sx, cy, sx + cw, cy + captionH, gfx.col('#0D1D3D'));
                 local ty = cy + (captionH - small()) / 2;
@@ -782,7 +819,7 @@ local function report(x, y, w, v)
             at = at + storyH + px(8);
         end
 
-        if button('reportback', 'Back', bx, at, nil, nil) then V.report = nil; end
+        if button('reportback', 'Back', bx, at, nil, nil) then closeReport(); end
         at = at + px(26);
         return at - by;
     end);
@@ -919,33 +956,22 @@ local function screen(x, y, w)
             local tv = t + (v.skew or 0);
             local sec = tv - v.start;
             local s = Stage.stateAt(events, sec, false);
-            local exp, kills, latest = 0, 0, '';
-            for _, e in ipairs(events) do
-                if e.t > sec then break; end
-                if e.k == 'kill' then exp, kills = exp + (e.x or 0), kills + 1; end
-            end
-            do          -- the newest of the last four that says something
-                local shown = {};
-                for _, e in ipairs(events) do
-                    if e.t > sec then break; end
-                    shown[#shown + 1] = e;
-                end
-                for i = #shown, math.max(1, #shown - 3), -1 do
-                    local line = lineOf(shown[i], camps);
-                    if line ~= '' then latest = line; break; end
-                end
+            local latest = '';
+            for i = s.latest, math.max(1, s.latest - 3), -1 do
+                local line = lineOf(events[i], camps);
+                if line ~= '' then latest = line; break; end
             end
             local c = camps[s.camp];
             local label = s.phase == 'road' and 'On the road...' or (s.phase == 'rest' and 'Resting' or (c and c.spot));
             at = at + card(x, at, w, c and c.title or 'On the road', { pad = 0, right = 'back in ' .. clockText(v['end'] - tv) }, function(bx, by, bw)
                 local h = scene(bx, by, bw, v, { camps = camps, anyCamp = V.camps.first, events = events, sec = sec, over = false,
-                    mates = v.mates, party = v.party, label = label });
+                    mates = v.mates, party = v.party, label = label, state = s });
                 if not gfx.dry then
                     gfx.rect(bx, by + h, bx + bw, by + h + px(4), gfx.col(TH.barBg));
                     gfx.rect(bx, by + h, bx + bw * math.min(1, sec / math.max(1, v['end'] - v.start)), by + h + px(4), gfx.col(TH.barFill));
                 end
                 local ux, uy, uw = bx + px(10), by + h + px(4) + px(10), bw - px(20);
-                local tally = { tostring(kills) .. ' kills', '+' .. n(exp) .. ' exp' };
+                local tally = { tostring(s.kills) .. ' kills', '+' .. n(s.exp) .. ' exp' };
                 local tw = dottedWidth(tally, small());
                 if not gfx.dry then
                     gfx.text(ux, uy, gfx.col(TH.ink), gfx.fit(names(v.mates), body(), uw - tw - px(8), true), body(), true);
@@ -1111,7 +1137,7 @@ local function screen(x, y, w)
                 if pick then
                     local sh = scene(bx, y2, bw, nil, { camps = camps, anyCamp = V.camps.first,
                         events = { { t = 0, k = 'arrive', camp = pick.id }, { t = 999999, k = 'kill', c = pick.id, m = 0 } }, sec = 10, over = false,
-                        mates = chosen, party = {}, label = pick.title });
+                        mates = chosen, party = {}, label = pick.title, preview = true });
                     y2 = y2 + sh + px(4);
                 end
                 -- Let the full preview use the per-frame texture budget before loading the other camps.
@@ -1296,6 +1322,7 @@ local function render()
     local flags = (G('ImGuiWindowFlags_AlwaysVerticalScrollbar') or 16384) + (G('ImGuiWindowFlags_NoCollapse') or 32);
     local shown = imgui.Begin('Ventures###xifo_venture', V.open, flags);
     local ok, err = pcall(function()
+        advanceReplay(shown and V.open[1]);
         if not shown then return; end
         gfx.sweep();
         gfx.begin(os.clock());
@@ -1316,7 +1343,7 @@ local function render()
                     if it.id == V.report then return it; end
                 end
             end)() or nil;
-            if V.report and not v then V.report = nil; end
+            if V.report and not v then closeReport(); end
             if v then return report(x, y0, cw, v); end
             return screen(x, y0, cw);
         end
@@ -1538,8 +1565,9 @@ ashita.events.register('d3d_present', 'venture_present', function()
         end
         if V.note ~= '' and now() - V.noteAt > 20 then V.note = ''; end
         render();
-    elseif musicOpen then
-        music(false);
+    else
+        advanceReplay(false);
+        if musicOpen then music(false); end
     end
     announceOpen();      -- (after the frame: the window's own X shuts it while it is drawn)
 end);

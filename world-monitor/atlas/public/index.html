@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Vana'diel Atlas: Final Fantasy XI world map by expansion</title>
+  <meta name="description" content="A zoomable map of Vana'diel that colours every area by the Final Fantasy XI expansion that added it.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <main id="map" aria-label="Map of Vana'diel. Drag to move, scroll or pinch to zoom, arrow keys to pan, plus and minus to zoom." tabindex="0"></main>
+
+  <section id="panel" class="panel" aria-label="Map controls">
+    <div class="brand">
+      <h1 data-i18n="title">Vana'diel Atlas</h1>
+      <button id="panelToggle" class="icon-btn" aria-expanded="true" aria-controls="panelBody" data-i18n-title="panel" title="Show or hide the controls">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+    </div>
+
+    <div class="search">
+      <input id="search" type="search" data-i18n-ph="search" placeholder="Find an area (press /)" autocomplete="off" spellcheck="false" data-i18n-aria="search" aria-label="Find an area" aria-controls="results">
+      <div class="lang" role="group" data-i18n-aria="language" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="ja" aria-pressed="false">JP</button>
+      </div>
+      <ul id="results" class="results" role="listbox" hidden></ul>
+    </div>
+
+    <div id="panelBody" class="panel-body">
+      <div id="ptabs" class="ptabs" role="tablist" data-i18n-aria="ptabs" aria-label="Panel pages">
+        <button type="button" role="tab" data-ptab="live" aria-selected="false" hidden data-i18n="ptLive">Live</button>
+        <button type="button" role="tab" data-ptab="travel" aria-selected="false" hidden data-i18n="ptTravel">Travels</button>
+        <button type="button" role="tab" data-ptab="map" aria-selected="false" data-i18n="ptMap">Map</button>
+        <button type="button" role="tab" data-ptab="mon" aria-selected="false" data-i18n="ptMon">Monsters</button>
+        <button type="button" role="tab" data-ptab="areas" aria-selected="false" data-i18n="ptAreas">Areas</button>
+      </div>
+      <div class="ptab" data-ptab-panel="live" role="tabpanel" hidden>
+      <section id="liveBox" class="live-box">
+        <h2 class="live-title"><span data-i18n="live">Live from your world</span> <i id="liveDot" class="live-dot" aria-hidden="true"></i></h2>
+        <div class="live-body">
+          <p class="live-wait" data-i18n="liveWait">Connecting to the World monitor...</p>
+          <p id="liveStatus" class="live-status"></p>
+          <div class="live-row">
+            <button type="button" id="liveFind" class="btn" data-i18n="liveFind">Find me</button>
+            <label class="check" data-i18n-title="tip_liveFollow" title="Keep the map centred on you as you move (dragging the map stops it)"><input type="checkbox" id="liveFollow"> <span data-i18n="liveFollow">Follow me</span></label>
+            <select id="liveWho" data-i18n-aria="liveWho" aria-label="Which player is you" hidden></select>
+          </div>
+          <div class="live-switches">
+            <label class="check" data-i18n-title="tip_liveShow_me" title="Your own mark and heading on the world map and the area maps"><input type="checkbox" id="liveShow_me" checked> <span data-i18n="liveShowMe">You</span></label>
+            <label class="check" data-i18n-title="tip_liveShow_players" title="The other real players logged in to your world, with their level"><input type="checkbox" id="liveShow_players" checked> <span data-i18n="liveShowPlayers">Other players</span></label>
+            <label class="check" data-i18n-title="tip_liveHideDown" title="Show only the NMs that are up now on the world map; the other NM cards are hidden. Timers always show on the cards"><input type="checkbox" id="liveHideDown"> <span data-i18n="liveHideDown">Hide NMs that are not up</span></label>
+            <label class="check" data-i18n-title="tip_liveShow_kills" title="Grey out NMs killed in the last 24 hours, with who killed them and when"><input type="checkbox" id="liveShow_kills" checked> <span data-i18n="liveShowKills">NMs killed</span></label>
+            <label class="check" data-i18n-title="tip_liveShow_nms" title="Red marks for the other NMs that are up now (the ones without a card)"><input type="checkbox" id="liveShow_nms" checked> <span data-i18n="liveShowNms">Other NMs that are up</span></label>
+          </div>
+          <h3 class="live-h" data-i18n="campH">Where to camp</h3>
+          <label class="check" data-i18n-title="tip_liveMyLevel" title="Use your character's level from the game as the hunting level, so the list follows you as you level"><input type="checkbox" id="liveMyLevel" checked> <span data-i18n="liveMyLevel">Rank the hunting areas for my level</span></label>
+          <label class="check" data-i18n-title="tip_liveShow_camps" title="Numbered pins 1 to 5 on the best hunting areas on the world map"><input type="checkbox" id="liveShow_camps" checked> <span data-i18n="liveShowCamps">Number the best five on the map</span></label>
+          <div class="camp-mode">
+            <p id="liveCampLv" class="note live-camp-lv"></p>
+            <div class="seg seg-sm" role="group" data-i18n-aria="huntMode" aria-label="Solo or party">
+              <button type="button" data-hunt="solo" aria-pressed="true" data-i18n="huntSolo" data-i18n-title="huntSoloTip" title="Ranked for playing alone">Solo</button>
+              <button type="button" data-hunt="party" aria-pressed="false" data-i18n="huntParty" data-i18n-title="huntPartyTip" title="Ranked for a full party of six">Party (6)</button>
+            </div>
+          </div>
+          <ol id="liveCamps" class="live-camps-list"></ol>
+          <h3 class="live-h" data-i18n="liveFeedH">NM log</h3>
+          <ul id="liveFeed" class="live-feed"></ul>
+          <p id="liveRecord" class="note live-record"></p>
+          <p class="live-links" id="liveBack"><a href="/" data-i18n="liveBack">Back to the World monitor</a></p>
+        </div>
+      </section>
+      </div>
+      <div class="ptab" data-ptab-panel="travel" role="tabpanel" hidden>
+      <section id="travelBox" class="live-box">
+        <h2 data-i18n="travelH">Your travels</h2>
+        <div class="live-body">
+          <p class="live-wait" data-i18n="liveWait">Connecting to the World monitor...</p>
+          <div class="live-switches">
+            <label class="check" data-i18n-title="tip_liveShow_trail" title="Lines of where you went, for the period chosen below"><input type="checkbox" id="liveShow_trail" checked> <span data-i18n="liveShowTrail">Travel lines</span></label>
+            <label class="check" data-i18n-title="tip_liveShow_deaths" title="A mark where you were knocked out"><input type="checkbox" id="liveShow_deaths" checked> <span data-i18n="liveShowDeaths">Where you were knocked out</span></label>
+            <label class="check" data-i18n-title="tip_liveShow_beat" title="A trophy where you beat each NM; pick one (on the map or in the list below) to light the way you went to it"><input type="checkbox" id="liveShow_beat" checked> <span data-i18n="liveShowBeat">NMs you beat</span></label>
+            <label class="check" data-i18n-title="tip_liveShow_heat" title="The map shows only where you go and stay, as a red glow from all your kept history; everything else is hidden until you turn it off"><input type="checkbox" id="liveShow_heat"> <span data-i18n="liveShowHeat">Heatmap: where you go and stay</span></label>
+          </div>
+          <div class="live-row">
+            <select id="liveRange" data-i18n-aria="rangeH" aria-label="Which travels">
+              <option value="session" data-i18n="rangeSession">This session</option>
+              <option value="today" data-i18n="rangeToday">Today</option>
+              <option value="week" data-i18n="rangeWeek">The last 7 days</option>
+              <option value="all" data-i18n="rangeAll">Everything kept</option>
+            </select>
+          </div>
+          <p id="liveKept" class="note"></p>
+          <h3 class="live-h" data-i18n="beatH">NMs you beat</h3>
+          <p class="note" data-i18n="beatNote">Each journey runs from your kill before (or entering the area) to the kill. Pick one to light it in gold.</p>
+          <ul id="liveBeat" class="live-sessions live-beat-list"></ul>
+          <button type="button" id="liveMoreBeat" class="link-btn" hidden>More</button>
+          <h3 class="live-h" data-i18n="replayH">Replay</h3>
+          <div class="live-row replay-all"><button type="button" id="liveReplayAll" class="pt-f" data-i18n="replayAll" disabled>Replay everything</button> <span id="liveReplayAllNote" class="note"></span></div>
+          <ul id="liveSessions" class="live-sessions"></ul>
+          <button type="button" id="liveMoreSessions" class="link-btn" hidden>More</button>
+          <p class="live-row"><button type="button" id="liveClear" class="link-btn danger" data-i18n="clearHist">Clear my history</button> <span id="liveClearMsg" class="note"></span></p>
+        </div>
+      </section>
+      </div>
+      <div class="ptab" data-ptab-panel="map" role="tabpanel" hidden>
+
+      <section class="grouping">
+        <h2 data-i18n="groupBy">Colour and group by</h2>
+        <div id="groupBy" class="seg" role="group" data-i18n-aria="groupBy" aria-label="Colour and group by">
+          <button type="button" data-group="exp" aria-pressed="true" data-i18n="groupExp">Expansion</button>
+          <button type="button" data-group="land" aria-pressed="false" data-i18n="groupLand">Land</button>
+          <button type="button" data-group="region" aria-pressed="false" data-i18n="groupRegion">Region</button>
+          <button type="button" data-group="kind" aria-pressed="false" data-i18n="groupKind">Type</button>
+        </div>
+        <div id="legend" class="legend" hidden></div>
+      </section>
+
+      <section>
+        <div class="label-row">
+          <h2 data-i18n="expansions">Expansions</h2>
+          <span class="quick"><button id="allBtn" class="link-btn" data-i18n="all">All</button> · <button id="noneBtn" class="link-btn" data-i18n="none">None</button></span>
+        </div>
+        <div id="exps" class="exps"></div>
+      </section>
+
+      <section class="layers">
+        <h2 data-i18n="show">Show</h2>
+        <label class="check" data-i18n-title="tip_showShapes" title="Fill each drawn area with its colour (expansion, land, region or type)"><input type="checkbox" id="showShapes" checked> <span data-i18n="shapes">Coloured areas</span></label>
+        <label class="check" data-i18n-title="tip_showCities" title="City markers and their names"><input type="checkbox" id="showCities" checked> <span data-i18n="cities">Cities</span></label>
+        <label class="check" data-i18n-title="tip_showDungeons" title="Dungeon markers and their names"><input type="checkbox" id="showDungeons" checked> <span data-i18n="dungeons">Dungeons</span></label>
+        <label class="check" data-i18n-title="tip_showOther" title="Battlefields, instanced areas and the other areas shown as markers"><input type="checkbox" id="showOther" checked> <span data-i18n="other">Battlefields, instances, other</span></label>
+        <label class="check" data-i18n-title="tip_showLinks" title="Lines between neighbouring areas (zone lines, boats, warps)"><input type="checkbox" id="showLinks" checked> <span data-i18n="links">Connections between areas</span></label>
+        <label class="check sub-check" data-i18n-title="tip_showGates" title="One line per zone line, from where it really is in each area, instead of one curve per pair of areas"><input type="checkbox" id="showGates" checked> <span data-i18n="gates">Each zone line where it really is</span></label>
+        <details id="lineLegend" class="line-legend">
+          <summary data-i18n="lineLegend">What the lines mean</summary>
+          <ul>
+            <li><i class="ll ll-own"></i><span data-i18n="llOwn">An exit of the selected area</span></li>
+            <li><i class="ll ll-era"></i><span data-i18n="llEra">An exit of its other era (the past [S] area, or the present one)</span></li>
+            <li><i class="ll ll-other"></i><span data-i18n="llOther">Other areas' connections</span></li>
+            <li><i class="ll ll-walk"></i><span data-i18n="llWalk">Solid line: you walk across</span></li>
+            <li><i class="ll ll-warp"></i><span data-i18n="llWarp">Dashed: a warp (Cavernous Maw, portal...)</span></li>
+            <li><i class="ll ll-ship"></i><span data-i18n="llShip">Dashed blue: boat or airship</span></li>
+            <li><i class="ll ll-dot"></i><span data-i18n="llDot">Dot: where you leave the area (fainter: roughly placed)</span></li>
+          </ul>
+          <p class="ll-note" data-i18n="llHover">Point at a line to see where it leads.</p>
+        </details>
+        <div class="names-row">
+          <span data-i18n="names">Names on the map</span>
+          <div id="namesMode" class="seg seg-sm" role="group" data-i18n-aria="names" aria-label="Names on the map">
+            <button type="button" data-names="off" aria-pressed="false" data-i18n="namesOff">Off</button>
+            <button type="button" data-names="main" aria-pressed="true" data-i18n="namesMain">English</button>
+            <button type="button" data-names="both" aria-pressed="false" data-i18n="namesBoth">Both</button>
+          </div>
+        </div>
+        <label class="slider"><span class="slider-head"><span data-i18n="strength">Colour strength</span> <output id="opacityOut" for="opacity"></output></span> <input type="range" id="opacity" min="0" max="0.8" step="0.05" value="0.4" data-i18n-title="tip_strength" title="Slide to the left end to take the colour off the areas (they still answer the mouse)"></label>
+      </section>
+
+      <section id="keyBox" class="key-places" hidden>
+        <h2 data-i18n="keyPlaces">Key places on the map</h2>
+        <div id="keyKinds" class="key-kinds" role="group" data-i18n-aria="keyPlaces" aria-label="Key places on the map"></div>
+        <label class="slider kp-size"><span data-i18n="kpSize">Monster picture size</span> <output id="kpSizeOut">50 px</output>
+          <input type="range" id="kpSize" min="24" max="80" step="2" value="50"></label>
+      </section>
+
+      <p class="credit" data-i18n="credit">
+        Base map: a fan-made world map of Vana'diel. Areas sorted by the
+        expansion that added them. Final Fantasy XI is &copy; Square Enix;
+        this is an unofficial fan page.
+      </p>
+      <p class="credit" id="picCredit" hidden></p>
+      </div>
+      <div class="ptab" data-ptab-panel="mon" role="tabpanel" hidden>
+      <p class="note mon-view-note" data-i18n="monView">While this page is open the map shows only the areas and the monster you pick (HNMs, NMs, camps and travel lines come back on the other pages).</p>
+      <details id="huntBox" class="list-box hunt-box" hidden>
+        <summary><span data-i18n="hunt">Where to hunt</span></summary>
+        <div class="hunt-tools">
+          <div class="lv-row">
+            <label for="huntLo" data-i18n="huntLevel">Your level</label>
+            <input id="huntLo" type="number" min="1" max="99" value="10" inputmode="numeric" data-i18n-aria="huntLevel" aria-label="Your level">
+            <span aria-hidden="true">&ndash;</span>
+            <input id="huntHi" type="number" min="1" max="99" value="15" inputmode="numeric" data-i18n-aria="huntLevel" aria-label="Your level">
+            <div id="huntMode" class="seg seg-sm" role="group" data-i18n-aria="huntMode" aria-label="Solo or party">
+              <button type="button" data-hunt="solo" aria-pressed="true" data-i18n="huntSolo" data-i18n-title="huntSoloTip" title="Ranked for playing alone">Solo</button>
+              <button type="button" data-hunt="party" aria-pressed="false" data-i18n="huntParty" data-i18n-title="huntPartyTip" title="Ranked for a full party of six">Party (6)</button>
+            </div>
+          </div>
+          <label class="check" data-i18n-title="tip_huntMap" title="Colour the world map by how good each area is for hunting at this level"><input type="checkbox" id="huntMap"> <span data-i18n="huntOnMap">Colour the map by it</span></label>
+        </div>
+        <ol id="huntList" class="hunt-list"></ol>
+        <p class="note hunt-note" data-i18n="huntNote">Ranked by the experience each monster gives.</p>
+      </details>
+      <details id="mobBox" class="list-box mob-box" hidden>
+        <summary><span data-i18n="library">Monster library</span> <span id="mobCount" class="count"></span></summary>
+        <div class="mob-tools">
+          <input id="mobQuery" type="search" data-i18n-ph="mobQuery" placeholder="Monster or family" autocomplete="off" spellcheck="false" data-i18n-aria="mobQuery" aria-label="Monster or family">
+          <div class="lv-row">
+            <label for="mobLo" data-i18n="mobLevel">Level</label>
+            <input id="mobLo" type="number" min="1" max="99" placeholder="1" inputmode="numeric" data-i18n-aria="mobLevel" aria-label="Level">
+            <span aria-hidden="true">&ndash;</span>
+            <input id="mobHi" type="number" min="1" max="99" placeholder="99" inputmode="numeric" data-i18n-aria="mobLevel" aria-label="Level">
+            <select id="mobEco" data-i18n-aria="mobEcoAll" aria-label="All types"></select>
+            <button type="button" id="mobClearFilters" class="link-btn mob-clear" data-i18n="mobClearFilters" hidden>Clear filters</button>
+          </div>
+          <div class="lv-row">
+            <label class="check" data-i18n-title="tip_mobAggro" title="Only monsters that attack on sight, sound and so on"><input type="checkbox" id="mobAggro"> <span data-i18n="mobAggro">Aggressive only</span></label>
+            <select id="mobNm" data-i18n-aria="ptNm" aria-label="NMs">
+              <option value="both" data-i18n="nmBoth">With NMs</option>
+              <option value="hide" data-i18n="nmHide">No NMs</option>
+              <option value="only" data-i18n="nmOnly">Only NMs</option>
+            </select>
+          </div>
+          <!-- (monitor 2.48.0, user: "add a group by its sub type") -->
+          <div class="lv-row mob-order-row">
+            <span data-i18n="mobOrder">Order</span>
+            <div id="mobOrder" class="seg seg-sm" role="group" data-i18n-aria="mobOrder" aria-label="Order">
+              <button type="button" data-mob-order="lv" aria-pressed="true" data-i18n="mobOrderLv">Level</button>
+              <button type="button" data-mob-order="fam" aria-pressed="false" data-i18n="mobOrderFam" data-i18n-title="tip_mobOrderFam" title="Grouped by family (bats, birds...), each family by level">Family</button>
+            </div>
+            <span id="mobFold" class="mob-fold off"><button type="button" class="link-btn" id="mobOpenAll" data-i18n="expandAll">Expand all</button> · <button type="button" class="link-btn" id="mobCloseAll" data-i18n="collapseAll">Collapse all</button></span>
+          </div>
+          <p id="mobFocus" class="mob-focus" hidden></p>
+          <p class="note mob-hint" data-i18n="mobHint">Lv · spawns · areas.</p>
+        </div>
+        <div id="mobList" class="mob-list"></div>
+      </details>
+      </div>
+      <div class="ptab" data-ptab-panel="areas" role="tabpanel" hidden>
+      <details id="listBox" class="list-box" open>
+        <summary><span data-i18n="allAreas">All areas</span> <span id="listCount" class="count"></span></summary>
+        <!-- (monitor 2.44.3, user: "add grouping choice in Areas tab") the same choice as the Map page's "Colour and
+             group by" (the buttons are tied by data-group: the map's colours follow it too) -->
+        <div class="list-group-row">
+          <span data-i18n="listGroupBy">Group by</span>
+          <div class="seg seg-sm" role="group" data-i18n-aria="listGroupBy" aria-label="Group by" data-i18n-title="tip_listGroupBy" title="How the list is grouped; the map is coloured the same way (the Map page's Colour and group by)">
+            <button type="button" data-group="exp" aria-pressed="true" data-i18n="groupExp">Expansion</button>
+            <button type="button" data-group="land" aria-pressed="false" data-i18n="groupLand">Land</button>
+            <button type="button" data-group="region" aria-pressed="false" data-i18n="groupRegion">Region</button>
+            <button type="button" data-group="kind" aria-pressed="false" data-i18n="groupKind">Type</button>
+          </div>
+        </div>
+        <div class="list-tools">
+          <button type="button" id="listMe" class="link-btn list-me" hidden></button>
+          <button type="button" id="expandAll" class="link-btn" data-i18n="expandAll">Expand all</button> ·
+          <button type="button" id="collapseAll" class="link-btn" data-i18n="collapseAll">Collapse all</button>
+        </div>
+        <div id="list" class="list"></div>
+      </details>
+      </div>
+    </div>
+    <div id="panelResize" class="panel-resize" role="separator" aria-orientation="vertical" aria-valuemin="280" aria-valuemax="720" aria-valuenow="316" tabindex="0" data-i18n-aria="resize" aria-label="Drag to change the panel's width" data-i18n-title="resize" title="Drag to change the panel's width"></div>
+  </section>
+
+  <aside id="info" class="info" hidden aria-live="polite">
+    <button id="infoClose" class="icon-btn close" data-i18n-title="close" title="Close (Esc)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <div id="infoBody" class="info-body"></div>
+    <div id="infoResize" class="side-resize info-resize" role="separator" aria-orientation="vertical" aria-valuemin="300" aria-valuemax="900" aria-valuenow="460" tabindex="0" data-i18n-aria="resize" aria-label="Drag to change the width" data-i18n-title="resize" title="Drag to change the width"></div>
+  </aside>
+
+  <div id="lightbox" class="lightbox" hidden role="dialog" aria-modal="true" aria-labelledby="lbTitle">
+    <div class="lb-bar">
+      <h2 id="lbTitle"></h2>
+      <button id="lbMobsBtn" type="button" class="btn lb-toggle" aria-pressed="true" data-i18n="lbMobNames">Monster list</button>
+      <span id="lbFloor" class="lb-floor"></span>
+      <button id="lbPrev" class="icon-btn" data-i18n-title="prevNext" title="Previous / next map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button id="lbNext" class="icon-btn" data-i18n-title="prevNext" title="Previous / next map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+      <button id="lbClose" class="icon-btn" data-i18n-title="close" title="Close (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="lb-main">
+    <aside id="lbLegend" class="lb-legend" hidden>
+      <div class="lbl-head"><b id="lbLegendTitle"></b><button id="lbLegendClear" type="button" class="link-btn" data-i18n="lbLegendClear" hidden>Show all</button></div>
+      <p class="lbl-hint" data-i18n="lbLegendHint">Each number is a monster's spawn point. Point at a monster to see only its points and spawn areas; click to keep it.</p>
+      <ol id="lbLegendList"></ol>
+    </aside>
+    <div id="lbStage" class="lb-stage"><div id="lbFrame" class="lb-frame"><img id="lbImg" alt="" draggable="false"><svg id="lbPts" class="pts" viewBox="0 0 512 512" preserveAspectRatio="none" aria-hidden="true"></svg><div id="lbMobs" class="lb-mobs" aria-hidden="true"></div></div></div>
+    </div>
+    <p class="lb-credit" data-i18n="mapCredit">Area maps from your FFXI client.</p>
+  </div>
+
+  <div id="replayBar" class="replay-bar" hidden role="region" data-i18n-aria="replayH" aria-label="Replay">
+    <div class="rp-top">
+      <b id="rpTitle"></b>
+      <span id="rpTime" class="rp-time"></span>
+      <select id="rpDay" class="rp-day" data-i18n-aria="rpDay" aria-label="Jump to day" hidden></select>
+      <button type="button" id="rpClose" class="btn" data-i18n="rpBack">Back to live</button>
+    </div>
+    <div class="rp-controls">
+      <button type="button" id="rpPlay" class="icon-btn rp-play" aria-label="Pause">❚❚</button>
+      <div class="rp-track">
+        <div id="rpBands" class="rp-bands" aria-hidden="true"></div>
+        <div id="rpTicks" class="rp-ticks" aria-hidden="true"></div>
+        <div id="rpDays" class="rp-days" aria-hidden="true"></div>
+        <input type="range" id="rpSlider" min="0" max="1" step="1" data-i18n-aria="rpWhen" aria-label="When in the session">
+      </div>
+      <div class="rp-speed" role="group" data-i18n-aria="rpSpeed" aria-label="Speed">
+        <button type="button" id="rpSlower" data-i18n-aria="rpSlower" data-i18n-title="rpSlower" aria-label="Slower" title="Slower">−</button>
+        <output id="rpSpeedVal">60×</output>
+        <button type="button" id="rpFaster" data-i18n-aria="rpFaster" data-i18n-title="rpFaster" aria-label="Faster" title="Faster">+</button>
+      </div>
+      <label class="check" data-i18n-title="tip_rpFollow" title="Keep the map on the replayed position as it moves"><input type="checkbox" id="rpFollow" checked> <span data-i18n="rpFollow">Follow</span></label>
+    </div>
+    <div class="rp-legend">
+      <span><i class="sw sw-move"></i><span data-i18n="rpMoving">Moving</span></span>
+      <span><i class="sw sw-still"></i><span data-i18n="rpStill">Standing still</span></span>
+      <span><i class="sw sw-ahead"></i><span data-i18n="rpAhead">Not played yet</span></span>
+      <span id="rpDayLegend"><i class="sw sw-day"></i><span data-i18n="rpDayMark">Day starts</span></span>
+      <span id="rpKeys" class="rp-keys"></span>
+    </div>
+    <ul id="rpEvents" class="rp-events"></ul>
+  </div>
+
+  <div id="heatBar" class="heat-bar" hidden>
+    <button type="button" id="heatSwitch" class="heat-switch" aria-pressed="false" data-i18n-title="heatSwitchTip" title="Show only where you go and stay, as a red glow (everything else on the map is hidden until you turn it off)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c.6 3.2-1.2 5-2.7 6.7C7.8 10.9 6.5 12.6 6.5 15a5.5 5.5 0 0 0 11 0c0-2.4-1-4.3-2.4-5.8.1 1.5-.4 2.8-1.6 3.4.3-3.6-.6-7.4-1.5-10.1Z"/></svg>
+      <span data-i18n="heatSwitch">Heatmap</span><i class="sw" aria-hidden="true"></i>
+    </button>
+    <div class="heat-more">
+      <p id="liveHeatLegend" class="heat-legend"></p>
+    </div>
+  </div>
+  <div class="zoombar" role="group" aria-label="Zoom">
+    <button id="zoomIn" class="icon-btn" data-i18n-title="zoomIn" title="Zoom in (+)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button id="zoomOut" class="icon-btn" data-i18n-title="zoomOut" title="Zoom out (-)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+    <button id="zoomFit" class="icon-btn" data-i18n-title="zoomFit" title="Whole world (0)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </div>
+
+  <canvas id="minimap" class="minimap" width="300" height="125" data-i18n-aria="overview" aria-label="Overview map: click to jump"></canvas>
+  <aside id="nmCard" class="nm-card" hidden role="dialog" aria-labelledby="nmName"></aside>
+  <div id="tip" class="tip" hidden></div>
+  <div id="ptTip" class="tip pt-tip" hidden></div>
+  <div id="itemTip" class="tip item-tip" hidden role="tooltip"></div>
+  <div id="pointer" class="pointer" hidden aria-hidden="true"><span class="pointer-arrow"></span><span id="pointerName" class="pointer-name"></span></div>
+  <noscript><p class="noscript">This map needs JavaScript.</p></noscript>
+</body>
+</html>

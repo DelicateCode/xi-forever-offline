@@ -7,9 +7,9 @@
       "author": "35Mill_",
       "category": "Gameplay",
       "install_type": "launcher",
-      "version": "6.3.4",
+      "version": "6.3.5",
       "description": "Play every expansion through Rhapsodies of Vana'diel scaled for level 75, with Records of Eminence, upgraded Squad AI and QoL, the custom Port Altonis hub, and the new Time Mage job.",
-      "note": "6.3.4 requires Forever v0.4.28 on Windows x64 with the English client. Back up your world before enabling.",
+      "note": "6.3.5 requires Forever v0.4.28 on Windows x64 with the English client. Back up your world before enabling.",
       "links": [
         {
           "name": "Releases",
@@ -32,16 +32,16 @@
         "v0.4.28"
       ],
       "manifest": {
-        "url": "https://github.com/35MillInteractive/ffxi-altonis-mod/releases/download/v6.3.4/mod.json",
-        "sha256": "0fd2a028315d5a59d91bab75117f4f9ef49edcfe3ab6dcef36b439d4e0cd2c27"
+        "url": "https://github.com/35MillInteractive/ffxi-altonis-mod/releases/download/v6.3.5/mod.json",
+        "sha256": "d84df4c1bc94e00bdce4d470bb162c796406e2ea377401aa331f98a90e09c7da"
       },
       "platforms": [
         "windows"
       ],
       "featured": true,
       "archive": {
-        "url": "https://github.com/35MillInteractive/ffxi-altonis-mod/releases/download/v6.3.4/altonis-6.3.4.zip",
-        "sha256": "40fa78d4cc8a626e966e5c845ad706bd43e167e1382a649cc8784aaadca1c386"
+        "url": "https://github.com/35MillInteractive/ffxi-altonis-mod/releases/download/v6.3.5/altonis-6.3.5.zip",
+        "sha256": "49d60944f228a468424debd03541eeaeac9ce509cb9f08d9c859147fa044a9b8"
       },
       "banner": "fig-dark-knight",
       "scene": "plateau",
@@ -53,9 +53,9 @@
       "author": "35Mill_",
       "category": "Gameplay",
       "install_type": "launcher",
-      "version": "4.2.6",
+      "version": "4.2.7",
       "description": "Give squad mates their own voices in party chat. Play written scenes or connect the local AI bridge for live replies.",
-      "note": "4.2.6 lists Forever v0.4.*. The desktop bridge app requires Windows.",
+      "note": "4.2.7 lists Forever v0.4.*. The desktop bridge app requires Windows.",
       "links": [
         {
           "name": "Releases",
@@ -78,8 +78,8 @@
         "v0.4.*"
       ],
       "manifest": {
-        "url": "https://github.com/35MillInteractive/squad-chatter/releases/download/v4.2.6/mod.json",
-        "sha256": "837df3fad0886fd7870db68da62b6631c29fb4e4ba260f70f9dfb21580360edd"
+        "url": "https://github.com/35MillInteractive/squad-chatter/releases/download/v4.2.7/mod.json",
+        "sha256": "0d1f650b938e5bf65f669f30065dc9b8cd9ae22d05c92c663f15770fe7582536"
       },
       "aliases": [
         "squad-chatter"
@@ -120,7 +120,7 @@
       "author": "KraturLabs",
       "category": "Graphics",
       "install_type": "manual",
-      "version": "1.0.18",
+      "version": "1.0.19",
       "description": "Switch to a Direct3D 12 renderer with in-game controls for lighting, movement and visibility.",
       "note": "Check the graphics requirements and remove conflicting wrappers before installing.",
       "links": [
@@ -166,6 +166,111 @@
       "banner": "trio-hero",
       "scene": "plateau",
       "palette": "amber"
+    },
+    {
+      "id": "xi_arsenal",
+      "name": "XI: Arsenal",
+      "author": "Minzara",
+      "category": "Gameplay",
+      "install_type": "manual",
+      "version": "0.1.2",
+      "description": "Explore 204 weapon skills across 14 categories with revised job proficiencies, including A+ club skill for Paladins.",
+      "note": "Experimental. Forever v0.5.0 only. Back up your world, stop the server and import this ZIP through Mods → Add a mod.",
+      "links": [
+        {
+          "name": "Guide",
+          "url": "https://github.com/mneloff-cloud/XI-Reimagined/blob/0d26b86fcd6db66468cbb5590d4a111e798e0bbf/mods/arsenal/README.md"
+        },
+        {
+          "name": "ZIP 0.1.2",
+          "url": "https://github.com/mneloff-cloud/XI-Reimagined/raw/0d26b86fcd6db66468cbb5590d4a111e798e0bbf/mods/arsenal/XI_Arsenal_0.1.2_Forever_0.5.0.zip"
+        },
+        {
+          "name": "Discord",
+          "url": "https://discord.com/channels/1571346961779400859/1584404398996721675"
+        }
+      ],
+      "manifest": {
+        "url": "https://github.com/mneloff-cloud/XI-Reimagined/blob/0d26b86fcd6db66468cbb5590d4a111e798e0bbf/mods/arsenal/mod.json",
+        "sha256": "07acc606dbed48ae206f2925f4573b160eec43803cc7917498a0c8f5a43d8fca"
+      },
+      "archive": {
+        "url": "https://github.com/mneloff-cloud/XI-Reimagined/raw/0d26b86fcd6db66468cbb5590d4a111e798e0bbf/mods/arsenal/XI_Arsenal_0.1.2_Forever_0.5.0.zip",
+        "sha256": "cfde3223d1644ce6e0ddaf1e9f1becfc7b574d053f6891be2c9baa83b1c26a92"
+      },
+      "banner": "fig-warrior",
+      "scene": "plateau",
+      "palette": "claret"
+    },
+    {
+      "id": "xi_recast",
+      "name": "XI: Recast",
+      "author": "Minzara",
+      "category": "Gameplay",
+      "install_type": "manual",
+      "version": "0.2.0",
+      "description": "Use classic two-hour abilities every ten minutes. Perfect Dodge gains an attack effect and Mijin Gakure lets you survive the blast.",
+      "note": "Experimental. Forever v0.5.0 only. Back up your world, stop the server and import this ZIP through Mods → Add a mod.",
+      "links": [
+        {
+          "name": "Guide",
+          "url": "https://github.com/mneloff-cloud/XI-Reimagined/blob/0d26b86fcd6db66468cbb5590d4a111e798e0bbf/mods/recast/README.md"
+        },
+        {
+          "name": "ZIP 0.2.0",
+          "url": "https://github.com/mneloff-cloud/XI-Reimagined/raw/0d26b86fcd6db66468cbb5590d4a111e798e0bbf/mods/recast/XI_Recast_0.2.0_Forever_0.5.0.zip"
+        },
+        {
+          "name": "Discord",
+          "url": "https://discord.com/channels/1571346961779400859/1584404398996721675"
+        }
+      ],
+      "manifest": {
+        "url": "https://github.com/mneloff-cloud/XI-Reimagined/blob/0d26b86fcd6db66468cbb5590d4a111e798e0bbf/mods/recast/mod.json",
+        "sha256": "3c7d7cb9d739499d03c83aab47de90de4054ce3a64086bb340e4f3c646999e27"
+      },
+      "archive": {
+        "url": "https://github.com/mneloff-cloud/XI-Reimagined/raw/0d26b86fcd6db66468cbb5590d4a111e798e0bbf/mods/recast/XI_Recast_0.2.0_Forever_0.5.0.zip",
+        "sha256": "c0d604e93f1a1b66a7acf0b81585135be804747e480dfbe9f121aad2e48a7059"
+      },
+      "banner": "fig-summoner",
+      "scene": "plateau",
+      "palette": "mulberry"
+    },
+    {
+      "id": "xi_evolution",
+      "name": "XI: Evolution",
+      "author": "Minzara",
+      "category": "Gameplay",
+      "install_type": "manual",
+      "version": "0.2.0",
+      "description": "Unlock job abilities earlier, strengthen traits and extend buffs. Some jobs also gain tiered regeneration.",
+      "note": "Experimental. Forever v0.5.0 only. Back up your world, stop the server and import this ZIP through Mods → Add a mod.",
+      "links": [
+        {
+          "name": "Guide",
+          "url": "https://github.com/mneloff-cloud/XI-Reimagined/blob/0d26b86fcd6db66468cbb5590d4a111e798e0bbf/mods/evolution/README.md"
+        },
+        {
+          "name": "ZIP 0.2.0",
+          "url": "https://github.com/mneloff-cloud/XI-Reimagined/raw/0d26b86fcd6db66468cbb5590d4a111e798e0bbf/mods/evolution/XI_Evolution_0.2.0_Forever_0.5.0.zip"
+        },
+        {
+          "name": "Discord",
+          "url": "https://discord.com/channels/1571346961779400859/1584404398996721675"
+        }
+      ],
+      "manifest": {
+        "url": "https://github.com/mneloff-cloud/XI-Reimagined/blob/0d26b86fcd6db66468cbb5590d4a111e798e0bbf/mods/evolution/mod.json",
+        "sha256": "c0f1a108ebed4e44f5dd46f82b8e3c94cce390ba06035c42740833244fad7c57"
+      },
+      "archive": {
+        "url": "https://github.com/mneloff-cloud/XI-Reimagined/raw/0d26b86fcd6db66468cbb5590d4a111e798e0bbf/mods/evolution/XI_Evolution_0.2.0_Forever_0.5.0.zip",
+        "sha256": "2fa6faa7b011525d5b08f422c78f945607cad7fd85d6408a67288ea0c08e80df"
+      },
+      "banner": "fig-jobs",
+      "scene": "plateau",
+      "palette": "jade"
     },
     {
       "id": "gambits-revamped",
@@ -290,7 +395,7 @@
       "author": "NaturalGhast",
       "category": "Interface",
       "install_type": "manual",
-      "version": "0.9.5.8",
+      "version": "0.9.5.9",
       "description": "Arrange hotbars, tabbed chat and a customizable HUD, with mouse and controller support.",
       "note": "Ashita v4 beta. Ctrl+Shift+X switches back to the original interface.",
       "links": [

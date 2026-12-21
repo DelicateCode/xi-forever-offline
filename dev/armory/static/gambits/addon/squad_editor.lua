@@ -6256,7 +6256,7 @@ M.WS_MODE_HELP = {
 }
 M.WS_TPS = { 1000, 1500, 2000, 3000 }
 M.WS_BEST_HELP = 'Best available: when a skillchain is open, the weapon skill that forms the best chain; otherwise the last '
-    .. 'one of its list: for a New squadmate or a bot player the one that does the most damage now, for your own character the '
+    .. 'one of its list: for a squadmate or a bot player the one that does the most damage now, for your own character the '
     .. 'one that needs the highest skill.'
 M.WS_3000_HELP = 'At 3000 TP the mate always uses a weapon skill (in every mode), so TP is never held for ever.'
 
@@ -6707,8 +6707,8 @@ M.TARGET_HELP = {
         .. 'E.g. "Healer: MP below 30% -> Refresh".',
     PARTY_FALLEN = 'A party member who is knocked out (you, a squad mate, another player), for a Raise: "Fallen party member: Always -> '
         .. 'Best of Raise". It works in a fight, between fights and while the mate rests. Nobody gets two: a member who has a Raise '
-        .. 'waiting, or is being raised by someone else, is left out. A squad mate on the new system and a bot walk there when it is '
-        .. 'too far (up to 40 yalms); your own character and a Classic squad mate raise only within the spell\'s reach.'
+        .. 'waiting, or is being raised by someone else, is left out. Squad mates and bots move within casting range '
+        .. '(up to 40 yalms away). Your own character can only cast Raise within the spell\'s reach.'
         .. '\n\nRules run from the top: keep it below your cures, as a Raise takes about 15 s to cast. Add "Out of combat" to raise '
         .. 'only after the fight (the Stock White Mage and Red Mage do), or "This mate: MP at least 30%" to save MP.',
     SELF = 'The squad mate itself.',
@@ -6838,8 +6838,7 @@ M.KIND_HELP     = {
     shot   = 'A ranged attack with the ammunition you choose (Sleep Bolt, Acid Bolt ...): it is put on, the mate shoots, and its '
         .. 'usual ammunition goes back on a few seconds later, or at once for a plain ranged attack or a weapon skill. World '
         .. 'levels 1-2 with the Supplies perk: any your squad has, nothing is used up. World level 3: what its own bag holds. It must fit '
-        .. 'the ranged weapon the mate wears, or the rule does not act. For a squad mate on the new system and for bots; '
-        .. 'a Classic squad mate shoots as with a plain "Ranged attack".',
+        .. 'the ranged weapon the mate wears, or the rule does not act.',
     nuke   = 'The strongest elemental nuke of the element the enemy is weakest to.',
     pact = 'A Blood Pact of the Summoner\'s avatar (Claw, Hastega, Earthen Ward ...). The mate summons or switches to the avatar '
         .. 'the pact needs (paid with MP), waits for the Blood Pact timer and has the avatar use it, while the mate itself keeps '
@@ -6859,7 +6858,7 @@ M.KIND_HELP     = {
         .. '!squad unlock <item>; it is used up); with the Supplies perk the body gets one free when the rule fires (a Rare '
         .. 'one: once, then again after a town). World level 3: nothing is unlocked; the body uses what its own bag holds '
         .. '(trade it, or move it with the Bag window or Trove). Gear, spell scrolls, food and warp / teleport items do not count. '
-        .. 'A New squadmate uses no medicine, potion or juice by itself: it needs a rule like this.',
+        .. 'A squadmate needs a rule like this to use medicine, potions or juice.',
     gaweak = 'The strongest -ga nuke (Firaga, Blizzaga ...) of the element the enemy is weakest to; if the mate has no -ga of '
         .. 'that element, its strongest -ga of any element. Nothing when it knows no -ga, so a single nuke rule below can act. '
         .. 'Hits every monster near the target: pair it with "Enemies: count".',
@@ -8274,8 +8273,8 @@ function M.draw_rule_gear(r, d, labelW)
         r.gs, d.dirty = picked, true
     end
 
-    tooltip('A New mate wears this gear set for this rule\'s action and its outfit (or the set of its mode) again afterwards. '
-        .. 'Your sets are made in the Squads menu: a mate\'s Gear view, the tab Gear sets. Classic mates and invited bots do not change gear.')
+    tooltip('A squadmate wears this gear set for this rule\'s action and its outfit (or the set of its mode) again afterwards. '
+        .. 'Your sets are made in the Squads menu: a mate\'s Gear view, the tab Gear sets. Invited bots do not change gear.')
     if starts then
         -- (0.4.46, the owner: "Fast Cast > switch > Cure Potency") a second set for the start of the cast only
         same(s(14))
@@ -8378,7 +8377,7 @@ function M.draw_set_gear(d, readonly)
     end
 
     g.Text('Gear')
-    tooltip('The gear set a New mate that runs this Rule Set wears all the time: in a fight (a melee\'s TP set), while it rests, and otherwise. '
+    tooltip('The gear set a squadmate using this Rule Set wears: in a fight (a melee\'s TP set), while it rests, and otherwise. '
         .. 'A rule\'s own gear set goes over it for that rule\'s action. "No change": its outfit. Saved at once.')
     for _, mode in ipairs(M.GEAR_MODES) do
         same(s(10))

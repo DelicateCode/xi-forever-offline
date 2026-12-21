@@ -1388,9 +1388,22 @@ def run_setup(kit, choices, tp, log=print, fetch=None, run=subprocess.run, popen
             set_root_password(mdb, keys["port"], keys["root"], run=run)
         log("5/9 Database and tables (a few minutes)...")
         create_database(mdb, keys["port"], keys["root"], keys["xi"], run=run)
-        tables = sql(mdb, keys["port"], DB_USER, keys["xi"], "SHOW TABLES LIKE 'accounts'", database=DB_NAME, run=run).strip()
-        if not tables:
+        tables = sql(mdb, keys["port"], DB_USER, keys["xi"], "SHOW TABLES", database=DB_NAME, run=run).split()
+        import launcher_world_keep as wk
+        note = wk.unfinished_start_over(kit)
+        lacking = [t for t in wk.WORLD_TABLES if t not in tables]
+        if not tables and not note:                    # (a new database: everything)
             import_sql(mdb, keys["port"], keys["xi"], import_order(server), log=log, run=run)
+        elif lacking or note:
+            # (2026-12-20, Discord "Server Crashing after World Reset") a start-over cut short: setup said "already there"
+            # and PLAY still failed. Nothing is loaded into it and no account is added (either would cut XITrove's way
+            # back to the old world, the start-over's record), and setup stops here with the way back.
+            copy, xitrove = (note["copy"], note.get("xitrove")) if note else (wk._newest_erase_copy(kit), None)
+            why = ("a \"Start the world over\" did not finish" if note else
+                   "missing: " + ", ".join(lacking) + "; a setup or a reset did not finish")
+            raise RuntimeError(f"Your world's database is incomplete ({why}). Setup did not change it. " +
+                               (wk._how_to_put_back(copy, xitrove) if copy else
+                                "SYSTEM > Settings > Start the world over... makes a new world."))
         else:
             log("The tables are already there.")
         log("6/9 Your game account...")
@@ -1499,6 +1512,7 @@ def update_game_files(kit, ffxi_dir, log=print, context=None, update=None):
         viewer = lg.find_viewer(ffxi_dir, lang)
         if not viewer:
             raise RuntimeError("the PlayOnline folder that goes with the game wasn't found")
+        viewer = gf.release_viewer(viewer, lang, log=log)
         (update or gf.update)(kit, ffxi_dir, viewer, log=log, context=context)
         return True
     except Exception as problem:

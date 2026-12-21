@@ -192,18 +192,30 @@ def stat_multiplier(server):
     return 1.0
 
 
-def drop_multiplier(server):
-    """map.DROP_RATE_MULTIPLIER (settings/map.lua, else the default; RULES "Monster item drops"): the map server
-    multiplies every drop roll's chance by it (mob_entity.cpp DropItems). A hardcore character can carry its own."""
+def drop_multiplier(server, notorious=False):
+    """(multiplier, the RULES setting it comes from): the map server multiplies every drop roll's chance by it
+    (mob_entity.cpp DropItems). map.DROP_RATE_MULTIPLIER ("Monster item drops") from settings/map.lua, else the default.
+    (2.58.1) A monster marked notorious takes map.NM_DROP_RATE_MULTIPLIER ("Notorious monster drops") on a server that
+    has it (its default settings list it), unless it is below 0: the same as other monsters. A hardcore character can
+    carry its own rate."""
+    texts = []
     for name in (os.path.join("settings", "map.lua"), os.path.join("settings", "default", "map.lua")):
         try:
             with open(os.path.join(server, name), "r", encoding="utf-8", errors="replace") as f:
-                m = re.search(r"^\s*DROP_RATE_MULTIPLIER\s*=\s*(-?[0-9.]+)", f.read(), re.M)
+                texts.append(f.read())
         except OSError:
-            continue
-        if m:
-            return max(0.0, float(m.group(1)))
-    return 1.0
+            texts.append("")
+
+    def value(key):
+        found = [re.search(r"^\s*%s\s*=\s*(-?[0-9.]+)" % key, text, re.M) for text in texts]
+        return next((float(m.group(1)) for m in found if m), None)
+
+    if notorious and re.search(r"^\s*NM_DROP_RATE_MULTIPLIER\s*=", texts[1], re.M):
+        own = value("NM_DROP_RATE_MULTIPLIER")
+        if own is not None and own >= 0:
+            return own, "Notorious monster drops"
+    normal = value("DROP_RATE_MULTIPLIER")
+    return (1.0 if normal is None else max(0.0, normal)), "Monster item drops"
 
 
 # Treasure Hunter: a drop's chance (in 1/10000) is replaced by its bracket's chance at the TH level
@@ -230,12 +242,16 @@ TH_BRACKETS = [2400, 1500, 1000, 500, 100, 50, 0]
 
 def drop_chance(rate, multiplier=1.0, th=0):
     """The chance in % a kill drops an item (or a group) of zone data rate `rate` (per mille: common = 150), as the
-    map server rolls it: Treasure Hunter's bracket chance, times map.DROP_RATE_MULTIPLIER, at most 100."""
+    map server rolls it: Treasure Hunter's bracket chance, times the drop rate (drop_multiplier), at most 100. An
+    'always' drop has no bracket, but is multiplied too (2.58.1): below x1 it is no longer certain."""
     base = max(0, min(10000, int(rate * 10)))
     if base in (0, 10000):
-        return 100.0 if base else 0.0
+        return round(min(100.0, base * multiplier / 100.0), 2)
     bracket = next(k for k, lo in enumerate(TH_BRACKETS) if base >= lo)
     return round(min(100.0, TH_TABLE[max(0, min(14, th))][bracket] * multiplier / 100.0), 2)
+
+
+ERA_TIMERS_FILE = os.path.join("modules", "era", "lua", "globals", "old_nm_respawn_timers.lua")
 
 
 def read_settings(server):
@@ -246,7 +262,15 @@ def read_settings(server):
                 texts.append(f.read())
         except OSError:
             pass
-    return parse_settings(texts)
+    out = parse_settings(texts)
+    # (2026-12-05) the era module's lottery cooldowns (Rampaging Ram, Lumbering Lambert: one hour) follow Lottery
+    # cooldown only where the server's module reads that setting; an older module keeps the full hour
+    try:
+        with open(os.path.join(server, ERA_TIMERS_FILE), "r", encoding="utf-8", errors="replace") as f:
+            out["ERA_COOLDOWN_SCALED"] = int("NM_LOTTERY_COOLDOWN" in f.read())
+    except OSError:
+        out["ERA_COOLDOWN_SCALED"] = 0
+    return out
 
 
 def nm_settings(settings):
@@ -276,6 +300,43 @@ def load_data(path=DATA_FILE):
             return json.load(f)
     except (OSError, ValueError):
         return {"zones": {}, "nms": []}
+
+
+# (2.63.0, user 2026-12-13: "the Qulun Dome map should go after Beadeaux") An inner part of a dungeon, entered only from that
+# dungeon (Qulun Dome from Beadeaux, Monastic Cavern from Davoi, a battlefield such as Horlais Peak from Yughott Grotto),
+# is listed right after it on the NMs tab, not by name. Read from the atlas: its zone lines (exits.json) and area kinds.
+ATLAS_EXITS = os.path.join(HERE, "atlas", "public", "game", "exits.json")
+ATLAS_ZONES = os.path.join(HERE, "atlas", "public", "data", "zones.json")
+INNER_KINDS = ("dungeon", "battlefield")
+
+
+def inner_areas(exits, kinds):
+    """{area: the dungeon it is entered from} for each dungeon or battlefield whose zone lines all lead to one dungeon.
+    exits: {area: [[to, ...], ...]} (both ways are counted); kinds: {area: "dungeon" | "field" | ...}."""
+    near = {}
+    for a, lines in (exits or {}).items():
+        for line in lines or []:
+            if line and int(line[0]) != int(a):
+                near.setdefault(int(a), set()).add(int(line[0]))
+                near.setdefault(int(line[0]), set()).add(int(a))
+    out = {}
+    for a, ns in near.items():
+        if len(ns) == 1 and kinds.get(a) in INNER_KINDS:
+            p = next(iter(ns))
+            if kinds.get(p) == "dungeon" and not (len(near.get(p, ())) == 1 and kinds.get(a) == "dungeon"):
+                out[a] = p      # (two dungeons that only lead to each other: neither is inside the other)
+    return out
+
+
+def load_inner_areas(exits_path=ATLAS_EXITS, zones_path=ATLAS_ZONES):
+    try:
+        with open(exits_path, "r", encoding="utf-8") as f:
+            exits = json.load(f)
+        with open(zones_path, "r", encoding="utf-8") as f:
+            kinds = {int(z["id"]): z.get("kind") for z in json.load(f).get("zones") or []}
+    except (OSError, ValueError, TypeError, KeyError):
+        return {}
+    return inner_areas(exits, kinds)
 
 
 # ---------------------------------------------------------------- how an NM spawns, in words (tested)
@@ -324,18 +385,39 @@ ZONE_FN_WORDS = {"onGameHour": "checked every game hour", "onZoneWeatherChange":
                  "onGameDay": "at the start of each game day", "onConquestUpdate": "at a conquest update"}
 
 
+def era_active(nm, settings):
+    """(2026-12-05) True when the era module's timer for this NM runs: the module only loads while its expansion is
+    restricted (xi.pre: RESTRICT_CONTENT on and ENABLE_<expansion> not 1)."""
+    pre = (nm.get("era") or {}).get("pre")
+    return bool(pre) and bool(settings.get("RESTRICT_CONTENT", 0)) and settings.get("ENABLE_%s" % pre.upper(), 1) != 1
+
+
+def npc_label(npc):
+    """qm2 / qm_behemoth -> ???, Rabbit_Footprint -> Rabbit Footprint (as nm_item_uses.npc_name)"""
+    if re.match(r"qm(\d|_|$)", npc, re.I) or npc.startswith("???"):
+        return "???"
+    return npc.replace("_", " ").strip()
+
+
 def describe(nm, settings):
     """{"retail": how it spawns on retail, "yours": with your RULES, "notes": [...], "kept": True when its timer or
-    cooldown survives a server restart (nm_timers.lua), "ph": a lottery NM's placeholders [{"name", "lvl"}]}"""
+    cooldown survives a server restart (nm_timers.lua), "ph": a lottery NM's placeholders [{"name", "lvl"}],
+    "respawn": a lottery spot's respawn waits after a kill, retail ("" when unknown)}"""
     k, t = nm["kind"], nm.get("time") or {}
     cd_rate = settings["NM_LOTTERY_COOLDOWN"]
+    era = nm.get("era") if era_active(nm, settings) else {}
     retail = yours = ""
     ph = []
-    notes, kept = [], False
+    notes, kept, respawn = [], False, []
     if k == "king":
         retail = "every 21 to 24 h, in 30-minute windows"
         timed = bool(settings["LAND_KINGS_TIMED"])
-        yours = "every 21 to 24 h" if timed else "called at its ??? with the item (Land Kings on a timer is off)"
+        # (2026-12-08, user: "show what item need to use to trade to ??? to pop") the item its ??? takes
+        pop = (t.get("pops") or [{}])[0]
+        item = " or ".join(item_name(i.lower()) for i in pop.get("items") or []) or "the item"
+        yours = "every 21 to 24 h" if timed else "trade %s to its ??? (Land Kings on a timer is off)" % item
+        if timed and pop.get("items"):
+            notes.append("its ??? takes %s" % item)
         kept = timed
     elif k == "lottery":
         parts_r, parts_y, phs = [], [], []
@@ -349,29 +431,48 @@ def describe(nm, settings):
             phs += [p.replace("_", " ") for p in sl.get("ph", [])]
             # (2026-12-05) when the roll comes (spawn_slot.cpp): only a kill in the slot opens it, and the slot
             # rolls when it respawns, after the killed monster's own respawn wait
-            if sl.get("wait"):
-                notes.append("each kill of its placeholder makes the spot roll %s later, when it respawns"
-                             % span(sl["wait"]))
+            # (2026-12-14, user: "put that respawns 5 min later into separate field") the waits are the card's
+            # Respawn line; the notes say what happens without repeating them
             again = sl.get("respawn")
+            ph_wait = span(sl["wait"]) if sl.get("wait") else None
+            nm_wait = dur(again) if again else None
+            if ph_wait and ph_wait == nm_wait:
+                respawn.append("%s after each kill, placeholder or NM" % ph_wait)
+            else:
+                respawn += [w for w in ("%s after a placeholder's kill" % ph_wait if ph_wait else None,
+                                        "%s after the NM's kill" % nm_wait if nm_wait else None) if w]
+            if ph_wait:
+                notes.append("after you kill a placeholder, the spot rolls for the NM when it respawns")
             if again:
-                if chance >= 100 and cd_left <= again:
-                    notes.append("after its own kill it is back %s later: it wins every roll and its cooldown is over"
-                                 " by then" % dur(again))
-                elif cd_left > again:
-                    notes.append("after its own kill a placeholder comes back %s later; it can win again once its"
-                                 " cooldown is over" % dur(again))
+                # (2026-12-14, user: "explain this in clearer way") what you do first, then what happens; retail
+                # chance and cooldown only ("dont include something modified by own config": that is the yours line)
+                if sl["chance"] >= 100 and cd <= again:
+                    why = "its %s cooldown is over by then" % dur(cd) if cd else "it has no cooldown"
+                    notes.append("after you kill the NM, it pops again when the spot respawns, every time (100%%"
+                                 " chance, and %s)" % why)
+                elif cd > again:
+                    notes.append("after you kill the NM, a placeholder respawns in its place; the NM can pop again"
+                                 " only after its %s cooldown" % dur(cd))
                 else:
-                    notes.append("after its own kill the spot rolls again %s later" % dur(again))
+                    notes.append("after you kill the NM, the spot rolls for it again when it respawns")
         for c in t.get("calls", []):
             ch, cd = c.get("chance"), c.get("cooldown")
             parts_r.append("%s a kill, cooldown %s" % ("%g%%" % ch[0] if ch else "?%", span(cd) if cd else "?"))
-            cd_yours = span([cd[0] * cd_rate, cd[1] * cd_rate]) if cd and cd_rate >= 0 else (span(cd) if cd else "?")
+            scaled = cd_rate >= 0
+            # (2026-12-05) the era module puts back the cooldown from before the November 2013 update
+            if era.get("cooldown"):
+                cd = [era["cooldown"], era["cooldown"]]
+                scaled = scaled and bool(settings.get("ERA_COOLDOWN_SCALED"))
+            cd_yours = span([cd[0] * cd_rate, cd[1] * cd_rate]) if cd and scaled else (span(cd) if cd else "?")
             parts_y.append("%s a kill, cooldown %s" % ("%g%%" % lottery_chance(ch[0], settings) if ch else "?%", cd_yours))
             phs.append(c["ph"].replace("_", " "))
             if c.get("night"):
                 notes.append("night only")
             if c.get("day"):
                 notes.append("day only")
+        if era.get("cooldown"):
+            # (2026-12-14, user) notes say nothing about the server's own settings: those are the yours line
+            notes.append("era timers: a %s cooldown, as before the November 2013 update" % dur(era["cooldown"]))
         retail = "; ".join(dict.fromkeys(parts_r)) or "chance set in its script"
         yours = "; ".join(dict.fromkeys(parts_y)) or retail
         # (2026-12-05) the placeholders are their own field (the card's Placeholder line, the list's column)
@@ -395,14 +496,23 @@ def describe(nm, settings):
         else:
             retail = yours = "respawns like a normal monster"
         if isinstance(t.get("first"), list):
-            notes.append("first spawn after a fresh start: %s" % span(scaled_timer(t["first"], settings)))
+            notes.append("first spawn after a fresh start: %s" % span(t["first"]))
     elif k == "forcepop":
         pops = t.get("pops") or []
         if pops:
+            # (2026-12-08) "trade Glowstone to its ???", as the Land Kings; a key item is held, not traded
             p = pops[0]
-            what = [i.replace("_", " ").lower() for i in p.get("items", [])]
-            what += ["%s (key item)" % i.replace("_", " ").lower() for i in p.get("kis", [])]
-            retail = "at %s%s" % (p["npc"].replace("_", " "), (": %s" % ", ".join(what[:3])) if what else "")
+            items = ", ".join(item_name(i) for i in p.get("items") or [])
+            kis = ", ".join(item_name(i.lower()) for i in p.get("kis") or [])
+            at = "its ???" if npc_label(p["npc"]) == "???" else npc_label(p["npc"])
+            # (2.65.0) a ??? that only checks key items: "examine its ??? with the key items A, B"
+            n_ki = len(p.get("kis") or [])
+            if items:
+                retail = "trade %s to %s" % (items, at) + (" (key item: %s)" % kis if kis else "")
+            elif kis:
+                retail = "examine %s with the key item%s %s" % (at, "s" if n_ki > 1 else "", kis)
+            else:
+                retail = "examine %s" % at
         else:
             retail = "from an NPC or ??? in the area"
         yours = retail
@@ -426,10 +536,28 @@ def describe(nm, settings):
         else:
             retail = "spawned by another script (a quest, mission, ??? or monster)"
         yours = retail
+    elif k == "quest" and t.get("quests"):
+        # (2.80.1) the quests whose NPC calls it (make_nm_data.py: nm_quest_pops.py), and where; the Pop item line
+        # shows what that NPC needs
+        named = ["the %s %s" % (kind, title) if title else "a %s" % kind for kind, title in t["quests"]]
+        at = ["a door" if p["npc"].startswith("_") else "a ???" if npc_label(p["npc"]) == "???" else npc_label(p["npc"])
+              for p in t.get("pops") or [] if p.get("npc")]
+        retail = yours = "during %s" % " or ".join(named) + (", at %s" % " or ".join(dict.fromkeys(at)) if at else "")
     else:
         retail = yours = {"battlefield": "inside a battlefield", "instance": "inside instanced content",
                           "quest": "during a quest or mission", "other": "scripted: what calls it was not traced",
                           "unused": "never spawns"}.get(k, "")
+        if k == "unused" and t.get("nowhere"):
+            # (2.67.1) its zone data gives it no spot, area or route, so the map server never makes it
+            retail = yours = "never spawns: the zone data gives it no spot and no script spawns it"
+    # (2026-12-05) the era module's window from before the November 2013 update: set when the area starts and after
+    # each death with setRespawnTime, which Timed NM wait scales
+    if era.get("timer"):
+        yours = "back %s after its death" % span(scaled_timer(era["timer"], settings))
+        # (2026-12-14) one note at retail's wait: the first spawn after a fresh start is the same window
+        notes = [n for n in notes if not n.startswith("first spawn after a fresh start")]
+        notes.append("era timers: %s after its death and after a fresh start, as before the November 2013 update"
+                     % span(era["timer"]))
     # (2026-12-03) how it really comes out, read from its scripts by hand (tools/nm_how.json); a
     # {wait:lo-hi} in it is a setRespawnTime wait, which Timed NM wait scales
     if nm.get("how"):
@@ -440,9 +568,19 @@ def describe(nm, settings):
     if nm.get("note"):
         notes.append(nm["note"])
     notes += nm.get("cond") or []
+    # (2.67.0) when its placeholders leave before the NM's own hours end: a placeholder sent away is not killed, so it
+    # opens no roll
+    ph_hours = [h for h in nm.get("ph_hours") or [] if h != nm.get("hours")]
+    if ph_hours:
+        notes.append("its placeholders are out only Vana'diel %s; one sent away at the end of its hours is not killed,"
+                     " so it opens no roll" % " or ".join("%02d:00-%02d:00" % tuple(h) for h in ph_hours))
     if len(nm.get("ids") or []) > 1:
         notes.append("%d spawn points" % len(nm["ids"]))
-    return {"retail": retail, "yours": yours, "notes": notes, "kept": kept, "ph": ph}
+    # (2.66.1) an NM with two spawn points in one shared slot (Black Triple Stars) lists that slot once per id, which
+    # wrote every slot note twice: each note once
+    notes = list(dict.fromkeys(notes))
+    return {"retail": retail, "yours": yours, "notes": notes, "kept": kept, "ph": ph,
+            "respawn": "; ".join(dict.fromkeys(respawn))}
 
 
 # ---------------------------------------------------------------- the state now (tested)
@@ -456,9 +594,11 @@ def parse_live(text, now):
     for r in d.get("nms") or []:
         if isinstance(r, list) and len(r) >= 8:
             by_id[int(r[0])] = (list(r[1:9]) + [0])[:8]   # (max HP: from nm_status.lua 2026-12-03 on)
+    # (2026-12-06) the placeholders: {id: [up, x, z, name]} (name: its mob name, "" from an add-on that does not send it)
+    ph_by_id = {int(r[0]): (list(r[1:5]) + [""])[:4] for r in d.get("ph") or [] if isinstance(r, list) and len(r) >= 4}
     age = max(0, int(now - (d.get("time") or 0)))
     return {"ok": True, "time": d.get("time"), "every": d.get("every") or 10, "age": age, "stale": age > LIVE_STALE_S,
-            "by_id": by_id}
+            "by_id": by_id, "ph_by_id": ph_by_id}
 
 
 # ---------------------------------------------------------------- the NM log (tested)
@@ -466,7 +606,7 @@ def parse_live(text, now):
 # a line for each NM spawn, death (with who killed it), despawn (why: "dawn" for a night-only NM sent away by day) and
 # placeholder roll. Only the end is read.
 EVENTS_TAIL_BYTES = 256 * 1024
-EVENT_KINDS = ("spawn", "death", "despawn", "ph", "drop")
+EVENT_KINDS = ("spawn", "death", "despawn", "ph", "drop", "slain")   # (slain: your death to an NM, 2026-12-06)
 
 
 def parse_events(text, since=0, limit=200):
@@ -538,15 +678,32 @@ def read_live(server, now):
         return {"ok": False, "reason": "no live NM file yet"}
 
 
-def ask_live(server, now):
-    """Asks the server for the live NM file for the next minute (nm_status.lua reads this)."""
+def ask_live(server, now, ph_ids=()):
+    """Asks the server for the live NM file for the next minute (nm_status.lua reads this). (2026-12-06) The second
+    line lists the placeholders whose live state it should add ("ph")."""
     folder = os.path.join(server, "log")
     try:
         if os.path.isdir(folder):
             with open(os.path.join(folder, "nm_status.want"), "w", encoding="utf-8") as f:
-                f.write("%d\n" % int(now))
+                f.write("%d\n%s\n" % (int(now), ",".join(str(i) for i in ph_ids)))
     except OSError:
         pass
+
+
+def ph_positions(nms, live):
+    """(2026-12-06) {NM index: [[x, z, name], ...]}: where each lottery NM's placeholders stand now (the spawned ones)
+    and their names ("Tremor Ram"; "" when the add-on does not send it), from a fresh live file; {} without one or
+    from an add-on too old to send them."""
+    if not live.get("ok") or live.get("stale"):
+        return {}
+    ph = live.get("ph_by_id") or {}
+    out = {}
+    for i, nm in enumerate(nms):
+        at = [[ph[mid][1], ph[mid][2], str(ph[mid][3] or "").replace("_", " ")]
+              for mid in nm.get("ph_ids") or [] if ph.get(mid, [0])[0]]
+        if at:
+            out[i] = at
+    return out
 
 
 def parse_saved(rows):
@@ -604,12 +761,39 @@ def id_state(mid, live, saved, now, mode, server_up):
     return {"s": "unknown", "src": "saved"}
 
 
-STATE_ORDER = {"up": 0, "respawn": 1, "cooldown": 2, "ready": 3, "waiting": 4, "down": 5, "unknown": 6}
+STATE_ORDER = {"up": 0, "respawn": 1, "cooldown": 2, "ready": 3, "hours": 4, "waiting": 5, "down": 6, "unknown": 7}
+
+# (2.67.0, user 2026-12-13: "add the game clock") Vana'diel time, as the map server counts it (vana_time.h): it starts at
+# this Earth second and runs 25 times as fast, so a game hour is 144 s and a game day 57.6 min
+VANA_EPOCH = 1009810800
+VANA_HOUR_S = 144
 
 
-def nm_state(nm, states):
+def vana_clock(now):
+    """Earth unix seconds -> (game hour, game minute)"""
+    m = int((now - VANA_EPOCH) * 25 // 60)
+    return (m // 60) % 24, m % 60
+
+
+def in_hours(hour, hours):
+    """True when a game hour is inside [start, end), a window past midnight included (the spawn handler's hourInWindow)"""
+    start, end = hours
+    if start <= end:
+        return start <= hour < end
+    return hour >= start or hour < end
+
+
+def until_hour(now, hour):
+    """Earth seconds until the game clock next reads hour:00 (0 when it does now)"""
+    into_day = (now - VANA_EPOCH) * 25 % 86400   # game seconds into the game day
+    return ((hour * 3600 - into_day) % 86400) / 25
+
+
+def nm_state(nm, states, now=None):
     """An NM's state from its mob ids' states: up when any is up, else the one coming first. A lottery NM that is
-    not up with no cooldown running is "ready" (its placeholder may roll it)."""
+    not up with no cooldown running is "ready" (its placeholder may roll it). (2.67.0) An NM with game hours (`hours`)
+    is "hours" outside them, with `left` the Earth seconds until they start, unless its timer or cooldown ends later;
+    inside them a ready or due NM gets `closes`, the seconds until they end."""
     best = None
     for s in states:
         if best is None:
@@ -623,6 +807,17 @@ def nm_state(nm, states):
         best["s"] = "ready"
     if best["s"] == "up":
         best["count"] = sum(1 for s in states if s["s"] == "up")
+    hours = nm.get("hours")
+    if hours and now is not None and best["s"] not in ("up", "unknown"):
+        hour = vana_clock(now)[0]
+        timed = best["s"] in ("respawn", "cooldown")
+        if not in_hours(hour, hours):
+            opens = until_hour(now, hours[0])
+            if not timed or best.get("left", 0) <= opens:
+                best = {"s": "hours", "left": round(opens), "hours": hours, "src": best.get("src")}
+        elif not timed or best.get("left", 0) <= 0:
+            best["closes"] = round(until_hour(now, hours[1]))
+            best["hours"] = hours
     return best
 
 
@@ -660,6 +855,19 @@ def item_info(slug, items):
     return {"slug": slug, "id": iid, "name": item_name(slug), "ja": ja, "kind": kind, "rare": bool(rare),
             "ex": bool(ex), "lvl": lvl, "jobs": job_text(jobs), "slot": slot_text(slot),
             "key": kind in ("equip", "weapon") or bool(rare)}
+
+
+def title_case(text):
+    """horns of war -> Horns of War (a battlefield's script title)"""
+    small = {"a", "an", "and", "at", "by", "for", "in", "is", "of", "on", "or", "the", "to"}
+    return " ".join(w if k and w in small else w[:1].upper() + w[1:] for k, w in enumerate(text.split(" ")))
+
+
+def item_link(name):
+    """(2026-12-08) An item's BG-Wiki page: through the wiki's search, which opens the page when the name is a page
+    title (the client's names are) and lists the near ones when it is not."""
+    import urllib.parse
+    return "https://www.bg-wiki.com/index.php?search=%s&title=Special%%3ASearch&go=Go" % urllib.parse.quote_plus(name)
 
 
 def wiki_links(name):
@@ -776,8 +984,9 @@ def save_checklist(path, entries):
 
 # ---------------------------------------------------------------- kill and drop history (2026-12-05, tested)
 def load_history(path):
-    """{"t": newest event kept, "nms": {key: {"kills": [[t, by, who, mine]], "drops": [[t, item id, to, mine]]}}}, or
-    None when there is no history file yet (the first run then reads the whole log in)."""
+    """{"t": newest event kept, "nms": {key: {"kills": [[t, by, who, mine]], "drops": [[t, item id, to, mine]],
+    "deaths": [[t, player, mine]]}}} (deaths: your deaths to the NM, 2026-12-06), or None when there is no history
+    file yet (the first run then reads the whole log in)."""
     try:
         with open(path, "r", encoding="utf-8") as f:
             d = json.load(f)
@@ -803,26 +1012,29 @@ def mine_of(ev):
 
 
 def add_history(hist, events, key_of):
-    """Adds the NM log's kills and drops that the history does not hold yet (from its newest second on; rows already
-    kept for that second are not added twice). key_of(mob id) -> the NM's checklist key or None. Returns the new
-    rows as [(key, "kill" / "drop", row)]."""
+    """Adds the NM log's kills, drops and your deaths to NMs that the history does not hold yet (from its newest
+    second on; rows already kept for that second are not added twice). key_of(mob id) -> the NM's checklist key or
+    None. Returns the new rows as [(key, "kill" / "drop" / "slain", row)]."""
     top = hist.get("t", 0)
     kept = {}   # (key, kind, row) -> how many rows of the newest second were kept already
     for key, rec in hist["nms"].items():
-        for kind, rows in (("kill", rec.get("kills") or []), ("drop", rec.get("drops") or [])):
+        for kind, rows in (("kill", rec.get("kills") or []), ("drop", rec.get("drops") or []),
+                           ("slain", rec.get("deaths") or [])):
             for row in rows:
                 if row and row[0] == top:
                     k = (key, kind, tuple(row))
                     kept[k] = kept.get(k, 0) + 1
     new = []
     for ev in events:
-        if ev.get("e") not in ("death", "drop") or ev["t"] < top:
+        if ev.get("e") not in ("death", "drop", "slain") or ev["t"] < top:
             continue
         key = key_of(ev.get("id"))
         if key is None:
             continue
         if ev["e"] == "death":
             kind, row = "kill", [int(ev["t"]), str(ev.get("by") or ""), str(ev.get("who") or ""), mine_of(ev)]
+        elif ev["e"] == "slain":
+            kind, row = "slain", [int(ev["t"]), str(ev.get("player") or ""), 1 if ev.get("mine") else 0]
         else:
             kind, row = "drop", [int(ev["t"]), int(ev.get("item") or 0), str(ev.get("to") or ""), mine_of(ev)]
         k = (key, kind, tuple(row))
@@ -832,10 +1044,21 @@ def add_history(hist, events, key_of):
         rec = hist["nms"].setdefault(key, {"kills": [], "drops": []})
         rec.setdefault("kills", [])
         rec.setdefault("drops", [])
-        rec["kills" if kind == "kill" else "drops"].append(row)
+        rec.setdefault({"kill": "kills", "drop": "drops", "slain": "deaths"}[kind], []).append(row)
         hist["t"] = max(hist.get("t", 0), row[0])
         new.append((key, kind, row))
     return new
+
+
+def your_deaths(hist):
+    """(2026-12-06, user: "show red X on NM name once died and not win ever") {NM key: how many times it killed your
+    character} from the history ({} without one)."""
+    out = {}
+    for key, rec in ((hist or {}).get("nms") or {}).items():
+        count = sum(1 for row in rec.get("deaths") or [] if row and row[-1])
+        if count:
+            out[key] = count
+    return out
 
 
 def kill_day(t):
@@ -849,7 +1072,7 @@ def mark_from_history(entries, new, nm_of_key, slug_of_item, backfill=False):
     kills, and a drop of the NM's own items is ticked. Returns the keys changed."""
     kills, drops = {}, {}
     for key, kind, row in new:
-        if not row[3]:
+        if kind not in ("kill", "drop") or not row[3]:   # (your deaths do not mark the checklist)
             continue
         if kind == "kill":
             kills.setdefault(key, []).append(row[0])
@@ -913,18 +1136,30 @@ class Nms:
     # (2.11.1) An area's placements take 0.3 s to work out (up to 3 s: every floor's picture is decoded and scored),
     # 60 s for all of them, and a region's cards waited for all its areas: kept on disk beside the map pictures, so
     # they are worked out once, not after every start. They depend only on the NM data, the map table and the client.
-    PLACES_FORMAT = 1
+    # (2.40.1) Only on the NMs' order, areas and spawns of the NM data: the whole file was in the key, so a change to the
+    # cards' text (2.38.1 and 2.39.0: pop items, where to get them) threw every placement away at the next start.
+    # (2.60.4) The floor rules live in world_monitor_maps.py, so its text is in the key too: 2.60.3 changed them without
+    # raising PLACES_FORMAT, and the NMs tab kept showing DeVyu Headhunter on Beadeaux's second map from the old file.
+    PLACES_FORMAT = 3   # (2.50.4) floors from the ink each floor draws itself (Maps.scores)
 
     def places_path(self):
         return os.path.join(self.maps.cache_dir, "places.json") if self.maps else None
 
-    def places_signature(self):
-        h = hashlib.sha1(b"%d|" % self.PLACES_FORMAT)
+    @staticmethod
+    def floor_rules_digest():
+        """The text of world_monitor_maps.py, where the floor rules are: any change to it works the places out again."""
+        import world_monitor_maps as wm
         try:
-            with open(self.data_path, "rb") as f:
-                h.update(f.read())
+            with open(wm.__file__, "rb") as f:
+                return hashlib.sha1(f.read().replace(b"\r\n", b"\n")).hexdigest()
         except OSError:
-            h.update(b"-")
+            return ""
+
+    def places_signature(self):
+        h = hashlib.sha1(b"%d|%s|" % (self.PLACES_FORMAT, self.floor_rules_digest().encode("ascii")))
+        # (what area() reads: an NM's index, its area and its spawns' ids, points and heights)
+        spawns = [[nm.get("zone"), nm.get("spawn") or []] for nm in self._data().get("nms") or []]
+        h.update(json.dumps(spawns, sort_keys=True, default=str).encode("utf-8"))
         h.update(json.dumps(self.maps.table if self.maps else None, sort_keys=True, default=str).encode("utf-8"))
         h.update(("|%s|%s" % (self.maps.game if self.maps else "", bool(self.maps and self.maps.available()))).encode("utf-8"))
         return h.hexdigest()
@@ -988,10 +1223,14 @@ class Nms:
         settings = read_settings(self.server)
         d = self._data()
         zones = {}
+        if getattr(self, "inner", None) is None:
+            self.inner = load_inner_areas()
         for zid, z in (d.get("zones") or {}).items():
             row = dict(z)
             row["on"] = zone_on(z, settings)
             row["maps"] = len(self.maps.maps_of(int(zid))) if self.maps else 0
+            if int(zid) in self.inner:
+                row["after"] = self.inner[int(zid)]     # (2.63.0) listed right after this area (inner_areas)
             zones[zid] = row
         nms = []
         for i, nm in enumerate(d.get("nms") or []):
@@ -1045,24 +1284,26 @@ class Nms:
     def live_states(self, server_up, now=None):
         """The state of every NM that has one: {"states": {index: state}, "live": ..., "saved_ok": ...}"""
         now = time.time() if now is None else now
+        nms = self._data().get("nms") or []
         if server_up is not False:
-            ask_live(self.server, now)
+            ask_live(self.server, now, sorted({mid for nm in nms for mid in nm.get("ph_ids") or []}))
         live = read_live(self.server, now)
         saved, db_error = self.saved()
         settings = read_settings(self.server)
         mode = int(settings["NM_TIMER_MODE"])
         states = {}
         counts = {s: 0 for s in STATE_ORDER}
-        for i, nm in enumerate(self._data().get("nms") or []):
-            st = nm_state(nm, [id_state(mid, live, saved, now, mode, server_up) for mid in nm.get("ids") or []])
+        for i, nm in enumerate(nms):
+            st = nm_state(nm, [id_state(mid, live, saved, now, mode, server_up) for mid in nm.get("ids") or []], now)
             counts[st["s"]] += 1
             if st["s"] != "unknown":
                 states[i] = st
         info = {k: live.get(k) for k in ("ok", "reason", "age", "stale", "time", "every")}
         if server_up is False:
             info["reason"] = "the server is stopped"
-        return {"states": states, "counts": counts, "live": info, "server_up": server_up, "db_error": db_error,
-                "mode": mode, "beat": saved.get("beat"), "now": int(now), "settings": nm_settings(settings)}
+        phs = ph_positions(nms, live) if server_up is not False else {}
+        return {"states": states, "phs": phs, "counts": counts, "live": info, "server_up": server_up,
+                "db_error": db_error, "mode": mode, "beat": saved.get("beat"), "now": int(now), "settings": nm_settings(settings)}
 
     def _id_keys(self):
         """{mob id: the NM's checklist key} and {key: NM}"""
@@ -1074,6 +1315,121 @@ class Nms:
             for mid in nm.get("ids") or []:
                 keys.setdefault(int(mid), key)
         return keys, by_key
+
+    def uses_of(self, slug):
+        """(2026-12-07) What an item is used for, from nm_data.json's uses (tools/nm_item_uses.py), for the card:
+        [{"k": "pop", "nm", "zone", "area", "npc", "i": the NM's index or None}, {"k": "battle" / "quest" / "mission" /
+        "trade", "name", "area"}]."""
+        data = self._data()
+        zones = data.get("zones") or {}
+        out = []
+        for use in (data.get("uses") or {}).get(slug) or []:
+            if not isinstance(use, list) or len(use) < 3:
+                continue
+            if use[0] == "pop" and len(use) >= 4:
+                z = use[2]
+                out.append({"k": "pop", "nm": use[1], "zone": z, "area": (zones.get(str(z)) or {}).get("name", ""),
+                            "npc": use[3], "i": self._nm_index().get((z, use[1]))})
+            else:
+                row = {"k": use[0], "name": use[1], "area": use[2]}
+                if len(use) > 3 and isinstance(use[3], dict):
+                    row.update(self._trade_summary(use[3]))
+                out.append(row)
+        return out
+
+    def _item_brief(self, iid, slug):
+        """(2.80.0) An item named in a trade's summary, for a link with its hover box: item_info (kind, gear) with the
+        client's names, description and icon, and its BG-Wiki link; no uses (two items naming each other would never
+        end)."""
+        rows = self._data().get("items") or {}
+        it = item_info(slug, rows) if slug else {"slug": "item-%d" % iid, "name": "Item #%d" % iid, "kind": "item", "key": False}
+        it["id"] = iid
+        reader = getattr(self, "items", None)
+        client = reader.text(iid) if reader is not None else None
+        if client:
+            it["name"], it["desc"], it["icon"] = client["name"], client["desc"], True
+        if not it.get("ja"):
+            ja_reader = getattr(self, "items_ja", None)
+            ja = ja_reader.text(iid) if ja_reader is not None else None
+            it["ja"] = ja["name"] if ja else ""
+        it["link"] = item_link(it["name"])
+        return it
+
+    def _trade_summary(self, d):
+        """(2.79.0) A trade's summary for the card (nm_item_uses.trade_details): {"quest": {"name", "ja"}, "with":
+        [item], "get": [item] (items as _item_brief), "gil": n or [lowest, highest], "ki": [names]}, each only when the script shows it. The
+        quest's and items' names are the game client's own (English and Japanese) when it is there."""
+        out = {}
+        q = d.get("q")
+        if isinstance(q, list) and len(q) >= 3:
+            en, ja = q[2], ""
+            namer = getattr(self, "quest_name", None)
+            if namer is not None and q[0] is not None:
+                try:
+                    en, ja = namer(q[0], q[1])
+                    en = en or q[2]
+                except Exception:
+                    en, ja = q[2], ""
+            out["quest"] = {"name": en, "ja": ja}
+        slugs = None
+        for key, name in (("w", "with"), ("r", "get")):
+            pairs = [p for p in d.get(key) or [] if isinstance(p, list) and len(p) == 2]
+            if not pairs:
+                continue
+            slugs = slugs if slugs is not None else self._slug_of_item()
+            out[name] = [self._item_brief(iid, slug or slugs.get(iid) or "") for iid, slug in pairs]
+        if d.get("g"):
+            out["gil"] = d["g"]
+        if d.get("ki"):
+            out["ki"] = list(d["ki"])
+        return out
+
+    def sources_of(self, slug):
+        """(2026-12-08) Where to get a pop item, from nm_data.json's sources (tools/nm_item_sources.py), for the card:
+        [{"k": "drop", "mob", "zone", "area", "rate", "i": its NM index or None}, {"k": "battle", "name", "area"},
+        {"k": "zeni", "price": [min, max], "seals"}, {"k": "craft" / "desynth", "craft", "lvl", "with": [names]},
+        {"k": "shop", "name", "area", "price"}, {"k": "fish", "area"}, {"k": "box", "item"}, {"k": "more", "n"}]."""
+        data = self._data()
+        zones = data.get("zones") or {}
+        slugs = None
+        out = []
+        for src in (data.get("sources") or {}).get(slug) or []:
+            if not isinstance(src, list) or not src:
+                continue
+            k = src[0]
+            if k == "drop" and len(src) >= 4:
+                out.append({"k": k, "mob": src[1], "zone": src[2], "rate": round(src[3] / 10.0, 2),
+                            "area": src[4] if len(src) > 4 else (zones.get(str(src[2])) or {}).get("name", ""),
+                            "i": self._nm_index().get((src[2], src[1]))})
+            elif k == "battle" and len(src) >= 3:
+                out.append({"k": k, "name": title_case(src[1]), "area": src[2]})
+            elif k == "zeni" and len(src) >= 3:
+                out.append({"k": k, "price": src[1], "seals": [item_name(x) for x in src[2] or []]})
+            elif k in ("craft", "desynth") and len(src) >= 4:
+                slugs = slugs if slugs is not None else self._slug_of_item()
+                names = []
+                for iid, sl in src[3]:
+                    client = self.items.text(iid) if getattr(self, "items", None) is not None else None
+                    names.append(client["name"] if client else item_name(sl) if sl else "Item #%d" % iid)
+                out.append({"k": k, "craft": src[1], "lvl": src[2], "with": names})
+            elif k == "shop" and len(src) >= 4:
+                out.append({"k": k, "name": src[1], "area": src[2], "price": src[3]})
+            elif k == "fish" and len(src) >= 2:
+                out.append({"k": k, "area": src[1]})
+            elif k == "box" and len(src) >= 2:
+                iid, sl = src[1]
+                client = self.items.text(iid) if getattr(self, "items", None) is not None else None
+                out.append({"k": k, "item": client["name"] if client else item_name(sl)})
+            elif k == "more" and len(src) >= 3:
+                out.append({"k": k, "n": src[2]})
+        return out
+
+    def _nm_index(self):
+        """(zone, name) -> the NM's index in nm_data.json, made again when the file changes"""
+        data = self._data()
+        if getattr(self, "_nm_index_of", (None,))[0] is not data:
+            self._nm_index_of = (data, {(n["zone"], n["name"]): i for i, n in enumerate(data.get("nms") or [])})
+        return self._nm_index_of[1]
 
     def _slug_of_item(self):
         """item id -> its slug in nm_data.json's items"""
@@ -1123,22 +1479,40 @@ class Nms:
             except OSError:
                 return self.history_stamp   # (the kit folder is not writable: try again next time)
             self.history_sig = sig
-            rows = sum(len(r.get("kills") or []) + len(r.get("drops") or []) for r in hist["nms"].values())
+            rows = sum(len(r.get("kills") or []) + len(r.get("drops") or []) + len(r.get("deaths") or [])
+                       for r in hist["nms"].values())
             self.history_stamp = "%d:%d" % (hist["t"], rows)
             self.history = hist
         return self.history_stamp
 
+    def how_of(self, nm):
+        """(2.37.0) How one NM comes out with this server's rules, for its card on the World map: {"how": words,
+        "notes": [...], "on": False when the server leaves it out}. The same words as the NMs tab (describe)."""
+        settings = read_settings(self.server)
+        d = describe(nm, settings)
+        zone = (self._data().get("zones") or {}).get(str(nm["zone"])) or {}
+        out = {"how": d.get("yours") or d.get("retail") or "", "notes": d.get("notes") or [],
+               "on": zone_on(zone, settings) if zone else True, "pops": self.pops_of(nm)}
+        if not content_on(nm.get("content"), settings):
+            name = next((en for key, en, _, _, _ in EXPANSIONS if key == nm["content"]), nm["content"])
+            out.update({"on": False, "how": "not on your server: %s content is off, so the server leaves it out" % name})
+        return out
+
     def history_of(self, nm):
-        """An NM's kills and drops, newest first (at most HISTORY_SHOWN of each), with item names."""
+        """An NM's kills, drops and your deaths to it, newest first (at most HISTORY_SHOWN of each), with item
+        names."""
         self.sync_history()
         rec = (self.history or load_history(self.history_path) or {"nms": {}})["nms"].get(nm_key(nm)) or {}
         slugs = self._slug_of_item()
         kills = sorted(rec.get("kills") or [], key=lambda r: -r[0])
         drops = sorted(rec.get("drops") or [], key=lambda r: -r[0])
+        deaths = sorted(rec.get("deaths") or [], key=lambda r: -r[0])
         return {"kills": [{"t": t, "by": by, "who": who, "mine": bool(mine)} for t, by, who, mine in kills[:HISTORY_SHOWN]],
                 "drops": [{"t": t, "item": iid, "slug": slugs.get(iid), "name": self.item_name(iid, slugs), "to": to,
                            "mine": bool(mine)} for t, iid, to, mine in drops[:HISTORY_SHOWN]],
-                "kill_count": len(kills), "mine_count": sum(1 for r in kills if r[3]), "drop_count": len(drops)}
+                "deaths": [{"t": t, "player": player, "mine": bool(mine)} for t, player, mine in deaths[:HISTORY_SHOWN]],
+                "kill_count": len(kills), "mine_count": sum(1 for r in kills if r[3]), "drop_count": len(drops),
+                "death_count": len(deaths)}
 
     def events(self, since=0, limit=200):
         """The NM log after `since`: each event with the NM's index in the list (i, None for a mob nm_data.json does
@@ -1156,7 +1530,7 @@ class Nms:
             fallback = ev.get("nmname") if ev["e"] == "ph" else ev.get("name")
             row = {"t": int(ev["t"]), "e": ev["e"], "i": i, "zone": ev.get("zone"),
                    "name": nms[i]["name"] if i is not None else str(fallback or "?").replace("_", " ")}
-            for key in ("by", "who", "roll", "lvl", "why", "up", "idle", "to", "mine"):
+            for key in ("by", "who", "roll", "lvl", "why", "up", "idle", "to", "mine", "player"):
                 if ev.get(key) not in (None, ""):
                     row[key] = ev[key]
             if ev["e"] == "ph":
@@ -1180,16 +1554,7 @@ class Nms:
         if not (0 <= i < len(nms)):
             return None
         nm = nms[i]
-        items = self._data().get("items") or {}
-        reader = getattr(self, "items", None)
-
-        def info(slug):
-            # (2026-12-03) with the client's own name and description when the client is there
-            row = item_info(slug, items)
-            client = reader.text(row["id"]) if reader is not None and row.get("id") else None
-            if client:
-                row["name"], row["desc"], row["icon"] = client["name"], client["desc"], True
-            return row
+        info = self.item_card
 
         out = {"i": i, "hp": nm.get("hp"), "mp": nm.get("mp"), "behave": nm.get("behave") or [],
                "detects": nm.get("detects") or [], "steal": [info(k) for k in nm.get("steal") or []],
@@ -1200,31 +1565,85 @@ class Nms:
             out["stat"] = {"names": ["STR", "DEX", "VIT", "AGI", "INT", "MND", "CHR"], "lvl": nm.get("lvl"),
                            "lo": [int(v * rate) for v in nm["stat"]["lo"]], "hi": [int(v * rate) for v in nm["stat"]["hi"]],
                            "ranks": nm["stat"].get("ranks", "").upper(), "rate": rate}
-        # (2026-12-05) each chance as on retail ("rate") and on this world ("yours": Monster item drops in RULES,
+        # (2026-12-05) each chance as on retail ("rate") and on this world ("yours": the drop rate in RULES,
         # without Treasure Hunter; "th": with TH1 to TH4)
-        mult = drop_multiplier(self.server)
+        # (2.58.1) "big" = in this list for its long timer, but not marked notorious: other monsters' rate
+        mult, out["drop_rule"] = drop_multiplier(self.server, notorious=not nm.get("big"))
         out["drop_rate"] = mult
 
         def chances(rate, share=1.0):
             return {"rate": round(rate / 10.0 * share, 2), "yours": round(drop_chance(rate, mult) * share, 2),
                     "th": [round(drop_chance(rate, mult, th) * share, 2) for th in range(1, 5)]}
 
+        # (2026-12-08, user: "combine item set for drop like World map") the server rolls every entry of the list, and
+        # some list the same item or "one of" set again: Kirin's two identical groups, King Behemoth's Abjurations at
+        # 100% and 10%. One row per item or set: "rolls" = each roll's chances, highest first; its own chances are the
+        # highest roll's. A group holding a key drop is a key row too (listed first, as on the World map)
+        merged = []
         for dr in nm.get("drops") or []:
+            same = next((m for m in merged if m[0][0] == dr[0] and (dr[0] or m[0][2] == dr[2])), None)
+            if same:
+                same[1].append(dr[1])
+            else:
+                merged.append([dr, [dr[1]]])
+        for dr, rates in merged:
+            rates.sort(reverse=True)
             if dr[0]:
-                out["drops"].append(dict(info(dr[0]), **chances(dr[1])))
+                row = dict(info(dr[0]), **chances(rates[0]))
+                shares = [(row, 1.0)]
             else:
                 total = sum(w for _, w in dr[2]) or 1
-                group = [dict(info(k), **chances(dr[1], w / total)) for k, w in dr[2]]
-                out["drops"].append(dict({"group": True, "items": group}, **chances(dr[1])))
+                group = [dict(info(k), **chances(rates[0], w / total)) for k, w in dr[2]]
+                row = dict({"group": True, "items": group, "key": any(g.get("key") for g in group)}, **chances(rates[0]))
+                shares = [(row, 1.0)] + [(g, w / total) for g, (_, w) in zip(group, dr[2])]
+            if len(rates) > 1:
+                for it, share in shares:
+                    it["rolls"] = [chances(r, share) for r in rates]
+            out["drops"].append(row)
         out["drops"].sort(key=lambda d: (not d.get("key"), -d["rate"]))
+        out["pops"] = self.pops_of(nm)
         out["history"] = self.history_of(nm)
         return out
 
+    def item_card(self, slug):
+        """One item for a card: item_info with the client's own name and description when the client is there
+        (2026-12-03) and what it is used for (2026-12-07: the NM it calls at a ???, quests, missions, battlefields,
+        trades)."""
+        row = item_info(slug, self._data().get("items") or {})
+        reader = getattr(self, "items", None)
+        client = reader.text(row["id"]) if reader is not None and row.get("id") else None
+        if client:
+            row["name"], row["desc"], row["icon"] = client["name"], client["desc"], True
+        used = self.uses_of(slug)
+        if used:
+            row["uses"] = used
+        return row
+
+    def pops_of(self, nm):
+        """(2026-12-08, user: "hover on the item will show what it is and where to get it, click on it link to online
+        link") the items and key items an NM's ??? or NPC takes, each with where to get it and its wiki page: for the
+        NMs tab's card (detail) and the World map's (how_of)."""
+        out = []
+        for p in (nm.get("time") or {}).get("pops") or []:
+            row = {"npc": npc_label(p.get("npc") or ""), "items": [], "kis": []}
+            for slug in p.get("items") or []:
+                it = self.item_card(slug)
+                it["sources"] = self.sources_of(slug)
+                it["link"] = item_link(it["name"])
+                row["items"].append(it)
+            for ki in p.get("kis") or []:
+                name = item_name(ki.lower())
+                row["kis"].append({"name": name, "link": item_link(name)})
+            out.append(row)
+        return out
+
     def checklist(self):
-        """{"nms": {key: {"kills", "drops", "first", "last"}}}: the NMs you marked beaten."""
+        """{"nms": {key: {"kills", "drops", "first", "last"}}, "deaths": {key: count}}: the NMs you marked beaten, and
+        how many times each NM killed your character (2026-12-06)."""
         self.sync_history()
         with self.checklist_lock:
-            return {"nms": load_checklist(self.checklist_path), "history": self.history_stamp}
+            return {"nms": load_checklist(self.checklist_path), "history": self.history_stamp,
+                    "deaths": your_deaths(self.history or load_history(self.history_path))}
 
     def mark(self, body):
         """Saves one NM's checklist entry from the page: {"key", "kills", "drops"}. Returns {"key", "entry"} (entry

@@ -30,7 +30,7 @@ Where the data comes from:
     world_monitor/nm_data.json, its state now from <server>/log/nm_status.json (nm_status.lua, written only while the
     tab asks) and the NM timers saved in the database; the area maps are the game's own pictures, read from the FFXI
     client folder (config.json ffxi_client_dir) by world_monitor_maps.py (/api/map), and so are Vana'diel's world map
-    and the expansions' Japanese logos (/api/logo). An NM's card (/api/nms/detail) has its HP, behaviour, drops and
+    and the expansions' Japanese logos (/api/logo). An NM's card (/api/nms/detail) has its HP, behaviour, drops (with what each is used for) and
     steal from nm_data.json, and its photo (/api/nms/photo) is FFXIclopedia's page picture: the wiki's API is asked
     which picture it is (only the NM's name is sent) when its card is first opened, the answer is kept in
     <kit>/logs/world_monitor_photos.json, and the browser loads the picture from the wiki's picture server.
@@ -45,8 +45,10 @@ It only reads the game. Nothing in the game or the database is changed. Only thi
 Needs the `mariadb` package (pip install mariadb), like the kit's other database tools.
 """
 import argparse
+import importlib
 import json
 import os
+import platform
 import re
 import socket
 import subprocess
@@ -60,14 +62,17 @@ from urllib.parse import parse_qs, urlparse
 import world_monitor_paths as paths  # (first: it finds the kit and its launcher modules)
 import world_monitor_addon as addon_info
 import world_monitor_ai as ai_info
+import world_monitor_atlas as atlas_info
 import world_monitor_commands as commands_info
 import world_monitor_control as control_info
 import world_monitor_features as features_info
+import world_monitor_guide as guide_info
 import world_monitor_items as items_info
 import world_monitor_maps as maps_info
 import world_monitor_nms as nms_info
 import world_monitor_ollama as ollama_log
 import world_monitor_perf as perf
+import world_monitor_stats as stats_info
 import world_monitor_update as update_info
 
 # The World monitor's own version, shown on the page (1.x.0 = a new feature, 1.0.x = a small fix):
@@ -305,7 +310,431 @@ import world_monitor_update as update_info
 #   2.26.0 NM kills and drops: the add-on logs each item a kill puts in a treasure pool and whether a kill was yours
 #          (you, your squad, your pet); the monitor keeps every kill and drop in <kit>/nm_history.json, marks your
 #          checklist by itself, and each NM's card shows its history; drops in the NM log (user, 2026-12-05)
-VERSION = "2.26.0"
+#   2.26.1 Stop Ollama says at once why it cannot stop an Ollama running as administrator (started by the launcher,
+#          which runs as administrator) instead of "still answers" after 15 s (user, 2026-12-05)
+#   2.26.2 Commands page: a note for !xifedit (the Character Editor add-on's line to the server; you type /xifedit)
+#          in "Used by add-ons" (user, 2026-12-05)
+#   2.26.3 Commands notes: "choices" for a field (value, label, item icon); !gearup's weapon types, which the My
+#          commands add-on shows as icon buttons (user, 2026-12-05)
+#   2.26.4 the "choices" of 2.26.3 taken out again: the My commands add-on asks the game server now, not the monitor
+#          (user, 2026-12-05: "it is unrelated")
+#   2.26.5 NMs: the era module's timers from before the November 2013 update (Roc 21 to 24 h, Rampaging Ram's and
+#          Lumbering Lambert's one-hour lottery cooldown...) in How (yours), scaled as the server scales them; the
+#          card said 12 s for Rampaging Ram while the server waited an hour (user, 2026-12-05)
+#   2.27.0 NMs: the area maps and the region's small maps mark where each up NM stands now (a green diamond) and where
+#          each lottery NM's placeholders are (light squares; the picked NM's larger): the server add-on sends the
+#          placeholders' positions, whose ids come from the NM data (user, 2026-12-06)
+#   2.27.1 NM maps: placeholders in pink, labelled "Tremor Ram > Rampaging Ram" (the add-on sends each one's name)
+#          (user, 2026-12-06)
+#   2.27.2 NM maps: an up NM whose place the server sends has its dot and name moved there (ringed) instead of a
+#          diamond beside its spawn dot; NMs not up keep their spawn dots (user, 2026-12-06)
+#   2.28.0 NMs: your deaths to an NM: the server add-on logs them ("slain": the NM that held hate toward you or had
+#          you as its target), the NM's card counts them (Your deaths) and lists them in History, and the NM log has a
+#          Your deaths button (user, 2026-12-06)
+#   2.28.1 NMs: a red cross after the name of an NM that killed you and that you never beat (lists and area map)
+#          (user, 2026-12-06)
+#   2.29.0 NMs: after each NM's name in the lists, how many times you beat it (green tick and count) and how many
+#          times it killed you (red cross and count), on every row (user, 2026-12-06)
+#   2.30.0 NMs: under each drop on an NM's card, what it is used for (the NM it calls at a ???, a link to that NM's
+#          card; quests, missions, battlefields it opens, NPCs that take it), read from the server's onTrade scripts by
+#          tools/nm_item_uses.py; every piece of equipment shows its level (item_equipment matched by item id: 42 had
+#          none) (user, 2026-12-07)
+#   2.31.0 World map (user, 2026-12-08): the Vana'diel Atlas joins this repo (atlas/) and opens as the World map tab
+#          (/atlas/), its area maps and item icons read from your game client. Live from your world: you and the other
+#          real players on the world map and the area maps (heading, Find me, Follow me), the area you are in opened on
+#          your floor. The server add-on's new player_trail.lua records where you go (moves, logouts, knockouts) and the
+#          monitor keeps it in the kit's logs/atlas/ (3,000 hours of play, the heatmap for good); the NM log's kills
+#          now say where the NM fell
+#   2.32.0 World map: NMs live (user, 2026-12-08): a big NM's card lights up when it pops, stands where it is and shows
+#          its HP; countdown chips (respawn, cooldown, ready) on the others; NMs killed in the last day greyed with who
+#          and when; other NMs that are up as red marks, and on the area maps; the NM log in the Live box; a big NM's
+#          card shows its state and History (kills, drops with icons, your knockouts; today / 7 days / all). Where to
+#          camp: the hunting ranking at your level, the best five numbered on the map with how far each is and Route
+#          there from where you stand. New routes /api/atlas/kills and /api/atlas/nm
+#   2.33.0 World map: your travels (user, 2026-12-08): travel lines (session, today, 7 days, everything kept) on the
+#          world map and the area maps, a mark where you were knocked out, the heatmap of where you go and stay (by time
+#          or visits; area tints, spots and area map squares, with a legend), the replay of a session (1x to 300x, the map
+#          following your dot, the NM events and knockouts of that time flashing where they happened), what is kept and
+#          Clear my history
+#   2.34.0 World map inside the monitor (user, 2026-12-08): the World map is a tab of the page after NMs (the atlas in a
+#          frame under the header and tabs) instead of a page of its own; it waits while another tab is shown
+#   2.35.0 World map: the atlas's side panel in pages (user, 2026-12-08: "scrollbar too long"): Live and Travels (in the
+#          monitor), Map (timeline, colours, expansions, layers, key places), Monsters (where to hunt, the library),
+#          Areas (the list); a tab bar that stays at the top, the page remembered
+#   2.35.1 World map: the "World as of" timeline and its highlight switch removed from the Map page (user, 2026-12-08)
+#   2.36.0 World map: "Hide NMs that are not up" (off) replaces the timers switch; Route there on the area card; Solo / Party (6) on Where to camp; tooltips on every checkbox (user, 2026-12-08)
+#   2.37.0 World map NM card: how it comes up with your rules beside "Not up" (from /api/atlas/nm), the countdown beside its picture (user, 2026-12-08)
+#   2.38.0 World map heatmap as a switch (user, 2026-12-08: "red colour ... detailed to where the player stays inside
+#          the map ... all other things not shown"): Heatmap switch on the map; while on, the map is darkened and shows
+#          only a red glow (deep red to white) at every spot you went, inside each area (fitted areas exactly, drawn
+#          areas over their outline, marker areas as a glow dot) and on the area maps; finer spots (8 game units, 4 px)
+#          with the time between two points spread along the line between them; heat.json made again from the days kept
+#   2.38.1 Land Kings: the NM card names the item to trade to its ??? (Savory Shank for King Behemoth...), each item
+#          paired with the NM it calls (user, 2026-12-08)
+#   2.38.2 World map: the Live and Travels pages show at once ("Connecting to the World monitor..." until the first
+#          answer) and the live data is asked for beside the map's own data, so the panel no longer opens on Map and
+#          jumps to Live a few seconds later (atlas 1.29.1)
+#   2.38.3 Drops (user, 2026-12-08: "combine item set for drop like World map"): an item or "one of" set the NM's list
+#          has more than once is one block in the NMs tab and on the World map's NM card, with each roll's chance
+#          ("100% + 10%" for King Behemoth's Abjurations, "x2" tag, at least one in the hover box); groups holding a key
+#          drop listed first in the NMs tab (atlas 1.29.2)
+#   2.39.0 NM card: a Pop item line for the Land Kings and every force pop NM (user, 2026-12-08: "hover on the item will
+#          show what it is and where to get it, click on it link to online"): the hover box adds Where to get it (monster
+#          drops, battlefields, Sanraku's Zeni, recipes, shops, fishing, item boxes from the server's data), a click opens
+#          its BG-Wiki page; force pops say "trade Glowstone to its ???"; a shared ??? item pops only its own NM
+#   2.39.1 the page no longer stays on "Connecting..." for good after the monitor was slow (user, 2026-12-08: "It show
+#          this screen for so long now"): /api/world is asked one request at a time and given up after 15 s
+#          (monitor-state.js worldAsker); before, a request every 5 s piled up until all the browser's connections
+#          waited on a stuck program; the pill then says "World monitor not answering"
+#   2.39.2 Travels listed one session twice (user, 2026-12-08: "Why Travels show 2 duplicated session?"): a test monitor
+#          kept its stand-in history in the kit's logs/atlas/ and wrote its own read places there, so the next start
+#          read both logs again from the start (every point and NM event kept 8 to 11 times). Monitor(atlas_dir=) gives
+#          tests their own folder; one process at a time writes the store (logs/atlas/owner.lock, the others read
+#          it); a log read again from its start takes nothing older than the newest second already taken
+#   2.40.0 World map NM card: the Pop item line too (user, 2026-12-08: "do the same on the World map NM card"): under
+#          "Comes up", each item pointing shows its box (where to get it, used for) in English and Japanese, a click opens
+#          its BG-Wiki page; /api/atlas/nm adds "pops" (Nms.pops_of, shared with the NMs tab) (atlas 1.30.0)
+#   2.40.1 the monitor answers at once after a start again (user, 2026-12-08: "why it suddenly happens"): finding an
+#          area's floor reads only the pixels it looks at (world_monitor_maps.MapPixels) instead of decoding whole map
+#          pictures in Python (all 230 areas in 2 s, was about 100 s; the World map's first live answer about 45 s),
+#          and the NMs tab's kept placements depend only on the NMs' order, areas and spawns, not on the cards' text
+#   2.41.0 World map: an NM that is up shows red sonar rings on the ground at its spot (at its feet when it has no exact
+#          spot) and a beating green dot in its name, in place of the "100%" chip, the HP bar and the red glow (user,
+#          2026-12-08: "remove 100% and hp bar, use another method", chose option G of 7 drawn); its HP stays in the
+#          tooltip (atlas 1.31.0)
+#   2.41.1 the World map's heading no longer shows a version of its own (user, 2026-12-08: "no need to show monitor
+#          version in atlas heading, as every change will now inside world monitor"): the atlas has no version or
+#          deploy of its own; vanadiel-map.pages.dev stays as it was (atlas 1.30.0) and is no longer updated
+#   2.42.0 World map Travels: "Replay everything" plays all your kept travels from the first to now (user, 2026-12-08:
+#          "add replay everything"), each break between sessions cut to 5 s of replay (live.js playAxis / toPlay /
+#          toTime); the replay's slider, time and speed run on that clock, for one session too; /api/atlas/trail?events=1
+#          sends only the NM events of the time you played
+#   2.43.0 one language switch (user, 2026-12-08: "integrate with World monitor one"): the top bar's EN | JP (two
+#          buttons like the World map's, was one EN / JA toggle) also sets the World map; the atlas's own switch is
+#          hidden in the tab and it follows the same storage key and the monitor's message. JP changes only game names
+#          and terms (areas, regions, lands, expansions, items, item kinds, jobs, ecosystems, check messages): the
+#          atlas's page words stay English, and where there is room both names show, the chosen one first
+#          (the Japanese name, then "Western Altepa Desert": the info card, list headings, region and land)
+#   2.43.1 the travel history stays quick at 3,000 hours (user, 2026-12-08: "do both"): the heatmap is kept compressed
+#          (heat.json.gz) and the store's files are written once a minute and when the program ends or restarts, not at
+#          every read (the logs are read again after a kill, so nothing is lost); each day also gets a thinned copy
+#          (logs/atlas/thin/, a point every 30 s, the NM events near play time), which long trails and Replay
+#          everything read: on 3,000 hours of moving, 2.5 s and ~100 MB in place of 6 s and ~600 MB, with twice the
+#          points shown
+#   2.43.2 World map: Dangruf Wadi's dots line up with the drawn area (user, 2026-12-08: "why the dots is shifting in
+#          the world map?"; players and NMs stood west of it): its fit to the game moved 30 px east and 5 px up
+#          (atlas/tools/map-fits.json), its two roads traced again and the catalogue rebuilt
+#   2.44.0 World map Monsters page (user, 2026-12-08): the lists use the panel's full height like the Areas page, the
+#          library's search and filters staying on top as it scrolls; while the page is open the map hides the key
+#          places (HNMs, NMs, teleports), live NMs, camps, travel lines and connections, so the monster's areas stand
+#          out; the picked monster shows on each of its areas as a badge with its picture (big NMs) or icon, its level
+#          range there and its spawn count, badges of close areas moved apart (labels.js spreadBoxes)
+#   2.44.1 World map: Colour strength goes down to Off (user, 2026-12-08: "option to totally remove coloured zone on
+#          map"): no fill and no outline, the areas still light up when pointed at or picked and still take clicks; the
+#          slider shows its value (Off, or a percentage)
+#   2.44.2 World map: the monster picked on the Monsters page stops showing on the map when you switch to another
+#          page (user, 2026-12-08: "auto stop showing monster selected in monsters tab when switch to other tab")
+#   2.45.0 World map Areas page: a Group by choice above the list (user, 2026-12-08: "add grouping choice in Areas
+#          tab"): Expansion, Land, Region or Type, the same choice as the Map page's Colour and group by (the map's
+#          colours follow it)
+#   2.46.0 World map monsters show their family's real picture as their icon (user, 2026-12-08: "use its real image
+#          with size fitted into an icon", "the single monster icon to represent the whole type"): one picture per
+#          family from BG Wiki's family pictures, cut out and fitted into a 72 px square (atlas/public/game/fam/,
+#          tools/fetch_family_pics.py), in the library's rows, the map badges, the area card's monster list and NM
+#          tooltips without a picture of their own; 173 of 184 families, the rest keep the drawn icon
+#   2.46.1 the top bar credits the monitor like the Character Editor (user, 2026-12-08: "add credit on World monitor
+#          like this, and the version is linked to github repo"): "v2.46.1 · by kenny-wong" beside the title, the version
+#          a link to github.com/kenny-wong/xifo-world-monitor (still warning-coloured when the program and files differ)
+#   2.46.2 World map: a monster's picture on its map badges (and the "On the map" bar) sits on a light parchment disc
+#          (user, 2026-12-08: "the background is black and the monster icon is also black, it is not clear")
+#   2.47.0 World map: the picked monster's badges are the bare monster (user, 2026-12-08: "too small to show the
+#          monster", chose option 1 of the combined E + C samples): its cut-out picture at 80 px with a thin white
+#          outline, the level range on a tag under its feet, the spawn count in a red bubble at its top right; the
+#          size follows the "Monster picture size" slider (1.6 x)
+#   2.48.0 World map Monster library: an Order switch, Level or Family (user, 2026-12-08: "add a group by its sub
+#          type"): by family, one heading per family (its picture, name, how many monsters), the families by their
+#          lowest level, each family's monsters by level; headings fold, with Expand all / Collapse all; kept as a setting
+#   2.48.1 World map: the 10 monster families BG Wiki has no picture for get one from FFXIclopedia (user, 2026-12-08:
+#          "for some missed real pic icon find it here", the Mikilulu page): frogs (Mikilulu), shadows, statues,
+#          spheroids, the Hume / Elvaan / Tarutaru foes, Shinryu, Cloud of Darkness, Dynamis Lord; 183 of 184 families
+#          now have a real picture (only "unclassified", a mix, keeps the drawn icon)
+#   2.48.2 World map: the 56 "unclassified" monsters (a mixed family, mostly Adoulin's) show pictures of their own
+#          (user, 2026-12-08: "use the unclassified monsters' own pictures"): BG Wiki's or FFXIclopedia's picture of
+#          each, cut out like the family icons (fam.json "mob"); three stand in with a near picture (Shrouded Obdella:
+#          Leech, Twitherym Infestation: Twitherym, Erupting Geyser: Steam Spout)
+#   2.49.0 World map monsters (user, 2026-12-08): each map badge carries the monster's name before its level ("show
+#          the name tab on the monster too"); in the library's Family order, clicking a family's name shows the whole
+#          family on the map ("when I click on family it show all monster belong to it"): one badge per area with the
+#          family's monsters there, their levels and spawns, compact until zoomed right in; the chevron folds the family;
+#          zoomed out, every badge is a smaller picture with its count
+#   2.49.1 World map area maps: the big map (opened from the card) shows the plain arrow, the closed hand only while
+#          dragging (user, 2026-12-08: "it has big hand for scrolling, it is difficult to find the point to hover on");
+#          every mark on an area map has an unseen target about twice its size
+#   2.50.0 World map Where to hunt: clicking a hunting area shows its monsters on the world map like the library
+#          (user, 2026-12-08: "click on where to hunt camp, should show like Mon lib, all the mons will be shown on that
+#          area"): every monster worth hunting there at your level as a badge (picture, check colour, name, level,
+#          spawns) in an oval round the area; the area opens as before; again to stop
+#   2.50.1 World map Monster library: the Level / Family switch stays beside "Order" in both modes (user, 2026-12-08:
+#          "should keep on same side and not moving after switch"); a Clear filters button on the Level row while any
+#          filter is set ("add clear filter button")
+#   2.50.2 Server tab: after Restart server (or Start) the line "The server is starting again..." stayed once the world
+#          was ready (user, 2026-12-08: "not auto freshed after done"); it now says the world is ready, or that it
+#          stopped while starting
+#   2.50.3 World map Where to hunt: the ring of an area's monsters is smaller and sits in the middle of the map (user,
+#          2026-12-08: "smaller circle, make it more compact and show on the middle of map"): round the middle of the
+#          area, which the view now frames small in the middle of the free map; smaller badges, a tighter oval, touching
+#          tags nudged one step
+#   2.50.4 Area maps (World map and NMs tab): marks drawn outside the map's drawing (user, 2026-12-08: "Why some red
+#          points are outside the map?"). A spot's floor came from the ink under it, and the parchment's burnt edges,
+#          title ribbon and compass are ink on every floor (Bhaflau Remnants' floor 4 NMs sat on floor 3's ribbon). Ink
+#          every floor draws there no longer counts, and the walls round a spot inside a room do; 498 of ~10,800 NM
+#          and NPC marks changed floor (Salvage remnants, Aydeewa, Arrapago Reef, Crawlers' Nest, Whitegate...)
+#   2.50.5 Top bar: a gap under the last banner shown (Restart monitor, update, add-on), so the World map no longer
+#          starts right against it (user, 2026-12-08: "Leave some space on bottom of the warning box")
+#   2.51.0 World map: a click on a monster's badge opens its own area's map on the floor where it spawns, its spawns
+#          marked (user, 2026-12-08: "click on the monster will open the mini map where it is, not the region behind
+#          it"); pointing at a badge shows that area's details. A monster clicked in the area card's list is pinned on
+#          the area map: its floor, its spawns marked, and pointing at other monsters no longer changes the map, so the
+#          big map can be opened on it ("When I click on a monster, fix it on mini map, no hover will change the map");
+#          lists and marks show a hand instead of the help cursor's question mark ("seem no use")
+#   2.51.1 A page that never starts loads again (user, 2026-12-08: after a restart the page stayed on "Connecting...").
+#          app.js and its 15 modules load as one graph: one file that does not arrive and none of it runs, and only
+#          app.js replaced the top bar's "Connecting...". boot.js (no imports) loads on its own: when app.js fails to
+#          load or has not started in 15 s, the pill says so and the page loads again (4 tries in a row, then "press
+#          F5"). Restart monitor reloads the page only once the fresh copy answers /api/world too, not just /api/program
+#   2.51.2 World map: the big area map (a click on the card's map) opens full screen, the picture as big as the screen
+#          allows (user, 2026-12-08: "Click on mini map go to full screen to fit on the screen"); closing it or Esc
+#          leaves full screen; the World map tab's frame may go full screen (allow="fullscreen")
+#   2.52.0 World map: a monster clicked in the area card's list stands, as its picture, on each of its spawn points on the
+#          card's area map and the big map (user, 2026-12-08: "when clicked on monster, show its icon and spawn points on
+#          the map", "the mini map on the right side", "also the map in full screen mode")
+#   2.53.0 World map, big area map: every monster of the floor shown gets a label with its picture, name, levels there and
+#          spawns (user, 2026-12-08: "When opened full screen, show all monster name and icons, level range, spawn on
+#          the map"), on its middle spawn spot, the same size whatever the zoom, moved to the nearest free place with a
+#          line back (labels.js spreadNear); a "Monster names" switch in the bar hides them (kept in the settings)
+#   2.54.0 World map, big area map: a numbered monster list beside the map instead of a name on the map for every monster
+#          (user, 2026-12-08: "It is so difficult to see each monster spawn points with the name. Try to enhance it
+#          with better layout and method"). Each monster of the floor is a row (number, picture, name, levels, spawns)
+#          and its spawn points are pins with that number in the row's colour; pins that share a spot (up to ten did,
+#          one on top of the other) stand in a small block in number order. Pointing at a row or a pin shows that
+#          monster alone with its spawn areas; a click keeps it, with its name on the map; "Show all" lets go
+#   2.55.0 World map, area maps: the legend has a chip of its own for each kind of teleport (Home points, Survival
+#          guides, Teleport crags, Cavernous Maws, Waypoints), each in the colour of its marks and switched on its own,
+#          instead of one "Teleports" chip in the home point colour; survival guides are pink, not a green close to the
+#          exits' (user, 2026-12-09: "Why on the mini map survival guide missing the legend? ... use another color"). The
+#          Areas list marks your area while the map server runs (user, 2026-12-09: "Showing where am I in the Areas tab
+#          also (if map server is connected)"): a green row with "You are here", a green dot on its group's heading
+#          (folded too) and a "You are here: <area>" link above the list that unfolds the group and scrolls to the row.
+#          A group heading's name lights its areas on the map when pointed at (the others fade) and shows them all on a
+#          click (user, 2026-12-09); its chevron folds it. The Map page's legend lights its groups the same way
+#   2.56.0 World map: an area picked on the map (or anywhere else) is marked in the Areas list, and while the Areas page
+#          shows, its group unfolds and the row is scrolled into view (user, 2026-12-09: "click on area will jump to
+#          area in the list"); opening the Areas page later jumps to it then. No more underlines on the World map: links and
+#          clickable names brighten or get a light background when pointed at (user: "it is quite ugly")
+#   2.57.0 World map, Areas list: inside a group the areas go by type (City, Field, Dungeon, Battlefield, Instanced area,
+#          Ship or airship, Other), then by name, and fields show their type again (user, 2026-12-09: "Add back the type
+#          field", "inside group sort by type: City, Field, Dungeon .... other"; groups.js byKindThenName)
+#   2.58.0 Server tab: the Map card says which version of the map server runs (user, 2026-12-10), read from the commit
+#          stamped in the program itself and not from the files: the release ("v0.4.19"), and a server with a version line
+#          of its own on top of it (OWN_VERSION.txt) gets both ("v0.4.19 by ... + v0.1.0 by ..."). When the files moved on
+#          since the build, their version follows (world_monitor_version.py)
+#   2.58.1 an NM's card: your drop chances follow "Notorious monster drops" in RULES on a server that has that setting;
+#          they always took "Monster item drops" (user, 2026-12-10). The card names the setting it used. With a rate below
+#          x1 an "always" drop shows its lower chance, as the server rolls it
+#   2.59.0 Server tab: what is in the version that runs, in two lists side by side (user, 2026-12-10): the release's patch
+#          notes (the kit's PATCH-NOTES.md), and the changes of the server's own version line when it has one, from the
+#          git history of the server and the kit, its earlier versions folded (/api/server/patch)
+#   2.60.0 Levels charts (World tab, an area's "Levels here"): each bar shows how many bots it counts above it (user,
+#          2026-12-12: "also show the bots actual count on each level range")
+#   2.60.1 World map, travel lines: no long line across an area when you leave it (user, 2026-12-12). The trail add-on
+#          wrote a point mid zone change, tagged with the old area at the next area's spot; it now skips players with
+#          status DISAPPEAR, and the page drops such points from logs written before (dropZoningPoints).
+#   2.60.2 NMs tab and World map: Beadeaux showed a "Dummy Map" with every NM on it (user, 2026-12-12). The client ships
+#          two unfinished placeholder maps (Beadeaux map 16, area 171 map 0), one dark patch that won every floor
+#          match; the map table leaves them out (maps.DUMMY_FILES) and the atlas's placements are made again
+#   2.60.3 Floors of NM spawns and players (user, 2026-12-12: DeVyu Headhunter on the wrong Beadeaux map). Maps.scores
+#          no longer counts a picture's grid lines as drawn (grid_lines: a floor covers the grid with its rooms, so
+#          another floor's bare grid looked drawn), and a spot inside a patch only one floor drew goes to the floor
+#          whose picture changes sharply at the patch's edge (Maps._patch_owner): a room filled near the parchment's
+#          usual colour had lost to a bare floor's darker stain; only for a close call (PATCH_CLOSE). Checked on the
+#          atlas's NMs and NPCs of every area with several floors: about 90 places moved, nearly all onto the floor
+#          that draws them
+#   2.60.4 NMs tab: DeVyu Headhunter still on Beadeaux's second map after 2.60.3 (user, 2026-12-13). The tab's kept
+#          placements (places.json) were made by the old floor rules and their key did not change with them; the key now
+#          holds the text of world_monitor_maps.py, so any change to the floor rules works them out again
+#   2.60.5 World map: Beadeaux fitted to game coordinates by hand (user, 2026-12-13: travel line not on its drawing).
+#          The fit tool had put its in-game map 60 px west and 100 px south of the drawn mazes, so it was rejected and
+#          the trail was only stretched over the outline's box; refit by the edges of the two mazes (atlas
+#          tools/map-fits.json "manual"), so the trail, your dot, knockouts and its NMs sit on the mazes. (The data went
+#          in with commit 1c27029, wrongly titled 2.60.2.)
+#   2.61.0 World map, Travels: "NMs you beat" (user, 2026-12-13: "the journey of how I beat each NM in the travel line"):
+#          a trophy where you beat each NM (world map and area maps) and a list in the Travels page (area, when, time
+#          taken, yalms walked, knockouts on the way, drops with icons); picking one lights its journey in gold over the
+#          faded trail and flies to it, opening its area on the kill's floor; Replay plays that journey alone. A
+#          journey runs from your kill before, the session's start or entering the NM's area, whichever is latest
+#          (atlas live.js nmJourneys). /api/atlas/trail?events=1 names each drop's item (Monitor.atlas_trail)
+#   2.62.0 World map, NMs you beat (user, 2026-12-13): one trophy per NM, at its last kill (beatGroups), with a badge
+#          beside it: HNM (red, a big NM that is not a lesser one, as the map's own tags) or NM, its name, level and how
+#          many kills; badges that would overlap give way (the picked NM, HNMs, the newest first) and hide when zoomed
+#          far out. Pointing at a trophy shows at once every kill of it in the period, newest first, with time taken,
+#          yalms and what it dropped (the same item counted once); the same on the area maps. A click shows the way to
+#          the last kill
+#   2.63.0 NMs tab (user, 2026-12-13): an inner part of a dungeon is listed right after it, not by name ("the Qulun
+#          Dome map should go after Beadeaux"): Beadeaux, Qulun Dome, then Pashhow Marshlands; also Monastic Cavern after Davoi,
+#          Altar Room after Castle Oztroja, battlefields after their dungeon (nms.inner_areas from the atlas's zone lines
+#          and area kinds; nms.js areaOrder). Za'Dha Adamantking shows in Qulun Dome ("why Za'Dha Adamantking is
+#          hidden"): make_nm_data.py looked only for a script named after the monster's template, not the one its spawn
+#          names (ZaDha_Adamantking_QD runs ZaDha_Adamantking.lua), so it counted as unused. It and the other two
+#          beastman kings (Overlord Bakgodek, Tzee Xicu the Manifest) say how they take their placeholder's place
+#   2.63.1 World map: Beadeaux's outline fits its two drawn mazes (user, 2026-12-13). The trace had grown its seed over
+#          the empty ground round them down to Campaign Fort; atlas tools/shape-fixes.json holds outlines drawn by hand,
+#          which make_zones.py now puts in place of its trace
+#   2.63.2 World map: travel lines easier to see (user, 2026-12-13: "show the blue line more clear"): each line has a
+#          dark casing under it (all casings first, then the colours), a little wider and fully opaque, on the world map
+#          and the area maps (whose line is the same cyan now); a picked journey's gold line has a brown casing
+#   2.63.3 World map, NMs you beat (user, 2026-12-13): an area shown only as a marker (Gusgen Mines) put all its NMs'
+#          trophies on one spot, so only the top one showed: now one trophy for them all, its badge a list of every NM
+#          (HNM / NM, name, level, kills) and its hover box each NM's kills with their drops. No badge is hidden any more
+#          ("why one trophy missing the name badge?"): each goes beside its trophy on the right, else the left, else a
+#          row or a few up or down, never over another trophy
+#   2.63.4 World map, NMs you beat (user, 2026-12-13: "the hover too long for multiple NM badge"): in a marker area's
+#          list badge each NM's name has its own hover box (its kills and drops) and click (the way to its last kill);
+#          the trophy itself shows one short line per NM (kills, last kill)
+#   2.64.0 World map: in a ring of cards round an area's marker the stronger big NM takes the first (top) slot (user,
+#          2026-12-13: "show the stronger one NM here"): Za'Dha Adamantking at Qulun Dome, with Diamond Quadav (the
+#          placeholder it replaces) in the next slot; the same for Overlord Bakgodek and Tzee Xicu the Manifest
+#          (atlas mobs.js ringSlots; library.js lays the ring out in slot order)
+#   2.65.0 An area's map buttons carry the number the game's map shows (user, 2026-12-13: "Nest has no map 4", "match
+#          the map 1 to map 3 to actual map label on the map"). In seven areas the client's map 14 is a small piece of
+#          another floor that the HD pack draws as that whole floor (Crawlers' Nest 14 = Map #3); it is folded into
+#          that floor (maps.SAME_FLOOR). Pso'Xja, Arrapago Reef and Delkfutt's Tower are numbered as their pictures
+#          say (maps.MAP_LABELS; Pso'Xja's five Map #16 maps are 16a-16e) and listed by number. NMs tab, World tab
+#          and World map. Also NMs: how a force-pop NM comes out (user: "Missed how to force pop it", Dreadbug):
+#          key items were never found (the server writes xi.keyItem), Abyssea's ??? and item numbers in a trade
+#          were not read, and NMs called by examining something on a quest got their own words (tools/nm_how.json)
+#   2.65.1 NMs tab and World map list only monsters the server marks notorious (user, 2026-12-13: "Puroboros in
+#          Nest is not a NM"): Puroboros, Anemone, Foul Meat, Goblin Gruel and the two Ghelsba Orcs, plain monsters
+#          with a long respawn, are gone
+#   2.65.2 An NM killed by a bot in your party counts as yours (user, 2026-12-13: "I just killed Demonic Tiphia
+#          why it is not showing killed": the last blow was Chungy's, a bot in your party): the server add-on's
+#          nm_events.lua says mine for a bot, or its squad member or pet, in a party or alliance with you, and for
+#          its drops; your own deaths still count only you
+#   2.66.0 Restart add-on (user, 2026-12-13: "Add restart add-on on monitor"): the banner that says the map server
+#          still runs the old server add-on has a button that installs the add-on again and restarts the map
+#          server (through the launcher when it holds it); with players in the game it asks first (Restart anyway /
+#          Cancel), then follows the restart and says what came of it (POST /api/addon/restart)
+#   2.66.1 an NM card's notes each once (user, 2026-12-13: "Why the notes of this NM is so duplicated"): an NM with two
+#          spawn points in one shared slot (Black Triple Stars) listed the slot once per id, so every slot note twice
+#   2.67.0 the game clock (user, 2026-12-13: "add the game clock"): a Vana'diel clock beside the NMs tab's live line;
+#          an NM that comes out only in certain game hours (Black Triple Stars 18:00-06:00) says "Out of its hours:
+#          from 18:00 Vana'diel, in 26 min" instead of "Can pop now", and "Can pop now, until 06:00 (24 min)" inside
+#          them, on the World map too; its card says when its placeholders leave before its own hours end (one sent
+#          away is not killed, so it opens no roll). make_nm_data writes each NM's hours and its placeholders'
+#   2.67.1 NMs the map server never makes (user, 2026-12-14: Lanky Lenglen said "Timed" and "placed by a script"):
+#          a spawn with no spot, area or route in the zone data only keeps its id free, so make_nm_data lists an NM
+#          whose every spawn is like that as Never spawns, saying why, and drops such spawns from the others
+#          (52: Lanky Lenglen, Goblin Picaroon in North Gustaberg [S] / West Sarutabaruta [S], Hadal Satiator, 39
+#          battlefield copies...); not in instanced areas, which take their monsters from the database; a pop item's
+#          NMs are listed in a fixed order
+#   2.67.2 HD maps as clear as the game's (user, 2026-12-14: "why the big map is so clear but mini map is so blur";
+#          Garlaige Citadel map 2): a map picture has a 4-byte kind after its header (10 for a palette picture, as
+#          "3TXD" for DXT), and the palette was read from it on, so every colour came from the entry before its own.
+#          Remapster's palettes are not in colour order, so its maps were grainy with walls in the parchment's colour;
+#          the game's own maps only moved 4 px. Item icons (flag 0x91) have no kind and stay as they were. Pictures
+#          made by the old reading are made again (new cache names, new picture addresses with a pack)
+#   2.68.0 Replay and travel lines (user, 2026-12-14): the replay bar's timeline shows the time standing still in blue
+#          (a minute or more within 4 units; played part solid) with a legend and a tick where each day starts; "Jump
+#          to day" picks a day of the replay; left / right skip 10 s of watching at the speed (Shift: a minute), [ ]
+#          and the - / + buttons step through 15 speeds from 1x to 3600x, Space plays. A date badge where each day
+#          starts on the travel line (world map and area maps). Each finished session has Forget (POST
+#          /api/atlas/forget, Store.forget: its points, knockouts, sessions and the heatmap time and visits they
+#          added go; NM events stay). The heatmap is by time only (the Visits choice is gone)
+#   2.68.1 Travel history taken in twice (user, 2026-12-14: 9 Dec missing from the sessions, a forgotten 8 Dec still in
+#          the replay): the store lost its read position and read both logs again from their start, so every point,
+#          knockout, out, NM event and session from 8 Dec on was kept twice (the list's 40 rows ended before 9 Dec,
+#          play and heatmap doubled, the forgotten session back). A store with no read position now goes on from the
+#          newest second it holds; a point, knockout, out or session already kept is not taken again; Forget keeps
+#          its range so a log read again cannot bring it back; a file being replaced by another process is read again
+#          instead of taken for missing. Once (index v2): copies dropped, sessions, day play and heatmap counted again
+#          from the days. "Show older sessions" lists every session kept
+#   2.69.0 Replay timeline dates (user, 2026-12-14): under each day's tick (and at the start) the day and the time its
+#          play starts ("12 Dec 06:12"), a label that would touch the one before hidden; "Jump to day" shows the year.
+#          The legend's swatches are the played colours, and "Not played yet" names the grey (and pale blue) ahead
+#   2.70.0 My stats tab (user, 2026-12-14: "a page to show my personal stats"): monsters defeated (by monster with level
+#          and area, and the latest ones), NMs beaten, knockouts (when, where, by what), time online and on the move,
+#          areas visited with time and first visit, levels reached, the limit break quests with when they were done, and
+#          the missions and quests finished. GET /api/me?char=; world_monitor_stats.py. The add-on's new kill_log.lua
+#          logs each monster your party defeats (log/kill_log.jsonl, counted into the kit's logs/stats/kills.json); the
+#          monitor keeps the time each quest, mission and area first shows done (logs/stats/progress.json, once a minute)
+#   2.70.1 NM cards (user, 2026-12-14): notes give retail's values only (the era note's server-setting remark gone,
+#          first spawn after a fresh start not scaled by Timed NM wait, an era window one note); a lottery spot's
+#          respawn waits are their own Respawn line and the notes no longer repeat them
+#   2.71.0 My stats: missions and quests grouped (user, 2026-12-14: "Can the quests and mission have grouping? Show all
+#          missions within my expansion and with tick when it is done"): every mission of your nation's story (by rank,
+#          numbered 1-1...) and of each expansion on your server (Promathia by chapter, the rest numbered), and every
+#          quest of each quest log (a log opens when any of it is done), each with a tick when done and the current
+#          one marked; the expansions that are off are named
+#   2.72.0 My stats (user, 2026-12-14: "May be seperate tab for quests and missions on my stats page. also add Jap
+#          version"): Overview | Missions | Quests pages, each with a find box; quest, mission and chapter names in
+#          English and Japanese from the game client's own logs (ROM/176 d_msg tables), the chosen language first
+#   2.72.1 NMs (user, 2026-12-14: "normally it is spawned by killing another nearby NM, pls also write it down"): Lumber
+#          Jack (Batallia Downs) is Linked, spawned by Weeping Willow, no longer Scripted; its How says it appears where
+#          Weeping Willow fell and when Weeping Willow comes back, and Weeping Willow's card names it. The NM data
+#          maker now follows a monster that spawns the mob a few ids from its own (SpawnMob(mob:getID() + 6))
+#   2.73.0 Quest guide (user, 2026-12-14: "When I click on the mission/quests, it directly show me how to do the
+#          quest/mission with detail text (jp and english) and images. And if the key item and item I need. Show it as
+#          checklist that I own or not, and show how to get it."): a mission, quest or limit break clicked on My stats
+#          opens a panel: the game's own log text (EN / JP), a checklist of the items and key items it needs (yours or
+#          not, in which bag, and how to get each: where the script hands it out with its position, the key items an
+#          item is made of, monster drops, shops, recipes, the auction house now), where to go, the reward, and the
+#          BG Wiki and FF11用語辞典 walkthroughs side by side (fetched when opened, kept in logs/stats/wiki, pictures
+#          served through the monitor). world_monitor_guide.py; GET /api/guide, /api/guide/wiki, /api/guide/img
+#   2.74.0 NMs (user, 2026-12-14: "check other Scripted NMs that are spawned by another NM"): 21 more NMs are Linked to
+#          the monster that spawns them, each with words on how: after a kill (Olla Media / Grande, Macroplasm /
+#          Microplasm, Chariotbuster Byakzak, Cemetery Cherry after its eight saplings), grown from a monster left
+#          alone (Defoliate Leshy), or called in a fight (Slave Globes, Bomb Queen's children, Vrtra's wyrms, the
+#          Jailers' helpers, Mariselle's Pupils, Shen's Filtrates, Gurfurlur's guards); the parents' cards name what
+#          their death brings. The NM data maker follows pets and runs of ids named by number (ID.mob.KEY + N,
+#          for i = A, B, a local set to mob:getID()), and nm_how.json can name the spawner by hand ("by")
+#   2.75.0 Quest guide panel (user, 2026-12-14: "show 2/3 of page and let me adjust the width of page. Allow me to
+#          adjust the font size of the page. Give a google link to search with the quest, missions"): two thirds of the
+#          window, its left edge dragged for its width (arrow keys too, double-click back to two thirds); A- / 100% / A+
+#          for its text size (70-170%); both kept per browser; Google searches by the English and the Japanese name
+#   2.75.1 A page older than the running monitor reloads by itself (user, 2026-12-14: "if u can, refresh the
+#          existing page in browser"): once the monitor runs a newer version (restarted from another page, the launcher
+#          or a tool), every open page reloads instead of showing "Reload page"; once per version a tab (sessionStorage)
+#   2.76.0 My stats Overview fits the window (user, 2026-12-15: "Make it one page and no need scroll down to view"):
+#          smaller tiles, the panels in a grid of the window's height (6 columns from 2300 px, 4 from 1600, else 3),
+#          each table scrolling inside its panel; Missions and Quests scroll inside their panel
+#   2.77.0 Quest / mission guide in one language (user, 2026-12-15: "By default only show the lang is chosen, not side
+#          by side. But user can add Lang on that page to see it side by side"): the log text and the walkthrough in
+#          the top bar's language only (the other wiki is not read); a "+ Japanese" / "+ English" button in the panel puts the other
+#          beside it (kept per browser); the open guide follows the EN | JP switch
+#   2.79.0 NMs: each drop's "Trade to ..." line says what the trade is for (user, 2026-12-20: "add the short summary
+#          in the World monitor NM item drop used for"): the quest, the other items traded with it and what you get
+#          (items, gil, key items), read from the NPC's script and the event it starts; quest names from the game
+#          client (English / Japanese), item names in the chosen language. Quest, mission lines get the same summary
+#   2.80.0 NMs: the items in a trade's summary are links (user, 2026-12-20: "[Brown Belt] should be highlighted and link
+#          to item equip data"): what you get in the accent colour, what goes with it in white, each with its icon;
+#          pointing at one shows its hover box (kind, level, slot, jobs, the client's text), clicking opens its
+#          BG-Wiki page. nm_data.json keeps those items too (73 more rows)
+#   2.80.1 NMs follow the right monster again in six Adoulin areas (Cirdas Caverns, Moh / Dho / Sih / Woh Gates, Rala
+#          Waterways): nm_data.json is rebuilt from the server's zone data after an upstream merge renumbered their
+#          monsters by 1 or 2 (246 ids pointed at a neighbour or at nothing). A test now checks every NM's ids against
+#          the server's (tests/test_world_monitor_nm_ids.py, tools/nm_data_check.py). An NM a quest's NPC calls is
+#          a Quest NM that names the quest, where and what it needs (the Altar Room's Yagudo NMs, A Moral Manifest's
+#          Stone Lid; 138 calls in quest and mission files). Drops that share a name with a second item (Attuner,
+#          Bastore Sardine...) keep the item the drop gives; gil traded with an item is not listed as an item
+#   2.80.2 Update now tries a new version before it puts it in place: it starts it once from a temporary folder with
+#          the same Python this monitor runs on (the launcher's own Python in the kit) and installs it only when that
+#          works, else it says why and you keep your version (2.73.0-2.76.0 needed html.parser, which launchers before
+#          XI: Forever Offline v0.4.29 do not carry, and stopped starting after the update). world_monitor.py
+#          --self-check imports every module and ends. A test checks every import is one the launcher carries and
+#          runs the self-check on the oldest Python 3.10-3.12 here
+#   2.80.3 The NM card's "Retail" row and the NM table's "Retail" column are now "Era default": they show the zone
+#          data's own values for the era the server plays, before your RULES, which are not always retail today
+#          (Leaping Lizzy's 1 h lottery cooldown is the one from before the November 2013 update, which removed it)
+VERSION = "2.80.3"
 STARTED = time.time()       # when this copy of the program started (files changed after it are not running yet)
 
 HERE = paths.HERE           # this program and its page (the kit is paths.KIT: config.json, logs, the checklist)
@@ -758,10 +1187,102 @@ class Database:
             return {}
         return {j.upper(): int(v) for j, v in zip(JOB_COLUMNS, rows[0]) if v}
 
+    def progress_bits(self, char_id):
+        """(2.70.0) (quests, missions, zones) bit fields of one character, or None."""
+        rows = self.query("SELECT quests, missions, zones FROM chars WHERE charid = ?", (char_id,))
+        return rows[0] if rows else None
+
+    def owned_items(self, char_id, item_ids):
+        """(2.73.0) {item id: {bag: count}} of the given items in all of a character's bags."""
+        ids = sorted({int(i) for i in item_ids})
+        if not ids:
+            return {}
+        rows = self.query("SELECT itemId, location, SUM(quantity) FROM char_inventory WHERE charid = ? AND itemId IN (%s) "
+                          "GROUP BY itemId, location" % ", ".join("?" * len(ids)), (char_id, *ids))
+        out = {}
+        for iid, loc, qty in rows:
+            out.setdefault(int(iid), {})[int(loc)] = int(qty or 0)
+        return out
+
+    def gil_and_keys(self, char_id):
+        """(2.73.0) (gil, chars.keyitems blob) of a character."""
+        g = self.query("SELECT quantity FROM char_inventory WHERE charid = ? AND location = 0 AND slot = 0 AND itemId = 65535",
+                       (char_id,))
+        k = self.query("SELECT keyitems FROM chars WHERE charid = ?", (char_id,))
+        return (int(g[0][0] or 0) if g else 0), (bytes(k[0][0] or b"") if k else b"")
+
+    def item_sources(self, item_id, zone_ok=None):
+        """(2.73.0) How to get an item: {"drops": [{"mob", "zone", "rate" (%), "kind"}], "crafts": [{"craft", "level"}],
+        "ah": {"count", "min"}} (the monsters that drop or let you steal it, the recipes that make it, the auction house
+        now)."""
+        out = {"drops": [], "crafts": [], "ah": {}}
+        best = {}
+        for name, zone, rate, kind, group_rate in self.query(
+                "SELECT g.name, g.zoneid, d.itemRate, d.dropType, d.groupRate FROM mob_droplist d "
+                "JOIN mob_groups g ON g.dropid = d.dropId WHERE d.itemId = ? AND d.dropType IN (0, 1, 2, 4)", (item_id,)):
+            if zone_ok is not None and not zone_ok(int(zone)):
+                continue
+            pct = (int(rate or 0) * (int(group_rate or 1000) if int(kind) == 1 else 1000)) / 10000.0
+            key = (str(name), int(zone), guide_info.DROP_KINDS.get(int(kind), "drop"))
+            best[key] = max(best.get(key, 0), pct)
+        drops = sorted(best.items(), key=lambda kv: (kv[0][1] in guide_info.INSTANCED, -kv[1], kv[0][0]))
+        out["drops"] = [{"mob": n.replace("_", " "), "zone": z, "kind": k, "rate": round(r, 1)} for (n, z, k), r in drops[:10]]
+        cols = ["Wood", "Smith", "Gold", "Cloth", "Leather", "Bone", "Alchemy", "Cook"]
+        for row in self.query("SELECT %s FROM synth_recipes WHERE Desynth = 0 AND (Result = ? OR ResultHQ1 = ?) LIMIT 3" % ", ".join(cols),
+                              (item_id, item_id)):
+            levels = [int(v or 0) for v in row]
+            main = max(range(len(levels)), key=lambda i: levels[i])
+            out["crafts"].append({"craft": guide_info.CRAFTS[main], "level": levels[main]})
+        try:
+            ah = self.query("SELECT COUNT(*), MIN(price) FROM auction_house WHERE itemid = ? AND sale = 0", (item_id,))
+            if ah and int(ah[0][0] or 0):
+                out["ah"] = {"count": int(ah[0][0]), "min": int(ah[0][1] or 0)}
+        except Exception:
+            pass
+        return out
+
+    def char_stats(self, char_id):
+        """(2.70.0) One of your characters for the My stats tab: who it is, its bit fields and the game's counters."""
+        rows = self.query(
+            "SELECT c.charname, c.nation, c.pos_zone, c.playtime, c.timecreated, c.quests, c.missions, c.zones, "
+            "s.mjob, s.mlvl, s.sjob, s.slvl FROM chars c LEFT JOIN char_stats s ON s.charid = c.charid "
+            "WHERE c.charid = ?", (char_id,))
+        if not rows:
+            return None
+        name, nation, zone, playtime, created, quests, missions, zones, mjob, mlvl, sjob, slvl = rows[0]
+        out = {"id": int(char_id), "name": name, "nation": NATIONS.get(nation, "?"), "nation_id": nation,
+               "zone": int(zone or 0), "playtime": int(playtime or 0),
+               "created": int(created.timestamp()) if created else None,
+               "job": JOBS[mjob] if mjob and mjob < len(JOBS) else "?", "lvl": int(mlvl or 0),
+               "sub": JOBS[sjob] if sjob and sjob < len(JOBS) else "", "slvl": int(slvl or 0),
+               "quests": quests, "missions": missions, "zones": zones, "history": {}, "genkai": None, "rank": None}
+        try:
+            cols = ["enemies_defeated", "times_knocked_out", "mh_entrances", "joined_parties", "joined_alliances",
+                    "spells_cast", "abilities_used", "ws_used", "items_used", "chats_sent", "npc_interactions",
+                    "battles_fought", "distance_travelled"]
+            h = self.query("SELECT %s FROM char_history WHERE charid = ?" % ", ".join(cols), (char_id,))
+            if h:
+                out["history"] = {c: int(v or 0) for c, v in zip(cols, h[0])}
+        except Exception:
+            pass
+        try:
+            g = self.query("SELECT genkai FROM char_jobs WHERE charid = ?", (char_id,))
+            out["genkai"] = int(g[0][0]) if g and g[0][0] is not None else None
+        except Exception:
+            pass
+        try:
+            r = self.query("SELECT rank_sandoria, rank_bastok, rank_windurst, rank_points FROM char_profile "
+                           "WHERE charid = ?", (char_id,))
+            if r and nation in (0, 1, 2):
+                out["rank"] = int(r[0][nation] or 0)
+        except Exception:
+            pass
+        return out
+
 
 # ---------------------------------------------------------------- the web server
 class Monitor:
-    def __init__(self, cfg, perf_csv=None):
+    def __init__(self, cfg, perf_csv=None, atlas_dir=None, stats_dir=None):
         self.cfg = cfg
         self.paths = server_paths(cfg)
         self.db = Database(cfg)
@@ -777,6 +1298,9 @@ class Monitor:
                                    overlays=maps_info.pivot_overlays(cfg.get("ashita_dir") or ""))
         self.nms = nms_info.Nms(self.paths["server"], self.db, self.maps)
         self.nms.items = items_info.Items(cfg.get("ffxi_client_dir") or "")
+        # (2.79.0) a trade's summary on a drop: the items' Japanese names and the quest's name from the client
+        self.nms.items_ja = items_info.Items(cfg.get("ffxi_client_dir") or "", files=items_info.JA_FILES)
+        self.nms.quest_name = lambda log, qid: self.story_name("q", log, qid)
         # (2026-12-03) the database row of the Server tab is the process on the database port the game uses (this PC
         # also ran a MariaDB service on 3306 that was read instead, and Windows refused its numbers)
         try:
@@ -786,6 +1310,19 @@ class Monitor:
         self.perf = perf.PerfSampler(perf_csv or paths.kit_file("logs", "world_monitor_perf.csv"),
                                      self.paths["map_log"], self.bots_online, db_port=db_port)
         self.control = control_info.Control(paths.kit_dir(), players=self.players_online, cfg=cfg)   # the Server tab's Start / Stop
+        self.atlas = None                           # (2.31.0) the World map's travel history (atlas_store())
+        # (2.39.2) its folder: the kit's logs/atlas/, or a test's own (a test monitor once wrote its stand-in logs there)
+        self.atlas_dir = atlas_dir or paths.kit_file("logs", "atlas")
+        self.atlas_lock = threading.Lock()
+        # (2.70.0) the My stats tab's own files: the kit's logs/stats/ (kills, dates of quests done, day summaries)
+        self.stats_dir = stats_dir or paths.kit_file("logs", "stats")
+        self.stats_parts = None
+        self.stats_lock = threading.Lock()
+        self.quest_ids = self.mission_ids = None
+        self.mission_chapters = {}
+        self.quest_local, self.mission_local, self.chapters_ja = {}, {}, {}
+        self.guide_parts = None                     # (2.73.0) the quest guide: scripts, enums, client texts, wiki
+        self.guide_lock = threading.Lock()
         self.restart_wanted = threading.Event()     # set by POST /api/restart; main() hands the port over
         self.restart_error = None                   # why the last restart failed (this copy took the port back)
 
@@ -880,14 +1417,14 @@ class Monitor:
     def world_file(self):
         """The game's world map picture for the Areas mini map (as on the NMs tab), or None without the client."""
         maps = getattr(self, "maps", None)
-        if maps is None or not maps.available() or maps.picture(maps.WORLD) is None:
+        if maps is None or not maps.available() or maps.pixels(maps.WORLD) is None:   # (2.40.1) no whole decode to see it is there
             return None
         return maps.WORLD
 
     def east_file(self):
         """(2.25.0) the game's Near East map picture, for Aht Urhgan's map (both tabs), or None without the client."""
         maps = getattr(self, "maps", None)
-        if maps is None or not maps.available() or maps.picture(maps.EAST) is None:
+        if maps is None or not maps.available() or maps.pixels(maps.EAST) is None:
             return None
         return maps.EAST
 
@@ -945,7 +1482,9 @@ class Monitor:
         """(2.6.0) the server add-on for the page: {"install": what installing it said at this start (or None),
         "pending": True when its files changed after the running map server started (that copy has the old ones),
         "server_dir"}. The map server reads its Lua modules only when it starts. Read again at most every 30 s."""
-        if self.addon_cache is not None and time.time() - self.addon_at < 30:
+        # (2.66.0) read afresh while the Server tab or the banner's Restart add-on restarts something, so the banner
+        # goes as soon as the new map server runs
+        if self.addon_cache is not None and time.time() - self.addon_at < 30 and not self.control.busy:
             return self.addon_cache
         server = self.paths.get("server") or ""
         pending, started, changed = None, None, None
@@ -964,6 +1503,18 @@ class Monitor:
                             "map_started": int(started) if started else None, "changed": int(changed) if changed else None}
         self.addon_at = time.time()
         return self.addon_cache
+
+    def restart_addon(self, confirmed=False):
+        """(2.66.0, user 2026-12-13: "Add restart add-on on monitor") the add-on banner's Restart add-on: installs the
+        server add-on again from this program's server-addon/ (as at every start), then restarts the map server, which
+        reads its Lua modules only when it starts (the launcher's map server through the launcher). With players
+        logged in it asks first, as the Server tab does: {"ok": False, "confirm": True, "error": question}."""
+        result = install_addon(self.paths.get("server") or "")
+        self.addon_result = result
+        self.addon_cache = None
+        if not result["ok"]:
+            return {"ok": False, "error": result["message"]}
+        return self.control.restart_one("xi_map", self.status.server(), confirmed=confirmed)
 
     def features(self):
         """Which live feeds this server's modules write (world_monitor_features.py): a plain XIFO server has no live
@@ -996,13 +1547,301 @@ class Monitor:
         lines = read_story(self.paths["story"])[-limit:]
         return [{"t": t, "name": n, "text": text} for t, n, text in reversed(lines)]
 
+    # ---------------------------------------------------------------- (2.31.0) the World map (atlas/)
+    def nm_ids(self):
+        """{mob id: (NM index, NM name)} from the NM list, for the travel history's NM events."""
+        out = {}
+        for i, nm in enumerate(self.nms._data().get("nms") or []):
+            for mid in nm.get("ids") or []:
+                out.setdefault(int(mid), (i, nm["name"]))
+        return out
+
+    def atlas_store(self):
+        """The travel history and heatmap in the kit's logs/atlas/ (world_monitor_atlas.Store), made once."""
+        with self.atlas_lock:
+            if self.atlas is None:
+                maps = self.maps if self.maps.available() else None
+                self.atlas = atlas_info.Store(self.paths["server"], folder=self.atlas_dir, maps=maps,
+                                              floors=self.nms.floor_heights, nm_index=self.nm_ids)
+            return self.atlas
+
+    def save_atlas(self, release=False):
+        """(2.42.1) Writes the travel history taken in and not written yet (the store writes once a minute); release
+        lets the fresh copy of a restart write it at once."""
+        with self.atlas_lock:
+            store = self.atlas
+        if store is None:
+            return
+        try:
+            store.release() if release else store.save()
+        except Exception as e:
+            print("[world monitor] saving the travel history failed: %s" % e, file=sys.stderr)
+
+    def warm_atlas(self):
+        """Reads the travel log's backlog into the store in the background at start."""
+        try:
+            self.atlas_store().ingest()
+        except Exception as e:
+            print("[world monitor] reading the travel log failed: %s" % e, file=sys.stderr)
+
+    def stats(self):
+        """(2.70.0) (Kills, Progress, TrailStats) of the My stats tab, made once."""
+        with self.stats_lock:
+            if self.stats_parts is None:
+                d = self.stats_dir
+                self.stats_parts = (stats_info.Kills(self.paths["server"], os.path.join(d, "kills.json")),
+                                    stats_info.Progress(os.path.join(d, "progress.json")),
+                                    stats_info.TrailStats(os.path.join(d, "trail_days.json")))
+                self.quest_ids = stats_info.quest_names(self.paths["server"])
+                self.mission_chapters = {}
+                self.mission_ids = stats_info.mission_names(self.paths["server"], self.mission_chapters)
+                # (2.72.0) the game client's own names of the quests and missions, in English and Japanese
+                try:
+                    lists = stats_info.client_lists(self.cfg.get("ffxi_client_dir") or "")
+                    self.quest_local = stats_info.localize(self.quest_ids, lists["q"])
+                    self.mission_local = stats_info.localize(self.mission_ids, lists["m"])
+                    self.chapters_ja = stats_info.chapter_ja(self.mission_chapters, lists["m"])
+                except Exception as e:      # (the server's English names still do)
+                    print("[world monitor] reading the quest names from the game client failed: %s" % e, file=sys.stderr)
+            return self.stats_parts
+
+    def track_stats(self, now=None):
+        """(2.70.0) Counts new kills and keeps the time each quest, mission and area of your characters first shows
+        done (the database keeps no dates). Run once a minute (stats_loop) and when the tab asks."""
+        kills, progress, _ = self.stats()
+        kills.ingest()
+        for p in self.db.players():
+            bits = self.db.progress_bits(p["id"])
+            if bits is None:
+                continue
+            q, m = stats_info.done_keys(stats_info.decode_quests(bits[0]), stats_info.decode_missions(bits[1]),
+                                        self.mission_ids)
+            progress.update(p["id"], q, m, stats_info.decode_zones(bits[2]), now)
+
+    def stats_loop(self, every=60):
+        while True:
+            try:
+                self.track_stats()
+            except Exception as e:
+                print("[world monitor] keeping your stats failed: %s" % e, file=sys.stderr)
+            time.sleep(every)
+
+    def me(self, char_id=None):
+        """(2.70.0) The My stats tab: one of your characters (the first when none is asked for)."""
+        players = self.db.players()
+        if not players:
+            return {"chars": [], "char": None}
+        ids = [p["id"] for p in players]
+        char_id = char_id if char_id in ids else ids[0]
+        try:
+            self.track_stats()
+        except Exception as e:
+            print("[world monitor] keeping your stats failed: %s" % e, file=sys.stderr)
+        kills, progress, trail_stats = self.stats()
+        c = self.db.char_stats(char_id)
+        zone_names = self.db.zones()
+        name = c["name"]
+        prog = progress.of(char_id) or {}
+        quests = stats_info.decode_quests(c.pop("quests"))
+        missions = stats_info.decode_missions(c.pop("missions"))
+        zones = stats_info.decode_zones(c.pop("zones"))
+        store = self.atlas_store()
+        store.ingest()
+        trail = trail_stats.summary(store, name)
+        with store.lock:
+            heat = json.loads(json.dumps((store.heat.get("names") or {}).get(name) or {}))
+        try:
+            self.nms.sync_history()
+            hist = self.nms.history or nms_info.load_history(self.nms.history_path)
+        except Exception:
+            hist = None
+        kill_rec = kills.of(name)
+        c["area"] = zone_names.get(c["zone"], "")
+        deaths = [{"t": t, "zone": z, "area": zone_names.get(z, ""), "lvl": lvl, "job": job,
+                   "by": stats_info.mob_name(by)} for t, z, lvl, job, by in sorted(trail["ko"], reverse=True)]
+        feats = self.features()
+        settings = nms_info.read_settings(self.paths["server"])
+
+        def enabled(key):
+            """(2.71.0) An expansion's content is on unless RESTRICT_CONTENT is on and its ENABLE_ switch is off."""
+            return nms_info.content_on(key, settings)
+
+        return {
+            "chars": players, "char": c, "now": int(time.time()),
+            "tracking_since": prog.get("since"), "trail_since": trail["since"],
+            "time": {"online": c["playtime"], "logged": trail["play"], "move": trail["move"], "days": trail["days"]},
+            "kills": stats_info.kill_summary(kill_rec, zone_names),
+            "kill_log": {"on": bool((feats.get("kill_log") or {}).get("on")), "file": kills.log_exists()},
+            "nms": stats_info.nm_kills(hist, kill_rec, zone_names),
+            "deaths": deaths,
+            "places": stats_info.places(zones, prog, trail, heat, zone_names),
+            "levels": trail["lv"],
+            "limit": stats_info.limit_breaks(quests, prog, trail["lv"], c["genkai"], self.quest_local),
+            "quests": stats_info.quest_lists(quests, self.quest_ids, prog, enabled, self.quest_local),
+            "missions": stats_info.mission_lists(missions, self.mission_ids, prog, c.get("nation_id"), enabled,
+                                                 self.mission_chapters, self.mission_local, self.chapters_ja),
+            "expansions_off": stats_info.expansions_off(enabled),
+        }
+
+    def guide_data(self):
+        """(2.73.0) What the quest guide reads once: the server's scripts (ScriptIndex), its enums, the client's quest /
+        mission log texts and key item names, the Japanese item names, and the wiki store."""
+        with self.guide_lock:
+            if self.guide_parts is None:
+                server, game = self.paths["server"], self.cfg.get("ffxi_client_dir") or ""
+                enum = os.path.join(server, "scripts", "enum")
+                self.guide_parts = {
+                    "index": guide_info.ScriptIndex(server).build(),
+                    "enums": {"item": guide_info.enum_ids(os.path.join(enum, "item.lua")),
+                              "ki": guide_info.enum_ids(os.path.join(enum, "key_item.codegen.lua")),
+                              "zone": guide_info.enum_ids(os.path.join(enum, "zone.codegen.lua"))},
+                    "q_texts": guide_info.client_texts(game, stats_info.CLIENT_QUESTS),
+                    "m_texts": guide_info.client_texts(game, stats_info.CLIENT_MISSIONS),
+                    "ki_names": guide_info.key_item_names(game),
+                    "items_ja": items_info.Items(game, files=items_info.JA_FILES),
+                    "wiki": guide_info.Wiki(os.path.join(self.stats_dir, "wiki")),
+                }
+            return self.guide_parts
+
+    def story_name(self, kind, log, qid):
+        """(English, Japanese) of a quest or mission."""
+        self.stats()
+        local, ids = (self.quest_local, self.quest_ids) if kind == "q" else (self.mission_local, self.mission_ids)
+        en, ja = ((local or {}).get(log) or {}).get(qid) or ((ids or {}).get(log, {}).get(qid) or "", "")
+        return en, ja
+
+    def guide(self, char_id, kind, log, qid):
+        """(2.73.0) One quest's or mission's guide for one of your characters (world_monitor_guide.build_guide)."""
+        g = self.guide_data()
+        self.stats()
+        c = self.db.char_stats(char_id) if char_id else None
+        state = {"done": False, "current": False, "at": None}
+        prog = (self.stats()[1].of(char_id) or {}) if char_id else {}
+        if c and kind == "q":
+            rec = stats_info.decode_quests(c["quests"]).get(log) or {"done": [], "current": []}
+            state["done"], state["current"] = qid in rec["done"], qid in rec["current"]
+            state["at"] = ((prog.get("q") or {}).get("%d:%d" % (log, qid))) or None
+        elif c and kind == "m":
+            rec = stats_info.decode_missions(c["missions"]).get(log) or {"current": stats_info.NONE_MISSION, "flags": []}
+            state["done"] = qid in stats_info.missions_done(log, rec, (self.mission_ids or {}).get(log) or {})
+            state["current"] = rec.get("current") == qid and not state["done"]
+            state["at"] = ((prog.get("m") or {}).get("%d:%d" % (log, qid))) or None
+        script = g["index"].scripts.get((kind, log, qid))
+        texts = (g["q_texts"] if kind == "q" else g["m_texts"]).get(log) or ({}, {})
+        ja_text, en_text = guide_info.log_text(texts[0].get(qid)), guide_info.log_text(texts[1].get(qid))
+        enums = g["enums"]
+        item_ids = [enums["item"][n] for n in list((script or {}).get("trade") or {}) + list((script or {}).get("items_checked") or [])
+                    if n in enums["item"]]
+        owned = self.db.owned_items(char_id, item_ids) if char_id else {}
+        gil, keys = self.db.gil_and_keys(char_id) if char_id else (0, b"")
+        en_items = self.nms.items
+        # (drops only where you can go: an area that is open and whose expansion is on)
+        settings = nms_info.read_settings(self.paths["server"])
+        zones = self.nms._data().get("zones") or {}
+
+        def zone_ok(zid):
+            z = zones.get(str(zid))
+            return True if z is None else nms_info.zone_on(z, settings)
+
+        def item_name(iid):
+            en = (en_items.text(iid) or {}).get("name") if en_items else None
+            ja = (g["items_ja"].text(iid) or {}).get("name") or ""
+            return en or self.nms.item_name(iid), ja
+
+        return guide_info.build_guide(
+            kind, log, qid, rec=script, title=self.story_name(kind, log, qid), state=state, texts=(ja_text, en_text),
+            enums=enums, names={"item": item_name, "ki": lambda kid: g["ki_names"].get(kid),
+                                "story": self.story_name},
+            owned=owned, gil=gil, ki_owned=lambda kid: guide_info.has_key_item(keys, kid),
+            item_sources=lambda iid: self.db.item_sources(iid, zone_ok), ki_sources=g["index"].ki_sources,
+            shops=g["index"].shops,
+            zone_names=self.db.zones(), npc_at=g["index"].npc_at)
+
+    def guide_wiki(self, kind, log, qid, lang, refresh=False):
+        """(2.73.0) The walkthrough of a quest or mission from a wiki: BG Wiki (en) or FF11用語辞典 (ja)."""
+        en, ja = self.story_name(kind, log, qid)
+        wiki = self.guide_data()["wiki"]
+        if lang == "ja":
+            return wiki.page("ja", ja or en, None, refresh)
+        return wiki.page("en", en, ("%s (Mission)" % en) if kind == "m" else None, refresh)
+
+    def atlas_live(self, since=0):
+        """What the World map shows live, asked every few seconds: the real players at their spots, every NM's state
+        (the up ones placed on their area's map), the NM log since `since`, and which feeds the server writes."""
+        live = read_live(self.paths["live"])
+        server = self.status.server()
+        server_up = server["up"] if server else None
+        fresh = bool(live.get("ok")) and not live.get("stale") and server_up is not False
+        players = self.placed_players(live.get("players") or []) if fresh else []
+        nml = self.nms_live()
+        rows = atlas_info.nm_rows(self.nms._data().get("nms") or [], nml.get("states") or {})
+        ups = [r for r in rows if r["s"] == "up" and r.get("x") is not None and r.get("z") is not None]
+        maps = self.maps if self.maps.available() else None
+        for r, p in zip(ups, maps_info.place_players([{"zone": r["zone"], "x": r["x"], "z": r["z"]} for r in ups], maps)):
+            if p.get("c"):
+                r["map"], r["c"] = p["map"], p["c"]
+        events = self.nms.events(since, atlas_info.LIVE_EVENTS)
+        recent = []
+        try:
+            store = self.atlas_store()
+            store.ingest()
+            recent = store.names()[:8]
+        except Exception as e:
+            print("[world monitor] travel log: %s" % e, file=sys.stderr)
+        feats = self.features()
+        live_info = {k: live.get(k) for k in ("ok", "reason", "age", "stale", "time")}
+        if server_up is False:
+            live_info.update({"ok": False, "reason": "the server is stopped"})
+        return {"v": 1, "version": VERSION, "now": int(time.time()), "server_up": server_up, "live": live_info,
+                "players": players, "recent": recent, "nms": rows, "nm_live": nml.get("live"), "events": events["events"],
+                "history": events.get("history"),
+                "features": {k: feats.get(k) for k in ("world_status", "nm_status", "nm_events", "player_trail")},
+                "addon": {"pending": self.addon_state().get("pending")}, "maps": maps is not None}
+
+    def atlas_kills(self):
+        """The newest kill of each NM, from the NM history (kept for ever)."""
+        self.nms.sync_history()
+        hist = self.nms.history or nms_info.load_history(self.nms.history_path)
+        return atlas_info.last_kills(hist, self.nms._id_keys()[1])
+
+    def atlas_trail(self, name, t0, t1, with_events=False):
+        """Where a player went (Store.trail); with the NM events, each drop also carries its item's name ("itemName"),
+        for the World map's "NMs you beat" list (2.61.0)."""
+        out = self.atlas_store().trail(name, t0, t1, with_events=with_events)
+        drops = [e for e in out.get("nm") or [] if e.get("e") == "drop" and e.get("item")]
+        if drops:
+            slugs, names = self.nms._slug_of_item(), {}
+            for e in drops:
+                if e["item"] not in names:
+                    try:
+                        names[e["item"]] = self.nms.item_name(e["item"], slugs)
+                    except Exception:   # (a name is a help: the drop still shows its icon without one)
+                        names[e["item"]] = None
+                if names[e["item"]]:
+                    e["itemName"] = names[e["item"]]
+        return out
+
+    def atlas_nm(self, zone, name):
+        """One NM's kills, drops and your deaths to it (by its area and name), for its card on the World map, and
+        (2.37.0) how it comes out with this server's rules (beside "Not up")."""
+        nms = self.nms._data().get("nms") or []
+        i = self.nms._nm_index().get((zone, name))
+        if i is None:
+            return None
+        out = self.nms.history_of(nms[i])
+        try:
+            out.update(self.nms.how_of(nms[i]))
+        except Exception:       # the words are a help: the history still answers without them
+            pass
+        return out
+
 
 def make_handler(monitor):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):     # quiet: the page asks every 5 s
             pass
 
-        def send(self, code, body, ctype="application/json; charset=utf-8", cache="no-store"):
+        def send(self, code, body, ctype="application/json; charset=utf-8", cache="no-store", framed=False):
             data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", ctype)
@@ -1010,7 +1849,8 @@ def make_handler(monitor):
             self.send_header("Cache-Control", cache)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; "
-                                                        "img-src 'self' data: https://static.wikia.nocookie.net; frame-ancestors 'none'")
+                                                        "img-src 'self' data: https://static.wikia.nocookie.net; frame-ancestors %s"
+                             % ("'self'" if framed else "'none'"))   # (2.34.0) the atlas opens in the World map tab's frame
             self.end_headers()
             self.wfile.write(data)
 
@@ -1019,6 +1859,16 @@ def make_handler(monitor):
             try:
                 if url.path == "/api/world":
                     return self.send(200, monitor.world())
+                if url.path.startswith("/api/guide"):         # (2.73.0) the My stats tab's quest guide
+                    return self.guide_get(url)
+                if url.path == "/api/me":                     # (2.70.0) the My stats tab
+                    try:
+                        cid = int((parse_qs(url.query).get("char") or ["0"])[0])
+                    except ValueError:
+                        cid = 0
+                    return self.send(200, monitor.me(cid or None))
+                if url.path.startswith("/api/atlas/"):        # (2.31.0) the World map's live data and history
+                    return self.atlas_get(url)
                 if url.path == "/api/update":
                     return self.send(200, monitor.updater.status())
                 if url.path == "/api/program":
@@ -1049,6 +1899,8 @@ def make_handler(monitor):
                     return self.send(200, monitor.nms_live())
                 if url.path == "/api/server/control":
                     return self.send(200, monitor.control.report(monitor.status.server()))
+                if url.path == "/api/server/patch":
+                    return self.send(200, monitor.control.version.patch())
                 if url.path == "/api/nms/checklist":
                     return self.send(200, monitor.nms.checklist())
                 if url.path == "/api/nms/events":
@@ -1123,6 +1975,10 @@ def make_handler(monitor):
                 print("[world monitor] %s: %s" % (url.path, e), file=sys.stderr)
                 return self.send(500, {"error": str(e)})
 
+            if url.path == "/atlas":
+                return self.redirect("/atlas/")
+            if url.path.startswith("/atlas/"):
+                return self.atlas_file(url.path[len("/atlas/"):])
             name = "index.html" if url.path in ("", "/") else url.path.lstrip("/")
             path = os.path.normpath(os.path.join(PAGE_DIR, name))
             if not path.startswith(PAGE_DIR + os.sep) or not os.path.isfile(path):
@@ -1130,10 +1986,118 @@ def make_handler(monitor):
             with open(path, "rb") as f:
                 return self.send(200, f.read(), STATIC_TYPES.get(os.path.splitext(path)[1], "application/octet-stream"))
 
+        def redirect(self, where):
+            self.send_response(301)
+            self.send_header("Location", where)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def atlas_file(self, rel):
+            """(2.31.0) The atlas's page (atlas/public); its area maps and item icons from the game client."""
+            want = atlas_info.map_request(rel)
+            if want is not None:
+                data = atlas_info.area_map_png(monitor.maps, *want)
+                return self.send(200, data, "image/png", "max-age=300") if data else self.send(404, b"no such map", "text/plain; charset=utf-8")
+            item = atlas_info.icon_request(rel)
+            if item is not None:
+                data = monitor.nms.items.icon_png(item)
+                return self.send(200, data, "image/png", "max-age=86400") if data else self.send(404, b"no icon", "text/plain; charset=utf-8")
+            path = atlas_info.atlas_path(rel)
+            if path is None:
+                return self.send(404, b"not found", "text/plain; charset=utf-8")
+            ext = os.path.splitext(path)[1].lower()
+            cache = "max-age=86400" if rel.startswith(("tiles/", "game/pics/")) else "no-cache"
+            with open(path, "rb") as f:
+                return self.send(200, f.read(), atlas_info.STATIC_TYPES.get(ext, "application/octet-stream"), cache, framed=True)
+
+        def guide_get(self, url):
+            """(2.73.0) /api/guide?char&kind&log&id, /api/guide/wiki?kind&log&id&lang[&refresh=1], /api/guide/img?u="""
+            q = parse_qs(url.query)
+
+            def num(key):
+                try:
+                    return int((q.get(key) or [""])[0])
+                except ValueError:
+                    return None
+
+            if url.path == "/api/guide/img":
+                got = monitor.guide_data()["wiki"].image((q.get("u") or [""])[0])
+                if not got:
+                    return self.send(404, b"no picture", "text/plain; charset=utf-8")
+                return self.send(200, got[0], got[1], "max-age=604800")
+            kind, log, qid = (q.get("kind") or [""])[0], num("log"), num("id")
+            if kind not in ("q", "m") or log is None or qid is None:
+                return self.send(400, {"error": "kind (q or m), log and id are needed"})
+            if url.path == "/api/guide/wiki":
+                lang = "ja" if (q.get("lang") or [""])[0] == "ja" else "en"
+                return self.send(200, monitor.guide_wiki(kind, log, qid, lang, (q.get("refresh") or [""])[0] == "1"))
+            if url.path == "/api/guide":
+                return self.send(200, monitor.guide(num("char"), kind, log, qid))
+            return self.send(404, {"error": "no such route"})
+
+        def atlas_get(self, url):
+            q = parse_qs(url.query)
+
+            def num(key, default=None):
+                try:
+                    return int(float((q.get(key) or [""])[0]))
+                except ValueError:
+                    return default
+
+            name = (q.get("name") or [""])[0] or None
+            if url.path == "/api/atlas/live":
+                return self.send(200, monitor.atlas_live(num("since", 0) or 0))
+            store = monitor.atlas_store()
+            store.ingest()
+            if url.path == "/api/atlas/sessions":
+                return self.send(200, {"names": store.names(), "sessions": store.sessions(name), "kept": store.kept()})
+            if url.path == "/api/atlas/trail":
+                if not name:
+                    return self.send(400, {"error": "name is needed"})
+                t1 = num("to") or atlas_info.FAR_T
+                return self.send(200, monitor.atlas_trail(name, num("from", 0) or 0, t1, with_events=(q.get("events") or [""])[0] == "1"))
+            if url.path == "/api/atlas/heat":
+                if not name:
+                    return self.send(400, {"error": "name is needed"})
+                zone = num("zone", -1)
+                heat = store.heat_of(name, zone if zone is not None and zone >= 0 else None)
+                if num("rev", 0) == heat["rev"]:
+                    return self.send(200, {"same": True, "rev": heat["rev"]})
+                return self.send(200, heat)
+            if url.path == "/api/atlas/kills":
+                return self.send(200, monitor.atlas_kills())
+            if url.path == "/api/atlas/nm":
+                row = monitor.atlas_nm(num("zone", -1), (q.get("name") or [""])[0])
+                return self.send(200, row) if row is not None else self.send(404, {"error": "no such NM"})
+            return self.send(404, {"error": "no such route"})
+
         def do_POST(self):
             url = urlparse(self.path)
             length = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(length) if 0 < length <= 16384 else b""
+            if url.path == "/api/atlas/clear":     # (2.31.0) the World map's "Clear my history"
+                if not page_allowed(self.headers, self.server.server_address[1], "atlas"):
+                    return self.send(403, {"error": "only the World map on this PC can clear the history"})
+                if not monitor.atlas_store().clear():
+                    return self.send(409, {"error": "another World monitor on this PC keeps the history: clear it there"})
+                return self.send(200, {"ok": True})
+            if url.path == "/api/atlas/forget":    # (2.68.0) a session's Forget: {"name", "from", "to"}
+                if not page_allowed(self.headers, self.server.server_address[1], "atlas"):
+                    return self.send(403, {"error": "only the World map on this PC can change the history"})
+                try:
+                    body = json.loads(raw.decode("utf-8") or "{}") or {}
+                    name, t0, t1 = str(body["name"]), int(body["from"]), int(body["to"])
+                except (ValueError, KeyError, TypeError):
+                    return self.send(400, {"error": "name, from and to are needed"})
+                if not name or t1 < t0:
+                    return self.send(400, {"error": "name, from and to are needed"})
+                try:
+                    gone = monitor.atlas_store().forget(name, t0, t1)
+                except ValueError as e:
+                    return self.send(409, {"error": str(e)})
+                if gone is False:
+                    return self.send(409, {"error": "another World monitor on this PC keeps the history: forget it there"})
+                return self.send(200, {"ok": True, "points": gone})
             if url.path == "/api/nms/checklist":
                 if not page_allowed(self.headers, self.server.server_address[1], "checklist"):
                     return self.send(403, {"error": "only the World monitor page on this PC can change the checklist"})
@@ -1144,6 +2108,19 @@ def make_handler(monitor):
                 except OSError as e:
                     print("[world monitor] checklist: %s" % e, file=sys.stderr)
                     return self.send(500, {"error": "the checklist could not be saved: %s" % e})
+            if url.path == "/api/addon/restart":    # (2.66.0) the add-on banner's Restart add-on: {"confirm"}
+                if not page_allowed(self.headers, self.server.server_address[1], "server"):
+                    return self.send(403, {"error": "only the World monitor page on this PC can restart the map server"})
+                try:
+                    body = json.loads(raw.decode("utf-8") or "{}") or {}
+                except ValueError:
+                    return self.send(400, {"error": "bad request"})
+                try:
+                    result = monitor.restart_addon(confirmed=bool(body.get("confirm")))
+                except Exception as e:
+                    print("[world monitor] %s: %s" % (url.path, e), file=sys.stderr)
+                    return self.send(500, {"error": str(e)})
+                return self.send(200 if result.get("ok") else 409, result)
             if url.path in ("/api/server/start", "/api/server/stop", "/api/server/restart", "/api/server/program"):
                 # (2026-12-03) the Server tab's Start / Stop buttons (world_monitor_control.py)
                 if not page_allowed(self.headers, self.server.server_address[1], "server"):
@@ -1240,6 +2217,26 @@ def install_addon(server):
     return {"ok": code in (0, 1), "message": message, "changed": changed}
 
 
+def self_check(here=None):
+    """(2.80.2) --self-check: imports every module of this copy with the Python that runs it, compiles its other
+    scripts, prints one line and ends. The updater runs a downloaded version this way before it puts it in place, so a
+    module the launcher's Python lacks (html.parser broke 2.76.0 there) or a feature of a newer Python shows before
+    the swap, not after it. Any error ends it with a traceback and a non-zero code."""
+    here = here or os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    names = sorted(f[:-3] for f in os.listdir(here) if f.startswith("world_monitor_") and f.endswith(".py"))
+    for name in names:
+        importlib.import_module(name)
+    for f in sorted(os.listdir(here)):
+        if f.endswith(".pyw"):
+            with open(os.path.join(here, f), encoding="utf-8") as src:
+                compile(src.read(), f, "exec")
+    print("World monitor %s self-check: ok (%d modules, Python %s)" % (VERSION, len(names) + 1,
+                                                                       platform.python_version()), flush=True)
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="World monitor: what the bot players are doing (a local web page).")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
@@ -1247,7 +2244,11 @@ def main(argv=None):
     ap.add_argument("--kit", help="the XI: Forever Offline kit folder (config.json, logs); found by itself when left out")
     ap.add_argument("--no-addon", action="store_true",
                     help="do not install or update the server add-on in the game server (world_monitor_addon.py)")
+    ap.add_argument("--self-check", action="store_true",
+                    help="import every module with this Python and end (the updater checks a new version this way)")
     args = ap.parse_args(argv)
+    if args.self_check:
+        return self_check()
     if args.kit:
         paths.set_kit(args.kit)
     if not os.path.exists(paths.kit_file("config.json")):
@@ -1269,6 +2270,8 @@ def main(argv=None):
     monitor.status.start()
     threading.Thread(target=monitor.warm_commands, daemon=True).start()    # (2.10.7) the Commands tab ready to open
     threading.Thread(target=monitor.warm_nms, daemon=True).start()         # (2.10.8) and the NMs tab
+    threading.Thread(target=monitor.warm_atlas, daemon=True).start()       # (2.31.0) the travel log's backlog
+    threading.Thread(target=monitor.stats_loop, daemon=True).start()       # (2.70.0) kills and dates for My stats
     url = "http://127.0.0.1:%d/" % args.port
     print("World monitor %s: %s  (Ctrl+C to stop)" % (VERSION, url), flush=True)
     if not args.no_browser:
@@ -1281,12 +2284,15 @@ def main(argv=None):
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:
+            monitor.save_atlas()
             return 0
         httpd.server_close()
         if not monitor.restart_wanted.is_set():
+            monitor.save_atlas()
             return 0
         monitor.restart_wanted.clear()
         print("World monitor: restarting on port %d" % args.port, flush=True)
+        monitor.save_atlas(release=True)    # (2.42.1) the fresh copy writes the travel history from its start
         error = hand_over(args.port)
         if error is None:
             os._exit(0)         # the fresh copy answers; end at once (sampler threads, open requests)

@@ -34,7 +34,8 @@ BUNDLE_LIMIT = 1900 * 2**20                 # GitHub: each release file under 2 
 ROOTS = ("ffxi", "viewer")                  # paths in the list start with one of these
 # never in the release and never written: the player's own settings and account, PlayOnline's download leftovers
 SKIP_DIRS = {"ffxi": {"user", "screenshots"}, "viewer": {"usr", "patchfiles", "tmp"}}
-SKIP_NAMES = {"thumbs.db", "desktop.ini", "vtable.dat.before-update"}
+UPDATE_MARKER = ".xifo-update-pending"
+SKIP_NAMES = {"thumbs.db", "desktop.ini", "vtable.dat.before-update", UPDATE_MARKER}
 SKIP_ENDINGS = (".log", ".tmp", ".part")
 USER_AGENT = "XI-Forever-Offline"
 # without a 2019 install to compare with: a file written after Square Enix's installer came out (April 2019) counts
@@ -162,6 +163,16 @@ def build(ffxi_dir, viewer_dir, out_dir, tag, base_dir=None, log=print, limit=BU
 
 # ----- bringing a player's game up to date -----
 
+def update_pending(ffxi_dir):
+    """The game may have a current FFXiMain.dll but still be missing files from later bundles."""
+    return bool(ffxi_dir) and os.path.isfile(os.path.join(ffxi_dir, UPDATE_MARKER))
+
+
+def _clear_pending(ffxi_dir):
+    if update_pending(ffxi_dir):
+        os.remove(os.path.join(ffxi_dir, UPDATE_MARKER))
+
+
 def fetch_manifest(url=MANIFEST_URL, context=None, timeout=60):
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=timeout, context=context) as response:
@@ -207,6 +218,14 @@ def _on_disk(path):
             pass
         head = os.path.join(head, match or part)
     return head
+
+
+def release_viewer(viewer_dir, lang, log=print):
+    """Keep a JP install's Viewer intact. The US release uses the same DLL names but a different polcore COM class."""
+    if lang == "JP":
+        log("Keeping your Japanese PlayOnline Viewer. Only FINAL FANTASY XI will be checked against the US release.")
+        return None  # targets() skips the entire viewer root, even in bundles shared with FFXI
+    return viewer_dir
 
 
 def targets(manifest, ffxi_dir, viewer_dir, kit):
@@ -277,6 +296,7 @@ def update(kit, ffxi_dir, viewer_dir, log=print, context=None, manifest=None, do
     work = plan(manifest, ffxi_dir, viewer_dir, kit, log=log, progress=(lambda part: tell(min(part, 0.999))) if progress else None)
     state["down_all"], state["wrote_all"] = work["download"], work["write"]
     if not work["files"]:
+        _clear_pending(ffxi_dir)           # interrupted after the final replacement
         log("Your game files are already up to date.")
         return 0
     folder = os.path.join(kit, "downloads", "gamefiles", manifest["tag"])
@@ -331,6 +351,10 @@ def update(kit, ffxi_dir, viewer_dir, log=print, context=None, manifest=None, do
                 if os.path.getsize(temp) != entry["size"] or sha256(temp) != entry["sha256"]:
                     os.remove(temp)
                     raise RuntimeError(f"{entry['path']} in {bundle['name']} isn't the right file. Try again.")
+                if written == 0 and ffxi_dir:
+                    # Persist before the first replacement so even a launcher restart retries the full check.
+                    with open(os.path.join(ffxi_dir, UPDATE_MARKER), "ab"):
+                        pass
                 os.replace(temp, dest)
                 written += 1
                 state["wrote"] += entry["size"]
@@ -338,6 +362,9 @@ def update(kit, ffxi_dir, viewer_dir, log=print, context=None, manifest=None, do
         if not keep:
             os.remove(path)
         log(f"   {written}/{len(work['files'])} files updated")
+    if written != len(work["files"]):
+        raise RuntimeError("The game update did not include all required files. Try again.")
+    _clear_pending(ffxi_dir)
     if not keep:
         shutil.rmtree(folder, ignore_errors=True)
     log(f"The game is up to date ({written} files updated).")

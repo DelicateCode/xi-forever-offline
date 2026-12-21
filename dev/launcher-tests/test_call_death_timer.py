@@ -50,7 +50,7 @@ ok(core.FALLEN_RECALL_MERGED in st.INTERNAL and core.FALLEN_RECALL_MERGED in cor
    "the migration's record is internal and never shared in a profile")
 ok(st.missing_keys(dict(core.RATE_DEFAULTS)) == [], "every default key still has a place on the pages")
 calling = [keys for (_t, _d, groups) in crystal.RULES for (name, keys, *_n) in groups if name == "Calling"]
-ok(calling == [["squad_call_cooldown", "main.SQUAD_MATES_RAISABLE"]], "the crystal page's Calling: the timer and Raise only")
+ok(calling == [["squad_call_cooldown"]], "the Calling section keeps the timer without the old Trust Raise switch")
 for name in ("Era+", "Era Classic", "Easy mode"):
     try:
         preset = presets.preset(name)

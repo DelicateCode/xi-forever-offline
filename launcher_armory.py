@@ -124,6 +124,53 @@ def load(kit=HERE):
     return data
 
 
+# (2026-12-21, Miraglyth: "Character & Server backup: Include the secret key") A backup made here keeps this launcher's
+# key in a small file beside it (<backup>.hub-key), so a world restored on a new PC or a reinstalled Windows still owns
+# its character pages and the phone app's pairing. The key lives only in this file and in armory.json, never in the
+# backup itself, so a backup or carry file shared with a friend without it gives no access.
+KEY_EXT = ".hub-key"
+
+
+def key_beside(path, kit=HERE):
+    """Writes this launcher's key next to a backup file. Never stops the backup."""
+    try:
+        key = load(kit)["key"]
+        if not _valid_key(key):
+            return None
+        with open(path + KEY_EXT + ".part", "w", encoding="utf-8") as handle:
+            handle.write(key)
+        os.replace(path + KEY_EXT + ".part", path + KEY_EXT)
+        return path + KEY_EXT
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def adopt_key_beside(path, kit=HERE, unless_in_use=False):
+    """After a restore or a load: takes the key kept beside that backup file. "same" when it is this launcher's key
+    already, "adopted" when it is now in use, "kept" when unless_in_use and this launcher already shows characters
+    with its own key (so they keep their pages), None when the backup has no key file."""
+    try:
+        with open(path + KEY_EXT, encoding="utf-8") as handle:
+            key = handle.read().strip()
+    except OSError:
+        return None
+    if not _valid_key(key):
+        return None
+    data = load(kit)
+    if data.get("key") == key:
+        return "same"
+    # Default visibility leaves an empty mapping even on an active launcher.
+    # A paired app or a previous manual sync may also use the key with auto-sync off.
+    if unless_in_use and (data.get("paired") or data.get("links") or data.get("synced")
+                          or (data.get("sync") and data.get("visibility"))):
+        return "kept"
+    data["key"] = key
+    save(data, kit)
+    if _real_install(kit):
+        _keep_profile_key(key)
+    return "adopted"
+
+
 def save(data, kit=HERE):
     path = settings_path(kit)
     with open(path + ".part", "w", encoding="utf-8") as handle:
@@ -656,6 +703,14 @@ def sync_parts(cards, limit=SYNC_PART):
     return parts
 
 
+def sync_message(result):
+    """Keep the raw hub response for callers. Give the player a useful next step."""
+    if str(result).startswith("taken:"):
+        return ("The Armory has this name under a different launcher. Keep your app paired. "
+                "Check the original installation or ask support before making changes.")
+    return str(result)
+
+
 def sync(cfg, kit=HERE, log=print, names=None, for_phone=False):
     """Send the cards. Returns {name: result}.
     for_phone (2026-11-27, Hurami: the app's fishing showed the rod and bait of an old session): a refresh for the paired
@@ -744,16 +799,30 @@ def sync(cfg, kit=HERE, log=print, names=None, for_phone=False):
                         log(f"Auction house for your phone: remaining listings and stats sent in {len(more)} more parts.")
         except Exception as e:
             log(f"The auction house was not sent to your phone ({e}).")
-    data = load(kit)
-    data["links"].update({k: base_url(data) + v for k, v in (out.get("links") or {}).items()})
-    data["synced"] = int(time.time())
-    save(data, kit)
-    results = out.get("results") or {}
+    results = dict(out.get("results") or {})     # (an answer without results: every card counts as not confirmed)
+    for card in cards:
+        results.setdefault(card["name"], "The Armory did not confirm this character.")
+    accepted = {n for n, r in results.items() if r in ("ok", "kept on the memorial")}
+    # An HTTP response may contain only rejected cards. Do not mark that as a sync.
+    current = load(kit)
+    if current.get("key") != data.get("key"):
+        raise RuntimeError("The Armory connection changed during sync. Check the active installation.")
+    data = current
+    if accepted:
+        data["links"].update({k: base_url(data) + v for k, v in (out.get("links") or {}).items() if k in accepted})
+        data["synced"] = int(time.time())
+        save(data, kit)
     if for_phone:
-        return results                       # (quietly: the phone's cards, not the pages; deleted characters wait for a full sync)
+        for name, result in results.items():
+            if name not in accepted:
+                log(f"Armory sync failed for {name}. {sync_message(result)}")
+        return results
     for name, res in results.items():
         log(f"{name}: " + ("on your character page" if res == "ok" else
-                           "on the Silver memorial, for good" if res == "kept on the memorial" else res))
+                           "on the Silver memorial, for good" if res == "kept on the memorial" else sync_message(res)))
+    # A partial or failed snapshot must not trigger automatic removal of missing pages.
+    if len(accepted) != len(results) or len(cards) != len(chars) + len(fallen):
+        return results
     # (2026-11-25, the user: deleted characters stayed on the armory) a full sync takes down the cards of characters
     # that are gone from this world; an older armory server sends no "yours" and nothing happens
     gone = [n for n in (out.get("yours") or []) if still_here is not None and str(n).lower() not in still_here]
@@ -1277,6 +1346,14 @@ def _main(argv):
             print(json.dumps({k: v for k, v in data.items() if k != "key"}, indent=1))
     except (OSError, RuntimeError, urllib.error.URLError) as e:
         print(f"{what}: {e}", file=sys.stderr)
+        return 1
+    except Exception as e:
+        # (2026-12-20, Discord "Server Crashing after World Reset") a database without its chars table (a start-over cut
+        # short) raised mariadb.ProgrammingError here: the exe showed "Unhandled exception in script" over the launcher.
+        # The launcher only reads the last line of stderr ("Character pages skipped: ..."), so that is all it gets now.
+        import traceback
+        print(traceback.format_exc(), file=sys.stderr)         # (the whole story first, for a log bundle)
+        print(f"{what}: {type(e).__name__}: {e}", file=sys.stderr)
         return 1
     return 0
 

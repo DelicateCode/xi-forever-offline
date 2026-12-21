@@ -21,7 +21,7 @@ still being checked). The theme a character picked is shared with the other XI: 
 
 addon.name    = 'XITrove'
 addon.author  = 'XI: Forever Offline'
-addon.version = '0.8.0'
+addon.version = '0.8.2'
 addon.desc    = 'XITrove: account-wide item storage.'
 addon.link    = ''
 
@@ -189,10 +189,15 @@ local function item_resource(id)
     return AshitaCore:GetResourceManager():GetItemById(id)
 end
 
+-- (2026-12-21) "." is what the game's files hold for an item they do not describe (XI: Forever Offline's own items
+-- when the launcher's entries did not reach the files Ashita reads): no name, so the window asks the server
 local function item_name(id)
     local res = item_resource(id)
-    if res and res.Name and res.Name[1] and res.Name[1] ~= '' then
-        return tostring(res.Name[1])
+    if res and res.Name and res.Name[1] then
+        local text = tostring(res.Name[1])
+        if not string.match(text, '^[%.%s]*$') then
+            return text
+        end
     end
 
     return nil

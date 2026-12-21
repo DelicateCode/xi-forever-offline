@@ -2,6 +2,59 @@
 
 Newest first. The launcher shows this file on SYSTEM > Patch notes; the same notes go to #patch-notes on Discord.
 
+## v0.5.4 · 21 December 2026
+
+### World Monitor 2.80.3
+• Kenny Wong's World Monitor now ships with updated NM tracking for the latest server data. No separate download is needed.
+• Replay your travels on the World map and see your party's kills in My stats. The monitor stays off by default.
+• When enabled, the server records this history locally even with the page closed. To pause the new launcher-installed logs, turn off both World Monitor options under OPTIONS > Addons and restart the world. Your history stays out of troubleshooting ZIPs.
+
+### See You Again in Vana’diel
+• NOX and J-NULL have a thank-you gift for the community. Open VanaSync’s Music library and look for A006 to hear HELLO, FOREVER!, おはよう、世界！ (Good Morning, World!) and LINK//HEART.
+• All three songs are available on Radio. To leave the album out of the shuffle, uncheck A006 under Radio.
+• To hear the opening song when you start the launcher, choose HELLO, FOREVER! — NOX under OPTIONS > Theme. Your current theme and Game Sync choices stay as you set them.
+
+### Squads: New squadmates only
+• Classic squadmates are retired, so every squadmate is now a New squadmate. The first time you call a mate that was still Classic, its New character is made for you.
+• Regular Trusts are switched off for now. Your squadmates are not Trusts and are not affected.
+• A squadmate can lot on a Rare item that its player already holds.
+• In Gambits, Sneak Attack and Trick Attack keep the weapon skill free.
+• An item with exactly a 15% drop rate now counts as rare.
+• Editing an alliance plan's Defaults no longer posts in chat.
+• The Squads menu has a new Orders flag to show or hide the Orders bar.
+• Thanks wildcabbagepatch.
+
+### Ventures 1.2
+• In the in-game Ventures window, the party fights by job: melee, ranged and casters take their own spots, and attacks match the job and weapon skill.
+• The camp window shows the Vana’diel day and time, the area, the target’s level and its estimated HP.
+• EXP, level-ups, links, close calls and skillchains appear when they happen. Rewards show at that moment.
+• Open a finished report and choose Replay for a short highlight.
+
+### XITrove
+• XITrove 0.8.1 and 0.8.2: items your game files leave unnamed take their name from the server, a called recruit's own bags can be changed, recipe chances show a single %, and routine recruit lines are quieter. Thanks wildcabbagepatch.
+• When XITrove refuses a second PC, it now explains why.
+
+### Worlds and backups
+• Start the world over can no longer leave a half-made world. You can't close it mid-reset, and if it fails, your old world is put back. Thanks SprinklesAK.
+• Restore a backup also offers the world copies (.sql.gz) that Start the world over saves. Thanks SprinklesAK.
+• Backups keep your character pages key beside them, so a restored backup keeps your character pages.
+• Armory sync reports characters the hub refuses, and a failed sync no longer counts as synced.
+
+### Launcher, add-ons and mods
+• PLAY offers to turn off the controller search when no controller is connected. This fixes a short stutter every 3 seconds. Thanks SprinklesAK.
+• vana-client can be installed from the Downloads page as an optional game client in place of Ashita. It is off by default. Thanks pplude.
+• Game file updates keep the JP Viewer and retry a partial download.
+• New optional add-ons in the Addons list: Target Lines, Find and ButterFeet, all off by default.
+• The Mods tab adds Arsenal, Recast and Evolution, and Minzara's three optional gameplay ZIPs.
+
+### Era
+• Weddings and squad romance stay on in Era and Era+ worlds.
+
+### Other fixes
+• With Short quest waits on, the Cosmo-Cleanse wait is one hour.
+• Scaled Limbus crates with a fixed 1 HP stay at 1 HP.
+• The Minotaur in the Phomiuna Aqueducts draws in only players who are still in the Aqueducts.
+
 ## v0.5.3 · 19 December 2026
 
 ### Stinkshell linkpearl

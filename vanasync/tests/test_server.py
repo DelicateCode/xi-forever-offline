@@ -9,7 +9,8 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server import Catalog, GameBridge, MAX_IMPORT, NEW_DAYS, PACK, Releases, load_shared, tags
+from server import (Catalog, GameBridge, LAUNCHER_DIR, LauncherCollection, MAX_IMPORT, NEW_DAYS, PACK,
+                    Releases, launcher_id, load_shared, tags)
 
 # (2026-11-27) the smallest thing that is really an MP3: one MPEG-1 Layer III frame header (128 kbit/s, 44.1 kHz)
 MP3 = b"\xff\xfb\x90\x64" + bytes(412)
@@ -114,6 +115,11 @@ class CatalogTest(unittest.TestCase):
                                   "GILDED EMPIRE 09 - A Different Tomorrow.mp3", "GILDED EMPIRE 10 - Divine Machinery.mp3",
                                   "GILDED EMPIRE 11 - The Last Wager.mp3", "GILDED EMPIRE 12 - Beyond the Gold.mp3"])
         extra = [e for e in extra if e not in gilded]
+        nox = ["02_Good_Morning_World.mp3", "03 - LINK_HEART.mp3"]
+        if (LAUNCHER_DIR / "01_HELLO_FOREVER.mp3").is_file():
+            nox.insert(0, "01_HELLO_FOREVER.mp3")
+        self.assertEqual([e for e in extra if e in nox], nox)
+        extra = [e for e in extra if e not in nox]
         self.assertEqual([e for e in extra if not e.lower().startswith("vsr")],
                          ["Alliance - Alternative 01 - All Banners Rise.mp3",
                           "Choose to Fight (Special Battle Theme XIFO Exclusive).mp3",
@@ -138,6 +144,42 @@ class CatalogTest(unittest.TestCase):
         original.rename(original.with_name("My Solo.mp3"))
         self.assertEqual(self.catalog.seed_battle_pack(), defaults)
         self.assertEqual(self.catalog.find(defaults["solo"]).name, "My Solo.mp3")
+
+    @unittest.skipUnless(PACK.is_dir() and (LAUNCHER_DIR / "01_HELLO_FOREVER.mp3").is_file(), "Needs kit media")
+    def test_nox_shares_the_theme_and_does_not_duplicate_it_on_refresh(self):
+        import shutil
+        press = Path(self.data.name) / "press"
+        press.mkdir()
+        shutil.copyfile(LAUNCHER_DIR / "01_HELLO_FOREVER.mp3", press / "01_HELLO_FOREVER.mp3")
+        shared, sets = load_shared()
+        lp, = (s for s in sets if s["id"] == "A006")
+        self.assertEqual(lp["name"], "また、ヴァナ・ディールで。｜See You Again in Vana’diel – NOX【FFXI Forever Offline】")
+        self.assertEqual((lp["artist"], lp["size"], lp["planned"]), ("NOX", 8, []))
+        source = launcher_id("01_hello_forever")
+        ids = sorted((i for i, t in shared.items() if t["set"] == lp["id"]), key=lambda i: shared[i]["no"])
+        for _ in range(2):
+            cat = Catalog(Path(self.data.name))
+            slots = cat.seed_battle_pack()
+            LauncherCollection(cat, press).sync(force=True)
+            library = cat.library(shared)
+            self.assertEqual(library[source]["replacedBy"], ids[0])
+            self.assertTrue(library[source]["unavailable"])
+            self.assertNotIn(source, cat.list())
+            self.assertTrue(set(ids).issubset(cat.list()))
+            self.assertTrue(set(ids).isdisjoint(slots.values()))
+            self.assertEqual([(library[i]["no"], library[i]["title"]) for i in ids],
+                             [(1, "HELLO, FOREVER!"), (2, "おはよう、世界！ (Good Morning, World!)"), (3, "LINK//HEART")])
+            self.assertEqual([library[i]["art"] for i in ids], ["/art/nox/01_HELLO_FOREVER.webp",
+                                                               "/art/nox/02_Good_Morning_World.png", lp["art"]])
+
+    def test_hidden_import_stays_hidden_when_its_recording_becomes_official(self):
+        track, _, _ = self.catalog.add("old.mp3", len(MP3), io.BytesIO(MP3), mp3_only=True)
+        self.catalog.set_removed(track, True)
+        shared = {track: {"title": "Official song", "group": "album", "role": "listening"}}
+        self.assertTrue(self.catalog.library(shared)[track]["removed"])
+        self.catalog.set_removed(track, False)
+        self.assertNotIn("removed", self.catalog.library(shared)[track])
+        self.assertIn(track, self.catalog.list())
 
 
 class HTTPTest(unittest.TestCase):
@@ -180,6 +222,15 @@ class HTTPTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
         self.assertEqual(headers["Cache-Control"], "no-store")
+
+    def test_packaged_art_only(self):
+        self.assertIn("img-src 'self'", self.request("/")[1]["Content-Security-Policy"])
+        for name, mime in [("Album_Cover.png", "image/png"), ("02_Good_Morning_World.png", "image/png"),
+                           ("01_HELLO_FOREVER.webp", "image/webp")]:
+            status, headers, payload = self.request("/art/nox/" + name)
+            self.assertEqual((status, headers["Content-Type"]), (200, mime))
+            self.assertEqual(payload, (PACK.parent / "app/art/nox" / name).read_bytes())
+        self.assertEqual(self.request("/art/nox/../../server.py")[0], 404)
 
     def upload(self, name, payload):
         import json
@@ -274,7 +325,7 @@ class SharedCatalogTest(unittest.TestCase):
                   [e["sha256"][:32] for e in manifest["extras"]]
         self.assertEqual(sorted(bundled), sorted(shared))
         self.assertEqual([s["id"] for s in sets], ["G001", "G002", "G003", "G004", "G005", "G006", "A001", "A002", "A003",
-                                                   "A004", "A005", "P001"])   # (0.14.0) A005 Gilded Empire
+                                                   "A004", "A005", "A006", "P001"])
         # gameplay sets hold gameplay tracks; (0.6.0) the VSR album (A002) holds listening music only
         # (0.12.0) a podcast series (P###) holds episodes only
         kinds = {"A": "album", "P": "podcast"}

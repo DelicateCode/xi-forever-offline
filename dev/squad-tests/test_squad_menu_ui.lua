@@ -2895,43 +2895,24 @@ do
     O.close()
 end
 
--- ================================================================= 26. (1.71) the body switch
-section('26. (1.71) bodymode: Classic / New at the top of the Squad tab')
+-- ================================================================= 26. V2 squadmates
+section('26. Body packets still describe ranges, but never offer a switch')
 do
-    local W = world()
-    W.command('/menu squad'); W.frame()
-    feed(W, { extra = { 'squadpanel:cap3|foodforget,recruits,bodymode', 'squadpanel:body|classic|0' } }); W.frame(); W.frame()
-    check(W.button('Classic##bodyclassic') ~= nil and W.button('New (test)##bodynew') ~= nil, 'with cap3 bodymode: Classic and New (test)')
-    check(W.text('(this world\'s default: not chosen yet)') ~= nil, 'never chosen: it says so')
-    local from = #W.sent + 1
-    W.click('Classic##bodyclassic')
-    check(W.said('!recruit body', from) == 0, 'pressing the one that is on sends nothing')
-    W.click('New (test)##bodynew')
-    check(W.said('/say !recruit body new', from) == 1, 'New (test) says !recruit body new')
-    W.line('squadpanel:body|new|1'); W.frame()
-    check(W.text('(this world\'s default: not chosen yet)') == nil, 'chosen: no default note')
-    from = #W.sent + 1
-    W.click('Classic##bodyclassic')
-    check(W.said('/say !recruit body classic', from) == 1, 'Classic says !recruit body classic')
-    check(W.colors == 0 and W.vars == 0 and W.begins == W.ends, 'the row pops what it pushes')
-    W.close()
-
-    local O = world()
-    O.command('/menu squad'); O.frame(); feed(O); O.frame()
-    check(O.button('Classic##bodyclassic') == nil and O.text('Set in the launcher') == nil, 'an older server: no switch, no line')
-    O.close()
-
-    -- (1.83) the launcher's Squadmates setting decides for everyone (cap3 bodies1): no switch, no default note
-    local L = world()
-    L.command('/menu squad'); L.frame()
-    feed(L, { extra = { 'squadpanel:cap3|foodforget,recruits,bodymode,bodies1', 'squadpanel:body|new|1' } }); L.frame(); L.frame()
-    check(L.button('Classic##bodyclassic') == nil and L.button('New (test)##bodynew') == nil, 'cap3 bodies1: no Bodies switch')
-    check(L.text('(this world\'s default: not chosen yet)') == nil, '... and no default note')
-    check(L.text('Squadmates: New. Set in the launcher: RULES > Squad > Squadmates.') ~= nil, '(1.83n) ... the line says where it is set')
-    L.line('squadpanel:body|classic|1'); L.frame()
-    check(L.text('Squadmates: Classic. Set in the launcher: RULES > Squad > Squadmates.') ~= nil, '... and Classic when it is Classic')
-    check(L.colors == 0 and L.vars == 0 and L.begins == L.ends, '... and nothing left pushed')
-    L.close()
+    for _, packet in ipairs({
+        { 'squadpanel:cap3|foodforget,recruits,bodymode', 'squadpanel:body|classic|0' },
+        { 'squadpanel:cap3|foodforget,recruits,bodymode,bodies1', 'squadpanel:body|new|1' },
+        {},
+    }) do
+        local W = world()
+        W.command('/menu squad'); W.frame()
+        feed(W, { extra = packet }); W.frame(); W.frame()
+        check(W.button('Call all##callall') ~= nil, 'the Squad tab still offers Call all')
+        check(not W.button('Classic##bodyclassic') and not W.button('New (test)##bodynew'), 'no body switch')
+        check(not W.text('Set in the launcher') and not W.text('not chosen yet'), 'no obsolete setting hint')
+        check(W.said('!recruit body', 1) == 0, 'no attempt to set the body mode')
+        check(W.colors == 0 and W.vars == 0 and W.begins == W.ends, 'the tab balances its controls')
+        W.close()
+    end
 
     -- (1.90, Discord tealeah) Range auto: a New mate stands where the server puts its job, a Classic one as before
     for _, body in ipairs({ 'new', 'classic' }) do

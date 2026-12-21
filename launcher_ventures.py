@@ -610,7 +610,7 @@ class Relay:
                  cards=None):
         self.cfg, self.kit = cfg, kit
         # the cards refresh (launcher_armory.sync for the phone); off in tests that bring their own hub
-        self.cards = cards if cards is not None else (None if caller is not None else (lambda: A.sync(cfg, kit, for_phone=True)))
+        self.cards = cards if cards is not None else (None if caller is not None else (lambda: A.sync(cfg, kit, for_phone=True, log=self.trouble)))
         self.cards_at = clock()            # (PLAY has just sent them)
         self.log = log or (lambda text: None)
         self.call = caller or (lambda path, body=None: A.call(A.load(kit), path, body, timeout=10))

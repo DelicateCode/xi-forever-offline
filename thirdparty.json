@@ -519,6 +519,73 @@
       "check": "plugins/HeadsUp.dll"
     },
     {
+      "id": "targetlines",
+      "name": "Target Lines",
+      "author": "Jyouya",
+      "license": "not stated (download only)",
+      "homepage": "https://github.com/Jyouya/targetlines",
+      "into": "ashita",
+      "note": "Final Fantasy XII style lines between fighters and their targets, so you can see who is attacking what. Suggested by Hexblood (2026-12-20). Not installed unless you press Install; then tick it in the Addons list to load it.",
+      "source": {
+        "type": "github_archive",
+        "repo": "Jyouya/targetlines",
+        "ref": "709ad39087a4fdfd47775050d55773b0e0eb7615",
+        "sha256": "1b353e9e5948c7a74fdbdb1c1b3a3b3284ce9f11123f16829e91ebc871a4474d"
+      },
+      "files": [
+        [
+          "*/",
+          "addons/targetlines/"
+        ]
+      ],
+      "check": "addons/targetlines/targetlines.lua"
+    },
+    {
+      "id": "find",
+      "name": "Find",
+      "author": "zombie343 (port of the Ashita v3 find addon)",
+      "license": "not stated (download only)",
+      "homepage": "https://github.com/zombie343/Ashita-v4-addons/tree/main/find",
+      "into": "ashita",
+      "note": "Searches your bags, Mog House storage and other characters you have played for an item: /find <name>. Suggested by Hexblood (2026-12-20). Not installed unless you press Install; then tick it in the Addons list to load it.",
+      "source": {
+        "type": "github_archive",
+        "repo": "zombie343/Ashita-v4-addons",
+        "ref": "260718ea1b9212d667180cee9e3f2786de39d440",
+        "sha256": "3e855f128e37b69142c9bf84162c4320c5bba4f0d5d9ab603163eb53168a6aa4"
+      },
+      "files": [
+        [
+          "*/find/",
+          "addons/find/"
+        ]
+      ],
+      "check": "addons/find/find.lua"
+    },
+    {
+      "id": "butterfeet",
+      "name": "ButterFeet",
+      "author": "banggugyangu (bangplaysgames), after zechs6437's ja0wait",
+      "license": "MIT",
+      "homepage": "https://github.com/bangplaysgames/ButterFeet",
+      "into": "ashita",
+      "note": "A port of ja0wait: no pause after you use a job ability, so you can move again at once. Suggested by Hexblood (2026-12-20). Not installed unless you press Install; then tick it in the Addons list to load it.",
+      "source": {
+        "type": "github_release",
+        "repo": "bangplaysgames/ButterFeet",
+        "tag": "Stable",
+        "asset": "^ButterFeet-[0-9.]+\\.zip$",
+        "sha256": "6aa2d94c0439b96465228ace60632e8913a01d067632051e215eb1d456e2f3b0"
+      },
+      "files": [
+        [
+          "ButterFeet/",
+          "addons/ButterFeet/"
+        ]
+      ],
+      "check": "addons/ButterFeet/ButterFeet.lua"
+    },
+    {
       "id": "truefps",
       "name": "TrueFPS",
       "author": "SQLCommit",

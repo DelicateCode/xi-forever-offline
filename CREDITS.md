@@ -48,6 +48,7 @@ Each comes from its official release page and keeps its own license.
 | [Auctioneer](https://github.com/loonsies/auctioneer) (add-on download, unchanged) | loonsies | see its release page |
 | [XI Forever Character Editor](https://github.com/NaturalGhast/xif-char-editor) (app download, unchanged; its in-game /xifedit add-on installs from the app) | NaturalGhast | MIT |
 | [VanaCore](https://github.com/CatsAndBoats/VanaCore) (Downloads page, unchanged, Windows; an optional game client the launcher can start in place of Ashita, off unless the player switches it on; `launcher_vanacore.py` sets it up from the Ashita install) | Vekien and Carver (CatsAndBoats) | GPL-3.0-or-later; its DLSS and FSR files keep NVIDIA's and AMD's licenses |
+| [vana-client-xifo](https://gitlab.com/pplude/vana-client-xifo), a fork of vana-client (Downloads page, its own release; an optional game client the launcher can start in place of Ashita, off unless the player switches it on; `launcher_vana.py`) | the vana-client project and pplude | MIT |
 | [FFXIPort](https://github.com/wildcabbagepatch/FFXIPort) (add-on download; its server module ships with the server, one change: follows the Fast travel switch) | wildthing | GPL v3 |
 | [VanaFish](https://github.com/VanaDreams/vanadreams-launcher/tree/main/addons/vanafish) (add-on download, unchanged) | VanaDreams | used with the authors' permission |
 | [VanaCam](https://github.com/VanaDreams/vanadreams-launcher/tree/main/addons/vanacam) (add-on download, unchanged; its camera core is XICamera's, BSD) | VanaDreams | used with the authors' permission |
@@ -166,6 +167,13 @@ song that plays and who made it.
 - [Merit’s 2019 Starlight tour](https://kasoukuukan.com/2019/12/22/ff11-seibousai-2019-tree/) on メリ爺のゲーム万歳 supplied the six game screenshots of San d’Oria, Bastok and Windurst. FINAL FANTASY XI © SQUARE ENIX CO., LTD. All Rights Reserved. [Individual images and build notes](art-src/starlight/README.md).
 - The courier, music box and nine menu icons are AI-generated pixel illustrations. `art-src/scripts/star_art.py` uses the project’s bitmap lettering, mode shields and crystal renderer, plus Galmuri11 by Lee Minseo (quiple) under the SIL Open Font License.
 - **A Starlight to Remember** by **J-NULL × NOX** is the Starlight theme song and is also in VanaSync’s Launcher Themes collection.
+
+## NOX
+
+- **また、ヴァナ・ディールで。｜See You Again in Vana’diel** by **NOX**, created with **J-NULL** for XI Forever Offline.
+  The first three songs are **HELLO, FOREVER!**, **おはよう、世界！ (Good Morning, World!)** and **LINK//HEART**.
+- NOX and J-NULL supplied the album and song artwork. The optional **HELLO, FOREVER! — NOX** launcher theme
+  uses the opening track and its original illustration.
 
 ## Crystal Boy mini games
 

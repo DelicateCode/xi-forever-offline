@@ -1433,8 +1433,13 @@ class CharactersPage(w.ScrollPage):
             messagebox.showwarning("Close the game first", "Close the game first: a restore replaces your whole world.", parent=self)
             return
         from tkinter import filedialog
-        path = filedialog.askopenfilename(parent=self, title="Pick a backup to restore", initialdir=os.path.join(G.HERE, "backups"),
-                                          filetypes=[("Database backup", "*.sql")])
+        import launcher_world_keep as keep
+        # (2026-12-21) both kinds of backup: the .sql files in backups\ (XITrove, the launcher's own) and the kit's
+        # world copies, backups\world\*.sql.gz (among them a "Start the world over"'s db-before-erase copy). The picker
+        # opens where the newest one is
+        newest = keep.newest_backup_folder(G.HERE)
+        path = filedialog.askopenfilename(parent=self, title="Pick a backup to restore", initialdir=newest,
+                                          filetypes=[("Database backup", ("*.sql", "*.sql.gz")), ("All files", "*.*")])
         if not path:
             return
         name = os.path.basename(path)
@@ -1446,7 +1451,11 @@ class CharactersPage(w.ScrollPage):
 
         def work():
             try:
+                if path.lower().endswith(".gz"):
+                    return ("ok", keep.restore_world_copy(cfg, G.HERE, path, backup_first, log=coop.log))
                 return ("ok", trove.restore_backup_file(cfg, path, G.HERE, backup_first, log=coop.log))
+            except keep.KeepError as e:
+                return ("no", str(e))
             except (trove.TroveRefusal, RuntimeError) as e:
                 return ("no", str(e))
             except Exception as e:
@@ -1459,6 +1468,12 @@ class CharactersPage(w.ScrollPage):
                 messagebox.showwarning(title, value, parent=self)
                 return
             text = f"Your world was restored from {name}."
+            try:                                # (2026-12-21, Miraglyth) the character pages key kept beside the backup
+                import launcher_armory
+                if launcher_armory.adopt_key_beside(path, G.HERE) == "adopted":
+                    text += " Its character pages key is in use again, so your character pages and the phone app stay yours."
+            except Exception:
+                pass
             if value["saved"]:
                 text += f" Your world from before is saved as {os.path.basename(value['saved'])}."
             coop.note(text)

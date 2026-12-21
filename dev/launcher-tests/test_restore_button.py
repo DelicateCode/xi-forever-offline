@@ -189,8 +189,34 @@ class Page(unittest.TestCase):
         self.page.restore_database()                         # (nothing picked: nothing more happens)
         self.assertEqual(self.picked["title"], "Pick a backup to restore")
         self.assertEqual(self.picked["initialdir"], os.path.join(self.kit, "backups"))
-        self.assertEqual(self.picked["filetypes"], [("Database backup", "*.sql")])
+        self.assertEqual(self.picked["filetypes"], [("Database backup", ("*.sql", "*.sql.gz")), ("All files", "*.*")])
         self.assertEqual(self.boxes, [])
+
+    def test_the_picker_opens_where_the_newest_backup_is(self):
+        # (2026-12-21) a "Start the world over" copy is backups\world\db-before-erase-...sql.gz: the picker shows it
+        import launcher_world_keep as keep
+        world = os.path.join(self.kit, "backups", "world")
+        os.makedirs(world)
+        older = os.path.join(self.kit, "backups", "db-before-restore-20261219-101500.sql")
+        newer = os.path.join(world, "db-before-erase-20261221-012654.sql.gz")
+        for path, when in ((older, 1000), (newer, 2000)):
+            open(path, "wb").close()
+            os.utime(path, (when, when))
+        self.assertEqual(keep.newest_backup_folder(self.kit), world)
+        os.utime(older, (3000, 3000))
+        self.assertEqual(keep.newest_backup_folder(self.kit), os.path.join(self.kit, "backups"))
+
+    def test_a_world_copy_is_restored_by_the_kits_own_restore(self):
+        import launcher_world_keep as keep
+        calls = []
+        self.replace(keep, "backup_now", lambda cfg, kit, kind, log=None, run=None: calls.append(("backup", kind)) or "now.sql.gz")
+        self.replace(keep, "restore", lambda cfg, kit, path, log=None, run=None: calls.append(("restore", os.path.basename(path))) or "out")
+        result = keep.restore_world_copy({}, self.kit, "x/db-before-erase-20261221-012654.sql.gz", True)
+        self.assertEqual(calls, [("backup", "by-hand"), ("restore", "db-before-erase-20261221-012654.sql.gz")])
+        self.assertEqual(result, {"out": "out", "saved": "now.sql.gz", "kept": None})
+        calls.clear()
+        keep.restore_world_copy({}, self.kit, "y.sql.gz", False)
+        self.assertEqual(calls, [("restore", "y.sql.gz")])
 
     def test_the_question(self):
         box = self.lp.RestoreConfirm(self.root, "db-manual-20261219-101500.sql")

@@ -110,7 +110,9 @@ ERA_PROFILE = {
     "main.MAX_LEVEL": 75, "era_exp": True, "main.RESTRICT_CONTENT": 1, "main.ENABLE_COP": 1, "main.ENABLE_TOAU": 1,
     "main.ENABLE_WOTG": 0, "main.ENABLE_ACP": 0, "main.ENABLE_AMK": 0, "main.ENABLE_ASA": 0, "main.ENABLE_ABYSSEA": 0,
     "main.ENABLE_SOA": 0, "main.ENABLE_ROV": 0, "main.ENABLE_VOIDWATCH": 0, "main.ENABLE_TVR": 0, "main.ENABLE_TRUST_QUESTS": 0,
-    "main.ENABLE_DAILY_TALLY": 0, "main.HALLOWEEN_2005": 1, "weddings": False, "main.AH_OUT_OF_ERA": 0,
+    "main.ENABLE_DAILY_TALLY": 0, "main.HALLOWEEN_2005": 1, "main.AH_OUT_OF_ERA": 0,
+    # (2026-12-20, the owner: "i want weddings on for everyone") weddings and squad romance stay on in Era worlds too
+    "weddings": True,
     # travel
     "main.HOMEPOINT_TELEPORT": 0, "main.ENABLE_SURVIVAL_GUIDE": 0, "main.MOUNTS": 0, "map.BASE_SPEED": 40,
     "map.MOUNT_SPEED": 80, "main.CHOCOBO_RAISING_PACE": 0, "main.ZONE_AUTO_DISMOUNT": 0,
@@ -124,7 +126,7 @@ ERA_PROFILE = {
     "main.ENABLE_FIELD_SUPPORT": 0, "main.DYNAMIS_LOCKOUT": 1, "main.NEW_CHARACTER_CUTSCENE": 1,
     # the squad (it comes as characters: late/hardcore.lua and squad_recruits.lua on the server)
     "spell_scrolls": True, "squad_all_gear": False, "squad_keep_gear": False, "main.SQUAD_UNLIMITED_JUICE": 0,
-    "main.SQUAD_MATES_RAISABLE": 1, "squad_call_cooldown": 3, "training_dummies": False,
+    "squad_call_cooldown": 3, "training_dummies": False,
 }
 FIXED[ERA] = ERA_PROFILE
 ERA_PLUS_RATES = {"map.EXP_RATE": 2.0, "main.EXP_RATE": 2.0, "main.BOOK_EXP_RATE": 2.0, "map.MOB_GIL_MULTIPLIER": 2.0,
@@ -317,6 +319,9 @@ def session_rates(kit, rates, mode, perma=False):
     if mode in HARDCORE:
         out["ah_sim"] = False                 # nobody here may use the auction house anyway (Randomized may: it keeps it;
         #                                       2026-12-18, the user: Era and Era+ may too, so theirs is your own switch)
+    # Even older custom profiles use the same squad characters as regular PLAY.
+    out["main.SQUAD_BODIES"] = 2
+    out.pop("main.SQUAD_MATES_RAISABLE", None)
     return out
 
 

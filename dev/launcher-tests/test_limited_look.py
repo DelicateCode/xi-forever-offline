@@ -100,7 +100,11 @@ def kit_music():
         return ['music.json has no "songs" table']
     wrong = []
     listed = {str(name).lower(): entry for name, entry in notes["songs"].items()}
+    # Like launcher_theme.dated(), credit a Windows playback twin through the original song.
+    present = {song.lower() for song in songs}
     for song in songs:
+        if song.lower().endswith(".wav") and song.lower()[:-4] + ".mp3" in present:
+            continue
         if song.lower() not in listed:
             wrong.append(f"{song} has no line in music.json")
             continue

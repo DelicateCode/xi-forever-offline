@@ -1149,7 +1149,7 @@ local function onLine(payload)
     -- (1.42) fighton|<1 on>: the squad keeps fighting without your weapon drawn (!squad fighton)
     local fighton = payload:match('^fighton|([01])$');
     if fighton then S.incomingFightOn = fighton == '1'; return; end
-    -- (1.71, Squadmates V2) body|<classic|new>|<1 chosen>: how this player's squad comes (cap3 bodymode, !recruit body)
+    -- Read the existing body signal for job ranges and older server responses. The menu cannot change it.
     local bodyMode, bodyChosen = payload:match('^body|(%a+)|([01])$');
     if bodyMode then X.body = { mode = bodyMode, chosen = bodyChosen == '1' }; return; end
     -- (1.43) idle|<1 on>: emotes and /sit while you stand still (!squad idle). In a panel answer, or alone after the command.
@@ -3866,32 +3866,6 @@ function X.mateCard(mate)
 end
 
 
--- (1.71, Squadmates V2) the body switch at the top of the Squad tab: Classic (every mate a Trust) or New (characters).
--- The server refuses while a mate is out and says why; the menu asks again for the answer.
--- (1.83n) the line in place of the switch (here and in the plans menu's Squad options) when the launcher decides (cap3 bodies1)
-function X.bodySetLine()
-    return string.format('Squadmates: %s. Set in the launcher: RULES > Squad > Squadmates.', X.body.mode == 'classic' and 'Classic' or 'New');
-end
-function X.bodyRow()
-    if not (X.caps and X.caps.bodymode and X.body) then return; end
-    if X.caps.bodies1 then wrapped(X.bodySetLine(), C.dim); return; end   -- (1.83, 1.83n) the launcher sets it for everyone: the line says where
-    X.rowLabel('Bodies');
-    local classic = X.body.mode == 'classic';
-    if button('Classic', 'bodyclassic', 76, 0, classic and 'on' or nil) and not classic then
-        enqueue('/say !recruit body classic'); ask(3);
-    end
-    tooltip('Every squad mate comes as a Trust from its card, your recruits too (their characters stay home).\nDismiss your squad first.');
-    imgui.SameLine(0, 6);
-    if button('New (test)', 'bodynew', 90, 0, (not classic) and 'on' or nil) and classic then
-        enqueue('/say !recruit body new'); ask(3);
-    end
-    tooltip('Every squad mate comes as a character: a recruit as its own, and a squad mate that is not one yet is enlisted\nthe first time you call it. A test. Dismiss your squad first.');
-    if not X.body.chosen then
-        imgui.SameLine(0, 10);
-        dimText('(this world\'s default: not chosen yet)');
-    end
-end
-
 -- ---------------------------------------------------------------- (1.75) pages, Arrange, party presets
 -- mates on a page (5 or 6), nil = all on one
 function X.pageSize()
@@ -4235,7 +4209,6 @@ function X.presetPanel(presets)
 end
 
 local function squadTab()
-    X.bodyRow();
     -- (1.28) the commands in groups, each with its caption in the same column: the squad as a whole, the fight, the
     -- camp, and what is set up once. Every button has the usual height (only the tabs are higher).
     X.rowLabel('Squad');
@@ -5224,7 +5197,7 @@ function X.recruitCardButtons(mate, slot)
     if at.kind == 'r' then
         tooltip(mate.name .. ' is a bot player you recruited. Release: it is a free bot player again and this card goes (its settings stay with it). Press twice.');
     else
-        tooltip(mate.name .. ' is an enlisted squad mate. Release: a squad mate again, with the levels it gained. Press twice.');
+        tooltip(mate.name .. ' keeps its card and levels. Release sets its character aside until you call this mate again. Press twice.');
     end
     if X.recMeritsOn() and not home then
         X.fit(80, 6);
@@ -6926,7 +6899,7 @@ function X.gearSetsView(slot, d, who)
     if set then
         imgui.SameLine(0, 8);
         if button('Try on', 'gsettry' .. slot, 64, 0) then send('try ' .. set.no, false); end
-        tooltip(who .. ' wears "' .. set.name .. '" for a few seconds, out of a fight (a New mate that is out).');
+        tooltip(who .. ' wears "' .. set.name .. '" for a few seconds, while this mate is out and away from combat.');
     end
     if g.note and now() - (g.noteAt or 0) < 20 then wrapped(g.note, C.warn); end
     if set == nil then
@@ -8695,8 +8668,7 @@ function X.skillsView(slot, d)
     if data.called then
         wrapped('Read from ' .. who .. ' while out: gear and bonuses included. The cap is the one of its job at its level.', C.faint);
     else
-        wrapped(who .. ' is not out: only the caps of its jobs at their levels are known. A Classic mate has these skills '
-            .. 'when called; a New mate has its own, which rise as it fights. Call it to read them, gear included.', C.faint);
+        wrapped(who .. ' is away. Only job skill caps are shown. Call this mate to see current skills, including gear bonuses.', C.faint);
     end
     if button('Reload', 'skreload' .. tostring(slot), 64, 0) then X.skillsAsk(slot); end   -- (wildthing's review)
     gap(2);

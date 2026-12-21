@@ -63,6 +63,10 @@ or to your inventory when you untick it. Guild support, the support of rings and
 
 (0.7.0) The part below the lists grows with what it asks (Store all, Merge stacks), so its buttons are in view.
 
+(0.8.1) An item your game files have no name for (it shows as "." in the game's data, for instance XI: Forever Offline's
+own Ferrywake or Forever Whistle when the launcher's entries did not reach the files Ashita reads) gets the server's name
+and category instead, so it is no longer blank or under "Other". Servers from before this keep the old look.
+
 - **Left:** your inventory. **Right:** your whole trove (it is read from the server when the window opens; a large
   trove takes a moment, and the list says how far it is).
 - Select an item, set the quantity, press **Deposit** or **Withdraw**.
@@ -171,3 +175,10 @@ squad bags; not released yet). At level 3 mates eat, drink and take medicine onl
 free. Below level 3 the window shows nothing about bags at all (the server says so in its `info` answer); what is in
 the bags waits untouched until the world is at level 3 again. A server from before squad bags simply does not offer
 them.
+
+(0.8.2) **A called squad mate's own bags.** An enlisted squad mate (a recruit: a character of its own) keeps its things
+in its own inventory and Mog Wardrobes, shown in its bag's place. Until now they could only change while it was away.
+With a server that allows it they change while it is called too: Deposit, Withdraw and Move to work as for a mate at
+home, and a piece it wears comes off first. Not while it fights ("That squad mate is fighting") or is busy casting,
+using an item, trading or knocked out; you yourself must be out of combat as always. An older server still answers that
+the mate must be away.

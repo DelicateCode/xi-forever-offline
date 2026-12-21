@@ -7,6 +7,7 @@
   --muted: #8b93a7;
   --accent: #d9b45a;
   --on: #4fc38a;
+  --ph: #ff6fb1; /* (2026-12-06) a lottery NM's placeholder on the NM maps */
   --warn: #e0a440;
   --off: #d0605e;
   --hunt: #e0715f;
@@ -58,6 +59,9 @@ h3 { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spa
 /* the World monitor program against its files: Restart monitor / Reload page */
 .mon-banner { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; margin: 10px 18px 0; padding: 8px 12px; border: 1px solid var(--accent); border-radius: 8px; background: rgba(217, 180, 90, .08); }
 .mon-banner[hidden] { display: none; }
+/* (2.50.5, user: "leave some space on bottom of the warning box") the last banner shown keeps a gap above the page
+   (body is a flex column, so margins do not collapse: the World map's frame sat right against it) */
+.mon-banner:not([hidden]):not(:has(~ .mon-banner:not([hidden]))) { margin-bottom: 10px; }
 .mon-banner.failed { border-color: var(--off); background: rgba(208, 96, 94, .08); }
 .mon-banner span { flex: 1 1 320px; overflow-wrap: anywhere; }
 .mon-banner button { flex: none; font: inherit; font-weight: 600; padding: 4px 14px; border-radius: 6px; border: 0; background: var(--accent); color: #1b1608; cursor: pointer; }
@@ -127,7 +131,7 @@ h3 { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spa
 .am-who { flex: 1 0 auto; min-height: 140px; }
 .am-who-body { padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 6px; }
 .am-who-body h3 { margin: 4px 0 0; font-size: 12px; color: var(--muted); font-weight: 600; }
-.am-who-body .hist { height: 90px; }
+.am-who-body .hist { height: 110px; }
 .am-who-body .bars { gap: 3px; }
 .am-floors { display: flex; gap: 4px; flex-wrap: wrap; }
 .am-floors[hidden] { display: none; }
@@ -212,9 +216,13 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 .b-value { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* level histogram */
-.hist { display: flex; align-items: flex-end; gap: 3px; height: 120px; padding: 10px 12px 22px; }
+.hist { display: flex; align-items: flex-end; gap: 3px; height: 130px; padding: 32px 12px 22px; container-type: inline-size; }
 .h-col { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; position: relative; }
-.h-bar { display: block; background: var(--town); border-radius: 3px 3px 0 0; min-height: 1px; }
+.h-bar { display: block; background: var(--town); border-radius: 3px 3px 0 0; min-height: 1px; position: relative; }
+.h-n { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding-bottom: 2px; font-size: 10px; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
+.h-n.zero { color: var(--muted); opacity: .6; }
+/* too narrow for side-by-side numbers (about 20 px a bar or less): write them upwards */
+@container (max-width: 380px) { .h-n { writing-mode: vertical-rl; transform: translateX(-50%) rotate(180deg); padding: 2px 0 0; } }
 .h-label { position: absolute; bottom: -17px; left: 0; right: 0; text-align: center; font-size: 10px; color: var(--muted); }
 
 /* news feed */
@@ -393,7 +401,10 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 /* (2.17.9) the rows of the region picked on the map: tinted, with a gold bar at the left */
 #areas tr.in-place td { background: rgba(217, 180, 90, .10); }
 #areas tr.in-place td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
-.version { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; }
+/* (2.46.1) "v2.46.1 · by kenny-wong" beside the title, like the Character Editor's; the version links to the repo */
+.credit { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.version { color: var(--muted); font-variant-numeric: tabular-nums; text-decoration: none; }
+a.version:hover { color: var(--text, #e6e8ee); text-decoration: underline; }
 
 /* ---------------- page tabs (World | Commands): one app, several pages ---------------- */
 .top .brand { margin-right: 4px; }
@@ -560,6 +571,23 @@ p.warn { color: var(--warn); border-left: 3px solid var(--warn); padding-left: 8
 .srv-prog.off .pg-dot { background: var(--off); }
 .srv-prog-name { display: flex; flex-direction: column; line-height: 1.25; margin-right: auto; min-width: 0; }
 .srv-prog-name .muted { font-size: 11.5px; }
+.srv-prog-version { font-size: 11.5px; margin-top: 2px; }
+.srv-prog-files { color: var(--warn); }
+/* (2.59.0) what is in the version that runs: the release and the server's own version side by side */
+.srv-patch { margin: 12px 18px 0; flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+.srv-patch[hidden] { display: none; }
+.patch-col { min-width: 0; display: flex; flex-direction: column; }
+.patch-col + .patch-col { border-left: 1px solid var(--line); }
+.patch-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.patch-head h2 { margin: 0; font-size: 14px; }
+.patch-by { font-weight: 400; color: var(--muted); }
+.patch-list { padding: 4px 14px 12px; max-height: 340px; overflow-y: auto; font-size: 13px; line-height: 1.45; }
+.patch-list h3 { margin: 10px 0 4px; font-size: 12px; color: var(--muted); }
+.patch-list ul { margin: 6px 0; padding-left: 18px; }
+.patch-list li { margin: 3px 0; overflow-wrap: anywhere; }
+.patch-list summary { cursor: pointer; padding: 3px 0; }
+.patch-where { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; white-space: nowrap; }
+@media (max-width: 920px) { .patch-col + .patch-col { border-left: 0; border-top: 1px solid var(--line); } }
 .btn.small { padding: 3px 12px; font-size: 12px; }
 .srv-prog-acts { display: flex; gap: 6px; flex: none; }
 .srv-body { padding: 8px 12px 10px; }
@@ -657,6 +685,9 @@ p.warn { color: var(--warn); border-left: 3px solid var(--warn); padding-left: 8
 /* ---------------- tabs (Bots, NMs, Local AI, Server) ---------------- */
 .view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .view[hidden] { display: none; }
+/* (2.34.0) the World map: the atlas fills the tab under the header */
+.view-map { padding: 0; overflow: hidden; }
+.view-map iframe { flex: 1; width: 100%; min-height: 0; border: 0; display: block; background: #b4aeac; }
 .view > .panel:last-child { margin-bottom: 18px; }
 /* (2026-12-04, user: "the title tab could be big") bigger page tabs: text, padding and icons */
 .tabs a { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; padding: 7px 16px; border-radius: 7px; }
@@ -693,6 +724,9 @@ p.warn { color: var(--warn); border-left: 3px solid var(--warn); padding-left: 8
 .nm-live.on { color: var(--on); }
 .nm-live.warn { color: var(--warn); }
 .nm-live.off { color: var(--muted); }
+/* (2.67.0) the Vana'diel clock, just before the live line */
+.nm-vclock { margin-left: auto; flex: none; white-space: nowrap; padding: 3px 10px; border-radius: 999px; background: var(--panel-2); color: var(--muted); font-weight: 600; font-size: 12px; font-variant-numeric: tabular-nums; }
+.nm-vclock + .nm-live { margin-left: 0; }
 .nm-kinds-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 18px 0; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .seg.wrap { flex-wrap: wrap; border: 0; gap: 4px; overflow: visible; }
@@ -806,6 +840,7 @@ button.ev-nm:hover, button.ev-nm:focus-visible { color: var(--accent); text-deco
 .ev-pop .ev-badge { background: rgba(224, 164, 64, .2); color: var(--warn); }
 .ev-ph .ev-badge { background: rgba(139, 147, 167, .14); color: var(--muted); }
 .ev-drop .ev-badge { background: rgba(217, 180, 90, .18); color: var(--accent); }
+.ev-slain .ev-badge { background: rgba(232, 72, 104, .22); color: #ff8fa6; } /* (2026-12-06) your death to an NM */
 /* (2.26.0) an NM's kill and drop history on its card: two lists side by side, yours in the accent colour */
 .nm-history { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px 18px; }
 .nm-history h5 { margin: 0 0 4px; font-size: 12px; color: var(--text); }
@@ -814,6 +849,7 @@ button.ev-nm:hover, button.ev-nm:focus-visible { color: var(--accent); text-deco
 .nm-history li time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .nm-history li.mine > span:first-of-type { color: var(--accent); }
 .nm-history li .iicon { width: 16px; height: 16px; vertical-align: -3px; margin-right: 4px; }
+.nm-history li.died > span:first-of-type, .s-died { color: #ff8fa6; } /* (2026-12-06) your deaths to the NM */
 .ev.fresh { animation: ev-fresh 2.4s ease-out; }
 @keyframes ev-fresh { from { background: rgba(217, 180, 90, .22); } to { background: transparent; } }
 /* the countdown to the next map update, in the world map's header */
@@ -899,9 +935,20 @@ button.ev-nm:hover, button.ev-nm:focus-visible { color: var(--accent); text-deco
 .nm-mapbox svg .label { font-size: 11px; font-weight: 700; fill: #2a1d08; paint-order: stroke; stroke: rgba(250, 238, 205, .9); stroke-width: 3px; pointer-events: none; }
 .nm-mapbox svg .mark.sel .label { font-size: 13px; }
 .nm-mapbox svg .leader { stroke: #2a1d08; stroke-width: 1.2; stroke-opacity: .85; fill: none; }
-.nm-mapbox svg .diamond { fill: var(--on); stroke: #0b2a19; stroke-width: 1.5; }
-.nm-mapbox svg .here { fill: none; stroke: var(--on); stroke-width: 2.5; } /* an up NM standing on this spawn dot */
+.nm-mapbox svg .here { fill: none; stroke: var(--on); stroke-width: 2.5; } /* an up NM: a ring round its dot where it stands */
 .nm-thumb .dot { stroke: #1b1608; stroke-width: 2.5; }
+/* (2026-12-06) live positions: a placeholder (pink square, "placeholder > NM") and an up NM (its dot, ringed, moved to
+   where it stands) on the area map and the region's small maps */
+.nm-mapbox svg .ph-now { cursor: pointer; }
+.nm-mapbox svg .ph-now rect { fill: var(--ph); stroke: #4a0f2c; stroke-width: 1.5; }
+.nm-mapbox svg .ph-now.sel rect { stroke-width: 2.5; } /* the picked NM's: larger (nms.js), no state colour */
+.nm-mapbox svg .ph-label { font-size: 10px; font-weight: 700; fill: #8c1652; paint-order: stroke; stroke: rgba(250, 238, 205, .9); stroke-width: 3px; pointer-events: none; }
+.nm-mapbox svg .ph-now.sel .ph-label { font-size: 11px; }
+.nm-thumb .ph-now { fill: var(--ph); stroke: #4a0f2c; stroke-width: 3; }
+.nm-thumb .here { fill: none; stroke: var(--on); stroke-width: 4; }
+.legend .ph-key, .legend .now-key { display: inline-block; width: 8px; height: 8px; }
+.legend .ph-key { background: var(--ph); border: 1.5px solid #4a0f2c; }
+.legend .now-key { border-radius: 50%; background: var(--on); box-shadow: 0 0 0 1.5px #0b2a19, 0 0 0 3px var(--on); }
 
 /* state colours: always with words beside them in the list */
 .s-up { color: var(--on); --c: var(--on); }
@@ -970,11 +1017,13 @@ td.added { white-space: nowrap; }
 .nm-photo.none { width: 180px; height: 140px; display: grid; place-items: center; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); font-size: 11px; }
 .nm-h4 { margin: 14px 0 6px; font-size: 13px; display: flex; gap: 10px; align-items: baseline; }
 .drops td { white-space: normal; vertical-align: top; }
+.drops td.num { white-space: nowrap; }
 .drops td.star { width: 18px; color: var(--accent); font-size: 14px; padding-right: 0; }
 .drops tr.key { background: rgba(217, 180, 90, .13); }
 .drops tr.key .iname { color: var(--accent); font-weight: 700; }
 .drops tr.sub td:nth-child(2) { padding-left: 22px; }
 .drops tr.grp td { color: var(--muted); font-style: italic; }
+.drops .drop-rolls { margin-left: 4px; padding: 0 5px; border-radius: 4px; background: rgba(255, 255, 255, .1); color: var(--text); font-size: 11px; font-weight: 700; font-style: normal; cursor: help; }
 .drops tbody tr { cursor: default; }
 .ija { color: var(--muted); font-size: 11px; margin-left: 4px; }
 .igear { color: var(--muted); font-size: 11px; }
@@ -982,6 +1031,21 @@ td.added { white-space: nowrap; }
 .ib-weapon, .ib-equip { color: var(--accent); border-color: rgba(217, 180, 90, .5); }
 .ib-rare { color: var(--market); border-color: rgba(169, 139, 220, .5); }
 .ib-ex { color: var(--town); border-color: rgba(111, 143, 214, .5); }
+.ib-lv { color: var(--text); border-color: rgba(217, 180, 90, .5); }
+/* (2026-12-07) what a drop is used for, under its name */
+.iuse { font-size: 11px; color: var(--muted); }
+.iuse-k { font-weight: 600; color: var(--muted); }
+.iuse-pop { color: var(--on); }
+/* (2.79.0) a trade's summary under its line: the quest, what goes with it, what it gives */
+.iuse-sum { display: block; padding-left: 12px; }
+/* (2.80.0) its items: links with their hover box (gear, the client's text); what you get in the accent colour.
+   Never underlined (user); brighter on hover */
+.iuse-item { color: var(--text); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.iuse-item.iuse-get { color: var(--accent); }
+.iuse-item:hover { filter: brightness(1.3); }
+.iuse-item .iicon { width: 16px; height: 16px; margin-right: 3px; vertical-align: -3px; }
+.iuse-nm { color: var(--on); font-weight: 600; text-decoration: none; border-bottom: 1px dotted var(--on); }
+.iuse-nm:hover { filter: brightness(1.2); }
 .nm-steal, .nm-links { margin: 8px 0 0; font-size: 12px; }
 
 /* the NM checklist: tick boxes in the lists, a bar on the card, drops got */
@@ -990,7 +1054,6 @@ td.added { white-space: nowrap; }
 .done-box, .got-box { accent-color: var(--on); width: 15px; height: 15px; margin: 0; cursor: pointer; vertical-align: middle; }
 .grid th.done, .grid td.done { width: 22px; padding-right: 0; text-align: center; }
 .grid tr.beaten .nm-name { color: var(--on); }
-.grid tr.beaten .nm-name::after { content: " \2713"; }
 .nm-card-done { grid-area: done; color: var(--muted); font-size: 11px; }
 .nm-card-done.all { color: var(--on); font-weight: 600; }
 .t-of { color: var(--muted); font-size: .6em; font-weight: 600; }
@@ -1008,6 +1071,13 @@ td.added { white-space: nowrap; }
 .drops th.got, .drops td.got { width: 34px; text-align: center; }
 .drops tr:has(.got-box:checked) .iname::after { content: " \2713"; color: var(--on); }
 .nm-mapbox svg .mark.beaten .label { fill: #0e5a34; }
+/* (2026-12-06) after an NM's name: how many times you beat it and how many times it killed you (tallyHtml), kept
+   together on one line, on every row (beaten, faded by the filters or not); never beaten and it killed you: its map label in red */
+.grid .nm-name .tally { white-space: nowrap; font-weight: 700; font-variant-numeric: tabular-nums; }
+.grid .nm-name .tally > span + span { margin-left: .45em; }
+.grid .nm-name .t-kill { color: var(--on); }
+.grid .nm-name .t-died { color: #ff5d73; }
+.nm-mapbox svg .mark.lost .label { fill: #a3142f; }
 
 @media (max-width: 1150px) {
   /* one panel under another, each as tall as it needs (with a cap), the maps no wider than 560 px */
@@ -1026,12 +1096,16 @@ td.added { white-space: nowrap; }
 /* NM card: item icons, hover details, stats (1.16.0) */
 .iicon { width: 22px; height: 22px; vertical-align: middle; margin-right: 6px; image-rendering: auto; }
 .isteal { white-space: nowrap; cursor: default; }
+/* (2026-12-08) the card's Pop item line: hover for what it is and where to get it, click for BG-Wiki */
+.ipop { white-space: nowrap; }
+.ipop .iicon { width: 18px; height: 18px; margin-right: 4px; vertical-align: -4px; }
 .drops tr[data-item]:hover td { background: rgba(255, 255, 255, .04); }
 .tip .itip { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; }
 .tip .itip-icon { width: 40px; height: 40px; }
 .tip .itip-kind { color: var(--muted); font-size: 11px; margin-top: 2px; }
 .tip .itip-desc { white-space: pre-line; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
 .tip .itip-gear, .tip .itip-rate { color: var(--muted); font-size: 11px; margin-top: 6px; }
+.tip .itip-uses { font-size: 11px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
 .tip .ija { color: var(--muted); font-size: 11px; }
 .nm-stats { display: grid; grid-template-columns: repeat(7, minmax(56px, 1fr)); gap: 6px; }
 .nm-stat { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; display: grid; grid-template-columns: 1fr auto; align-items: baseline; }
@@ -1044,10 +1118,15 @@ td.added { white-space: nowrap; }
 .mon-banner button.ghost { background: transparent; color: inherit; border: 1px solid var(--line, #2a3142); font-weight: 500; }
 .mon-banner a { flex: none; color: inherit; }
 
-/* (2.10.0) EN / JA: the Lang button, and the second name of an item or area (the other language) */
-.lang-btn { flex: none; font: inherit; font-size: 12px; font-weight: 700; letter-spacing: .04em; padding: 3px 10px;
-            border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); color: var(--fg, #e6e8ee); cursor: pointer; }
-.lang-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+/* (2.10.0) EN / JP: the language switch, and the second name of an item or area (the other language).
+   (2.43.0) two buttons, EN | JP, the chosen one filled, like the World map's */
+.lang-switch { display: inline-flex; flex: none; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.lang-switch button { font: inherit; font-size: 12px; font-weight: 600; letter-spacing: .04em; padding: 3px 10px; border: 0;
+            background: var(--panel-2); color: var(--muted); cursor: pointer; }
+.lang-switch button + button { border-left: 1px solid var(--line); }
+.lang-switch button:hover { color: var(--fg, #e6e8ee); }
+.lang-switch button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 28%, var(--panel-2)); color: var(--fg, #e6e8ee); font-weight: 700; }
+.lang-switch button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .alt { color: var(--muted); font-size: .88em; font-weight: 400; }
 
 /* (2.15.0) the picked region on the NMs world map, and where you are (gold: the "you" colour of the Bots map) */
@@ -1082,3 +1161,196 @@ td.added { white-space: nowrap; }
   .w-you { animation: none; }
   .nm-mapbox svg .you-pulse, .am-box svg .you-pulse { animation: none; opacity: .6; }
 }
+
+/* (2.70.0) My stats tab (me.js) */
+.view-me { overflow: auto; padding-bottom: 18px; }
+.me-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 14px 18px 0; }
+.me-head h2 { margin: 0; font-size: 22px; }
+.me-head select { font: inherit; }
+.me-head .hint { font-size: 12px; }
+.me-job { font-size: 15px; font-weight: 650; color: var(--accent); }
+.me-chip { border: 1px solid var(--line); background: var(--panel-2); border-radius: 999px; padding: 2px 10px; font-size: 12px; color: var(--muted); }
+.me-tiles { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+/* panels flow down columns (no holes under a short one), as many columns of at least 440 px as fit */
+.me-grid { columns: 440px; column-gap: 12px; padding: 12px 18px 0; }
+.me-grid .panel { break-inside: avoid; margin-bottom: 12px; }
+.me-grid .panel h2 { margin: 0; font-size: 14px; }
+.me-scroll { max-height: max(440px, calc(100vh - 470px)); }
+.me-table td, .me-table th { font-size: 12px; }
+.me-table td { white-space: normal; }
+.me-table td.me-when, .me-table td.num { white-space: nowrap; }
+.me-sub { font-size: 11px; color: var(--muted); }
+.me-table tbody tr { cursor: default; }
+.me-table tr.nm td:nth-child(2), .me-table tr.nm td:nth-child(3) { color: var(--accent); }
+.me-nm { font-size: 10px; font-weight: 700; color: #1b1608; background: var(--accent); border-radius: 4px; padding: 0 4px; }
+.me-note { margin: 10px 12px; }
+.me-limit { list-style: none; margin: 0; padding: 6px 12px 10px; }
+.me-limit li { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid rgba(42, 49, 66, .6); color: var(--muted); }
+.me-limit li:last-child { border-bottom: 0; }
+.me-limit li.is-done, .me-limit li.is-now { color: var(--text); }
+.me-lb { font-weight: 700; font-size: 12px; text-align: center; border-radius: 6px; padding: 2px 0; background: var(--panel-2); border: 1px solid var(--line); }
+.me-limit li.is-done .me-lb { background: rgba(79, 195, 138, .16); border-color: rgba(79, 195, 138, .55); color: var(--on); }
+.me-limit li.is-now .me-lb { border-color: var(--accent); color: var(--accent); }
+.me-date { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 110px; text-align: right; }
+.me-state { font-size: 11px; font-weight: 600; border-radius: 4px; padding: 1px 7px; background: var(--panel-2); color: var(--muted); white-space: nowrap; }
+.me-state.done { background: rgba(79, 195, 138, .16); color: var(--on); }
+.me-state.now { background: rgba(217, 180, 90, .14); color: var(--accent); }
+.me-bar { display: inline-block; width: 70px; height: 6px; border-radius: 3px; background: #2b3242; overflow: hidden; vertical-align: middle; }
+.me-bar i { display: block; height: 100%; background: var(--town); }
+.me-levels { padding: 8px 12px; }
+.me-lv-row { display: flex; gap: 10px; align-items: baseline; padding: 4px 0; }
+.me-lv-row b { width: 34px; flex: none; color: var(--accent); }
+.me-lv-list { display: flex; flex-wrap: wrap; gap: 3px; }
+.me-lv-list span { font-size: 11px; font-variant-numeric: tabular-nums; padding: 0 4px; border-radius: 3px; background: var(--panel-2); color: var(--muted); cursor: default; }
+.me-lv-list span:last-child { color: var(--text); background: rgba(217, 180, 90, .18); }
+/* (2.71.0) missions and quests: every one with a tick, blocks flowing in columns */
+.view-me > * { flex: none; }   /* (the tab scrolls as a whole: no section is squeezed to the window) */
+.me-full { margin: 0 18px 12px; }
+.me-book { columns: 320px; column-gap: 22px; padding: 6px 14px 12px; }
+.me-story { break-inside: avoid-column; margin-bottom: 14px; }
+/* quests: a card per quest log, its list scrolling inside it */
+.me-book.me-cards { columns: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px 22px; align-items: start; }
+.me-cards .me-story { margin: 0; }
+.me-cards .me-ticks { max-height: max(360px, calc(100vh - 330px)); overflow: auto; padding-right: 6px; }
+/* (2.72.0) the My stats pages: Overview | Missions | Quests */
+.me-pages { display: flex; gap: 4px; margin: 12px 18px 0; border-bottom: 1px solid var(--line); }
+.me-pages button { font: inherit; font-weight: 600; padding: 7px 16px; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; background: none; color: var(--muted); cursor: pointer; margin-bottom: -1px; }
+.me-pages button:hover { color: var(--text); background: var(--panel); }
+.me-pages button.on { color: var(--accent); background: var(--panel); border-color: var(--line); border-bottom: 1px solid var(--panel); }
+.me-pg-n { font-weight: 400; font-size: 11px; color: var(--muted); margin-left: 4px; }
+.view-me [hidden] { display: none !important; }   /* (rows and blocks the find box hides: their flex / grid display would win) */
+.me-full.me-page { margin-top: 12px; }
+.me-find { width: 260px; font: inherit; font-size: 12px; padding: 4px 8px; }
+/* (2.76.0, user 2026-12-15: "Make it one page and no need scroll down to view") the tab fills the window and never
+   scrolls as a whole: the Overview's panels sit in a grid of the window's height, each table scrolling inside its
+   panel (its scroll box has contain: size, so a long table never makes its row taller); Missions and Quests scroll
+   inside their panel. Narrow windows keep the page that scrolls, and a window too short for the panels' least
+   heights scrolls only by what is missing. */
+.me-p-lb { grid-area: lb; } .me-p-lv { grid-area: lv; } .me-p-mobs { grid-area: mobs; } .me-p-recent { grid-area: recent; }
+.me-p-nms { grid-area: nms; } .me-p-ko { grid-area: ko; } .me-p-places { grid-area: places; }
+#me-recent td:last-child { white-space: nowrap; }
+@media (min-width: 1151px) and (min-height: 640px) {
+  .view-me { padding-bottom: 12px; }
+  .me-head { padding-top: 10px; }
+  .me-pages { margin-top: 8px; }
+  .view-me > .me-overview:not([hidden]) { flex: 1 1 0; display: flex; flex-direction: column; }
+  .me-overview .me-tiles { flex: none; padding-top: 10px; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+  .me-overview .tile { padding: 6px 12px; }
+  .me-overview .t-value { font-size: 20px; line-height: 1.2; margin: 0; }
+  .me-grid { flex: 1 1 0; columns: auto; display: grid; gap: 10px; padding: 10px 18px 0;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: min-content auto minmax(200px, 1fr);
+    grid-template-areas: "lb mobs recent" "lv mobs recent" "places ko nms"; }
+  .me-grid .panel { margin: 0; }
+  .me-grid .me-scroll { max-height: none; contain: size; }
+  .me-p-lv .me-scroll { contain: none; max-height: 22vh; }
+  .me-limit li { padding: 5px 0; }
+  .view-me > .me-full:not([hidden]) { flex: 1 1 0; min-height: 0; margin-bottom: 0; }
+  .me-full .me-book { flex: 1; min-height: 0; overflow: auto; }
+  .me-cards .me-ticks { max-height: max(300px, calc(100vh - 420px)); }
+}
+@media (min-width: 1600px) and (min-height: 640px) {
+  .me-grid { grid-template-columns: minmax(0, 1.05fr) repeat(3, minmax(0, 1fr));
+    grid-template-areas: "lb mobs recent nms" "lv mobs recent nms" "places mobs recent ko"; }
+}
+@media (min-width: 2300px) and (min-height: 640px) {
+  .me-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); grid-template-rows: min-content minmax(200px, 1fr);
+    grid-template-areas: "lb mobs recent nms ko places" "lv mobs recent nms ko places"; }
+  .me-p-lv .me-scroll { contain: size; max-height: none; }
+}
+.me-ticks .alt, .me-story h4 .alt, .me-lb-name .alt { font-size: 11px; color: var(--muted); font-weight: 400; margin-left: 4px; }
+.me-story h3 { margin: 8px 0 2px; font-size: 13px; }
+.me-sum { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.me-story summary { cursor: pointer; list-style: none; }
+.me-story summary::-webkit-details-marker { display: none; }
+.me-story summary h3::before { content: "\25B8"; color: var(--muted); font-size: 10px; margin-right: 6px; }
+.me-story[open] summary h3::before { content: "\25BE"; }
+.me-story h4 { margin: 8px 0 2px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+.me-count { flex: none; font-size: 11px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.me-prog { flex: 1; height: 5px; border-radius: 3px; background: #2b3242; overflow: hidden; }
+.me-prog i { display: block; height: 100%; background: var(--on); }
+.me-ticks { list-style: none; margin: 0; padding: 0; }
+.me-ticks li { display: flex; align-items: center; gap: 7px; padding: 2px 0; font-size: 12px; color: var(--muted); break-inside: avoid; }
+.me-ticks li.done { color: var(--text); }
+.me-ticks li.now { color: var(--accent); font-weight: 600; }
+.me-ticks li.leg { padding-left: 16px; font-size: 11px; }
+.me-tick { flex: none; width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--line); display: inline-grid; place-items: center; font-size: 10px; line-height: 1; }
+.me-tick.done { background: rgba(79, 195, 138, .18); border-color: rgba(79, 195, 138, .6); color: var(--on); }
+.me-tick.now { border-color: var(--accent); color: var(--accent); font-size: 8px; }
+.me-no { flex: none; min-width: 22px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.me-name { flex: 1; min-width: 0; }
+.me-at { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* (2.73.0) the quest guide panel (guide.js): on the right, over the lists */
+.g-row { cursor: pointer; }
+.me-ticks li.g-row:hover, .me-limit li.g-row:hover { background: rgba(255, 255, 255, .04); }
+.me-ticks li.g-row:focus-visible, .me-limit li.g-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.me-guide { position: fixed; top: 0; right: 0; bottom: 0; width: var(--g-width, 66.7vw); min-width: min(360px, 100vw); max-width: 100vw;
+  z-index: 60; display: flex; flex-direction: column;
+  background: var(--panel); border-left: 1px solid var(--line); box-shadow: -12px 0 32px rgba(0, 0, 0, .45); }
+.me-guide[hidden] { display: none !important; }
+.g-head { display: flex; align-items: flex-start; gap: 12px; padding: 14px 18px 10px; border-bottom: 1px solid var(--line); }
+.g-title { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.g-title h2 { flex-basis: 100%; margin: 2px 0 0; font-size: 20px; }
+.g-title h2 .alt { font-size: 14px; }
+.g-scroll { flex: 1; min-height: 0; overflow: auto; padding: 4px 18px 24px; zoom: var(--g-zoom, 1); }
+.g-title { zoom: var(--g-zoom, 1); }
+/* (2.75.0) the panel's left edge: drag for its width */
+.g-resize { position: absolute; left: -4px; top: 0; bottom: 0; width: 9px; cursor: col-resize; z-index: 2; touch-action: none; }
+.g-resize::after { content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 3px; background: transparent; transition: background .15s; }
+.g-resize:hover::after, .g-resize:focus-visible::after, .g-dragging .g-resize::after { background: var(--accent); }
+.g-dragging { user-select: none; }
+.g-controls { flex: none; display: flex; align-items: center; gap: 8px; }
+.g-both { white-space: nowrap; }
+.g-both[aria-pressed="true"] { color: var(--muted); }
+.g-zoom { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.g-zoom button { background: var(--panel-2); color: var(--muted); border: 0; padding: 3px 9px; font: inherit; font-size: 12px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.g-zoom button + button { border-left: 1px solid var(--line); }
+.g-zoom button:hover { color: var(--text); }
+.g-google-row { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; }
+.g-google { color: #8fb6ff; text-decoration: none; border-radius: 3px; padding: 1px 4px; margin-left: -4px; }
+.g-google:hover { background: rgba(143, 182, 255, .12); }
+.g-sec { margin-top: 16px; }
+.g-sec h3 { margin: 0 0 8px; font-size: 14px; display: flex; gap: 10px; align-items: baseline; }
+.g-sec h3 .muted { font-size: 12px; }
+.g-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; margin-top: 12px; }
+/* (2.77.0) one language only: the same box at full width; "+ 日本語" makes it .g-two */
+.g-one { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 12px; }
+.g-one h4, .g-two h4 { margin: 0 0 4px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.g-pre { white-space: pre-wrap; margin: 0; padding: 10px 12px; background: var(--panel-2); border-radius: 8px; font-size: 12px; line-height: 1.55; }
+.g-need { display: flex; gap: 8px; align-items: flex-start; padding: 8px 0; border-top: 1px solid rgba(42, 49, 66, .6); }
+.g-need.nested { border-top: 0; padding: 4px 0; }
+.g-box { flex: none; width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center; font-size: 12px; font-weight: 700; margin-top: 1px; }
+.g-box.ok { background: rgba(79, 195, 138, .2); color: var(--on); border: 1px solid rgba(79, 195, 138, .6); }
+.g-box.no { background: rgba(208, 96, 94, .14); color: #f08b88; border: 1px solid rgba(208, 96, 94, .55); }
+.g-box.gone { border: 1px solid var(--line); }
+.g-icon { flex: none; width: 20px; height: 20px; image-rendering: pixelated; vertical-align: middle; margin-right: 4px; }
+.g-kind { flex: none; font-size: 9px; font-weight: 700; letter-spacing: .04em; padding: 2px 4px; border-radius: 3px; background: var(--panel-2); color: var(--accent); margin-top: 2px; margin-right: 4px; }
+.g-need-body { flex: 1; min-width: 0; }
+.g-need-name { font-weight: 600; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.g-have { margin-left: auto; font-weight: 400; font-size: 11px; color: var(--muted); }
+.g-need.ok .g-have { color: var(--on); }
+.g-desc { font-size: 11px; color: var(--muted); white-space: pre-line; margin-top: 2px; }
+.g-how { margin: 4px 0 0; padding-left: 16px; font-size: 12px; }
+.g-how li { margin: 2px 0; }
+.g-parts { list-style: none; margin: 6px 0 0; padding-left: 4px; border-left: 2px solid var(--line); }
+.g-where, .g-reward { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+.g-where li, .g-reward li { padding: 3px 0; }
+.g-note { margin-top: 14px; }
+.g-wikis { margin-top: 0; align-items: start; }
+.g-wiki-head { display: flex; align-items: center; gap: 10px; font-size: 12px; margin-bottom: 6px; }
+.g-wiki-head .btn { margin-left: auto; }
+.g-wiki-body { font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; background: var(--panel-2); border-radius: 8px; padding: 10px 12px; }
+.g-wiki-body img { max-width: 100%; height: auto; vertical-align: middle; }
+.g-wiki-body table { border-collapse: collapse; margin: 6px 0; max-width: 100%; }
+.g-wiki-body td, .g-wiki-body th { border: 1px solid var(--line); padding: 3px 6px; vertical-align: top; }
+.g-wiki-body th { background: rgba(255, 255, 255, .04); }
+.g-wiki-body h2, .g-wiki-body h3, .g-wiki-body h4, .g-wiki-body h5 { font-size: 13px; margin: 12px 0 4px; color: var(--accent); }
+.g-wiki-body blockquote { margin: 6px 0; padding: 6px 10px; border-left: 3px solid var(--accent); background: rgba(217, 180, 90, .06); }
+.g-wiki-body a { color: #8fb6ff; text-decoration: none; }
+.g-wiki-body a:hover { background: rgba(143, 182, 255, .12); }
+@media (max-width: 1100px) { .me-guide { width: 100vw; } .g-resize { display: none; } .g-two { grid-template-columns: 1fr; } }
+.g-link { color: #8fb6ff; text-decoration: none; border-radius: 3px; }
+.g-link:hover { background: rgba(143, 182, 255, .12); }
+.g-wiki-head a { color: #8fb6ff; text-decoration: none; border-radius: 3px; }
+.g-wiki-head a:hover { background: rgba(143, 182, 255, .12); }

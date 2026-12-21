@@ -152,9 +152,31 @@ local function primary()
              { 'ImGuiCol_ButtonActive', t(c().goGold, 1.25) }, { 'ImGuiCol_Text', c().goText } }
 end
 
-local function name_of(id)
+-- the game's own name of an item, or nil when its files do not describe it (XITrove.lua item_name)
+local function game_name(id)
     local ok, text = pcall(A.item_name, id)
-    return (ok and type(text) == 'string' and text ~= '') and text or ('Item ' .. tostring(id))
+    return (ok and type(text) == 'string' and text ~= '') and text or nil
+end
+
+-- (2026-12-21, Jaymz on Discord: "Trove - blank custom items") for an item the game's files do not describe: what the
+-- server calls it, { name, cat }, or nil (not known yet: the client asks the server for it)
+local function server_item(id)
+    if A.client == nil or A.client.server_item == nil then
+        return nil
+    end
+
+    local ok, known = pcall(A.client.server_item, id)
+    return ok and type(known) == 'table' and known or nil
+end
+
+local function name_of(id)
+    local text = game_name(id)
+    if text ~= nil then
+        return text
+    end
+
+    local known = server_item(id)
+    return (known and known.name) or ('Item ' .. tostring(id))
 end
 
 local function resource(id)
@@ -165,6 +187,11 @@ local function resource(id)
 end
 
 local function category_of(id)
+    if game_name(id) == nil then
+        local known = server_item(id) -- (the game's record of such an item says nothing true about it)
+        return known and known.cat or 'other'
+    end
+
     return A.view.category(resource(id))
 end
 

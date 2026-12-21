@@ -165,7 +165,7 @@ class SetupTests(unittest.TestCase):
             def run(self, cmd, **kw):
                 self.calls.append(cmd)
                 last = cmd[-1] if cmd else ""
-                return Done("accounts" if "SHOW TABLES" in last else "1000" if "SELECT id FROM accounts" in last else "")
+                return Done("zone_settings chars accounts" if "SHOW TABLES" in last else "1000" if "SELECT id FROM accounts" in last else "")
         fake, logs = Installed(), []
         cfg2 = ls.run_setup(self.kit, {"ffxi_dir": ffxi2, "game": "existing", "ashita_dir": ashita2, "server_dir": self.server,
                                        "mariadb_dir": os.path.join(self.tmp, "elsewhere"), "world": "living_ai",

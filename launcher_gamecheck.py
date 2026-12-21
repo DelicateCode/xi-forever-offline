@@ -69,6 +69,7 @@ def _start(app, kit, ask, notify, fetch_manifest, update, in_thread):
     most = sum(bundle["size"] for bundle in manifest["bundles"]) / 2**30
     if not ask(WHY.format(most=most)):
         return False
+    viewer = gf.release_viewer(viewer, lg.install_lang(app.cfg), log=app.say)
     options = {}
     meter = None
     if update is None:

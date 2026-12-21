@@ -2,21 +2,23 @@
 
 The World monitor (github.com/kenny-wong/xifo-world-monitor, GNU GPL v3) is a local web page of your world: the bot
 players, the NMs, the server programs and the local AI. The kit carries it in world-monitor/ (where the project itself
-looks for a kit: the folder above it). It is his project; nothing in that folder is changed here.
+looks for a kit: the folder above it). BUNDLED.md records the version and kit-specific notes.
 
 It runs while your world is up when either of these is on (both off by default):
   * the worldmonitor add-on (OPTIONS > Addons): the monitor's tabs in game (/wm);
-  * "Run the World monitor with the world" (SETTINGS, config.json world_monitor): for the page and the app's
+  * "Run the World monitor with the world" (OPTIONS > Addons, config.json world_monitor): for the page and the app's
     Wiki > World on this PC.
 It is closed again when the world stops or both are off. Its page: http://127.0.0.1:8870/ (only this PC can open it).
 
-Its server add-on (four Lua files that write the live bot and NM data) is put into the game server before the map
+Its server add-on (up to six Lua files for live data and local history) is put into the game server before the map
 server starts (prepare), so the live tabs work from the first world start. Lua only: no rebuild.
 """
+import hashlib
 import os
 import socket
 import subprocess
 import webbrowser
+from pathlib import Path
 
 FOLDER = "world-monitor"        # in the kit
 ADDON = "worldmonitor"          # the Ashita add-on (addons-src/worldmonitor)
@@ -60,19 +62,66 @@ def answers(port=PORT, timeout=0.3):
         return False
 
 
+def _history_files(server):
+    """Only the two history writers in the add-on's installation folders, never the server's own modules."""
+    modules = Path(server).resolve() / "modules"
+    for root in (modules / "custom" / "late", modules):
+        folder = root / "world_monitor"
+        if folder.resolve() != folder:
+            continue
+        for name in ("player_trail.lua", "kill_log.lua"):
+            yield folder / name
+
+
+def _history_marker(path):
+    """Tie ownership to the installed contents. A fresh install gets an empty marker, a pause keeps the file."""
+    data = path.read_bytes()
+    marker = path.with_suffix(".lua.xifo-" + hashlib.sha256(data).hexdigest())
+    if not marker.is_symlink() and (not marker.exists() or (marker.is_file() and marker.read_bytes() in (b"", data))):
+        return marker
+
+
+def _pause_history(server):
+    """Only .lua files load at map startup. Leave independent installs and user edits alone."""
+    paused = []
+    for path in _history_files(server):
+        if path.is_symlink() or not path.is_file():
+            continue
+        saved = _history_marker(path)
+        if saved and saved.is_file():
+            path.replace(saved)
+            paused.append(path.name)
+    if paused:
+        return "World monitor: paused local history (" + ", ".join(paused) + ")."
+
+
 def prepare(kit, cfg, ashita, boot_name, run=subprocess.run):
     """Before the servers start: installs or updates the monitor's server add-on in the game server, so the map server
-    loads it now. Returns a line for the launcher's log, or None when the monitor is not wanted."""
-    if not wanted(kit, cfg, ashita, boot_name):
-        return None
+    loads it now. When both switches are off, pause the two history writers the launcher installed."""
     server = cfg.get("server_dir") or ""
     tool = os.path.join(kit, FOLDER, "tools", "install_server_addon.py")
     if not server or not os.path.isfile(tool):
         return None
+    if not wanted(kit, cfg, ashita, boot_name):
+        return _pause_history(server)
     import launcher_core as core
     try:
+        # Remember only files we install or upgrade. Do not adopt an independent installation.
+        managed = []
+        for path in _history_files(server):
+            if path.is_symlink():
+                continue
+            saved = _history_marker(path) if path.is_file() else None
+            if not os.path.lexists(path) or (saved and saved.is_file()):
+                managed.append(path)
         out = run(core.py_cmd(tool, server), cwd=os.path.join(kit, FOLDER), capture_output=True, text=True,
                   errors="replace", timeout=60, creationflags=core.NO_WINDOW)
+        if out.returncode == 0:
+            for path in managed:
+                if path.is_file() and not path.is_symlink():
+                    marker = _history_marker(path)
+                    if marker and not marker.exists():
+                        marker.touch(exist_ok=False)
     except Exception as e:
         return "World monitor: its server add-on could not be checked (%s)." % e
     said = " ".join((out.stdout or out.stderr or "").split())
@@ -165,15 +214,16 @@ def open_page():
 
 
 def build_box(page, app, kit, look, save_value):
-    """The SETTINGS page's World monitor box: the switch, Open World monitor, and the credit."""
+    """The Addons page's World monitor box: the switch, Open World monitor, and the credit."""
     import tkinter as tk
     box = tk.Frame(page, bg=look["panel"], highlightbackground=look["border"], highlightthickness=1)
     box.pack(fill="x", padx=14, pady=(0, 6))
     tk.Label(box, text="World monitor", bg=look["panel"], fg=look["fg"], font=(look["font"], 12, "bold")).pack(
         anchor="w", padx=12, pady=(10, 2))
-    tk.Label(box, text="A page of your world while you play: the bot players, every NM and its timers, the server "
-                       "programs and the local AI. It opens in your browser, in the app's Wiki > World on this PC, and "
-                       "in game with the worldmonitor add-on (OPTIONS > Addons, /wm). Only this PC can open it.",
+    tk.Label(box, text="See bots, NM timers, the World map and My stats in your browser. The app's Wiki > World "
+                       "and the in-game /wm add-on also use this PC's monitor. While enabled, the server records "
+                       "players' travel, knockouts and party kills locally even with the page closed. To pause "
+                       "launcher-installed history, turn off both switches and restart the world.",
              bg=look["panel"], fg=look["dim"], wraplength=880, justify="left", font=(look["font"], 9)).pack(
         anchor="w", padx=12, pady=(2, 4))
     var = tk.BooleanVar(value=bool(app.cfg.get(SETTING)))

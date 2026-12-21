@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.16.0 — See You Again in Vana’diel (2026-12-21)
+
+- NOX and J-NULL shared the first three songs from the new NOX album. Find A006 in Playlists and Radio.
+  The library shows the LP cover. Now Playing uses each song’s illustration when available.
+- HELLO, FOREVER! doubles as a selectable launcher theme. Its playlist and Radio entries share one recording.
+  The existing commercial rotation, Game Sync assignments and launcher selections stay in place.
+- Songs hidden before an official release stay in Removed tracks until the listener restores them.
+
 ## 0.15.1 · Gilded Empire complete (2026-12-19)
 
 J's final CANDESCENCE handoff (Gilded Empire 01-12).

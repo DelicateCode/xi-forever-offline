@@ -104,8 +104,7 @@ LEVEL3_UNUSED_NOTE = "Not used with Squad bags."
 MASTERS = {"Town crowds": "crowds", "Field parties": "crowds_field", "Bot players": "bots",
            "Auction house": "ah_sim", "Conquest": "conquest_sim"}
 SECTION_NOTES = {
-    "Squad perks": "What your squad mates get that other players don't. For squad mates that come as characters of their own "
-                   "(Squadmates New). All off = they play by the same rules as a bot player you invite.",
+    "Squad perks": "What your squad mates get that other players don't. All off = they play by the same rules as a bot player you invite.",
     "Town crowds": "Background adventurers resting, shopping and walking around in towns and outposts. Bot players "
                    "have their own section.",
     "Field parties": "Background parties camping and fighting out in the field, away from you. Separate from bot players.",
@@ -403,18 +402,6 @@ S("main.TM_PRICE_RATE", "rules", "Tetra Master", RATE, "Card prices",
 
 # ---------------------------------------------------------------- Rules > Squad: rules for the whole squad
 # (2026-11-21, Hurami: moved from the Squad page's top line to the Rules page, in a Squad section)
-# (2026-12-16, the owner and Hurami) how every squadmate of this world comes: New (a character's body, the default) or
-# Classic (a Trust). The server reads main.SQUAD_BODIES (squad_recruits.lua R.bodyMode); the Squads menu's own Bodies toggle
-# is gone while the launcher sets it. 0 (each character's own choice) is only what an older world may keep
-# (launcher_core.BODIES_FOR_EXISTING_INSTALLS); it shows no choice lit and SQUAD_BODIES_OWN_NOTE.
-S("main.SQUAD_BODIES", "rules", "Squadmates", CHOICE, "Squadmates", options=(("2", "New"), ("1", "Classic")),
-  tip="New (the default): every squadmate stands in the world as a character of its own, with a player's body. One that "
-      "has none yet gets it the first time you call it. Classic: every squadmate comes as a Trust from its card, as before. "
-      "Cards, jobs, levels and settings are kept either way, so you can switch back; a bot player that gave its name to a "
-      "squadmate keeps its new name. For every character of this world.",
-  note="With Classic your squadmates cannot join an alliance, there are no plans, and a recruited bot's own merits "
-       "and the Squad perks do not count. "
-       "A change counts after you close the game and PLAY again.")
 # (2026-12-19, the owner) one wait for calling and falling: "Call fallen mates anytime" (main.SQUAD_FALLEN_RECALL) is
 # folded into it (0 = no wait once the fight is over). The server key stays squad_config.lua call_cooldown_min.
 S("squad_call_cooldown", "rules", "Squad", COUNT, "Call/death timer (min)", lo=0, hi=30, step=1,
@@ -444,21 +431,13 @@ S("squad_keep_gear", "rules", "Squad", SWITCH, "Keep gear you give",
   tip="Trading a piece to a mate (or !squad give) unlocks it for the whole squad and you keep yours. "
       "Off = the squad takes the piece (one-of-a-kind gear is always kept). Not for hardcore: while an Iron, Steel or "
       "Silver character is in the world this counts as off, and a piece you give is the squad's for good.")
-S("main.SQUAD_MATES_RAISABLE", "rules", "Squad", FLAG, "Fallen mates can be Raised",
-  tip="A squad mate that falls stays where it fell for 5 minutes; Raise, Raise II, Raise III or Arise brings it back. "
-      "Off = it is sent home at once. On by default. (Meli)")
 S("main.SQUAD_ALLIANCES", "rules", "Squad", FLAG, "Alliances (test)",
   tip="A test feature: lead up to three parties of squadmates and bot players as one alliance. In the game the Squads menu "
-      "gets a Plan tab (who comes and how they fight) and a Friends tab (bot players who are your friends). Both "
-      "tabs, and squadmates in the alliance, need Squadmates set to New; with Classic you can form one with bot players "
-      "only. Off (the default): your squad plays as before. In Dynamis and Limbus your members never need "
+      "gets a Plan tab (who comes and how they fight) and a Friends tab (bot players who are your friends). "
+      "Off (the default) keeps your squad in one party. In Dynamis and Limbus your members never need "
       "the story progress or the Limbus key items; with any Squad perk on they do not need the Dynamis wait or a "
       "Cosmo-Cleanse either. A GM can set each of these in the game: !recruit perk. For the whole world, from the next PLAY. "
       "Turning it off keeps your line-ups and plans.")
-# (2026-12-17) the gold line under Alliances while Squadmates is Classic (launcher_crystal.py row): the server lets a Classic
-# player form an alliance of bot players, but takes no Trust into it and has no plans for that player (xi.squad.plansOn)
-SQUAD_ALLIANCES_CLASSIC_NOTE = ("Squadmates is set to Classic: an alliance takes bot players but not your squadmates, and there is no "
-                                "Plan or Friends tab. Set Squadmates to New for these.")
 S("training_dummies", "rules", "Squad", SWITCH, "Training dummies",
   tip="For testing: !sandbox puts dummies of level 1 to 99 in Rolanberry Fields that never die and never attack. "
       "Off for a new install; on = the dummies are there.")
@@ -498,9 +477,8 @@ for _name, _label, _tip in (
     S("squad_perk_" + _name, "rules", SQUAD_PERKS_SECTION, SWITCH, _label, tip=_tip + " From the next PLAY.")
 # (2026-12-11, Hurami: "aggro off by default and the slider will turn it on") SprinklesAK's perk "Monsters don't notice it"
 S("squad_aggro", "rules", "Squad", SWITCH, "Monsters notice squad mates",
-  tip="For squad mates that come as characters of their own (Squadmates New). Off (the default) = monsters never start "
-      "a fight with your squad mates on their own, as with the classic squad; once a fight is on they take part as "
-      "always. On = monsters notice them by sight, sound and magic like any player, so a puller has to mind what it "
+  tip="Off (the default) = monsters never start a fight with your squad mates on their own. Once a fight is on, "
+      "your squad mates take part as always. On = monsters notice them by sight, sound and magic like any player, so a puller has to mind what it "
       "walks past. For the whole world; from the next PLAY.")
 S("buff_range", "rules", "Party buffs", CHOICE, "Buff range",
   options=(("retail", "Retail (recommended)"), ("extended", "Extended")),
@@ -537,17 +515,14 @@ S("main.SPARKS_RATE", "era", "Out-of-era content", RATE, "RoE sparks", dev=True,
 # which sections sit in which column of a page, left to right
 LAYOUT = {
     "world": (("Town crowds", "Field parties"), ("Bot players", "Auction house", "Conquest"), ("AI chat", "Seasonal events")),
-    "rules": (("Experience and fame", "Notorious monsters", "Battle", "Damage"), ("Loot and gil", "Travel", "Squadmates", "Squad", "Squad perks", "Expansions"),
+    "rules": (("Experience and fame", "Notorious monsters", "Battle", "Damage"), ("Loot and gil", "Travel", "Squad", "Squad perks", "Expansions"),
               ("Skills and crafting", "Comforts", "Tetra Master", "Party buffs")),
     "squad": (("Squad rules",),),
     "era": (("Era",), ("Later expansions",), ("Out-of-era content",)),
 }
 
-SQUAD_BODIES_OWN_NOTE = ("Each character keeps its own choice from the Squads menu, as before. Pick New or Classic "
-                         "to set it here for everyone.")
-
 # keys collect() returns that are not settings a person picks
-INTERNAL = {"bots_head_start_done", "claim_shield", "defaults_version", "training_dummies_explicit",
+INTERNAL = {"bots_head_start_done", "claim_shield", "defaults_version", "training_dummies_explicit", "main.SQUAD_BODIES",
             "fallen_recall_merged"}   # (2026-12-19: launcher_core.FALLEN_RECALL_MERGED)
 
 
