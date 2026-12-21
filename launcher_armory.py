@@ -124,6 +124,50 @@ def load(kit=HERE):
     return data
 
 
+# (2026-12-21, Miraglyth: "Character & Server backup: Include the secret key") A backup made here keeps this launcher's
+# key in a small file beside it (<backup>.hub-key), so a world restored on a new PC or a reinstalled Windows still owns
+# its character pages and the phone app's pairing. The key lives only in this file and in armory.json, never in the
+# backup itself, so a backup or carry file shared with a friend without it gives no access.
+KEY_EXT = ".hub-key"
+
+
+def key_beside(path, kit=HERE):
+    """Writes this launcher's key next to a backup file. Never stops the backup."""
+    try:
+        key = load(kit)["key"]
+        if not _valid_key(key):
+            return None
+        with open(path + KEY_EXT + ".part", "w", encoding="utf-8") as handle:
+            handle.write(key)
+        os.replace(path + KEY_EXT + ".part", path + KEY_EXT)
+        return path + KEY_EXT
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def adopt_key_beside(path, kit=HERE, unless_in_use=False):
+    """After a restore or a load: takes the key kept beside that backup file. "same" when it is this launcher's key
+    already, "adopted" when it is now in use, "kept" when unless_in_use and this launcher already shows characters
+    with its own key (so they keep their pages), None when the backup has no key file."""
+    try:
+        with open(path + KEY_EXT, encoding="utf-8") as handle:
+            key = handle.read().strip()
+    except OSError:
+        return None
+    if not _valid_key(key):
+        return None
+    data = load(kit)
+    if data.get("key") == key:
+        return "same"
+    if unless_in_use and data.get("sync") and data.get("visibility"):
+        return "kept"
+    data["key"] = key
+    save(data, kit)
+    if _real_install(kit):
+        _keep_profile_key(key)
+    return "adopted"
+
+
 def save(data, kit=HERE):
     path = settings_path(kit)
     with open(path + ".part", "w", encoding="utf-8") as handle:

@@ -228,6 +228,13 @@ def backup(cfg, running=None):
         say("The backup FAILED: " + str(e)[:300])
         return 1
     say(f"Saved the database to {path} ({os.path.getsize(path) // 1024} KB).")
+    try:                                    # (2026-12-21, Miraglyth) the character pages key goes with the world
+        import launcher_armory
+        if launcher_armory.key_beside(path, HERE):
+            say("Your character pages key is saved beside it (" + os.path.basename(path) + launcher_armory.KEY_EXT
+                + "). Keep the two files together; don't share the key file.")
+    except Exception:
+        pass
     return 0
 
 

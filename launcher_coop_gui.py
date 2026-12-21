@@ -532,9 +532,15 @@ class CoopTab(tk.Frame):
                 conn.close()
             with open(path, "wb") as handle:
                 handle.write(data)
+            try:                                # (2026-12-21, Miraglyth) the character pages key goes along, beside the file
+                import launcher_armory
+                launcher_armory.key_beside(path, self.kit)
+            except Exception:
+                pass
             return path
 
-        self.job(work, lambda saved: self.note(f"Saved {name} and its squad to {saved}. Load that file on your other PC."), f"Saving {name}...")
+        self.job(work, lambda saved: self.note(f"Saved {name} and its squad to {saved}. Load that file on your other PC "
+                                               "(take the .hub-key file beside it too: it keeps your character pages)."), f"Saving {name}...")
 
     def carry_load(self):
         path = filedialog.askopenfilename(title="A file made with SAVE FOR ANOTHER PC",
@@ -571,6 +577,16 @@ class CoopTab(tk.Frame):
 
         def done(result):
             extra = " ".join(result.get("notes") or [])
+            try:                                # (2026-12-21, Miraglyth) the other PC's character pages key, if it came along
+                import launcher_armory
+                kept = launcher_armory.adopt_key_beside(path, self.kit, unless_in_use=True)
+                if kept == "adopted":
+                    extra = (extra + " " if extra else "") + "This PC now uses the character pages key of your other PC."
+                elif kept == "kept":
+                    extra = (extra + " " if extra else "") + ("This PC keeps its own character pages key (it already shows "
+                                                              "characters), so the other PC's pages stay with that PC.")
+            except Exception:
+                pass
             self.note(f"{name} was loaded" + (" as a new character." if result["new"] else "; the old copy is in backups.") + (" " + extra if extra else ""))
             self.refresh()
 

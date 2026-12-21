@@ -1459,6 +1459,12 @@ class CharactersPage(w.ScrollPage):
                 messagebox.showwarning(title, value, parent=self)
                 return
             text = f"Your world was restored from {name}."
+            try:                                # (2026-12-21, Miraglyth) the character pages key kept beside the backup
+                import launcher_armory
+                if launcher_armory.adopt_key_beside(path, G.HERE) == "adopted":
+                    text += " Its character pages key is in use again, so your character pages and the phone app stay yours."
+            except Exception:
+                pass
             if value["saved"]:
                 text += f" Your world from before is saved as {os.path.basename(value['saved'])}."
             coop.note(text)
