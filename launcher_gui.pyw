@@ -2273,6 +2273,7 @@ class ControllerTab(tk.Frame):
         super().__init__(parent, bg=BG)
         values = gp.clean(values)
         self.applied = values["applied"]
+        self.stutter_ask_off = values["stutter_ask_off"]   # (2026-12-20) kept through collect(), not shown on the page
         self.managed = tk.BooleanVar(value=values["managed"])
         self.enabled = tk.BooleanVar(value=values["enabled"])
         self.kind = tk.StringVar(value=gp.CONTROLLER_NAMES[values["type"]])
@@ -2341,7 +2342,8 @@ class ControllerTab(tk.Frame):
         values = {"managed": self.managed.get(), "enabled": self.enabled.get(), "type": self._type(),
                   "steam_input": self.steam.get(), "confirm_right": self.confirm_right.get(),
                   "vibration": self.vibration.get(), "background": self.background.get(),
-                  "invert_camera": self.invert.get(), "buttons": dict(self.chosen), "applied": self.applied}
+                  "invert_camera": self.invert.get(), "buttons": dict(self.chosen), "applied": self.applied,
+                  "stutter_ask_off": self.stutter_ask_off}
         return gp.clean(values)
 
     def kind_changed(self, _event=None):
@@ -5234,6 +5236,10 @@ class App(tk.Tk):
                 self.say(f"Could not set the draw distance ({e}) - starting anyway.")
         if self.pad_tab is not None:
             self.gamepad = self.pad_tab.collect()
+            try:                               # (2026-12-20) no controller connected: the search's micro-stutter
+                self.ask_controller_stutter()
+            except Exception as e:
+                self.say(f"Controller check: {e}")
             try:
                 gp.save(HERE, self.gamepad)
             except OSError:
@@ -5271,6 +5277,36 @@ class App(tk.Tk):
         except Exception:
             self.launch_pct = None
         threading.Thread(target=self.worker, daemon=True).start()
+
+    def ask_controller_stutter(self):
+        """(2026-12-20, the owner: the controller micro-stutter is "a common tech support issue for our team") At PLAY, on
+        the window's thread before the world starts: when the game would search for controllers and Windows reports none
+        connected, the player is asked whether to switch the search off (launcher_gamepad.stutter_ask). "Turn it off"
+        ticks "Set up my controller here" and unticks "Use a controller" on the Controller page; it is applied at this
+        PLAY. "Don't ask again" is remembered in gamepad.json. Never asked while a controller is connected."""
+        # (the GM game starts with its own boot file, which the Controller page never writes)
+        if not IS_WINDOWS or dialogs is None or self.pad_tab is None or not self.boot_ini or getattr(self, "launch_boot", None):
+            return
+        boot_value = gp.read_input(self.boot_ini, gp.STUTTER_KEY)
+        if not gp.stutter_ask(self.gamepad, boot_value, gp.controller_connected):
+            return
+        text = ("No controller is connected. While the game searches for one it can stutter briefly every few seconds "
+                "(the picture stops for a moment).\n\nTurn the controller search off? You can turn it back on any time "
+                "in OPTIONS > Controller (tick \"Use a controller\").\n\nUsing a wireless controller? Switch it on, "
+                "choose Keep it on, and press PLAY again next time with it on.")
+        answer = dialogs.ask("No controller found", text,
+                             [("Don't ask again", "never"), ("Turn it off", "off"), ("Keep it on", "keep")],
+                             kind="question", default="keep", cancel="keep", parent=self,
+                             heading="Stop the controller stutter?", inside=dialogs._game_mode())
+        if answer == "off":
+            self.gamepad = gp.turn_search_off(self.gamepad)
+            self.pad_tab.managed.set(True)
+            self.pad_tab.enabled.set(False)
+            self.pad_tab.refresh()
+            self.say("Controller search off (OPTIONS > Controller): no stutter from it.")
+        elif answer == "never":
+            self.gamepad["stutter_ask_off"] = True
+            self.pad_tab.stutter_ask_off = True
 
     def game_too_old(self):
         """Before PLAY: a game older than the server needs crashes (Equipment) and freezes NPCs. Offers the fix; True

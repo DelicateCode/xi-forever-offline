@@ -63,7 +63,8 @@ BUTTON_LABELS = {
 BUTTON_LABELS["switch2"] = BUTTON_LABELS["switch"]
 
 DEFAULTS = {"managed": False, "enabled": True, "type": "xbox", "steam_input": False, "confirm_right": False,
-            "vibration": True, "background": False, "invert_camera": False, "buttons": {}, "applied": False}
+            "vibration": True, "background": False, "invert_camera": False, "buttons": {}, "applied": False,
+            "stutter_ask_off": False}   # (2026-12-20) "Don't ask again" on the no-controller question (stutter_ask)
 
 
 def uses_xinput(values):
@@ -105,7 +106,8 @@ def clean(values):
         raw = values.get("buttons") or {}
     else:
         raw = {}
-    for k in ("managed", "enabled", "steam_input", "confirm_right", "vibration", "background", "invert_camera", "applied"):
+    for k in ("managed", "enabled", "steam_input", "confirm_right", "vibration", "background", "invert_camera", "applied",
+              "stutter_ask_off"):
         out[k] = bool(out[k])
     if out["type"] not in CONTROLLER_NAMES:
         out["type"] = "xbox"
@@ -216,6 +218,98 @@ def apply(ini_path, values):
             f.write(new)
     values["applied"] = values["managed"]
     return changed, values
+
+
+# ---------- the controller search's micro-stutter (2026-12-20) ----------
+# (2026-12-20, the owner: "a common tech support issue for our team") While the game window has focus and the controller
+# search is on ([ashita.input] gamepad.disableenumeration = 0), FFXI looks for game controllers about every 3 seconds, and on
+# many PCs each look is a short hitch: the picture stops for a moment (FPS 29 -> 27). With no controller connected that
+# search finds nothing anyway, so at PLAY the player is asked once whether to switch it off. Never asked while a controller
+# is connected (a player with one that is not used for FFXI is not bothered), and never again after "Don't ask again".
+STUTTER_KEY = "gamepad.disableenumeration"
+
+
+def controller_connected():
+    """True when Windows reports a game controller: an XInput pad in slot 0-3 (Xbox pads, Steam Input's) or a DirectInput
+    joystick (winmm). False when it reports none. None when it cannot tell (not Windows, or neither check could run)."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    answered = False
+    for dll in ("xinput1_4", "xinput1_3", "xinput9_1_0"):
+        try:
+            xinput = ctypes.WinDLL(dll)
+        except OSError:
+            continue
+        state = ctypes.create_string_buffer(16)              # XINPUT_STATE: packet number + XINPUT_GAMEPAD
+        try:
+            for slot in range(4):
+                if xinput.XInputGetState(slot, state) == 0:  # ERROR_SUCCESS: a pad in that slot
+                    return True
+            answered = True
+        except (AttributeError, OSError, ValueError):
+            pass
+        break
+    try:
+        winmm = ctypes.WinDLL("winmm")
+        info = ctypes.create_string_buffer(52)              # JOYINFOEX: 13 DWORDs
+        ctypes.memmove(info, (52).to_bytes(4, "little") + (0xFF).to_bytes(4, "little"), 8)   # dwSize, JOY_RETURNALL
+        for joy in range(min(int(winmm.joyGetNumDevs()), 16)):
+            if winmm.joyGetPosEx(joy, info) == 0:           # JOYERR_NOERROR: a joystick there
+                return True
+        answered = True
+    except (OSError, AttributeError, ValueError):
+        pass
+    return False if answered else None
+
+
+def read_input(ini_path, key):
+    """A key's value in the boot file's [ashita.input] section (str), or None (no file, section or key)."""
+    try:
+        with open(ini_path, "r", encoding="utf-8-sig") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return None
+    inside = False
+    for line in lines:
+        m = re.match(r"^\s*\[(.+?)\]", line)
+        if m:
+            inside = m.group(1).strip().lower() == INPUT
+            continue
+        if inside and "=" in line and line.split("=", 1)[0].strip().lower() == key.lower():
+            return line.split("=", 1)[1].strip()
+    return None
+
+
+def search_on(values, boot_value):
+    """Whether the game searches for controllers at this PLAY, once apply() has run. boot_value: the boot file's
+    gamepad.disableenumeration as it is now (read_input), for when the launcher leaves the boot file alone."""
+    values = clean(values)
+    if values["managed"]:
+        return values["enabled"]
+    if values["applied"]:
+        return True                                         # apply() gives it back to the game: search on (wanted)
+    return str(boot_value).strip() != "1"
+
+
+def stutter_ask(values, boot_value, connected):
+    """True when PLAY should ask about the micro-stutter: the search would be on, Windows says no controller is
+    connected (None, cannot tell, never asks), and the player has not chosen "Don't ask again". connected: True, False,
+    None, or a function giving one of them, called only when the rest already says ask (it takes up to ~0.1 s)."""
+    values = clean(values)
+    if values["stutter_ask_off"] or not search_on(values, boot_value):
+        return False
+    if callable(connected):
+        connected = connected()
+    return connected is False
+
+
+def turn_search_off(values):
+    """The answer "Turn it off": the launcher sets the controller up, with no controller, so apply() writes
+    gamepad.disableenumeration = 1 (wanted). The rest of the page stays as the player left it."""
+    values = clean(values)
+    values["managed"], values["enabled"] = True, False
+    return values
 
 
 def read_boot(ini_path):
