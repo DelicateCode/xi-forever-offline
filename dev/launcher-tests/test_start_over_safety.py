@@ -148,8 +148,7 @@ class StartOver(unittest.TestCase):
         self.assertTrue(os.path.isfile(earlier))
         self.assertFalse([n for n in os.listdir(wk.backup_folder(self.kit)) if n.startswith("erase-accounts-") and "1234" not in n])
 
-    def test_no_logins_saved_means_nothing_erased(self):
-        self.earlier_note()
+    def no_accounts_table(self):
         real = self.run_stub
 
         def run(cmd, **kw):
@@ -157,10 +156,23 @@ class StartOver(unittest.TestCase):
                 self.calls.append(cmd)
                 return Result(2, "Table 'xiforever.accounts' doesn't exist")
             return real(cmd, **kw)
+        return run
+
+    def test_no_logins_saved_means_nothing_erased(self):
         with self.assertRaises(wk.KeepError) as caught:
-            wk.erase_world(self.cfg, self.kit, self.server, log=self.said.append, run=run, backup=self.backup)
+            wk.erase_world(self.cfg, self.kit, self.server, log=self.said.append, run=self.no_accounts_table(), backup=self.backup)
         self.assertIn("Your logins could not be saved, so nothing was erased", str(caught.exception))
         self.assertFalse([c for c in self.calls if "DROP DATABASE" in text_of(c)])
+
+    def test_rerun_without_an_accounts_table_takes_the_saved_logins(self):
+        # (cut short before accounts.sql: this world has no logins to save, the note's file has them)
+        note, earlier = self.earlier_note()
+        wk.erase_world(self.cfg, self.kit, self.server, log=self.said.append, run=self.no_accounts_table(), backup=self.backup)
+        loads = [text_of(c) for c in self.calls if "SOURCE" in text_of(c) and "erase-accounts-" in text_of(c)]
+        self.assertEqual(len(loads), 1)
+        self.assertIn(earlier.replace(os.sep, "/"), loads[0])
+        self.assertEqual(self.mark_at_drop["accounts"], [os.path.abspath(earlier)])
+        self.assertIsNone(wk.unfinished_start_over(self.kit))
 
     def test_any_failure_puts_back(self):
         import subprocess
@@ -235,6 +247,66 @@ class StartOver(unittest.TestCase):
         self.assertIn("db-before-erase-20261220-234900.sql", said)
         self.assertNotIn("python launcher_trove.py", said)
         self.assertTrue(wk.unfinished_start_over(self.kit))
+
+    def xitrove_world(self):
+        dump = os.path.join(self.kit, "backups", "db-before-erase-20261220-235500.sql")
+        record = {"dump": dump, "file": os.path.basename(dump), "sha256": "s", "world_id": "w", "made": "m",
+                  "old_epoch": None, "history": ["1 character token(s)"]}
+        self.patch(launcher_trove, "require_no_history", lambda *a, **k: ["1 character token(s)"])
+        self.patch(launcher_trove, "start_over_backup", lambda *a, **k: record)
+        self.patch(launcher_trove, "start_over_begun", lambda *a, **k: None)
+        self.patch(launcher_trove, "start_over_done", lambda *a, **k: None)
+        self.fail = {"chars.sql"}
+        return dump
+
+    def test_xitrove_double_failure_on_a_rerun_names_this_backup_first(self):
+        note, earlier = self.earlier_note()
+        dump = self.xitrove_world()
+
+        def refuse(*a, **k):
+            raise launcher_trove.TroveRefusal("running", "A game server is running.")
+        self.patch(launcher_trove, "restore_backup_file", refuse)
+        self.patch(wk, "_record_missing", lambda *a: False)
+        with self.assertRaises(wk.KeepError) as caught:
+            wk.erase_world(self.cfg, self.kit, self.server, log=self.said.append, run=self.run_stub)
+        said = str(caught.exception)
+        self.assertLess(said.index("db-before-erase-20261220-235500.sql"), said.index("db-before-erase-20261220-234936.sql"),
+                        "the backup XITrove's restore takes now first, the real old world after")
+        self.assertIn("First put back", said)
+
+    def test_xitrove_record_missing_falls_back_to_the_kits_load(self):
+        # (the database was emptied, the record never went in: XITrove's restore refuses this backup)
+        dump = self.xitrove_world()
+
+        def refuse(*a, **k):
+            raise launcher_trove.TroveRefusal("foreign", "That backup is not a backup of this world. Nothing was changed.")
+        self.patch(launcher_trove, "restore_backup_file", refuse)
+        self.patch(wk, "_record_missing", lambda *a: True)
+        checked = []
+        self.patch(launcher_trove, "read_manifest", lambda path: checked.append(path) or {})
+        with self.assertRaises(wk.KeepError) as caught:
+            wk.erase_world(self.cfg, self.kit, self.server, log=self.said.append, run=self.run_stub)
+        self.assertIn("Your old world was put back as it was", str(caught.exception))
+        self.assertEqual(checked, [dump], "the file is checked against its manifest first")
+        texts = [text_of(c) for c in self.calls]
+        failed = max(i for i, t in enumerate(texts) if "chars.sql" in t)
+        after = texts[failed + 1:]
+        self.assertTrue(any("DROP DATABASE IF EXISTS `xiforever`" in t for t in after))
+        self.assertTrue(any("SOURCE " + dump.replace(os.sep, "/") in t for t in after))
+        self.assertIsNone(wk.unfinished_start_over(self.kit))
+
+    def test_xitrove_refusal_for_another_reason_never_loads_in_place(self):
+        self.xitrove_world()
+
+        def refuse(*a, **k):
+            raise launcher_trove.TroveRefusal("running", "A game server is running.")
+        self.patch(launcher_trove, "restore_backup_file", refuse)
+        self.patch(wk, "_record_missing", lambda *a: False)
+        with self.assertRaises(wk.KeepError):
+            wk.erase_world(self.cfg, self.kit, self.server, log=self.said.append, run=self.run_stub)
+        texts = [text_of(c) for c in self.calls]
+        failed = max(i for i, t in enumerate(texts) if "chars.sql" in t)
+        self.assertFalse([t for t in texts[failed + 1:] if "DROP DATABASE" in t])
 
 
 class Begun(unittest.TestCase):
@@ -353,6 +425,7 @@ class Helpers(unittest.TestCase):
         self.assertNotIn("import_sql", between, "nothing is loaded into a half-made world (XITrove's way back stays)")
         self.assertIn("raise RuntimeError(", between, "and setup stops before it adds the account (step 6)")
         self.assertIn("_how_to_put_back", between)
+        self.assertIn("a setup or a reset did not finish", between, "without a note, no start-over is blamed")
 
     def test_character_pages_never_crash_the_exe(self):
         import launcher_armory

@@ -1399,9 +1399,11 @@ def run_setup(kit, choices, tp, log=print, fetch=None, run=subprocess.run, popen
             # and PLAY still failed. Nothing is loaded into it and no account is added (either would cut XITrove's way
             # back to the old world, the start-over's record), and setup stops here with the way back.
             copy, xitrove = (note["copy"], note.get("xitrove")) if note else (wk._newest_erase_copy(kit), None)
-            raise RuntimeError("Your world's database is incomplete: a \"Start the world over\" did not finish. Setup did "
-                               "not change it. " + (wk._how_to_put_back(copy, xitrove) if copy else
-                               "SYSTEM > Settings > Start the world over... makes a new world."))
+            why = ("a \"Start the world over\" did not finish" if note else
+                   "missing: " + ", ".join(lacking) + "; a setup or a reset did not finish")
+            raise RuntimeError(f"Your world's database is incomplete ({why}). Setup did not change it. " +
+                               (wk._how_to_put_back(copy, xitrove) if copy else
+                                "SYSTEM > Settings > Start the world over... makes a new world."))
         else:
             log("The tables are already there.")
         log("6/9 Your game account...")

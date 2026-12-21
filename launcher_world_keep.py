@@ -394,10 +394,12 @@ def _erase_world(cfg, kit, server_dir, log, run, backup, setup, history=None, ru
         tool += ["--no-create-info", "--replace", "--skip-triggers", f"--where=id < {BOT_ACCOUNT_BASE}", name, "accounts"]
         result = run(tool, capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW, timeout=600,
                      **({"env": env} if env else {}))
+        logins = kept_logins + [accounts]
         if result.returncode != 0 or not _complete(accounts):
             said = (getattr(result, "stderr", "") or "").strip()[-300:]
-            raise KeepError("Your logins could not be saved, so nothing was erased" + (f": {said}" if said else "."))
-        logins = kept_logins + [accounts]
+            if not kept_logins:
+                raise KeepError("Your logins could not be saved, so nothing was erased" + (f": {said}" if said else "."))
+            logins = kept_logins                       # (a world cut short before its accounts table: the saved ones)
         # 2. an empty database, then the server's own tables, as the first setup made them
         charset = "" if setup.IS_WINDOWS else " CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci"
         # (2026-12-20, Discord "Server Crashing after World Reset") the launcher was closed while the tables were loading:
@@ -514,12 +516,25 @@ def _put_back_after_failed_start_over(cfg, kit, copy, record, problem, log, run,
         else:
             _restore(cfg, kit, copy, log, run, setup)
     except Exception as again:
-        log(f"Your old world could not be put back by itself ({again}).")
-        note = unfinished_start_over(kit) or {}
-        old = note.get("copy") or copy
-        return (f"Starting over stopped part way ({said}), and your old world could not be put back by itself, so the "
-                f"world is incomplete now and the game will not start. Your old world is saved as {os.path.basename(old)}. "
-                + _how_to_put_back(old, note.get("xitrove", record is not None)))
+        problem_again = again
+        try:
+            if record is None or not _record_missing(cfg, record, run):
+                raise problem_again
+            # (the database was emptied but the start-over record never went in: XITrove's restore says "not a backup
+            # of this world". Only then, for this very backup, checked against its manifest, the kit's own in-place load)
+            _load_xitrove_copy_in_place(cfg, kit, record["dump"], log, run, setup)
+        except Exception:
+            log(f"Your old world could not be put back by itself ({problem_again}).")
+            note = unfinished_start_over(kit) or {}
+            old = note.get("copy") or copy
+            text = (f"Starting over stopped part way ({said}), and the world before it could not be put back by itself, so "
+                    "the world is incomplete now and the game will not start. ")
+            if record is not None and os.path.abspath(old) != os.path.abspath(copy):
+                # (a start-over run again over a half-made world: XITrove's restore takes only this run's backup now;
+                # from that half-made world, the real old world's backup is taken again)
+                return (text + f"First put back {os.path.basename(copy)} (the world as it was when you pressed it): "
+                        + _how_to_put_back(copy, True) + f" Then your real old world, {os.path.basename(old)}, the same way.")
+            return text + f"Your old world is saved as {os.path.basename(old)}. " + _how_to_put_back(old, note.get("xitrove", record is not None))
     if earlier:
         _write_json(start_over_mark(kit), earlier)
         log("The world of before this start-over was put back: the one an earlier start-over left half made.")
@@ -530,6 +545,33 @@ def _put_back_after_failed_start_over(cfg, kit, copy, record, problem, log, run,
     log("Your old world was put back as it was.")
     return (f"Starting over stopped part way ({said}). Your old world was put back as it was, so nothing is lost. "
             "You can play it, or try Start the world over again.")
+
+
+def _record_missing(cfg, record, run):
+    """The database has no start-over record of this backup (so XITrove's restore refuses it)."""
+    import launcher_trove as trove
+    try:
+        return not trove._started_over_from(trove.cli_runner(cfg, run=run), trove.read_manifest(record["dump"]))
+    except Exception:
+        return False
+
+
+def _load_xitrove_copy_in_place(cfg, kit, dump, log, run, setup):
+    """XITrove's backup of the world before, loaded in place the kit's way (as _restore does with its own copies).
+    Only for the start-over's own backup when its record never reached the database; read_manifest checks the file
+    first (complete, its size and checksum)."""
+    import launcher_trove as trove
+    trove.read_manifest(dump)
+    mdb, port, name = cfg["mariadb_dir"], int(cfg.get("db_port", 3306)), cfg["db_name"]
+    charset = "" if setup.IS_WINDOWS else " CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci"
+    setup.sql(mdb, port, "root", setup.portable_keys(cfg)["root"],
+              f"DROP DATABASE IF EXISTS `{name}`; CREATE DATABASE `{name}`{charset};", run=run)
+    setup.sql(mdb, port, cfg["db_user"], cfg["db_pass"],
+              "SET SESSION lock_wait_timeout=120; SET autocommit=0; SET unique_checks=0; SET foreign_key_checks=0; "
+              f"SOURCE {os.path.abspath(dump).replace(os.sep, '/')}; SET unique_checks=1; SET foreign_key_checks=1; COMMIT;",
+              database=name, run=run)
+    _drop_start_over_mark(kit, keep_logins=True)
+    log(f"The world before was loaded back from {os.path.basename(dump)}.")
 
 
 def unfinished_world(cfg, kit, run=subprocess.run):
