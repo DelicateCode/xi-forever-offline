@@ -329,6 +329,12 @@ S("main.TRADEABLE_DROPS", "rules", "Comforts", FLAG, "Tradeable drops",
       "Peacock Amulet Peacock Charm, Velocious Belt Speed Belt, Shikaree Ring Archer's Ring, Valis Bow Eurytos Bow, "
       "Retaliators Cross-Counters, Crier's Gaiters Herald's Gaiters. Not for Hardcore or Randomized characters. "
       "Off by default (as before). Needs a server with the 2026-12-01 map update.")
+S("main.HELM_REMEDY", "rules", "Comforts", FLAG, "HELM remedy",
+  tip="Fitting monsters can drop what you would otherwise mine, log, harvest, excavate, dig up, garden or fish (no real "
+      "fish): worms and Goblin Miners ore, treants logs, Quadav stones and so on. One extra roll per kill gives one item "
+      "at most, at up to 25% with 'Monster item drops' at 1; that setting and Treasure Hunter raise it. The monster's own "
+      "loot and the gathering itself stay as they are. Off = the era. Not for Hardcore, Randomized or Era characters, nor "
+      "for a party with one of them in it. (wildthing)")
 S("main.CONQUEST_OWN_FIRST", "rules", "Comforts", FLAG, "Your nation always 1st",
   tip="Your nation counts as 1st in Conquest wherever the game asks: its shops' 1st-place items, the Conquest "
       "Overseers, Signet. The real tally and who holds each region don't change. Off by default (the era: the tally "
