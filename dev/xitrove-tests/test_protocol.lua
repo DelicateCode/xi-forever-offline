@@ -197,6 +197,10 @@ do
     check(P.message('combat') == 'You cannot transfer items while in combat.', 'the combat text')
     check(P.message('full') == 'Your XITrove storage is full.', 'full')
     check(P.message('invfull') == 'Your inventory is full.', 'invfull')
+-- (0.8.2) a called squad mate's own bags: its own state, not "dismiss it first"
+check(string.find(P.message('rcombat'), 'fighting', 1, true) ~= nil and string.find(P.message('rbusy'), 'busy', 1, true) ~= nil,
+    'a called squad mate that fights or is busy has its own text')
+check(string.find(P.message('out'), 'Dismiss', 1, true) == nil, 'out no longer tells to dismiss the mate')
     check(P.message('rare') == 'You already carry that Rare item.', 'rare')
     check(P.message('ex') == 'Exclusive items cannot be stored.', 'ex')
     check(P.message('corrupt') == 'This stored item cannot be withdrawn because its data is invalid.', 'corrupt')
