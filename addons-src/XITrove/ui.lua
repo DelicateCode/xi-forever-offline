@@ -2104,7 +2104,12 @@ local function details(invEntries, troveEntries)
         end
     else
         local v = sel.view
-        headline(sel.itemId, v and v.unknown and ('Unknown item ' .. sel.itemId) or name_of(sel.itemId), sel.count, in_craft() and 'craft storage' or 'trove', v,
+        local shown, placeName = 0, nil
+        if A.client.where then
+            shown, placeName = A.client.where()
+        end
+
+        headline(sel.itemId, v and v.unknown and ('Unknown item ' .. sel.itemId) or name_of(sel.itemId), sel.count, in_craft() and 'craft storage' or (shown ~= 0 and placeName or 'trove'), v,
             A.view.group_of(troveEntries, 't' .. tostring(sel.row)))
         local most = sel.count
         if v and v.stack and not in_craft() then

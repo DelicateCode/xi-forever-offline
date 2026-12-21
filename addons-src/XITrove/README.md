@@ -182,3 +182,7 @@ With a server that allows it they change while it is called too: Deposit, Withdr
 home, and a piece it wears comes off first. Not while it fights ("That squad mate is fighting") or is busy casting,
 using an item, trading or knocked out; you yourself must be out of combat as always. An older server still answers that
 the mate must be away.
+
+(0.8.5) **From one squad mate straight to another.** Move takes a stack from a mate's bag to another mate's bag in one
+step, also while they are called (it needs a server with this change; an older one says to go by the Trove). A piece the
+first one wears comes off. The details name the bag a stack lies in, and a refusal names the squad mate's bag.
