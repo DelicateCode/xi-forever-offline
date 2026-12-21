@@ -257,6 +257,34 @@ def prune(kit, settings, now=None, log=print):
     return names
 
 
+def newest_backup_folder(kit):
+    """(2026-12-21) The folder of the newest backup a player can restore: backups\\ (.sql) or backups\\world (.sql.gz)."""
+    found = []
+    for folder, ending in ((os.path.join(kit, "backups"), ".sql"), (backup_folder(kit), ".sql.gz")):
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            continue
+        for name in names:
+            if name.lower().endswith(ending):
+                try:
+                    found.append((os.path.getmtime(os.path.join(folder, name)), folder))
+                except OSError:
+                    pass
+    if not found:
+        return os.path.join(kit, "backups")
+    return max(found)[1]
+
+
+def restore_world_copy(cfg, kit, path, backup_first=True, log=print, run=subprocess.run):
+    """(2026-12-21) The launcher's "Restore a backup..." for a world copy (backups\\world\\*.sql.gz): with
+    backup_first, the world as it is now is saved first (a by-hand copy, one of the kinds backups() lists), then the copy is put back (restore).
+    Returns {'out', 'saved', 'kept'} as launcher_trove.restore_backup_file does. Raises KeepError."""
+    saved = backup_now(cfg, kit, "by-hand", log=log, run=run) if backup_first else None
+    out = restore(cfg, kit, path, log=log, run=run)
+    return {"out": out, "saved": saved, "kept": None}
+
+
 def check_backup(path):
     """Reads a copy from end to end: it must unpack, hold the table of characters, and be a finished dump. KeepError
     otherwise. Returns its size unpacked."""
