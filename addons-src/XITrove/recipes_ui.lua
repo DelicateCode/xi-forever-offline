@@ -76,9 +76,9 @@ function V.new(H)
         return string.sub(text, 1, n) .. '..'
     end
 
-    -- plain text that is never read as a format (a '%' in it stays one)
+    -- plain text (Ashita's TextColored shows it as it is: a '%' doubled here showed as "80%%" in the game)
     local function say(color, text)
-        H.colored(color, (string.gsub(text, '%%', '%%%%')))
+        H.colored(color, text)
     end
 
     -- a line with `left` and, at the right edge of the room `w`, `right`

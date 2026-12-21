@@ -340,6 +340,18 @@ local function server()
 
                 line(string.format('mdone|%d|%d', carried, count))
             end
+        elseif op == 'names' and sv.names ~= nil then
+            -- (2026-12-21; a server with sv.names unset is an older one: err|badreq below)
+            sv.namesAsked = (sv.namesAsked or 0) + 1
+            if sv.namesBroken then
+                line('err|server|-')
+            else
+                for i = 4, #w do
+                    local id = tonumber(w[i])
+                    local known = sv.names[id]
+                    line(string.format('nm|%d|%s|%s', id, known and known.cat or 'other', known and known.name or '-'))
+                end
+            end
         elseif op == 'chan' and sv.chan ~= nil then
             -- (0.5.9; a server with sv.chan unset is an older one: err|badreq below)
             sv.chanAsked = (sv.chanAsked or 0) + 1
@@ -3875,6 +3887,77 @@ do
     check(h.client.S.batch ~= nil and h.client.store_picked({ 3, 4 }) == false, 'a second run while one is under way: refused')
     h.settle(200)
     check(sv.applied == 2 and sv.inv[3] ~= nil, 'only the first run went: ' .. tostring(sv.applied))
+end
+
+section('(2026-12-21, Jaymz) names the game files lack come from the server')
+do
+    local sv = server()
+    sv.names = { [23031] = { cat = 'weapon', name = 'Carbuncles Crescent' }, [23032] = { cat = 'weapon', name = 'Ferrywake' } }
+    local h = harness(sv)
+    h.settle()
+    local c = h.client
+    check(h.sent('names') == 0, 'nothing is asked while no name is missing')
+
+    check(c.server_item(23032) == nil and c.server_item(23031) == nil and c.server_item(999) == nil, 'not known before the server is asked')
+    h.settle()
+    local n, body = h.sent('names')
+    check(n == 1 and words(body) == 'names 999 23031 23032', 'one request for every missing id: ' .. tostring(body))
+    local fw = c.server_item(23032)
+    check(fw ~= nil and fw.name == 'Ferrywake' and fw.cat == 'weapon', 'Ferrywake, a weapon')
+    local unknown = c.server_item(999)
+    check(unknown ~= nil and unknown.name == nil and unknown.cat == 'other', 'an id the server does not know: no name, other')
+    h.settle()
+    check(h.sent('names') == 1, 'nothing is asked twice, the unknown id included: ' .. h.sent('names'))
+    check(h.shownLines == 0, 'the answer is hidden like every other')
+
+    -- many at once: NAMES_MAX to a request
+    for id = 1, P.NAMES_MAX + 3 do
+        c.server_item(20000 + id)
+    end
+
+    h.settle()
+    check(h.sent('names') == 3, 'NAMES_MAX to a request, the rest in the next: ' .. h.sent('names'))
+    for _, b in ipairs(h.wire) do
+        check(#b <= P.MAX_LINE, 'a request line of ' .. #b .. ' bytes')
+    end
+
+    -- the window closed: nothing is asked until it is open again
+    c.set_open(false)
+    h.settle()
+    c.server_item(30000)
+    h.run(10)
+    check(h.sent('names') == 3, 'asked while the window was closed')
+    c.set_open(true)
+    h.settle()
+    check(h.sent('names') == 4, 'asked once the window is open again')
+end
+
+do
+    -- a server from before "names": err|badreq, then nothing more is asked, and nothing else changes
+    local sv = server()
+    local h = harness(sv)
+    h.settle()
+    local c = h.client
+    check(c.server_item(23032) == nil, 'nothing known')
+    h.settle()
+    check(h.sent('names') == 1 and c.S.namesOff == 'badreq', 'an older server: asked once')
+    c.server_item(23031)
+    h.settle()
+    check(h.sent('names') == 1 and c.server_item(23031) == nil, 'nothing more is asked of an older server')
+    check(c.S.info ~= nil and c.S.avail == nil, 'the trove works as before')
+
+    -- answers that do not come: asked again, given up after three
+    sv = server()
+    sv.names, sv.namesBroken = {}, true
+    h = harness(sv)
+    h.settle()
+    c = h.client
+    c.server_item(23032)
+    for _ = 1, 6 do
+        h.settle()
+    end
+
+    check(sv.namesAsked == 3 and c.S.names[23032] == false, 'a failing answer: asked three times, then given up (' .. tostring(sv.namesAsked) .. ')')
 end
 
 print(string.format('client: %d checks, %d failures', checks, failures))

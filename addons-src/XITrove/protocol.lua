@@ -924,6 +924,32 @@ decode.chan = function(lines)
     return { ok = true, version = version }
 end
 
+-- (2026-12-21, Jaymz on Discord: "Trove - blank custom items") names of items the game's own files do not name:
+-- "names <id> ..." (up to NAMES_MAX ids) -> nm|<itemId>|<category>|<name or ->, one line an id in the order asked.
+-- category is one of the list's filter words (view.lua CATEGORIES). A server from before this answers err|badreq, and
+-- the addon then asks nothing more.
+P.NAMES_MAX = 12
+P.NAME_CATEGORIES = { weapon = true, armor = true, usable = true, scroll = true, crystal = true, material = true, furnishing = true, other = true }
+
+decode.names = function(lines)
+    local r = { ok = true, names = {} }
+    for _, line in ipairs(lines) do
+        local f = line.fields
+        if line.kind ~= 'nm' or #f ~= 3 then
+            return nil
+        end
+
+        local id = num(f[1], 1, 65534)
+        if id == nil or not P.NAME_CATEGORIES[f[2]] then
+            return nil
+        end
+
+        r.names[#r.names + 1] = { itemId = id, cat = f[2], name = (f[3] ~= '-' and f[3] ~= '') and f[3] or nil }
+    end
+
+    return r
+end
+
 -- The add-on channel packet: [id][size][sync 2][version 1][reserved 3][text ... NUL][pad to 4], the bytes the game's
 -- packet manager is handed (the Squads menu builds the same, servermenu.lua channelBytes). The size byte is the dword
 -- count times two plus the ninth bit of the id; the game fills in the sync bytes. `text` is what would follow "/say "

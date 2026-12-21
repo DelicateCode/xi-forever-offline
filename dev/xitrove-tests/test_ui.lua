@@ -416,7 +416,7 @@ local function frame(c, m, inventory, more)
     UI.init({
         imgui = m.g, theme = Theme, client = c, protocol = P, view = View, xifo = Xifo,
         inventory = { max = function() return 30 end, get = function(slot) return (inventory or INVENTORY)[slot] end },
-        item_name = function(id) return 'item' .. id end,
+        item_name = more.item_name or function(id) return 'item' .. id end,
         item = more.item or function(id) return RESOURCE[id] or {} end,
         icon = more.icon, prefs = more.prefs, on_theme = more.themed, player_job = more.player_job,
         own_button = more.own_button, on_own_button = more.on_own_button,
@@ -1124,6 +1124,69 @@ do
     prefs = {}
     frame(c, m, inv, { prefs = prefs })
     check(prefs.trove_slot == 'rings', 'picked a slot: ' .. tostring(prefs.trove_slot))end
+
+section('(2026-12-21, Jaymz) items the game files do not name: the server\'s name and category')
+do
+    -- 23032 (Ferrywake) and 23875 (Forever Whistle): the game's files have no name for them (XITrove.lua item_name
+    -- gives nil for the game's "."); the client knows what the server calls them; 23031 is not known yet
+    local function labels(m)
+        local out = {}
+        for _, sel in ipairs(m.rows()) do
+            out[#out + 1] = (sel.label:match('^[^#]+'))
+        end
+
+        return table.concat(out, ',')
+    end
+
+    local unnamed = { [23031] = true, [23032] = true, [23875] = true }
+    local more = { item_name = function(id) return (not unnamed[id]) and ('item' .. id) or nil end }
+    local rows = { { id = 1, itemId = 23032, qty = 1 }, { id = 2, itemId = 4096, qty = 3 }, { id = 3, itemId = 23875, qty = 1 }, { id = 4, itemId = 23031, qty = 1 } }
+    local function named()
+        local c = client({ rows = rows })
+        local asked = {}
+        c.server_item = function(id)
+            asked[#asked + 1] = id
+            return ({ [23032] = { name = 'Ferrywake', cat = 'weapon' }, [23875] = { name = 'Forever Whistle', cat = 'armor' } })[id]
+        end
+        return c, asked
+    end
+
+    local c, asked = named()
+    local m = mock()
+    check(frame(c, m, {}, more) and m.balanced(), 'draw')
+    check(labels(m) == 'Ferrywake,item4096,Forever Whistle,Item 23031', 'the server\'s names, the number while unknown: ' .. labels(m))
+    local seen = {}
+    for _, id in ipairs(asked) do
+        seen[id] = true
+    end
+
+    check(seen[23032] and seen[23875] and seen[23031] and not seen[4096], 'only items the game does not name are asked about')
+
+    -- the category filter uses the server's category for them
+    c = named()
+    m = mock()
+    check(frame(c, m, {}, { item_name = more.item_name, prefs = { trove_cat = 'weapon' } }) and labels(m) == 'Ferrywake', 'Weapons: ' .. labels(m))
+    c = named()
+    m = mock()
+    check(frame(c, m, {}, { item_name = more.item_name, prefs = { trove_cat = 'armor' } }) and labels(m) == 'Forever Whistle', 'Armor: ' .. labels(m))
+    c = named()
+    m = mock()
+    check(frame(c, m, {}, { item_name = more.item_name, prefs = { trove_cat = 'other' } }) and labels(m) == 'Item 23031', 'Other: only the one not known yet: ' .. labels(m))
+    -- the search finds them by the server's name
+    c = named()
+    m = mock()
+    m.type = { ['##xt-find-trove'] = 'ferry' }
+    check(frame(c, m, {}, more) and labels(m) == 'Ferrywake', 'search: ' .. labels(m))
+
+    -- a client without server_item (or one that fails): the number, as before, and no error
+    c = client({ rows = rows })
+    m = mock()
+    check(frame(c, m, {}, more) and labels(m) == 'Item 23032,item4096,Item 23875,Item 23031', 'no server names: ' .. labels(m))
+    c = client({ rows = rows })
+    c.server_item = function() error('broken') end
+    m = mock()
+    check(frame(c, m, {}, more) and m.balanced() and labels(m) == 'Item 23032,item4096,Item 23875,Item 23031', 'a failing lookup: ' .. labels(m))
+end
 
 section('(1.1b) categories with item resources as the game gives them (userdata, real types and flags)')
 do
