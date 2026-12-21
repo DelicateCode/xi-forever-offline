@@ -63,6 +63,7 @@
 !/launcher_mods.py
 !/mod_catalog.json
 !/launcher_vanacore.py
+!/launcher_vana.py
 !/launcher_crystalboy_sync.py
 !/mod_runner.py
 # (2026-12-12) the crystal WORLD, RULES and OPTIONS pages

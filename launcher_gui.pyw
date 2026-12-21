@@ -4684,6 +4684,7 @@ class App(tk.Tk):
             #  buttons in column 2 of this row, e.g. XIPivot's on/off switch, sparkiie 2026-11-17)
             tk.Label(self.dl_rows, text=info, bg=BG, fg=DIM, font=(UI_FONT, 9), anchor="w", wraplength=520,
                      justify="left").grid(row=row * 2 + 1, column=0, columnspan=2, sticky="w")
+        self.vana_row(len(items))
 
     def open_hd_packs(self):
         """(2026-11-22, the user) HD texture packs through XIPivot: the player downloads a pack from Nexus Mods himself;
@@ -6061,7 +6062,9 @@ class App(tk.Tk):
         if getattr(self, "world_only", False):
             self.run_world_only()
             return
-        if self.native_client:
+        if self.play_vana(cfg):          # the player's vana-client switch (launcher_vana.py); off or not installed: False
+            pass
+        elif self.native_client:
             launcher_macos.play_native(HERE, cfg, self.check, self.say)
         elif self.ashita:
             self.launch_ashita()
@@ -6350,6 +6353,80 @@ class App(tk.Tk):
                 self.cfg.pop("game_client", None)
             self.say("VanaCore is now on: the next PLAY starts the game through it." if on
                      else "VanaCore is now off: PLAY starts the game through Ashita.")
+        except Exception as e:
+            self.say(f"Could not change the game client ({e}).")
+        self.show_downloads()
+
+    def play_vana(self, cfg):
+        """PLAY in vana-client (launcher_vana.py) when the player switched it on, and wait for it to close. False:
+        start the game as usual (switched off, not installed, or it could not start)."""
+        if getattr(self, "pending_visit", None):
+            return False
+        try:
+            import launcher_vana as vana
+            if not vana.use(HERE, cfg):
+                return False
+        except Exception as e:
+            self.say(f"vana-client could not be started ({e}) - starting the game as usual.")
+            return False
+        return vana.play(HERE, cfg, self.check, self.say)
+
+    def vana_row(self, row):
+        """The Mods page's row for vana-client: its download from its own releases, and the game client switch."""
+        import launcher_vana as vana
+        installed, on = vana.installed(HERE), vana.switched_on(self.cfg)
+        tk.Label(self.dl_rows, text="vana-client", bg=BG, fg=FG, font=(UI_FONT, 10, "bold"), anchor="w").grid(
+            row=row * 2, column=0, sticky="w", pady=(6, 0))
+        tk.Label(self.dl_rows, text="installed" if installed else "not installed", bg=BG,
+                 fg=GREEN if installed else DIM, anchor="w").grid(row=row * 2, column=1, sticky="w", padx=10, pady=(6, 0))
+        tk.Button(self.dl_rows, text="Reinstall / update" if installed else "Install", relief="flat",
+                  bg=PANEL if installed else ACCENT, fg=FG if installed else "white", padx=10,
+                  command=self.install_vana).grid(row=row * 2, column=2, sticky="w", pady=(6, 0))
+        if installed:
+            tk.Button(self.dl_rows, text=("On - turn off" if on else "Off - turn on"), relief="flat", bg=PANEL,
+                      fg=GREEN if on else FG, padx=10, command=lambda v=not on: self.toggle_vana(v)).grid(
+                row=row * 2 + 1, column=2, sticky="w")
+        tk.Label(self.dl_rows, text="by the vana-client project and its vana-client-xifo fork - license: MIT - another "
+                 "game client, in testing; runs XIFO's add-ons without Ashita", bg=BG, fg=DIM, font=(UI_FONT, 9),
+                 anchor="w", wraplength=520, justify="left").grid(row=row * 2 + 1, column=0, columnspan=2, sticky="w")
+
+    def install_vana(self):
+        if self.dl_busy:
+            self.say("A download is already running.")
+            return
+        if self.running:
+            messagebox.showinfo("vana-client", "Close the game first, then install.")
+            return
+        self.dl_busy = True
+
+        def work():
+            try:
+                import launcher_vana as vana
+                vana.install(HERE, self.say)
+            except Exception as e:
+                self.say(f"vana-client was not installed: {e}")
+            finally:
+                self.dl_busy = False
+                self.after(0, self.show_downloads)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def toggle_vana(self, on):
+        """config.json "game_client": "vana", or nothing (Ashita)."""
+        if on and not messagebox.askyesno(
+                "vana-client", "Start the game with vana-client in place of Ashita from the next PLAY?\n\nvana-client is "
+                "another team's game client and still in testing. Ashita's plugins and some add-ons don't work in it, "
+                "and the launcher's Shaders, DLSS 5 and HD packs are Ashita's and don't apply. It asks for your login "
+                "on its own screen. If it can't start, the game starts as usual.\n\nYou can switch back here at any time."):
+            return
+        try:
+            save_config_value("game_client", "vana" if on else None)
+            if on:
+                self.cfg["game_client"] = "vana"
+            else:
+                self.cfg.pop("game_client", None)
+            self.say("vana-client is now on: the next PLAY starts it." if on
+                     else "vana-client is now off: PLAY starts the game through Ashita.")
         except Exception as e:
             self.say(f"Could not change the game client ({e}).")
         self.show_downloads()
