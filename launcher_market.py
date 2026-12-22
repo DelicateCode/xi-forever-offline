@@ -30,7 +30,8 @@ BAG_IDS = {v: k for k, v in BAG_NAMES.items()}
 FEES = {"AH_BASE_FEE_SINGLE": 1, "AH_BASE_FEE_STACKS": 4, "AH_TAX_RATE_SINGLE": 1.0, "AH_TAX_RATE_STACKS": 0.5,
         "AH_MAX_FEE": 10000, "AH_LIST_LIMIT": 7}
 MAX_ORDERS = 24            # per report, buys and sells together
-LISTINGS = 4000            # most item lines in a snapshot
+LISTINGS = 16_384          # single/stack groups, including low-stock equipment (see armory_service.MARKET_LINES)
+CATALOG = 24_576           # distinct IDs including bags and recent sales, not additional sale offers
 HISTORY = 6000             # sales looked at for recent prices
 
 
@@ -120,7 +121,9 @@ def snapshot(cur, chars, names_of, fees, extra_ids=(), now=None, mods=None):
     """The world's auction house for the app. chars: [(charid, name)] of this world's own players. mods: mod_names()."""
     now = int(now or time.time())
     on = _all(cur, "SELECT itemid, stack, MIN(price), COUNT(*) FROM auction_house WHERE sale = 0 AND buyer_name IS NULL "
-                   "GROUP BY itemid, stack ORDER BY COUNT(*) DESC LIMIT %d" % LISTINGS)
+                   "GROUP BY itemid, stack ORDER BY COUNT(*) DESC, itemid, stack LIMIT %d" % (LISTINGS + 1))
+    if len(on) > LISTINGS:
+        raise ValueError(f"More than {LISTINGS} listing groups. Keeping the previous auction house snapshot.")
     sold = {}
     for itemid, stack, price, when in _all(cur, "SELECT itemid, stack, sale, sell_date FROM auction_house WHERE sale > 0 "
                                                 "ORDER BY sell_date DESC LIMIT %d" % HISTORY):
@@ -140,6 +143,8 @@ def snapshot(cur, chars, names_of, fees, extra_ids=(), now=None, mods=None):
             sales.append([who.get(int(seller), "?"), int(itemid), int(stack), int(price), int(date or 0)])
     all_ids = {int(r[0]) for r in on} | {k[0] for k in sold} | {r[1] for r in mine + sales} | {int(i) for i in extra_ids}
     all_ids.discard(GIL)
+    if len(all_ids) > CATALOG:
+        raise ValueError(f"More than {CATALOG} item IDs. Keeping the previous auction house snapshot.")
     items = {}
     if all_ids:
         marks = ",".join("?" * len(all_ids))
@@ -161,8 +166,8 @@ def snapshot(cur, chars, names_of, fees, extra_ids=(), now=None, mods=None):
 # (2026-12-14, Dragus: "it still shows the list" with a well-stocked auction house) the armory takes a request of 512 KB at
 # most and answers a bigger one as if it were empty. Since the menus (info, hist, stats per item) a stocked auction house
 # no longer fitted, so the phone kept an older snapshot without categories. fit() trims a snapshot to the size given:
-# first the stats lines of the least offered items, then the least offered lines themselves (with their details), never
-# your own listings and sales, the names, the bags' items or the fees.
+# first the stats lines, then the least offered lines and excess metadata. Personal listings, sales and fees stay
+# in the first request. Every list keeps a prefix so rest_parts can restore the rest in the same order.
 MAX_SEND = 480 * 1024
 
 
@@ -172,13 +177,12 @@ def _size(market):
 
 
 def fit(market, limit=MAX_SEND):
-    """The snapshot itself when it fits, else a trimmed copy that does (as far as trimming listings can)."""
+    """The snapshot itself when it fits, else the first request. Never send a body the hub will drop."""
     if not market or _size(market) <= limit:
         return market
     m = dict(market)
     on = list(m.get("on") or [])                 # most offered first (snapshot() orders them so)
     stats = dict(m.get("stats") or {})
-    kept = {str(r[0]) for r in on}
     # 1. stats lines, from the least offered item up, while it is too big (counted, not measured each time)
     import json
     over = _size(m) - limit
@@ -189,15 +193,21 @@ def fit(market, limit=MAX_SEND):
         if k in stats:
             over -= len(json.dumps({k: stats.pop(k)}).encode()) - 1
     m["stats"] = stats
-    # 2. the least offered lines, halving what is left of the cut each time
-    while _size(m) > limit and len(on) > 50:
-        on = on[:max(50, len(on) * 3 // 4)]
+    # Names and sizes can exceed the budget by themselves, even with no listings.
+    personal = {str(r[1]) for key in ("mine", "sales") for r in m.get(key) or []}
+    while _size(m) > limit:
+        on = on[:len(on) * 3 // 4]
         kept = {str(r[0]) for r in on}
         m["on"] = on
-        m["info"] = {k: v for k, v in (m.get("info") or {}).items() if k in kept}
-        m["stats"] = {k: v for k, v in m["stats"].items() if k in kept}
-        m["hist"] = [h for h in (m.get("hist") or []) if str(h[0]) in kept]
-        m["sold"] = [r for r in (m.get("sold") or []) if str(r[0]) in kept]
+        for key in ("info", "stats", "items", "names"):
+            keep = kept | personal if key in ("items", "names") else kept
+            m[key] = {k: v for k, v in (m.get(key) or {}).items() if k in keep}
+        for key in ("sold", "hist"):
+            m[key] = (m.get(key) or [])[:len(on)]
+        if not on:
+            if _size(m) > limit:
+                raise ValueError("The personal auction house data exceeds the request size limit.")
+            break
     return m
 
 
@@ -206,48 +216,31 @@ def rest_parts(market, sent, limit=MAX_SEND):
     as more parts of the same snapshot ("at"), each under the limit, with their own details, sizes and names. The
     armory adds them to the first part (market_more); an older armory lets them go by."""
     import json
-    got = {(x[0], x[1]) for x in (sent.get("on") or [])}
-    left = [r for r in (market.get("on") or []) if (r[0], r[1]) not in got]
+    rows = {k: (market.get(k) or [])[len(sent.get(k) or []):] for k in ("on", "sold", "hist")}
+    # Send a listing's metadata no later than the listing. Include bag-only IDs, sales with no current stock
+    # and trimmed stats even if all the listings already fit. A single and stack share the same metadata.
+    details = {key: {k: v for k, v in (market.get(key) or {}).items() if k not in (sent.get(key) or {})}
+               for key in ("info", "stats", "items", "names")}
+    ids = dict.fromkeys(str(r[0]) for r in rows["on"])
+    for box in details.values():
+        ids.update(dict.fromkeys(box))
+    ids = list(ids)
+    count = max(len(ids), *(len(v) for v in rows.values()))
     parts = []
-
-    def build(rows):
-        ids = {str(r[0]) for r in rows}
-        pairs = {(r[0], r[1]) for r in rows}
-        return {"at": market.get("at", 0), "on": rows,
-                "sold": [r for r in (market.get("sold") or []) if (r[0], r[1]) in pairs],
-                "hist": [h for h in (market.get("hist") or []) if (h[0], h[1]) in pairs],
-                "info": {k: v for k, v in (market.get("info") or {}).items() if k in ids},
-                "stats": {k: v for k, v in (market.get("stats") or {}).items() if k in ids},
-                "items": {k: v for k, v in (market.get("items") or {}).items() if k in ids},
-                "names": {k: v for k, v in (market.get("names") or {}).items() if k in ids}}
-
-    def size(part):
-        return len(json.dumps({"cards": [], "market_more": part}).encode())
-
-    step = 200
     i = 0
-    while i < len(left):
-        rows = left[i:i + step]
-        part = build(rows)
-        while size(part) > limit and len(rows) > 1:
-            rows = rows[:max(1, len(rows) // 2)]
-            part = build(rows)
+    while i < count:
+        end = min(count, i + 4096)
+        while True:
+            part = {"at": market.get("at", 0), **{key: v[i:end] for key, v in rows.items()}}
+            for key, box in details.items():
+                part[key] = {k: box[k] for k in ids[i:end] if k in box}
+            if len(json.dumps({"cards": [], "market_more": part}).encode()) <= limit:
+                break
+            if end == i + 1:
+                raise ValueError("An auction house entry exceeds the request size limit.")
+            end = (i + end) // 2
         parts.append(part)
-        i += len(rows)
-    # fit() can trim stats even when all listings fit. Restore only the lines not sent with a listing.
-    covered = set(sent.get("stats") or {})
-    for part in parts:
-        covered.update(part["stats"])
-    missing = [(k, v) for k, v in (market.get("stats") or {}).items() if k not in covered]
-    i = 0
-    while i < len(missing):
-        chunk = missing[i:i + LISTINGS]
-        part = {"at": market.get("at", 0), "stats": dict(chunk)}
-        while size(part) > limit and len(chunk) > 1:
-            chunk = chunk[:len(chunk) // 2]
-            part["stats"] = dict(chunk)
-        parts.append(part)
-        i += len(chunk)
+        i = end
     return parts
 
 

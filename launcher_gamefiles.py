@@ -25,6 +25,7 @@ import threading
 import sys
 import urllib.request
 import zipfile
+import zlib
 
 REPO = "Hurami89/xi-forever-gamefiles"
 MANIFEST_URL = f"https://github.com/{REPO}/releases/latest/download/gamefiles.json"
@@ -274,6 +275,45 @@ def plan(manifest, ffxi_dir, viewer_dir, kit, log=print, progress=None):
             "write": sum(entry["size"] for entry, _dest in todo)}
 
 
+class BundleError(RuntimeError):
+    """A release bundle could not be verified. Preserve the game and let setup resume it."""
+
+
+def _checked_bundle(manifest, bundle, path, download, log, context):
+    """Two attempts at most, including a cached ZIP. Only a size and SHA-256 match may reach extraction."""
+    import launcher_game as lg
+    name, size, part = bundle["name"], bundle["size"], path + ".part"
+    label = f"{name} ({manifest['tag'][:64]})"
+    for attempt in range(2):
+        # A stop after the last byte but before rename would otherwise request a range beyond EOF.
+        if not os.path.exists(path) and os.path.isfile(part) and os.path.getsize(part) >= size:
+            os.replace(part, path)
+        try:
+            if not os.path.exists(path):
+                download(bundle_url(manifest, name), path, log=log, context=context)
+        except lg.DownloadInterrupted as problem:
+            reason = str(problem)
+        else:
+            received = os.path.getsize(path)
+            if received < size:
+                # No Content-Length, or a cached file from a launcher that accepted early EOF.
+                os.replace(path, part)
+                reason = f"Partial download, {received} of {size} bytes."
+            else:
+                if received == size:
+                    actual = sha256(path)
+                    if actual == bundle["sha256"]:
+                        return
+                    reason = (f"SHA-256 mismatch at {size} bytes. Expected {bundle['sha256'][:12]}, "
+                              f"received {actual[:12]} (prefixes).")
+                else:
+                    reason = f"Oversized download, {received} bytes instead of {size}."
+                os.remove(path)
+        if not attempt:
+            log(f"   {label}: {reason} Retrying this bundle once.")
+    raise BundleError(f"{label}: {reason} Completed files are kept. If this repeats, report this line in #crashes-and-launcher.")
+
+
 def update(kit, ffxi_dir, viewer_dir, log=print, context=None, manifest=None, download=None, free=None, keep=False,
            progress=None):
     """Brings the game up to date from the release. Returns the number of files written (0: it already was).
@@ -331,7 +371,7 @@ def update(kit, ffxi_dir, viewer_dir, log=print, context=None, manifest=None, do
             watcher = threading.Thread(target=watch, daemon=True)
             watcher.start()
         try:
-            download(bundle_url(manifest, bundle["name"]), path, log=log, context=context)
+            _checked_bundle(manifest, bundle, path, download, log, context)
         finally:
             watching.set()
             if progress:
@@ -339,18 +379,28 @@ def update(kit, ffxi_dir, viewer_dir, log=print, context=None, manifest=None, do
                 watcher.join()
         state["down"] += bundle["size"]
         tell()
-        if os.path.getsize(path) != bundle["size"] or sha256(path) != bundle["sha256"]:
-            os.remove(path)
-            raise RuntimeError(f"{bundle['name']} didn't download correctly (it was removed). Try again.")
-        with zipfile.ZipFile(path) as archive:
+        # A verified ZIP that cannot supply its listed files needs a release check, not another identical download.
+        label = f"{bundle['name']} ({manifest['tag'][:64]})"
+        try:
+            archive = zipfile.ZipFile(path)
+        except zipfile.BadZipFile as problem:
+            raise BundleError(f"{label}: SHA-256 matches but the ZIP cannot be opened. Report this release.") from problem
+        with archive:
             for entry, dest in by_bundle[bundle["name"]]:
                 os.makedirs(os.path.dirname(dest), exist_ok=True)
                 temp = dest + ".xifo-new"
-                with archive.open(entry["path"]) as source, open(temp, "wb") as target:
-                    shutil.copyfileobj(source, target, 1 << 20)
+                try:
+                    with archive.open(entry["path"]) as source, open(temp, "wb") as target:
+                        shutil.copyfileobj(source, target, 1 << 20)
+                except (KeyError, zipfile.BadZipFile, EOFError, zlib.error) as problem:
+                    if os.path.isfile(temp):
+                        os.remove(temp)
+                    raise BundleError(f"{label}: ZIP verified but {entry['path'][:120]} could not be read "
+                                      f"({type(problem).__name__}). Report this release.") from problem
                 if os.path.getsize(temp) != entry["size"] or sha256(temp) != entry["sha256"]:
                     os.remove(temp)
-                    raise RuntimeError(f"{entry['path']} in {bundle['name']} isn't the right file. Try again.")
+                    raise BundleError(f"{label}: ZIP verified but {entry['path'][:120]} failed its file check. "
+                                      "Report this release.")
                 if written == 0 and ffxi_dir:
                     # Persist before the first replacement so even a launcher restart retries the full check.
                     with open(os.path.join(ffxi_dir, UPDATE_MARKER), "ab"):

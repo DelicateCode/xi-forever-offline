@@ -790,8 +790,15 @@ def refresh_copy(kit, cfg, retail_ffxi, retail_viewer=None, log=print, progress=
 
 
 # ----- Square Enix's official installer -----
+class DownloadInterrupted(RuntimeError):
+    """A short transfer or an unusable resume response. The caller can retry this file."""
+
+
 def download_to(url, path, log=print, context=None, chunk=1 << 20):
     """Streams a big file to disk; a stopped download carries on from where it was (<name>.part)."""
+    import http.client
+    import re
+    import urllib.error
     if os.path.exists(path):
         return path
     part = path + ".part"
@@ -799,15 +806,37 @@ def download_to(url, path, log=print, context=None, chunk=1 << 20):
     request = urllib.request.Request(url, headers={"User-Agent": "XI-Forever-Offline"})
     if have:
         request.add_header("Range", f"bytes={have}-")
-    with urllib.request.urlopen(request, timeout=60, context=context) as response:
-        if have and response.status != 206:      # the server started over: so do we
+    try:
+        response = urllib.request.urlopen(request, timeout=60, context=context)
+    except urllib.error.HTTPError as problem:
+        if not have or problem.code != 416:
+            raise
+        problem.close()
+        os.remove(part)
+        raise DownloadInterrupted(f"Server refused resume at byte {have} (HTTP 416). Cleared the stale part.") from None
+    with response:
+        length = response.headers.get("Content-Length")
+        total = int(length) if length is not None else None
+        if response.status == 206:
+            # Only append the requested offset. A valid 206 can also stop before the end of the whole file.
+            match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", response.headers.get("Content-Range", ""), re.I)
+            if match:
+                start, end, size = map(int, match.groups())
+            if not match or start != have or not start <= end < size or (total is not None and total != end - start + 1):
+                if have:
+                    os.remove(part)
+                raise DownloadInterrupted(f"Invalid HTTP 206 response for byte {have}. Restart this file from zero.")
+            total = size
+        else:                                   # the server started over: so do we
             have = 0
-        total = have + int(response.headers.get("Content-Length") or 0)
         mark = 0
         with open(part, "ab" if have else "wb") as handle:
             done = have
             while True:
-                data = response.read(chunk)
+                try:
+                    data = response.read(chunk)
+                except (http.client.IncompleteRead, ConnectionError, TimeoutError) as problem:
+                    raise DownloadInterrupted(f"Transfer stopped at {done} bytes ({type(problem).__name__}).") from None
                 if not data:
                     break
                 handle.write(data)
@@ -815,6 +844,10 @@ def download_to(url, path, log=print, context=None, chunk=1 << 20):
                 if total and done * 10 // total > mark:
                     mark = done * 10 // total
                     log(f"   {os.path.basename(path)}: {done * 100 // total}% of {total / 2**30:.1f} GB")
+    if total is not None and done != total:
+        if done > total:
+            os.remove(part)
+        raise DownloadInterrupted(f"Received {done} bytes of {total} expected by HTTP.")
     os.replace(part, path)
     return path
 

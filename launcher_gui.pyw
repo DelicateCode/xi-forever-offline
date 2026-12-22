@@ -2064,14 +2064,11 @@ class RatesTab(tk.Frame):
         except ValueError as e:
             messagebox.showerror("AI model", str(e))
             return
-        if model in tp.ollama_models():
-            messagebox.showinfo("AI model", f"Squad and town chat will use {model} from your next PLAY.")
-            return
-        self.ai_model_note.configure(text=f"Downloading {model} (several GB; you can keep using the launcher)...")
+        self.ai_model_note.configure(text=f"Checking {model} in Ollama and downloading it if missing...")
         def job():
-            tp.pull_model(model, log=lambda line: self.after(0, lambda: self.ai_model_note.configure(text=line)))
+            tp.pull_model(model, log=lambda line: self.after(0, lambda: self.ai_model_note.configure(text=line)), only_missing=True)
             return model
-        self._ai_work(job, "{name} is downloaded. Squad and town chat use it from your next PLAY.")
+        self._ai_work(job, "{name} is ready. Squad and town chat use it from your next PLAY.")
 
     def use_gguf(self):
         from tkinter import filedialog
@@ -4662,6 +4659,8 @@ class App(tk.Tk):
                 row=row * 2, column=0, sticky="w", pady=(6, 0))
             shown = "" if version in ("", "installed") else " " + version      # (2026-11-30) not "installed installed"
             text = ("installed" + shown) if installed else "not installed"
+            if installed is None:
+                text = "Ollama unavailable. Model status unknown."
             if item.get("required"):      # (2026-11-30, the user) the launcher needs it: always installed and kept current, no buttons
                 text = ("installed" + shown + "  -  always kept installed and up to date") if installed else \
                     "missing: the launcher installs it again when it starts"
@@ -4671,6 +4670,9 @@ class App(tk.Tk):
                 row=row * 2, column=1, sticky="w", padx=10, pady=(6, 0))
             page_only = item["source"]["type"] == "page"
             label = "Open download page" if page_only else ("Reinstall / update" if installed else "Install")
+            if installed is None:
+                label = "Check / install"
+                item = dict(item, check_model_first=True)
             if not item.get("required"):
                 tk.Button(self.dl_rows, text=label, relief="flat", bg=PANEL if installed else ACCENT, fg=FG if installed else "white",
                           padx=10, command=lambda i=item: self.install_download(i)).grid(row=row * 2, column=2, sticky="w", pady=(6, 0))
@@ -4824,7 +4826,8 @@ class App(tk.Tk):
                 return
         self.dl_busy = True
 
-        self.say(f"{item['name']}: downloading...")
+        action = "checking Ollama" if item.get("check_model_first") else "downloading"
+        self.say(f"{item['name']}: {action}...")
 
         def work():
             # (Altair 2026-11-19: Reinstall / update showed nothing, its lines only went to the LOGS panel on the Play page)
@@ -4840,7 +4843,7 @@ class App(tk.Tk):
                                      remove_old=bool(self.cfg.get("remove_old_files", True)))
                 done = f"{item['name']} {version} is ready."
             except Exception as e:
-                done = f"{item['name']}: not installed ({e})."
+                done = f"{item['name']}: {e}" if item.get("check_model_first") else f"{item['name']}: not installed ({e})."
             self.dl_busy = False
             self.say(done)
             self.after(0, self.show_downloads)

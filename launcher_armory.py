@@ -643,7 +643,8 @@ def build_card(conn, charid, world="", rates=None, tm_rates=None, craft=None, tr
                 bags[item] = bags.get(item, 0) + int(qty)
         blob = bytes(keyitems or b"")
         pick = lambda key: float(craft[key].get(mode, craft[key].get(0, 1.0)))
-        card["craft"] = {"bags": [[i, q] for i, q in sorted(bags.items())][:400], "keys": [k for k in craft["keys"] if has_key_item(blob, k)],
+        # Already limited to the recipe catalog. A large Trove can have 400 different items before even the first crystal.
+        card["craft"] = {"bags": [[i, q] for i, q in sorted(bags.items())], "keys": [k for k in craft["keys"] if has_key_item(blob, k)],
                          "rate": round(pick("rate"), 3), "hq": round(pick("hq"), 3), "ahRate": round(pick("ahRate"), 3),
                          "cap": craft["cap"], "spec": craft["spec"], "modern": craft["modern"], "tags": list(craft["tags"]),
                          "ah": bool(craft["ah"]) and mode not in (1, 2, 3, 6)}

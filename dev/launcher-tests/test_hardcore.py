@@ -62,6 +62,10 @@ try:
     for mode in (1, 2, 3):
         check(any("free linkpearls" in line and "your own squad mates" in line for line in hc.RULES[mode][:4]),
               f"mode {mode} lists the trade exceptions during creation")
+    check(any("except Era and Era+" in line for line in hc.RULES[1]), "Iron respects the Era party restriction")
+    for mode in (2, 3):
+        check(any("Iron, Steel, Silver and Randomized players, squad mates and bots" in line for line in hc.RULES[mode]),
+              f"{hc.MODES[mode]} lists allowed party members, including squads and bots")
     check(any("trade with Era and Era+" in line for line in hc.RULES[4][:4]), "Randomized shows the Era trade rule")
     check(all(p[6][k] == 1.0 for k in hc.CHAR_KEYS if k.startswith("map.") and k != "map.ALL_MOBS_GIL_BONUS")
           and p[6]["map.ALL_MOBS_GIL_BONUS"] == 0 and p[6]["main.GIL_RATE"] == 1.0 and p[6]["main.MAX_LEVEL"] == 75

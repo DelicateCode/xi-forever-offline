@@ -81,13 +81,14 @@ except Exception as _e:
 NAME_RE = re.compile(r"^[A-Za-z]{3,15}$")
 KEY_RE = re.compile(r"^[0-9a-f]{32,64}$")
 MAX_BODY = 512 * 1024
-MAX_CARD = 224 * 1024       # (2026-12-09, app 2.0) was 96 KB: every bag is in the card now
+MAX_CARD = 224 * 1024       # character card apart from the crafting stock below
 BAG_STACKS = 1500
 PAIR_SECONDS = 600
 PAIR_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAX_REPORTS = 200            # waiting fishing reports per launcher
 MAX_CATCH = 300              # catches in one report
-MAX_CRAFT_ITEMS = 400        # (Craftzilla) different items in a character's carried bags, or in one crafting report
+MAX_CRAFT_ITEMS = 400        # different items in each list of a phone's crafting report
+MAX_CRAFT_STOCK = 8192       # covers the recipe catalog, including XITrove. At most 128 KiB of [item, count] pairs.
 PAGE = 40
 JOBS = ["WAR", "MNK", "WHM", "BLM", "RDM", "THF", "PLD", "DRK", "BST", "BRD", "RNG", "SAM", "NIN", "DRG", "SMN", "BLU",
         "COR", "PUP", "DNC", "SCH", "GEO", "RUN"]
@@ -175,7 +176,10 @@ def clean_craft(raw):
         except (TypeError, ValueError):
             return default
     bags = []
-    for pair in (raw.get("bags") or [])[:MAX_CRAFT_ITEMS]:
+    stock = raw.get("bags") or []
+    if len(stock) > MAX_CRAFT_STOCK:
+        raise ValueError("too many crafting materials")
+    for pair in stock:
         if isinstance(pair, (list, tuple)) and len(pair) == 2 and item_id(pair[0]) and num(pair[1], 0, 99999):
             bags.append([item_id(pair[0]), num(pair[1], 1, 99999)])
     return {"bags": bags, "keys": [num(k, 1, 65535) for k in (raw.get("keys") or [])[:64] if num(k, 0, 65535)],
@@ -185,7 +189,10 @@ def clean_craft(raw):
             "ahRate": rate("ahRate", 0.1, 10.0, 1.0), "ah": bool(raw.get("ah"))}
 
 
-MARKET_LINES = 4000             # (2026-12-09, app 2.0) the auction house the launcher sends: most item lines kept
+# Match launcher_market. Keep independent bounds for listings, catalog metadata and recent history.
+MARKET_LINES = 16_384          # distinct single/stack offers
+MARKET_ITEMS = 24_576          # includes bags and recent sales
+MARKET_HISTORY = 6000
 MARKET_ORDERS = 24              # buys and sells in one phone report
 
 
@@ -204,11 +211,11 @@ def clean_market(raw):
 
     fees = raw.get("fees") if isinstance(raw.get("fees"), dict) else {}
     items = {}
-    for k, v in list((raw.get("items") or {}).items())[:MARKET_LINES * 2]:
+    for k, v in list((raw.get("items") or {}).items())[:MARKET_ITEMS]:
         if str(k).isdigit() and isinstance(v, list) and len(v) == 2:
             items[str(int(k))] = [num(v[0], 1, 99, 1), 1 if v[1] else 0]
-    names = {str(int(k)): clean_text(v, 40) for k, v in list((raw.get("names") or {}).items())[:MARKET_LINES * 2] if str(k).isdigit()}
-    return {"at": num(raw.get("at"), 0, 10 ** 10), "on": rows("on", 4, MARKET_LINES), "sold": rows("sold", 4, MARKET_LINES),
+    names = {str(int(k)): clean_text(v, 40) for k, v in list((raw.get("names") or {}).items())[:MARKET_ITEMS] if str(k).isdigit()}
+    return {"at": num(raw.get("at"), 0, 10 ** 10), "on": rows("on", 4, MARKET_LINES), "sold": rows("sold", 4, MARKET_HISTORY),
             "mine": rows("mine", 5, 400, (0,)), "sales": rows("sales", 5, 60, (0,)), "news": [[num(r[0], 0, 10 ** 10), clean_text(r[1], 20), clean_text(r[2], 160)] for r in (raw.get("news") or [])[:60]
                      if isinstance(r, list) and len(r) == 3],
             "fees": {k: float(fees[k]) for k in ("AH_BASE_FEE_SINGLE", "AH_BASE_FEE_STACKS", "AH_TAX_RATE_SINGLE",
@@ -230,16 +237,17 @@ def merge_market(have, part):
             on.append(r)
     sold = {(r[0], r[1]) for r in have.get("sold") or []}
     have.setdefault("sold", []).extend(r for r in part.get("sold") or [] if (r[0], r[1]) not in sold)
-    have["sold"] = have["sold"][:MARKET_LINES]
+    have["sold"] = have["sold"][:MARKET_HISTORY]
     for key in ("items", "names", "info", "stats"):
         if part.get(key):
             box = have.setdefault(key, {})
+            limit = MARKET_ITEMS if key in ("items", "names") else MARKET_LINES
             for k, v in part[key].items():
-                if k not in box and len(box) < MARKET_LINES * 2:
+                if k not in box and len(box) < limit:
                     box[k] = v
     if part.get("hist"):
         have["hist"] = (have.get("hist") or []) + part["hist"]
-        have["hist"] = have["hist"][:MARKET_LINES * 3]
+        have["hist"] = have["hist"][:MARKET_HISTORY]
 
 
 def _market_details(raw):
@@ -253,7 +261,7 @@ def _market_details(raw):
             info[str(int(k))] = [num(v[0], 0, 255), num(v[1], 0, 99), num(v[2], 0, 2 ** 22 - 1)]
     if info:
         out["info"] = info
-    hist = [[num(x, 0, 10 ** 10) for x in r] for r in (raw.get("hist") or [])[:MARKET_LINES * 2]
+    hist = [[num(x, 0, 10 ** 10) for x in r] for r in (raw.get("hist") or [])[:MARKET_HISTORY]
             if isinstance(r, list) and len(r) == 4] if isinstance(raw.get("hist"), list) else []
     if hist:
         out["hist"] = hist
@@ -422,7 +430,10 @@ def clean_card(raw):
             if items:
                 out.append({"bag": clean_text(b.get("bag", ""), 24) or "Bag", "items": items})
         card["bags"] = out
-    if len(json.dumps(card)) > MAX_CARD:
+    # Only the validated stock gets extra room. At 16 bytes per pair at most, the full card stays below
+    # the launcher's 380 KiB batch target and the hub's 512 KiB request limit.
+    stock_bytes = len(json.dumps(craft["bags"])) - 2 if craft else 0
+    if len(json.dumps(card)) > MAX_CARD + stock_bytes:
         raise ValueError("card too big")
     return card
 

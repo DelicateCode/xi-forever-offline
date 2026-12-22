@@ -1227,6 +1227,7 @@ def run_setup(kit, choices, tp, log=print, fetch=None, run=subprocess.run, popen
         game = "linux"
     if game == "official" and not valid_ffxi(choices.get("ffxi_dir")):
         import launcher_game as lg
+        import launcher_gamefiles as gf
         found = find_ffxi()
         own = None
         if not valid_ffxi(found):
@@ -1235,6 +1236,9 @@ def run_setup(kit, choices, tp, log=print, fetch=None, run=subprocess.run, popen
             # installer stays the way in only when the download can't be had.
             try:
                 own = lg.install_from_release(kit, log=log, context=tp.ssl_context())
+            except gf.BundleError as problem:
+                # Installing the 2019 game here would require the same failed bundle again.
+                raise RuntimeError(f"{problem} Press Install again to resume the game download.") from problem
             except Exception as problem:
                 log(f"   The game couldn't be downloaded from XI: Forever Offline ({problem}). Using Square Enix's "
                     "installer instead.")
