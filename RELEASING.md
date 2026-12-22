@@ -13,6 +13,29 @@ not ready yet, and after you confirm it:
 3. tags both repos `<v>` and pushes the tags and the server's `release` branch,
 4. creates both GitHub releases as drafts, uploads the files, then publishes them (using the GitHub sign-in Git keeps on this PC).
 
+## Include the XIFO companion app
+
+For a full release, clear **Test build**. **Include XIFO app** defaults on when the sibling
+`xifo-app` checkout exists or `XIFO_APP_DIR` is set. Clear it to publish only the kit and server.
+Test builds always leave XIFO alone. Use the source launcher on the developer PC and keep it open until it finishes.
+
+Commit and push app changes to `Hurami89/xifo-app` on `main` and fetch the existing tags first.
+The local preview shows the app's own next patch version, Android code and source commit. Check it with
+`python launcher_xifo_publish.py` without pushing. An unchanged tree skips the app. For a manual major or minor
+bump, use the existing app release process separately and leave this option off.
+
+After confirmation the launcher checks the app checkout, GitHub workflow and previous release before building.
+Once both kit and server releases succeed, it rechecks the app and requests one atomic push of the three-file version
+commit to app main and the matching tag. If the push fails, inspect both refs. A failure cannot undo a
+published kit or server. The launcher fast-forwards the local app branch if it is still clean and unchanged.
+
+Follow [XIFO Release](https://github.com/Hurami89/xifo-app/actions/workflows/release.yml) for the actual result.
+The web and PC changes appear when the hub picks up a successful app release, normally on its next ten-minute
+check. Android users install the signed APK update. If the tag exists, inspect that run and retry failed jobs
+as needed. Never republish the kit to retry XIFO. If the tag is absent, check both remote refs and the original
+approved source SHA before using the developer-only app recovery option described by
+`python launcher_xifo_publish.py --help`.
+
 ## Your team's pull requests: what one needs
 **Add to my build** takes every open pull request that is not a draft. A pull request can say what it needs in a section of
 its description; the section is shown in the output, and its `Needs:` line is checked:
