@@ -12,6 +12,7 @@ of DISPLAYING its member stacks, and every member stays its own stack with its o
 
   V.category(resource)                 -> category key of an item resource (the game's own item type and flags)
   V.gear(resource)                     -> { jobs, level, slots } of a weapon or armor, else nil (stack.gear)
+  V.describe(resource)                 -> { { role, text }, ... } what an item is, for its tooltip (0.8.6)
   V.job_options(myJob, myLevel)        -> the job drop-down: Any job, My job (WAR 37), WAR, MNK, ...
   V.build(stacks, { search, category, sort, group, expanded = { [group key] = true },
                     job = 'any' | 'mine' | 'THF', myJob, myLevel, slot = key of V.SLOTS })
@@ -160,6 +161,98 @@ function V.gear(res)
     end
 
     return { jobs = field(res, 'Jobs') or 0, level = field(res, 'Level') or 0, slots = field(res, 'Slots') or 0 }
+end
+
+-- (0.8.6, DanosaurusRexx on Discord) what an item is, for its tooltip: its kind, what the game's own help text says (the
+-- stats), then its level and jobs. All of it is the game's own item data; what cannot be read is left out.
+V.FLAG_EX, V.FLAG_RARE = 0x4000, 0x8000
+V.SKILLS = { [1] = 'Hand-to-Hand', [2] = 'Dagger', [3] = 'Sword', [4] = 'Great Sword', [5] = 'Axe', [6] = 'Great Axe', [7] = 'Scythe', [8] = 'Polearm',
+             [9] = 'Katana', [10] = 'Great Katana', [11] = 'Club', [12] = 'Staff', [25] = 'Archery', [26] = 'Marksmanship', [27] = 'Throwing' }
+V.ELEMENTS = { [0x1F] = 'Fire', [0x20] = 'Ice', [0x21] = 'Wind', [0x22] = 'Earth', [0x23] = 'Lightning', [0x24] = 'Water', [0x25] = 'Light', [0x26] = 'Dark' }
+
+-- the game's help text as this font can show it: an element's symbol becomes its name ("Fire+4"). nil: there is none
+-- ("." is what the files hold for an item they do not describe).
+function V.help_text(res)
+    local ok, text = pcall(function() return res.Description[1] end)
+    if not ok or type(text) ~= 'string' or string.match(text, '^[%.%s]*$') then
+        return nil
+    end
+
+    text = string.gsub(text, '\239([\031-\038])', function(ch) return V.ELEMENTS[string.byte(ch)] end)
+    text = string.gsub(text, '\129\096', '~')
+    text = string.gsub(string.gsub(text, '\r\n?', '\n'), '%z.*$', '')
+    return (string.gsub(text, '%s+$', ''))
+end
+
+local function jobs_text(mask)
+    local names = {}
+    for i, name in ipairs(V.JOBS) do
+        if has_bit(mask, i) then
+            names[#names + 1] = name
+        end
+    end
+
+    return #names == #V.JOBS and 'All jobs' or table.concat(names, '/')
+end
+
+local function slots_text(mask)
+    local names = {}
+    for _, o in ipairs(V.SLOTS) do
+        if o.bits ~= nil and o.key ~= 'weapons' then
+            for _, n in ipairs(o.bits) do
+                if has_bit(mask, n) then
+                    names[#names + 1] = o.label
+                    break
+                end
+            end
+        end
+    end
+
+    return table.concat(names, '/')
+end
+
+function V.describe(res)
+    local lines = {}
+    local holds = type(res)
+    if holds ~= 'table' and holds ~= 'userdata' and holds ~= 'cdata' then
+        return lines
+    end
+
+    local flags = field(res, 'Flags') or 0
+    local gear = V.gear(res)
+    local kind = {}
+    if has_flag(flags, V.FLAG_RARE) then
+        kind[#kind + 1] = 'Rare'
+    end
+
+    if has_flag(flags, V.FLAG_EX) then
+        kind[#kind + 1] = 'Ex'
+    end
+
+    if gear ~= nil then
+        local slot = slots_text(gear.slots)
+        local skill = field(res, 'Type') == V.TYPE.WEAPON and V.SKILLS[field(res, 'Skill') or 0] or nil
+        kind[#kind + 1] = skill or (slot ~= '' and slot or nil)
+    end
+
+    if #kind > 0 then
+        lines[#lines + 1] = { role = 'kind', text = table.concat(kind, '  ') }
+    end
+
+    local help = V.help_text(res)
+    if help ~= nil then
+        lines[#lines + 1] = { role = 'help', text = help }
+    end
+
+    if gear ~= nil then
+        local jobs = jobs_text(gear.jobs)
+        local wear = (gear.level > 0 and 'Lv' .. gear.level or '') .. (gear.level > 0 and jobs ~= '' and '  ' or '') .. jobs
+        if wear ~= '' then
+            lines[#lines + 1] = { role = 'wear', text = wear }
+        end
+    end
+
+    return lines
 end
 
 -- the gear part of a list's options: { job = job number or nil, level = highest level or nil, bits = slot bits or nil }

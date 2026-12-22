@@ -2094,5 +2094,54 @@ do
     reset()
 end
 
+section('(0.8.6) an item under the mouse')
+do
+    UI.drag, UI.pick.inv, UI.pick.trove = nil, nil, nil
+    local HELP = { Type = 5, Flags = 0x8800, Jobs = 0x7FFFFE, Level = 24, Slots = 16, Description = { 'DEF:3 Haste+4%' } }
+    local function hovered(state, inv, more, drag, tweak)
+        local c, m = client(state), mock()
+        m.hover, m.ends = true, 0
+        local fin = m.g.EndTooltip
+        m.g.EndTooltip = function() m.ends = m.ends + 1 fin() end
+        if tweak then
+            tweak(m)
+        end
+
+        more = more or {}
+        more.item = more.item or function() return HELP end
+        UI.drag = drag
+        local ok, err = frame(c, m, inv, more)
+        UI.drag = nil
+        check(ok and m.balanced(), 'draw: ' .. tostring(err))
+        return m, table.concat(m.tips, '|')
+    end
+
+    local rows = { { id = 5, itemId = 4999, qty = 1 } }
+    local INV = { [1] = { id = 4998, count = 1, flags = 5, extra = string.rep('0', 48) } }
+    local m, all = hovered({ rows = rows }, INV)
+    check(string.find(all, 'item4998|Rare  Head|DEF:3 Haste+4%|Lv24  All jobs|This item is equipped.', 1, true) ~= nil, 'the inventory, with the note last: ' .. all)
+    check(string.find(all, 'item4999|Rare  Head|DEF:3 Haste+4%|Lv24  All jobs', 1, true) ~= nil and m.ends > 0, 'the trove')
+    m, all = hovered({ rows = rows, bag = 1, bags = { { slot = 1, name = 'Salmon', used = 1, capacity = 80 } } }, {})
+    check(string.find(all, 'item4999|Rare  Head|DEF:3', 1, true) ~= nil, 'a squad bag: ' .. all)
+    m, all = hovered({ rows = { { id = 5, itemId = 4999, qty = 1, unknown = true } } }, {})
+    check(string.find(all, 'DEF:3', 1, true) == nil and string.find(all, P.message('unknown'), 1, true) ~= nil, 'an unknown item: its note alone')
+    m, all = hovered({ rows = rows }, {}, { item_name = function() return nil end })
+    check(string.find(all, 'Item 4999', 1, true) ~= nil and string.find(all, 'DEF:3', 1, true) == nil, 'an item the game does not name: its name alone')
+    m, all = hovered({ rows = rows }, {}, { item = function() error('boom') end })
+    check(string.find(all, 'item4999', 1, true) ~= nil, 'item data that cannot be read')
+    m, all = hovered({ rows = rows }, INV, nil, { side = 'inv', id = 4998, slot = 1, qty = 1, name = 'x' }, function(one)
+        one.g.IsMouseReleased, one.g.IsMouseDown, one.g.IsMouseDragging = function() return false end, function() return true end, function() return false end
+        one.g.IsItemActive, one.g.GetMousePos = function() return false end, function() return 0, 0 end
+        one.g.GetWindowPos, one.g.GetWindowSize = function() return 0, 0 end, function() return 800, 600 end
+    end)
+    check(string.find(all, 'DEF:3', 1, true) == nil, 'nothing while a stack is dragged: ' .. all)
+    local plain
+    hovered({ rows = rows }, {}, nil, nil, function(one)
+        one.g.BeginTooltip = nil
+        one.g.SetTooltip = function(text) plain = string.find(text, 'item4999', 1, true) and text or plain end
+    end)
+    check(plain == 'item4999\nRare  Head\nDEF:3 Haste+4%%\nLv24  All jobs', 'an ImGui with plain tooltips only: ' .. tostring(plain))
+end
+
 print(string.format('ui: %d checks, %d failures', checks, failures))
 os.exit(failures == 0 and 0 or 1)

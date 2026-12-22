@@ -186,3 +186,8 @@ the mate must be away.
 (0.8.5) **From one squad mate straight to another.** Move takes a stack from a mate's bag to another mate's bag in one
 step, also while they are called (it needs a server with this change; an older one says to go by the Trove). A piece the
 first one wears comes off. The details name the bag a stack lies in, and a refusal names the squad mate's bag.
+
+(0.8.6) **What an item is, on hover.** Point at an item in any of the lists (your inventory, the Trove, crafting materials, a
+squad mate's bag), in the details, in the sale table or in Recipes (the result, each material, and what high quality gives) to
+see its kind, the game's own help text with its stats, its level and its jobs. Augments are not shown as stats: a stack with data
+of its own says so.
