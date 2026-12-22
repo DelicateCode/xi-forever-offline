@@ -1165,7 +1165,8 @@ class LogsPage(w.ScrollPage):
         def work():
             try:
                 done["result"] = lb.make_bundle(G.HERE, app.cfg.get("server_dir", os.path.join(G.HERE, "server")),
-                                                logs_dir=G.LOGS, ashita_dir=app.cfg.get("ashita_dir"))
+                                                logs_dir=G.LOGS, ashita_dir=app.cfg.get("ashita_dir"),
+                                                mariadb_dir=app.cfg.get("mariadb_dir"))
             except Exception as e:
                 done["error"] = e
 

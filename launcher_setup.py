@@ -483,6 +483,35 @@ def set_aria_logs_aside(mariadb_dir):
     return moved
 
 
+def _err_sizes(data):
+    """{path: size} of the database's own error logs (*.err in its data folder)."""
+    try:
+        return {os.path.join(data, n): os.path.getsize(os.path.join(data, n))
+                for n in os.listdir(data) if n.lower().endswith(".err")}
+    except OSError:
+        return {}
+
+
+def start_failure_reason(data, before):
+    """What the database wrote as [ERROR] since `before` (_err_sizes, taken before the start), or "". Only the new part
+    of the log is read, so an older start's error is never given as the reason. The first errors name the cause; the
+    last ones only say that it gives up ("Aborting")."""
+    found = []
+    for path, size in _err_sizes(data).items():
+        old = before.get(path, 0)
+        try:
+            with open(path, "rb") as f:
+                f.seek(old if size >= old else 0)
+                text = f.read(200000).decode("utf-8", "replace")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            said = line.partition("[ERROR]")[2].strip()
+            if said and said != "Aborting" and said not in found:
+                found.append(said)
+    return " / ".join(found[:2])[:400]
+
+
 def start_mariadb(mariadb_dir, port, popen=subprocess.Popen, wait=30, _retry=True, data=None, guard=None):
     """Starts the portable server in the background if nothing answers on its port. Returns the process (or None).
     If it stops at once because its Aria logs are broken, the logs are set aside and it is started once more.
@@ -499,6 +528,7 @@ def start_mariadb(mariadb_dir, port, popen=subprocess.Popen, wait=30, _retry=Tru
     if data is not None:
         _retry = False
     data = data or os.path.join(mariadb_dir, "data")
+    before = _err_sizes(data)
     linux = [] if IS_WINDOWS else [f"--basedir={_db_base(mariadb_dir)}", f"--socket={socket_path(mariadb_dir, port)}",
                                    f"--pid-file={os.path.join(data, 'mariadb.pid')}",
                                    f"--log-error={os.path.join(data, 'mariadb.err')}",
@@ -515,6 +545,7 @@ def start_mariadb(mariadb_dir, port, popen=subprocess.Popen, wait=30, _retry=Tru
                   "--innodb-flush-log-at-trx-commit=2"], cwd=mariadb_dir, creationflags=NO_WINDOW,
                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                  **({} if IS_WINDOWS else {"env": mariadb_env(mariadb_dir), "start_new_session": True}))
+    stopped = None
     for _ in range(wait * 2):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             s.settimeout(0.3)
@@ -523,12 +554,17 @@ def start_mariadb(mariadb_dir, port, popen=subprocess.Popen, wait=30, _retry=Tru
                     import launcher_macos
                     launcher_macos.verify_database(data, port, proc.pid)
                 return proc
-        if getattr(proc, "poll", None) and proc.poll() is not None:
+        stopped = proc.poll() if getattr(proc, "poll", None) else None
+        if stopped is not None:
             break                                     # it stopped already (its .err says why): no use waiting
         time.sleep(0.5)
     if _retry and aria_logs_broken(mariadb_dir) and set_aria_logs_aside(mariadb_dir):
         return start_mariadb(mariadb_dir, port, popen, wait, _retry=False)
-    raise RuntimeError("The database did not start (see " + os.path.join("mariadb", "data", "*.err") + ").")
+    reason = start_failure_reason(data, before)
+    if not reason:
+        reason = (f"it did not answer within {wait} seconds" if stopped is None else
+                  f"it stopped right away (code {stopped}) without saying why")
+    raise RuntimeError("The database did not start (see " + os.path.join("mariadb", "data", "*.err") + f"). Reason: {reason}")
 
 
 def stop_mariadb(mariadb_dir, port, root_password, run=subprocess.run):

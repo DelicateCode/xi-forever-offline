@@ -731,6 +731,7 @@ class SquadTab(tk.Frame):
         self.greeting_user = os.path.join(HERE, "squad-data", "squad_greetings_user.json")
         self.greeting_lua = os.path.join(cfg.get("server_dir", ""), "modules", "custom", "lua", "squad_greetings_data.lua")
         self.is_running = lambda: False          # the launcher sets this: True while the servers are up
+        self.db_start_error = lambda: None       # the launcher sets this: why the database did not start, or None
         self.build()
         self.after(300, self.load_characters)
 
@@ -1189,6 +1190,12 @@ class SquadTab(tk.Frame):
                     return fn()
                 except Exception as e2:
                     e = e2
+            why = self.db_start_error()
+            if why and self.conn is None:         # no connection because the database never started: say that instead
+                self.say(why)
+                messagebox.showerror("Database", why + "\n\nRestart your PC and open the launcher again. If this stays, "
+                                     "use SYSTEM > Logs > Bundle logs for the devs and send the zip.")
+                return None
             self.say(f"Error: {e}")
             messagebox.showerror("Squad", str(e))
             return None
@@ -4178,13 +4185,17 @@ class App(tk.Tk):
             except Exception:
                 pass
         self.cfg = core.load_config(os.path.join(HERE, "config.json"))
-        self.db_proc = None
+        self.db_proc, self.db_start_error = None, None
         if self.cfg.get("mariadb_dir"):     # a player install: the kit's own MariaDB has no Windows service, so start it now
             try:                            # (the Squad tab reads the mates from it); stopped again when the launcher closes
                 import launcher_setup
                 self.db_proc = launcher_setup.start_portable(self.cfg)
             except Exception as e:
-                print(f"Could not start the database: {e}")
+                # (2026-12-21, a player's "Can't connect to server" on the Squad page) it was only printed, and the
+                # launcher has no console: now it is in launcher.log, and the Squad page says it (SquadTab.guard)
+                why = str(e) or e.__class__.__name__
+                self.db_start_error = why if "did not start" in why else f"The database did not start. Reason: {why}"
+                self.write_launcher_log(self.db_start_error)
         if IS_WINDOWS and self.cfg.get("game_copy"):   # a game copy switch left in place by a crash: put PlayOnline back
             try:
                 import launcher_game as lg
@@ -4386,6 +4397,7 @@ class App(tk.Tk):
                 import mariadb  # noqa: F401  (comes with the server's Python requirements)
                 self.squad_tab = SquadTab(tabs, self.cfg)
                 self.squad_tab.is_running = lambda: self.running
+                self.squad_tab.db_start_error = lambda: self.db_start_error
                 tabs.add(self.squad_tab, text="  Squad  ")
             except ImportError:
                 self.add_note(tabs, "Squad", "The Squad tab needs the Python 'mariadb' package.\nRun:  python -m pip install mariadb")
@@ -6006,6 +6018,7 @@ class App(tk.Tk):
             if not dev:                       # (a dev install has no database folder of the kit's: nothing to exchange)
                 self.xitrove_before_database(cfg) # (an unfinished whole-world restore: the database is not even started)
             started = None if dev else launcher_setup.start_portable(cfg)
+            self.db_start_error = None        # (it runs now, whatever happened when the launcher opened)
             if started is not None:
                 self.db_proc = started
                 self.say("Database started.")

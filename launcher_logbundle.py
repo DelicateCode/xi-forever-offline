@@ -5,6 +5,8 @@ One button makes one zip a player can drop into Discord when a dev asks for thei
   server-log\map-server.log      the last 10 MB of the map server's own log (it keeps earlier runs; logs\xi_map.log is
                                  only the last one), topped up from map-server.old.log when the log is shorter than that
   crash\tombstone_*.log / .dmp   the newest crash report of the servers and its dump, when there is one
+  database\mariadb.err          the last 200 KB of the database's own error log (mariadb\data\*.err); the file itself is
+                                 left as it is: the running database has it open
   ashita\logs\...                Ashita's own logs of the last few game sessions (one .txt per session)
   ashita\crash\*.dmp             the newest crash dump anywhere in the Ashita folder, when there is one
   about.txt                      when the bundle was made, the version, Windows, and what was cut short
@@ -26,6 +28,7 @@ MAP_TAIL = 10 * 1024 * 1024        # the map server's own log: its last 10 MB
 FILE_TAIL = 5 * 1024 * 1024        # any one file of the logs folder: its last 5 MB
 ZIP_LIMIT = 9 * 1024 * 1024        # the whole zip (Discord's limit without Nitro is 10 MB)
 ABOUT_ROOM = 64 * 1024             # kept free for about.txt and the zip's own directory
+DB_TAIL = 200 * 1024               # the database's own error log: its last 200 KB (about 30 starts)
 ASHITA_LOGS = 5                    # Ashita's session logs: the newest 5
 DUMP_MAX = 64 * 1024 * 1024        # a crash dump bigger than this is only named in about.txt
 KEEP = 10                          # bundles kept in the reports folder
@@ -81,7 +84,7 @@ def version_of(kit):
         return "a self-built copy (no VERSION.txt)"
 
 
-def make_bundle(kit, server_dir, logs_dir=None, out_dir=None, now=None, ashita_dir=None):
+def make_bundle(kit, server_dir, logs_dir=None, out_dir=None, now=None, ashita_dir=None, mariadb_dir=None):
     """Makes the zip. Returns (path of the zip, [lines for about.txt])."""
     logs_dir = logs_dir or os.path.join(kit, "logs")
     out_dir = out_dir or reports_dir(kit)
@@ -104,6 +107,7 @@ def make_bundle(kit, server_dir, logs_dir=None, out_dir=None, now=None, ashita_d
 
     partial = path + ".part"
     with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as archive:
+        database_notes = add_database_log(archive, add, mariadb_dir)      # (small, so first: it always fits)
         server_notes = add_server_log(archive, add, server_dir)
         crash_notes = add_crash(archive, add, server_dir)
         ashita_notes = add_ashita(archive, add, ashita_dir)
@@ -135,7 +139,7 @@ def make_bundle(kit, server_dir, logs_dir=None, out_dir=None, now=None, ashita_d
                 log_notes.append(f"logs/{rel}: only its last {FILE_TAIL // (1024 * 1024)} MB")
         notes.append(f"logs folder: {count} file(s)"
                      + (f", {skipped} cache or private file(s) left out" if skipped else ""))
-        notes += log_notes + server_notes + crash_notes + ashita_notes
+        notes += log_notes + database_notes + server_notes + crash_notes + ashita_notes
         if full_up:
             notes.append(f"left out to keep the zip under {ZIP_LIMIT // (1024 * 1024)} MB: " + ", ".join(full_up))
 
@@ -149,6 +153,24 @@ def make_bundle(kit, server_dir, logs_dir=None, out_dir=None, now=None, ashita_d
     os.replace(partial, path)
     prune(out_dir)
     return path, notes
+
+
+def add_database_log(archive, add, mariadb_dir):
+    """The end of the database's newest error log. Always named mariadb.err in the zip: on Windows the file is named
+    after the PC. Returns its line for about.txt."""
+    if not mariadb_dir:
+        return ["database log: no database folder set"]
+    folder = os.path.join(mariadb_dir, "data")
+    try:
+        logs = [os.path.join(folder, n) for n in os.listdir(folder) if n.lower().endswith(".err")]
+        if not logs:
+            return ["database log: no .err file in mariadb\\data"]
+        data, cut = tail(max(logs, key=os.path.getmtime), DB_TAIL)
+    except OSError as e:
+        return [f"database log: could not be read ({e.__class__.__name__})"]
+    if not add(archive, "database/mariadb.err", data):
+        return []
+    return [f"database log: mariadb.err, {'its last ' if cut else 'all '}{len(data) // 1024} KB"]
 
 
 def add_server_log(archive, add, server_dir):
