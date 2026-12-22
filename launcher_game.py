@@ -28,6 +28,7 @@ POLCORE_CLSID = {"JP": "{07974581-0DF6-4EF0-BD05-604B3ADA9BE9}", "US": "{3501F5D
 POLCORE_DLL = {"JP": "polcore.dll", "US": "polcore.dll", "EU": "polcoreeu.dll"}
 FFXI_CLSID = "{989D790D-6236-11D4-80E9-00105A81E890}"
 FFXI_DLL = "FFXi.dll"
+FFXIMAIN_CLSID = "{0DF0E951-D03C-4A94-90EF-40AE60668F5F}"
 MSI_DESCRIPTOR = "InprocServer32"     # the Windows Installer value inside an InprocServer32 key (see entries)
 FFXI_MSI_COMPONENT = "{2E08E9A0-5906-4A28-9D0A-7CBF0FAEE1D7}"   # the MSI component whose key file is FFXi.dll (US)
 # Square Enix's own full installer (FFXI, PlayOnline and every expansion), straight from Square Enix: part1.exe
@@ -86,7 +87,7 @@ class WinRegistry:
             pass
 
     def com_servers(self):
-        """[(clsid, dll)] for every 32-bit COM class whose DLL is in a PlayOnline or FINAL FANTASY XI folder."""
+        """[(clsid, dll)] for game and PlayOnline COM classes in the 32-bit view."""
         w = self.w
         found = []
         try:
@@ -106,7 +107,7 @@ class WinRegistry:
                         dll = w.QueryValueEx(key, "")[0]
                 except OSError:
                     continue
-                if isinstance(dll, str) and _game_dll(dll):
+                if isinstance(dll, str) and _game_dll(dll, clsid):
                     found.append((clsid, dll))
         return found
 
@@ -177,10 +178,13 @@ def _matches(current, wanted):
     return current is None if wanted is None else _same(current, wanted)
 
 
-def _game_dll(dll):
-    """True for a DLL inside a PlayOnline / FINAL FANTASY XI folder (the COM classes the game and PlayOnline use)."""
+def _game_dll(dll, clsid=""):
+    """Recognize game COM classes even when the player renamed the FFXI folder."""
     low = dll.lower()
-    return "final fantasy xi" in low or "playonline" in low
+    if "final fantasy xi" in low or "playonline" in low:
+        return True
+    # Only the known main class in a custom folder. _into_copy still checks the source root and copied file.
+    return clsid.upper() == FFXIMAIN_CLSID and ntpath.basename(low.strip('"')) == "ffximain.dll"
 
 
 def _into_copy(dll, roots, viewer, ffxi):
@@ -220,7 +224,7 @@ def _moved(registered, old_root, new_root, default_name):
     install; the newer PlayOnline layout (PlayOnlineViewer\\viewer\\com\\polcore.dll); the top of new_root; any file of
     that name in the copy except under patchfiles (PlayOnline's update staging, not the live files). If none
     exists, the first of those paths."""
-    registered = registered or ""
+    registered = (registered or "").strip('"')
     name = ntpath.basename(registered) or default_name
     rels = []
     if registered and old_root:

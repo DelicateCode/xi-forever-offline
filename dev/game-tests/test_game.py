@@ -4,6 +4,7 @@ import os, shutil
 import sys
 import tempfile
 import unittest
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, sys.argv.pop(1) if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", ".."))
 import launcher_game as lg   # noqa: E402
@@ -55,6 +56,47 @@ class GameTests(unittest.TestCase):
         want = dict(((p, n), v) for p, n, v in lg.entries("US", r"D:\G\V", r"D:\G\F", reg))
         self.assertEqual(want[(rf"SOFTWARE\Classes\CLSID\{lg.FFXI_CLSID}\InprocServer32", "")], r"D:\G\F\FFXi.dll")
         self.assertEqual(want[(r"SOFTWARE\PlayOnlineUS\InstallFolder", "1000")], r"D:\G\V")
+
+    def test_ffximain_in_custom_install(self):
+        main = r"SOFTWARE\Classes\CLSID\{0df0e951-d03c-4a94-90ef-40ae60668f5f}\InprocServer32"
+        other = r"SOFTWARE\Classes\CLSID\{11111111-2222-3333-4444-555555555555}\InprocServer32"
+        root = r"X:\Games\My XI"
+        reg = retail()
+        reg.set(r"SOFTWARE\PlayOnlineUS\InstallFolder", "0001", root)
+        reg.set(main, "", root + r"\FFXiMain.dll")
+        reg.set(main, lg.MSI_DESCRIPTOR, ["example"])
+        reg.set(other, "", root + r"\FFXiMain.dll")
+
+        # Exercise the real class enumeration without accessing the Windows registry.
+        def servers():
+            win = lg.WinRegistry.__new__(lg.WinRegistry)
+            win.w = MagicMock()
+            win.w.EnumKey.side_effect = [main.split("\\")[3], other.split("\\")[3], OSError()]
+            win.w.QueryValueEx.side_effect = [(reg.get(k, ""), 1) for k in (main, other)]
+            return win.com_servers()
+
+        reg.com_servers = servers
+
+        def targets():
+            return {(p, n): v for p, n, v in lg.entries("US", self.copy["viewer"], self.copy["ffxi"], reg)}
+
+        self.assertNotIn((main, ""), targets())
+        copied = self._touch(self.copy["ffxi"], "FFXiMain.dll")
+        want = targets()
+        self.assertEqual(want.get((main, ""), "").replace("\\", "/"), copied.replace("\\", "/"))
+        self.assertIsNone(want[(main, lg.MSI_DESCRIPTOR)])
+        self.assertNotIn((other, ""), want)
+        reg.set(main, "", root + r"2\FFXiMain.dll")
+        self.assertNotIn((main, ""), targets())  # outside the registered folder
+        self.assertNotIn((main, lg.MSI_DESCRIPTOR), targets())
+        reg.set(main, "", root + r"\Other.dll")
+        self._touch(self.copy["ffxi"], "Other.dll")
+        self.assertNotIn((main, ""), targets())
+
+    def test_quoted_registered_path_preserves_subfolder(self):
+        with patch.object(lg.os.path, "exists", return_value=True):
+            actual = lg._moved(r'"X:\My XI\sub\FFXi.dll"', r"X:\My XI", r"Q:\Game", "FFXi.dll")
+        self.assertEqual(actual, r"Q:\Game\sub\FFXi.dll")
 
     def test_ffximain_com_class_follows_the_copy(self):
         # FFXi.dll creates FFXiMain.dll through COM: that class must point at the copy too (shujimi, 2026-11-16)

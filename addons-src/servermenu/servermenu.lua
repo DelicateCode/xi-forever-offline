@@ -1524,6 +1524,12 @@ local function onSheetLine(text)
             data[field] = data[field] or {};
             data[field][#data[field] + 1] = { name, tonumber(value) or 0 };
         end
+    elseif key == 'lockedroll' then
+        local name, level, die = rest:match('^([^|]+)|(%d+)|([^|]+)$');
+        if name then
+            data.lockedRolls = data.lockedRolls or {};
+            data.lockedRolls[#data.lockedRolls + 1] = { name, tonumber(level), die };
+        end
     elseif key == 'lockedspell' then
         -- (1.50, Hasuko) lockedspell|<spell>|<level>|<job>: a spell the mate could cast now but still needs a scroll for
         local name, level, job = rest:match('^([^|]+)|(%d+)|([^|]*)$');
@@ -9450,6 +9456,15 @@ local function renderActions()
             gap(4);
             wrappedColored(C.faint, 'Ask for one in party chat, e.g. /p cure <me>, /p provoke. A mate you call again '
                 .. 'after a level up or a job change shows the new list.');
+            if d.lockedRolls then
+                gap(4);
+                if has('Separator') then imgui.Separator(); end
+                colorText(C.gold, 'Needs a die');
+                gap(2);
+                for _, roll in ipairs(d.lockedRolls) do
+                    wrappedColored(C.text, string.format('Lv %d  %s - %s', roll[2], prettyName(roll[1]), prettyName(roll[3])));
+                end
+            end
         end
         -- (1.50, Hasuko: "Can we get a GUI version" of !squad spells locked) the spells this mate could cast at its
         -- levels now but still needs the scroll for (only with the launcher's spells from scrolls on), called or not
