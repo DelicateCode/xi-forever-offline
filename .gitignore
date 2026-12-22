@@ -3,6 +3,22 @@
 # ROMs, game files, backups and logs can't be added by accident.
 /*
 
+# Native 3DS sources and release helpers. Exclude generated files and SD data.
+!/3ds/
+/3ds/**
+!/3ds/game/
+!/3ds/release/
+!/3ds/game/**/
+!/3ds/release/**/
+!/3ds/game/**/*.py
+!/3ds/game/**/*.c
+!/3ds/game/**/*.h
+!/3ds/game/**/*.inc
+!/3ds/game/**/*.md
+!/3ds/release/**/*.py
+!/3ds/release/**/*.md
+!/3ds/README.md
+
 # ---- project files ----
 !/.gitignore
 !/README.md

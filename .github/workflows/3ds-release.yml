@@ -1,0 +1,119 @@
+# This runs separately so a 3DS toolchain failure cannot block the normal release.
+name: 3DS Hub release
+on:
+  push:
+    branches: ["codex/3ds-*"]  # Review the first native build before merging.
+    tags: ["v*"]
+  workflow_dispatch: {}  # Build an Actions artifact only, even if run on a tag.
+
+permissions:
+  contents: read
+concurrency:
+  group: 3ds-game-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  PREFIX: XIFO-Hub-3DS
+  TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+
+jobs:
+  build:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.deleted && (github.ref_type == 'branch' || github.event.created))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      checksum: ${{ steps.check.outputs.checksum }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate the release and test the packager
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          version=$(python3 3ds/release/package_3ds.py version game --tag "$TAG")
+          echo "FOXI_3DS_VERSION=$version" >> "$GITHUB_ENV"
+          python3 -B -m unittest discover -s 3ds/release -p 'test_*.py'
+      - name: Check out the reviewed 3DS client
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: hasanzainul10/xi-on-3dswitch
+          ref: 7ab333dee0f0237de29c8ef7bb45353bb48e1b91
+          path: xi3ds
+          persist-credentials: false
+      - name: Apply the Hub overlay and run host tests
+        env:
+          FOXI_3DS_HOST: ${{ vars.FOXI_3DS_HOST }}
+          FOXI_3DS_PIN: ${{ vars.FOXI_3DS_PIN }}
+          FOXI_3DS_PORT: ${{ vars.FOXI_3DS_PORT || '54100' }}
+          FOXI_3DS_CLIENT: ${{ vars.FOXI_3DS_CLIENT || '30261204_0' }}
+        run: |
+          # Public TEST endpoint. A custom destination needs its own matching pin.
+          if [[ -z "$FOXI_3DS_HOST" && -z "$FOXI_3DS_PIN" ]]; then
+            export FOXI_3DS_HOST='66.179.255.236'
+            export FOXI_3DS_PIN='SHA256:jQ5GWhtbrB5jjClHMDo7bqTWOmz8bdWZjuNIylbxo/A'
+          fi
+          : "${FOXI_3DS_HOST:?Override FOXI_3DS_HOST and FOXI_3DS_PIN together}"
+          : "${FOXI_3DS_PIN:?Override FOXI_3DS_HOST and FOXI_3DS_PIN together}"
+          if [[ "$GITHUB_REF" == "refs/heads/codex/3ds-test6-20261221" ]]; then
+            export FOXI_3DS_VERSION="test6-$GITHUB_RUN_NUMBER"
+          fi
+          test "$(git -C xi3ds rev-parse HEAD)" = "$(python3 -c 'import sys; sys.path.insert(0,"3ds/release"); from package_3ds import PIN; print(PIN)')"
+          python3 3ds/game/apply.py xi3ds
+          export CC=clang
+          python3 3ds/game/tests/test_client.py xi3ds
+          python3 3ds/game/tests/run_fox_http.py
+          python3 3ds/game/tests/test_gambits.py xi3ds
+          "$CC" -std=c11 -Wall -Wextra -Werror 3ds/game/tests/field.c -o /tmp/fox-field
+          /tmp/fox-field
+      - name: Cross-compile with devkitARM
+        env:
+          SDK: ${{ vars.FOXI_3DS_SDK || 'devkitpro/devkitarm@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5' }}
+        run: |
+          [[ "$SDK" =~ ^devkitpro/devkitarm@sha256:[a-f0-9]{64}$ ]]
+          docker pull "$SDK"
+          # No optional packs, translated code or local server.
+          docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -e XI_MINGW=/usr/bin \
+            -v "$PWD/xi3ds:/src" -w /src "$SDK" python3 tools/build_3ds.py zone
+      - name: Check the executable, package it and verify checksums
+        id: check
+        run: |
+          python3 3ds/release/package_3ds.py package game --tag "$FOXI_3DS_VERSION" \
+            --repository "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA"
+          cd 3ds-out
+          sha256sum --strict --check SHA256SUMS-3DS.txt
+          echo "checksum=$(sha256sum SHA256SUMS-3DS.txt | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sd-kit
+          path: 3ds-out/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+  attach:
+    needs: build
+    if: >-
+      github.event_name == 'push' && github.ref_type == 'tag' &&
+      github.event.created && !github.event.deleted && startsWith(github.ref, 'refs/tags/v') &&
+      github.repository == 'Hurami89/xi-forever-offline' && vars.XIFO_3DS_RELEASES != 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: 3ds/release/attach_3ds.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sd-kit
+          path: 3ds-out
+      - name: Verify and attach only to the matching published release
+        env:
+          XIFO_3DS_RELEASES: ${{ vars.XIFO_3DS_RELEASES }}
+          CHECKSUM: ${{ needs.build.outputs.checksum }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -B 3ds/release/attach_3ds.py
