@@ -46,6 +46,42 @@ class IconCacheTests(unittest.TestCase):
         self.assertIsNone(icons.icon_path(self.assets, "onion_sword"))
         self.assertEqual(icons.cache_dir(self.assets), str(self.assets / "item-icons"))
 
+    def test_crystal_sheet_uses_late_gear_icons(self):
+        import importlib.util
+        from types import SimpleNamespace
+
+        deps = {key: mock.Mock() for key in ("launcher_crystal", "launcher_pages", "launcher_squad", "launcher_widgets")}
+        deps["launcher_crystal_options"] = SimpleNamespace(CrystalOptionsPage=object)
+        deps["launcher_pages"].G.ASSETS = self.assets
+        spec = importlib.util.spec_from_file_location("crystal_under_test", ROOT / "launcher_crystal_squad.py")
+        module = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(sys.modules, deps):
+            spec.loader.exec_module(module)
+        page = module.CrystalSquadPage.__new__(module.CrystalSquadPage)
+        page.sheet, page.photos = mock.Mock(), {}
+        page.squad = SimpleNamespace(gear_items={7: 14228}, icon_loader=mock.Mock())
+        loader = page.squad.icon_loader
+        loader.get.return_value = None
+        self.assertIsNone(page.icon(14228))
+        self.assertNotIn(("icon", 14228, 32), page.photos)
+        page.fill_gear_icon(7, 14228, 12, 14, "slot:7", 34)
+        loader.get.assert_called_once()
+        complete = loader.get.call_args.args[1]
+        complete(None)
+        page.squad.gear_items[7] = 15618
+        complete("old mate")
+        page.squad.gear_items[7] = 14228
+        page.sheet.type.return_value = None
+        complete("deleted slot")
+        page.sheet.create_image.assert_not_called()
+        page.sheet.type.return_value = "text"
+        complete("new icon")
+        page.sheet.create_image.assert_called_once_with(12, 14, image="new icon", tags=("content", "slot:7"))
+        page.sheet.delete.assert_called_once_with(34)
+        loader.get.return_value = "cached"
+        page.fill_gear_icon(7, 14228, 12, 14, "slot:7", 35)
+        page.sheet.delete.assert_called_with(35)
+
     def test_only_png_payloads_are_accepted(self):
         self.assertTrue(icons.looks_like_png(PNG))
         self.assertFalse(icons.looks_like_png(b"<html>not found</html>"))
