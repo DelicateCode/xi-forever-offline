@@ -2,6 +2,57 @@
 
 Newest first. The launcher shows this file on SYSTEM > Patch notes; the same notes go to #patch-notes on Discord.
 
+## v0.5.6 · 21 December 2026
+
+### XI: Forever Offline on New 3DS (test)
+• Two homebrew apps for the New 3DS, New 3DS XL and New 2DS XL: XIFO-Hub, a game client that plays on The Hub, and XIFO, the companion app with weather, the field guide, fishing and Ventures.
+• Download them from the New 3DS tab on the website's Downloads page. Install steps are in #3ds-guide on Discord and in the New 3DS field guide on the website.
+• The Hub is open to New 3DS players. Choose Register this system to make a character, or bring one from your PC with Characters > Play on 3DS... Keep Hardcore characters at home for now.
+• Thanks Inamul_Hasan for the 3DS client this is built on.
+
+### Ballista
+• !pvp and the city Pursuivants open a Ballista match in Diorama Abdhaljs-Ghelsba. Bot players fill both sides, dig, fight, score and heal, and real players can take their places. Matches pay Ballista Points and experience.
+• Brenner on Abdhaljs Isle-Purgonorgo: beat down the other side's lit burner, carry its flame to a cold one of yours, and hold them all for three minutes.
+• Ballista Points and the new Brenner Marks buy cosmetics nothing else gives, plus supplies like Dragon Chronicles and shihei.
+• The Hub runs a match every hour, with sign-up in !pvp. When the sides are uneven, a bot evens them out.
+• The Ballista licence and earring quests are in. Garrisons can't be entered during a match, and search shows who is in one.
+• A knock-out in a Ballista or Brenner match doesn't count for Steel, Silver or permadeath characters.
+
+### Squads
+• Squad Summoners on Auto no longer swap avatars nonstop. New Summoners use their Blood Pacts, and Diabolos joins them. Thanks wildcabbagepatch.
+• Mates no longer rest or eat in the middle of a cast or while you log out, and they come back in your card order at login.
+• Your own mates no longer charge you for Teleports.
+• A deleted squadmate stays gone and frees its name.
+• A Corsair's profile lists the rolls that still need a die under Needs a die.
+• The Squads menu shows On a Venture for mates who are out.
+• Red Mages get immunity spells in the stock Rule Sets.
+• An attack order skips a mate that is between two zones, and the camp lets a healer rest for MP before it asks for a cure.
+
+### Comforts and loot
+• Blue caskets now hold the era's own loot, the area's temporary items. RULES > Comforts > Blue caskets hold everyday items brings back the old items.
+• RULES > Comforts has a HELM remedy switch, off by default. Thanks wildcabbagepatch.
+• XITrove 0.8.5 says which bag a stack is in and why a move to a mate failed, and moves items straight from one recruit to another. Thanks wildcabbagepatch.
+• XITrove and the Market list past 400 items.
+
+### XIFO 2.2.10
+• VanaSync music search and an opt-in mini-player, a wide desktop layout with Quick play and the Vana'diel clock, and gear saves that stick.
+
+### Other fixes
+• King Arthro's Knight Crabs keep their timers between sessions.
+• The Root of the Problem accepts a Black Mage squadmate's Manafont.
+• Remade mates no longer show level 75 in the app's Ventures.
+• Kupo Masque works.
+• Interrupted game-file downloads pick up where they left off.
+• The AI chat model list checks again after Ollama starts.
+• The Hardcore rules now say that Steel and Silver characters can party with bots.
+• The launcher says why the database didn't start and adds its error log to the log bundle. Thanks DelicateCode.
+• The launcher finds the game in a renamed copy of the game folder.
+
+## v0.5.5 · 21 December 2026
+
+• The Linux launcher is back. v0.5.4 went out without it.
+• Pankration ladders catch up one piece a second, so the server no longer stalls while they update.
+
 ## v0.5.4 · 21 December 2026
 
 ### World Monitor 2.80.3
