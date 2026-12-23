@@ -2,7 +2,7 @@
 
 Newest first. The launcher shows this file on SYSTEM > Patch notes; the same notes go to #patch-notes on Discord.
 
-## Next update
+## v0.5.7 · 22 December 2026
 
 ### Squads
 • A squad mate whose merits are far from its saved record now catches up a little at a time, so the server no longer freezes at login with Expanded merit caps on. Merit changes sent from the launcher or the XIFO app wait their turn the same way. Thanks DelicateCode.
