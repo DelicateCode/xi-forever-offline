@@ -13,11 +13,12 @@ One button makes one zip a player can drop into Discord when a dev asks for thei
 (2026-12-16, the user) no rates.json: the devs ask for it when they need it. Never config.json (the database password). The files go in as they are.
 The zip goes to <kit>\reports (the newest few are kept) and that folder opens with it selected.
 (2026-12-18, tealeah's 200 MB bundle) World Monitor keeps its caches in logs (map pictures, item icons, update backups):
-those stay out, only world_monitor.log goes in. The whole zip stays under ZIP_LIMIT so Discord takes it: the map log,
-the crash and Ashita's logs and dump go in first, then the logs folder newest first; what does not fit is listed in about.txt.
+those stay out, only world_monitor.log goes in. The whole zip stays under ZIP_LIMIT so Discord takes it: the crash text,
+the map log, the crash dump and Ashita's logs and dump go in first, then the logs folder newest first; what does not fit is listed in about.txt.
 """
 import os
 import platform
+import re
 import subprocess
 import sys
 import time
@@ -63,17 +64,49 @@ def tail(path, limit):
 
 
 def newest_crash(server_dir):
-    """[paths] of the newest tombstone_*.log and its .dmp in server\\dmp, or []."""
+    """The newest server crash only. Its dump may have been written a second or more before the log."""
     folder = os.path.join(server_dir, "dmp")
+    stamps = {}
     try:
-        names = [n for n in os.listdir(folder) if n.startswith("tombstone_")]
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                if not re.fullmatch(r"tombstone_[0-9]+_[0-9]{8}_[0-9]{6}\.(log|dmp)", entry.name):
+                    continue
+                try:
+                    if entry.is_file(follow_symlinks=False):
+                        stamps[entry.name] = entry.stat(follow_symlinks=False).st_mtime_ns
+                except OSError:
+                    continue
     except OSError:
         return []
-    if not names:
+    if not stamps:
         return []
-    newest = max(names, key=lambda n: os.path.getmtime(os.path.join(folder, n)))
+    newest = max(stamps, key=lambda n: (stamps[n], n.endswith(".log"), n))
     stem = os.path.splitext(newest)[0]
-    return [os.path.join(folder, n) for n in sorted(names) if os.path.splitext(n)[0] == stem]
+    if stem + ".log" not in stamps:
+        return [os.path.join(folder, newest)]
+
+    log = os.path.join(folder, stem + ".log")
+    dump = stem + ".dmp"  # older reports without a dump field
+    try:
+        with open(log, "rb") as f:
+            header = f.read(4096).splitlines()[:8]
+    except OSError:
+        header = []
+    # Windows names the dump before resolving stacks. Only accept an explicit local
+    # filename from that process. Never open a path supplied by a log or guess by time.
+    pid = stem.split("_")[1]
+    for line in header:
+        if line.startswith(b"Crash dump:"):
+            field = line.partition(b":")[2].strip()
+            match = re.fullmatch(rb"dmp[\\/](tombstone_" + pid.encode("ascii") + rb"_[0-9]{8}_[0-9]{6}\.dmp)", field)
+            if not match:
+                return [log]
+            dump = match[1].decode("ascii")
+            if dump != stem + ".dmp" and dump[:-4] + ".log" in stamps:
+                return [log]
+            break
+    return [log, os.path.join(folder, dump)] if dump in stamps else [log]
 
 
 def version_of(kit):
@@ -108,8 +141,14 @@ def make_bundle(kit, server_dir, logs_dir=None, out_dir=None, now=None, ashita_d
     partial = path + ".part"
     with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as archive:
         database_notes = add_database_log(archive, add, mariadb_dir)      # (small, so first: it always fits)
+        # Keep the main-thread stack even if the map log or a binary dump fills the remaining room.
+        crash = newest_crash(server_dir)
+        crash_notes = [] if crash else ["crash: none in server\\dmp"]
+        if crash and crash[0].endswith(".log"):
+            crash_notes.append(add_crash_file(archive, add, crash.pop(0)))
         server_notes = add_server_log(archive, add, server_dir)
-        crash_notes = add_crash(archive, add, server_dir)
+        if crash:
+            crash_notes.append(add_crash_file(archive, add, crash[0]))
         ashita_notes = add_ashita(archive, add, ashita_dir)
 
         # the logs folder, newest first, without World Monitor's caches
@@ -249,19 +288,19 @@ def add_ashita(archive, add, ashita_dir):
     return notes
 
 
-def add_crash(archive, add, server_dir):
-    """The newest crash report and its dump. Returns its line for about.txt."""
-    crash = newest_crash(server_dir)
-    for full in crash:
-        try:
-            with open(full, "rb") as f:
-                add(archive, "crash/" + os.path.basename(full), f.read())
-        except OSError:
-            pass
-    if not crash:
-        return ["crash: none in server\\dmp"]
-    stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(crash[0])))
-    return [f"crash: {os.path.splitext(os.path.basename(crash[0]))[0]} (from {stamp})"]
+def add_crash_file(archive, add, full):
+    """Return an accurate note even if a dump disappeared or did not fit."""
+    name = os.path.basename(full)
+    try:
+        stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(full)))
+        if name.endswith(".dmp") and os.path.getsize(full) > DUMP_MAX:
+            return f"crash: {name} (from {stamp}) is too big to send"
+        with open(full, "rb") as f:
+            if not add(archive, "crash/" + name, f.read()):
+                return f"crash: {name} (from {stamp}) did not fit"
+    except OSError as e:
+        return f"crash: {name} could not be read ({e.__class__.__name__})"
+    return f"crash: {name} (from {stamp})"
 
 
 def prune(out_dir, keep=KEEP):
