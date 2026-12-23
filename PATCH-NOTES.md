@@ -2,6 +2,43 @@
 
 Newest first. The launcher shows this file on SYSTEM > Patch notes; the same notes go to #patch-notes on Discord.
 
+## Next update
+
+### Squads
+• A squad mate whose merits are far from its saved record now catches up a little at a time, so the server no longer freezes at login with Expanded merit caps on. Merit changes sent from the launcher or the XIFO app wait their turn the same way. Thanks DelicateCode.
+• Mates without a target take the monster your party is already fighting, and with Alliances on they follow you to the monster you engage. Thanks wildcabbagepatch.
+• Squad Summoners no longer skip Predator Claws at melee range. Thanks wildcabbagepatch.
+• Automatic nukes and magic bursts skip elements the target absorbs, like Ice on Shiva Prime.
+• Back-line casters move when a pillar blocks their view of the target.
+• Tavnazian Salad goes to the Tank.
+• Squad chat keeps its journals to the character you are playing, and a note right after you dismiss a mate still reaches them.
+• The Squad page shows gear icons that load late.
+
+### Quests and fights
+• Class Reunion and Carbuncle Debacle start on the first click at the House of the Hero.
+• Fixed the Hydrogauge catch for the Corsair quest.
+• The Ru'Lude Gardens Survival Guide opens its normal menu again.
+• Fixed Valkeng (Puppetmaster Blues) working out its damage shares before anyone has hit it.
+• Bot-only parties open the blue caskets that hold temporary items.
+• Cures use the classic healing formula by default.
+
+### Craftzilla and Weather in game
+• Biscuit is animated: charging up, a cheer, an HQ double hop, a break reaction and a sign-off on the weather report.
+
+### XIFO 2.2.11
+• A pixel-art Play menu, a plateau banner on Home and crystal navigation.
+• Biscuit in a blazer presents the weather and works the Craftzilla bench.
+• Fishing: all 91 catches have new animated art, the line stays hooked to the fish, and the water, sun and moon move.
+• Craftzilla's Sell results button has a new setting, auction house, everything, that sells +1 results too. Keeping them stays the default.
+• NØX's LP tracks 04 to 06 are in VanaSync.
+
+### Launcher and add-ons
+• Borderless with both Screen boxes left blank fits your screen by itself.
+• XITrove 0.8.6 shows what an item is when you point at it. Thanks wildcabbagepatch.
+• VanaSync 0.16.1 adds The Road We Walked Together, CHASE THE WIND! and CRYSTAL LINE from NØX's LP.
+• The log bundle keeps the crash dump that belongs to its crash report and puts the report first.
+• If the server freezes, its log now shows what it was working on. Please send the log bundle with your report.
+
 ## v0.5.6 · 21 December 2026
 
 ### XI: Forever Offline on New 3DS (test)
