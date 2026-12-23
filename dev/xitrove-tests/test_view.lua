@@ -328,5 +328,34 @@ do
     check(V.SLOTS[1].key == 'all' and V.SLOT_BITS.rings[1] == 13 and V.SLOT_BITS.all == nil, 'slot choices')
 end
 
+section('(0.8.6) what an item is')
+do
+    local function text(res)
+        local out = {}
+        for _, one in ipairs(V.describe(res)) do
+            out[#out + 1] = one.role .. '=' .. one.text
+        end
+
+        return table.concat(out, '|')
+    end
+
+    local ALL = 0x7FFFFE
+    local hairpin = { Type = 5, Flags = 0x8800, Jobs = ALL, Level = 24, Slots = 16, Description = { 'DEF:3 HP-15 DEX+3 AGI+3\nEvasion+10' } }
+    check(text(hairpin) == 'kind=Rare  Head|help=DEF:3 HP-15 DEX+3 AGI+3\nEvasion+10|wear=Lv24  All jobs', 'armor: ' .. text(hairpin))
+    local club = { Type = 4, Flags = 0xC800, Jobs = 2 ^ 3 + 2 ^ 7, Level = 63, Slots = 3, Skill = 11, Description = { 'DMG:11 Delay:264' } }
+    check(text(club) == 'kind=Rare  Ex  Club|help=DMG:11 Delay:264|wear=Lv63  WHM/PLD', 'a weapon: ' .. text(club))
+    check(text({ Type = 5, Flags = 0, Jobs = 0, Level = 0, Slots = 0x1800 }) == 'kind=Earrings', 'earrings once, no help text, nobody')
+    check(text({ Type = 4, Flags = 0, Jobs = 2, Level = 1, Slots = 3, Skill = 0 }) == 'kind=Main/Sub|wear=Lv1  WAR', 'an unknown skill: its slots')
+    check(text({ Type = 1, Flags = 0, Description = { 'Ore containing copper.\0junk' } }) == 'help=Ore containing copper.', 'a material: ' .. text({ Type = 1, Description = { 'Ore containing copper.\0junk' } }))
+    check(text({ Type = 5, Slots = 16, Jobs = 2, Level = 5, Description = { 'Haste+4% \239\031+4 \239\038+2 \r\nHP 10\129\09620 ' } })
+        == 'kind=Head|help=Haste+4% Fire+4 Dark+2 \nHP 10~20|wear=Lv5  WAR', 'elements and a % as they are')
+    check(text({ Type = 1, Description = { ' . ' } }) == '' and text({ Type = 1, Description = {} }) == '' and text({}) == '' and text(nil) == '' and text(7) == '', 'nothing to say')
+    if type(newproxy) == 'function' then
+        local u = as_userdata(hairpin)
+        check(type(u) == 'userdata' and text(u) == text(hairpin), 'the same from what the game hands out: ' .. text(u))
+        check(type(text(as_userdata({ Type = 5 }, true))) == 'string', 'fields that cannot be read are left out')
+    end
+end
+
 print(string.format('view: %d checks, %d failures', checks, failures))
 os.exit(failures == 0 and 0 or 1)
