@@ -81,11 +81,15 @@ function V.new(H)
         H.colored(color, text)
     end
 
-    -- a line with `left` and, at the right edge of the room `w`, `right`
-    local function line(left, right, colorL, colorR, w)
+    -- a line with `left` and, at the right edge of the room `w`, `right`; hint (0.8.6): draws the tooltip of either text
+    local function line(left, right, colorL, colorR, w, hint)
         local rightW = H.text_size(right)
         local x = g().GetCursorPosX and g().GetCursorPosX() or nil
         say(colorL, fit(left, math.max(s(40), w - rightW - s(10))))
+        if hint ~= nil then
+            hint()
+        end
+
         if x ~= nil and g().SetCursorPosX then
             H.same(0)
             g().SetCursorPosX(math.max(x, x + w - rightW))
@@ -94,6 +98,9 @@ function V.new(H)
         end
 
         say(colorR, right)
+        if hint ~= nil then
+            hint()
+        end
     end
 
     -- ------------------------------------------------------------ above the two columns
@@ -237,6 +244,7 @@ function V.new(H)
                     select(r)
                 end
 
+                H.item_tip(r.results[1])
                 local right = e.verdict == 'now' and 'x ' .. V.commas(e.count) or VERDICT[e.verdict] or ''
                 local color = e.verdict == 'now' and c().ok or (e.verdict == 'missing' and c().muted or c().bad)
                 local rightW = H.text_size(right)
@@ -402,6 +410,7 @@ function V.new(H)
         H.same(s(8))
         local name = H.name_of(r.results[1]) .. (r.amounts[1] > 1 and ' x ' .. r.amounts[1] or '')
         say(c().gold, fit(name, math.max(s(60), w - s(44))))
+        H.item_tip(r.results[1])
         for _, e in ipairs(r.skills) do
             local have = info.skills.skill[e[1]]
             local bonus = info.skills.bonus[e[1]] or 0
@@ -417,24 +426,28 @@ function V.new(H)
         g().Separator()
         for _, one in ipairs(r.need) do
             local text, all = where_text(one[1], one.crystal)
-            line(one[2] .. ' x ' .. H.name_of(one[1]), text, all >= one[2] and c().text or c().bad, all >= one[2] and c().muted or c().bad, w)
+            line(one[2] .. ' x ' .. H.name_of(one[1]), text, all >= one[2] and c().text or c().bad, all >= one[2] and c().muted or c().bad, w, function() H.item_tip(one[1]) end)
         end
 
         g().Separator()
         line('Success', V.percent(info.success), c().muted, c().text, w)
-        line('High quality', info.hq > 0 and V.percent(info.hq) or 'none at this skill', c().muted, info.hq > 0 and c().text or c().muted, w)
-        local better, at = {}, {}
+        local better, at, finer = {}, {}, {}
         for i = 2, 4 do
             local text = H.name_of(r.results[i]) .. ' x' .. r.amounts[i]
             if (r.results[i] ~= r.results[1] or r.amounts[i] ~= r.amounts[1]) and not at[text] then
                 at[text] = true
                 better[#better + 1] = text
+                if r.results[i] ~= r.results[1] and not at[r.results[i]] then
+                    at[r.results[i]] = true
+                    finer[#finer + 1] = r.results[i]
+                end
             end
         end
 
-        if #better > 0 then
-            H.tip('High quality gives ' .. table.concat(better, ' or ') .. '.')
-        end
+        -- (0.8.6) what high quality gives, with the stats of the better pieces
+        line('High quality', info.hq > 0 and V.percent(info.hq) or 'none at this skill', c().muted, info.hq > 0 and c().text or c().muted, w, #better > 0 and function()
+            H.item_tip(finer, 'High quality gives ' .. table.concat(better, ' or ') .. '.')
+        end or nil)
 
         line('Skill-up', info.ups and 'possible' or 'none', c().muted, info.ups and c().text or c().muted, w)
         g().Separator()

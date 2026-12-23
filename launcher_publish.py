@@ -108,7 +108,7 @@ def api(method, url, token, data=None, body=None, content_type="application/json
         if length is not None:
             headers["Content-Length"] = str(length)
     request = urllib.request.Request(url, data=body, headers=headers, method=method)
-    with urllib.request.urlopen(request, timeout=3600) as response:
+    with urllib.request.urlopen(request, timeout=30 if method == "GET" else 3600) as response:
         text = response.read()
     return json.loads(text) if text else {}
 
@@ -156,8 +156,21 @@ def stream(cmd, cwd, log):
         raise RuntimeError(f"{os.path.basename(cmd[-2] if len(cmd) > 1 else cmd[0])} stopped with an error (see above).")
 
 
-def publish(kit, server, version, notes, prerelease, log=print, run=subprocess.run, token=None, steps=None):
-    """The whole publish. steps: which ones to do (default all): build, package, tag, release."""
+class AppPublishError(RuntimeError):
+    """Both kit releases are public. Never retry them to recover the app."""
+
+
+def publish(kit, server, version, notes, prerelease, log=print, run=subprocess.run, token=None, steps=None,
+            app_plan=None):
+    """Optional XIFO publication requires a confirmed plan and the complete stable kit pipeline."""
+    if app_plan is not None:
+        if prerelease or steps is not None or not app_plan.tag:
+            raise ValueError("Only a full stable publish with new XIFO changes can queue the app.")
+        import launcher_xifo_publish as xifo
+        log(f"Checking XIFO {app_plan.tag} from {app_plan.head} before building the kit...")
+        token = token or github_token(run)
+        xifo.verify(app_plan, token)
+
     steps = steps or ("build", "package", "tag", "release")
     python = sys.executable
     if "build" in steps:
@@ -193,10 +206,18 @@ def publish(kit, server, version, notes, prerelease, log=print, run=subprocess.r
         make_release(KIT_REPO, version, f"XI: Forever Offline {version}", notes, prerelease, kit_files, token, log)
     if "release" in steps:
         prune_dist(kit, version, log)
-    log(f"Done: {version} is published. Players' launchers will offer it" + (" to testers (test build)." if prerelease else "."))
+    log(f"Kit and server {version} published. Players' launchers will offer it" + (" to testers (test build)." if prerelease else "."))
     if "tag" in steps:
         log("Linux and experimental Mac builds run separately on GitHub Actions. "
             "The Mac launcher waits for both checked downloads before offering the update.")
+    if app_plan is not None:
+        try:
+            xifo.queue_release(app_plan, token, log)
+        except Exception as error:
+            raise AppPublishError(
+                f"Kit and server {version} are already published. Do not republish them. "
+                f"XIFO {app_plan.tag} needs review. {error} Check {xifo.ACTIONS}"
+            ) from error
 
 
 def prune_dist(kit, version, log=print, keep=2):

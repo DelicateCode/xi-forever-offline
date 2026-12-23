@@ -847,7 +847,7 @@ def system_prompt(
     def _with_pronouns(n):
         pr = (PROFILES.get(n) or {}).get("pronouns")
         return f"{n} ({pr})" if pr else n
-    party = ", ".join(_with_pronouns(n) for n in (CONTEXT.get("party") or [p["name"] for p in PROFILES.values()]))
+    party = ", ".join(_with_pronouns(n) for n in (CONTEXT.get("party") or []))
     name = profile.get("name", "")
     mood = ""
     if (CONFIG.get("mood") or {}).get("enabled", True):
@@ -858,7 +858,7 @@ def system_prompt(
     love = romance_block(name)
     # (2026-12-11, talekeeper) the leader's missions so far, and the mates who are not out right now
     story = talekeeper.story_block(CONTEXT.get("story") or {})
-    away = talekeeper.absent_block(CONTEXT.get("party") or [], list(PROFILES))
+    away = talekeeper.absent_block(CONTEXT.get("party") or [], journal_members())
     extra = "\n".join(part for part in (fight, world, love, story, away) if part)
     if extra:
         extra += "\n"
@@ -1001,14 +1001,28 @@ def remember_exchange(name: str, speaker: str, player_text: str, reply: str) -> 
     save_memory(name, memory)
 
 
-def remember_event(detail: str) -> None:
+def journal_members() -> list[str]:
+    # Profiles span every character on this installation. Only CTX establishes ownership.
+    at = CONTEXT.get("roster_at", CONTEXT.get("updated_at", 0))
+    if time.time() - float(at or 0) > 90:
+        return []
+    roster = CONTEXT.get("roster", CONTEXT.get("party", []))
+    return [name for name in dict.fromkeys(roster) if name in PROFILES]
+
+
+def remember_event(detail: str, subject: str = "") -> bool:
     detail = clean_line(detail)
     if not detail:
-        return
-    for name in PROFILES:
+        return False
+    names = journal_members()
+    # Profile creation and updates can precede a heartbeat or concern a different character.
+    if subject and subject not in names:
+        names = [subject] if subject in PROFILES else []
+    for name in names:
         memory = load_memory(name)
         memory["journal"].append(detail)
         save_memory(name, memory)
+    return bool(names)
 
 
 def maybe_summarize(name: str, memory: dict) -> None:
@@ -1608,8 +1622,7 @@ def handle_chat(speaker: str, text: str, from_bot: bool = False) -> None:
     note = re.match(r"^!(?:note|remember)\s+(.+)$", text, flags=re.IGNORECASE)
     if note:
         detail = clean_line(note.group(1))
-        if detail:
-            remember_event(f"{speaker} noted: {detail}")
+        if detail and remember_event(f"{speaker} noted: {detail}"):
             write_out("NOTE", "", f"Noted for the squad: {detail}")
         return
 
@@ -1876,7 +1889,8 @@ backstory (string with \\n\\n between paragraphs), personality, voice, quirk, go
     PROFILES[name] = profile
     write_out("NOTE", "", f"Backstory ready for {name}. Open squad-chat/mates/{slug(name)}.json to read or edit it.")
     log(f"generated profile for {name} ({base} {job} {level_int})")
-    remember_event(f"{name} joined {leader()}'s squad as a {base} {job_full(profile['job'])}.")
+    team = f"{leader()}'s squad" if name in journal_members() else "the squad"
+    remember_event(f"{name} joined {team} as a {base} {job_full(profile['job'])}.", name)
     if not CONFIG.get("stub") and name in active_profiles():
         respond(
             name,
@@ -1983,11 +1997,11 @@ def handle_update(name: str, field: str, value: str) -> None:
             profile["race_id"] = int(value)
         except (TypeError, ValueError):
             profile["race_id"] = 0
-        remember_event(f"{name} now looks like a {base}.")
+        remember_event(f"{name} now looks like a {base}.", name)
         write_out("NOTE", "", f"{name}'s race changed. Use !squad lore <slot> to rewrite the backstory if you want it to match.")
     elif field == "job":
         profile["job"] = clean_line(value).upper()
-        remember_event(f"{name} changed job to {job_full(profile['job'])}.")
+        remember_event(f"{name} changed job to {job_full(profile['job'])}.", name)
         if random.random() < float(CONFIG["reply"].get("update_chance", 0)):
             respond(name, "narrator", "", event=f"{name} has taken up the {job_full(profile['job'])} job. Say one short line about it.")
     elif field == "level":
@@ -1995,7 +2009,7 @@ def handle_update(name: str, field: str, value: str) -> None:
             profile["level"] = int(value)
         except (TypeError, ValueError):
             return
-        remember_event(f"{name} reached level {profile['level']} as {job_full(profile.get('job', ''))}.")
+        remember_event(f"{name} reached level {profile['level']} as {job_full(profile.get('job', ''))}.", name)
     else:
         profile[field] = clean_line(value)
     save_profile(profile)
@@ -2296,9 +2310,16 @@ def handle_line(line: str) -> None:
                 CONTEXT["engaged"] = int(parts[3])
             except ValueError:
                 pass
-        if len(parts) >= 5:
-            CONTEXT["party"] = [clean_line(item) for item in parts[4].split(",") if clean_line(item)]
+        # Older senders identify only the called mates. Never inherit a previous roster.
+        party = parts[4] if len(parts) >= 5 else ""
+        roster = parts[7] if len(parts) >= 8 else party
+        CONTEXT["party"] = [clean_line(item) for item in party.split(",") if clean_line(item)]
+        CONTEXT["roster"] = [clean_line(item) for item in roster.split(",") if clean_line(item)]
+        CONTEXT["roster_at"] = time.time()
         if len(parts) >= 7:
+            # Another character took the bridge: drop the last one's fight, world and story before any prompt is built.
+            if clean_line(parts[5]) and clean_line(parts[5]) != CONTEXT.get("player"):
+                CONTEXT.update(fight=None, fight_at=0, world=None, world_at=0, story={})
             set_player(parts[5], parts[6])     # the player's name and race (servers before 2026-11-14 send 5 fields)
         CONTEXT["updated_at"] = time.time()
     elif kind == "EMOTE" and len(parts) >= 3:

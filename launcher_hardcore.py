@@ -138,6 +138,7 @@ ERA_PLUS_RATES = {"map.EXP_RATE": 2.0, "main.EXP_RATE": 2.0, "main.BOOK_EXP_RATE
 # Character creation shows only the first four rules. Keep party and trade partners separate.
 ERA_PARTIES = "No Trusts. Party only with Era, Era+ and bot players"
 ERA_TRADES = "Trade with Era, Era+, Randomized and bot players"
+STEEL_SILVER_PARTIES = "Party with Iron, Steel, Silver and Randomized players, squad mates and bots"
 HARDCORE_TRADES = "Trades are limited to free linkpearls and giving items to your own squad mates"
 ERA_PLUS_RULES = [ERA_PLUS_LABEL + ": Era rules at 2x experience, page experience, gil, skills, crafting and fishing; drops stay 1x",
                   "Home Point and Survival Guide teleports (Era has none)",
@@ -154,6 +155,7 @@ ERA_PLUS_RULES = [ERA_PLUS_LABEL + ": Era rules at 2x experience, page experienc
 SESSION_EXTRAS = {
     "all": {"map.CRYSTAL_DROP_RATE": 1.0, "main.MOB_RESPAWN_RATE": 1.0, "main.FOV_RETAIL_EXP": 0, "map.MERIT_CAPS_EXPANDED": 0,
             "gear_scaling_sync": False, "main.JEUNO_OP_WARP": 1,
+            "main.HELM_REMEDY": 0,                     # (2026-12-21) off in every mode; the server refuses it to them as well
             # (2026-12-14) the squad's perks, one switch each now: all on in every mode, as before ("comforts")
             **{"squad_perk_" + name: True for name in (
                 "supplies", "spells", "maxSkills", "keepLevel", "callBack", "fastRest", "noShare", "ownerMerits",
@@ -171,14 +173,14 @@ SESSION_EXTRAS = {
 
 RULES = {
     1: ["Rates locked to the Iron profile (1x experience), in every world", "No auction house, bazaars or deliveries from other characters", HARDCORE_TRADES,
-        "Parties with anyone, bot players too", "A cosmetic reward every 10 levels", "Can step down to a regular character"],
+        "Party with squad mates, bots and all players except Era and Era+", "A cosmetic reward every 10 levels", "Can step down to a regular character"],
     2: ["Rates locked to the Steel profile (2x experience), in every world", "No auction house or Home Point / Survival Guide teleports",
         HARDCORE_TRADES,
-        "Knocked out: the job you are on goes back to level 1", "Parties only with Iron, Steel and Silver characters (squad mates, no bots)",
+        "Knocked out: the job you are on goes back to level 1", STEEL_SILVER_PARTIES,
         "2 cosmetic rewards every 10 levels", "Can step down to Iron", "Your own Mijin Gakure is not a knock-out"],
     3: ["Rates locked to the Silver profile (3x experience), in every world", "No auction house or Home Point / Survival Guide teleports",
         HARDCORE_TRADES,
-        "Knocked out: the character is gone for good (deleted after 7 days)", "Parties only with Iron, Steel and Silver characters (squad mates, no bots)",
+        "Knocked out: the character is gone for good (deleted after 7 days)", STEEL_SILVER_PARTIES,
         "3 cosmetic rewards every 10 levels", "Can step down to Iron", "Your own Mijin Gakure is not a knock-out"],
     4: ["Rates locked to the Randomized profile (2.5x experience, 3x with permadeath), in every world", "You pick only the name: race, face, size and nation are rolled",
         "One random job to start, another at 18, 33 and 65 (of the 18 era jobs); only those can be played",

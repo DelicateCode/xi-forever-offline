@@ -227,8 +227,17 @@ function M.pet_join(cmd, which)
 end
 
 -- the names a pet command may take for a job (a list), or nil when it takes none
+-- (0.4.65, server capability smn5) a Summoner's Call may name Diabolos too
 function M.pet_choices(cmd, job)
-    return (M.PET_WHICH[cmd or ''] or {})[job or '']
+    local list = (M.PET_WHICH[cmd or ''] or {})[job or '']
+    if cmd == 'CALL' and job == 'SMN' and M.cap('smn5') then
+        local more = {}
+        for i, name in ipairs(list) do more[i] = name end
+        more[#more + 1] = 'DIABOLOS'
+        return more
+    end
+
+    return list
 end
 M.KIND_CODE, M.CODE_KIND = KIND_CODE, CODE_KIND
 -- (0.4.14) the items "Use item" offers (the server's squad_item_rule.lua: the medicines and the juices), in menu order
@@ -3638,8 +3647,10 @@ M.STOCK_TEMPLATES = {
             { on = true, target = 'CASTER', rolesIn = 'TANK.HEALER', cond = 'NOT_STATUS', arg = 'REFRESH', kind = 'spell', name = 'REFRESH' },
             { on = true, target = 'SELF', cond = 'NOT_STATUS', arg = 'PHALANX', kind = 'family', name = 'PHALANX' },
             { on = true, target = 'SELF', cond = 'ALWAYS', kind = 'enweak' },
-            { on = true, target = 'TARGET', cond = 'NOT_STATUS', arg = 'SLOW', kind = 'family', name = 'SLOW', retry = '60' },
-            { on = true, target = 'TARGET', cond = 'NOT_STATUS', arg = 'PARALYSIS', kind = 'family', name = 'PARALYZE', retry = '60' },
+            { on = true, target = 'TARGET', cond = 'NOT_STATUS', arg = 'SLOW', cond2 = 'NOT_IMMUNE_TO', arg2 = 'SLOW',
+              kind = 'family', name = 'SLOW', retry = '60' },
+            { on = true, target = 'TARGET', cond = 'NOT_STATUS', arg = 'PARALYSIS', cond2 = 'NOT_IMMUNE_TO', arg2 = 'PARALYZE',
+              kind = 'family', name = 'PARALYZE', retry = '60' },
             { on = true, target = 'PARTY', cond = 'NOT_STATUS', arg = 'PROTECT', kind = 'family', name = 'PROTECT' },
             { on = true, target = 'PARTY', cond = 'NOT_STATUS', arg = 'SHELL', kind = 'family', name = 'SHELL' },
             { on = true, target = 'TARGET', cond = 'MPP_GTE', arg = '30', of1 = 'SELF', cond2 = 'MB_AVAILABLE', kind = 'burst' },
@@ -13896,11 +13907,15 @@ end
 -- mate may do and what it pays (summon MP, perpetuation, the player's Blood Pact check). Requests: smg (load), sms
 -- (settings), smr (one rule), smd (delete), smm (move), smp (the pact list).
 M.SMN_AVATARS = { [0] = 'Auto (weakness)', 'Carbuncle', 'Ifrit', 'Titan', 'Leviathan', 'Garuda', 'Shiva', 'Ramuh', 'Fenrir', 'Keep current',
-                  'None: only for pacts' } -- (0.4.3, server cap smn4: 10 = no avatar of its own)
+                  'None: only for pacts', 'Diabolos' } -- (0.4.3, server cap smn4: 10 = no avatar of its own; 0.4.65, cap smn5: 11 = Diabolos)
 -- the avatar choices this server takes (None only with cap smn4)
-function M.smn_avatar_values()
-    local v = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 }
-    if M.cap('smn4') then
+function M.smn_avatar_values(noNone)
+    local v = { 0, 1, 2, 3, 4, 5, 6, 7, 8 }
+    if M.cap('smn5') then
+        v[#v + 1] = 11 -- (Diabolos, shown after Fenrir)
+    end
+    v[#v + 1] = 9
+    if M.cap('smn4') and not noNone then
         v[#v + 1] = 10
     end
     return v
@@ -14531,7 +14546,7 @@ function M.smn_starter_panel(mate, m)
     if e.avatar == nil then
         e.avatar = m.data and m.data.avatar or 0
     end
-    local picked = combo('##gsq-smst-av', e.avatar, { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 }, function(v) return M.SMN_AVATARS[v] end)
+    local picked = combo('##gsq-smst-av', e.avatar, M.smn_avatar_values(true), function(v) return M.SMN_AVATARS[v] end)
     if picked ~= e.avatar then
         e.avatar, st.avatarPicked = picked, true
     end

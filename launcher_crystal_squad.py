@@ -455,14 +455,35 @@ class CrystalSquadPage(co.CrystalOptionsPage):
     def icon(self, item_id, size=32):
         key = ("icon", item_id, size)
         if key not in self.photos:
-            self.photos[key] = None
             path = os.path.join(pages.G.ASSETS, "item-icons", f"{item_id}.png")
             if item_id and Image is not None and os.path.exists(path):
                 try:
                     self.photos[key] = ImageTk.PhotoImage(Image.open(path).convert("RGBA").resize((size, size), Image.LANCZOS), master=self.sheet)
                 except Exception:
                     pass
-        return self.photos[key]
+        return self.photos.get(key)
+
+    def fill_gear_icon(self, slot, item, x, y, tag, placeholder):
+        # The ordinary Squad tab may still be downloading this picture when the crystal sheet opens.
+        tab, sheet = self.squad, self.sheet
+        loader = getattr(tab, "icon_loader", None)
+        if loader is None:
+            return
+
+        def ready(picture):
+            if picture is None or self.sheet is not sheet or tab.gear_items.get(slot) != item:
+                return
+            try:
+                if not sheet.winfo_exists() or not sheet.type(placeholder):
+                    return
+                sheet.create_image(x, y, image=self.icon(item) or picture, tags=("content", tag))
+                sheet.delete(placeholder)
+            except tk.TclError:
+                pass  # the page closed while the picture was on its way
+
+        cached = loader.get(item, ready)
+        if cached is not None:
+            ready(cached)
 
     def pane_gear(self, width):
         s, pal, tab = self.sheet, self.pal, self.squad
@@ -484,7 +505,10 @@ class CrystalSquadPage(co.CrystalOptionsPage):
             if pic is not None:
                 s.create_image(x + cell // 2, y + cell // 2, image=pic, tags=("content", tag))
             else:
-                s.create_text(x + cell // 2, y + cell // 2, text=label if not item else "?", fill=pal.OFF, font=(pal.font, 7), tags=("content", tag))
+                cx, cy = x + cell // 2, y + cell // 2
+                placeholder = s.create_text(cx, cy, text=label if not item else "?", fill=pal.OFF, font=(pal.font, 7), tags=("content", tag))
+                if item:
+                    self.fill_gear_icon(slot, item, cx, cy, tag, placeholder)
             name = tab.gear_vars[slot].get()
             s.tag_bind(tag, "<Button-1>", lambda e, sl=slot: self.pick_slot(sl))
             s.tag_bind(tag, "<Enter>", lambda e, t=f"{label}: {name if name != '-' else 'nothing'}": (s.configure(cursor="hand2"), self.say(t)))

@@ -1165,7 +1165,8 @@ class LogsPage(w.ScrollPage):
         def work():
             try:
                 done["result"] = lb.make_bundle(G.HERE, app.cfg.get("server_dir", os.path.join(G.HERE, "server")),
-                                                logs_dir=G.LOGS, ashita_dir=app.cfg.get("ashita_dir"))
+                                                logs_dir=G.LOGS, ashita_dir=app.cfg.get("ashita_dir"),
+                                                mariadb_dir=app.cfg.get("mariadb_dir"))
             except Exception as e:
                 done["error"] = e
 
@@ -1279,7 +1280,7 @@ class CharactersPage(w.ScrollPage):
         except Exception:
             pass
 
-        carry = w.Card(grid, "Play on another PC")
+        carry = w.Card(grid, "Play on another device")
         carry.grid(row=0, column=1, rowspan=2, sticky="new", padx=(6, 0))
         carry.note("Takes the picked character and its squad mates to your other PC. Each PC keeps its own world "
                    "(settings, bot players, linkshells).", wrap=460)
@@ -1287,6 +1288,8 @@ class CharactersPage(w.ScrollPage):
         bar.pack(fill="x", pady=(6, 8))
         w.button(bar, "Save for another PC...", lambda: self.call("carry_save"), primary=True).pack(side="left")
         w.button(bar, "Load from another PC...", lambda: self.call("carry_load")).pack(side="left", padx=8)
+        carry.note("For 3DS, visit The Hub with this character. Use Co-op to renew a code or bring them home.", wrap=460)
+        w.button(carry.body, "Play on 3DS...", lambda: self.call("handheld_visit")).pack(anchor="w", pady=(3, 6))
         carry.row("Do it automatically: load on PLAY, save on STOP", lambda parent: w.Switch(parent, coop.carry_auto, command=coop.carry_toggle))
         bar = tk.Frame(carry.body, bg=PANEL)
         bar.pack(fill="x", pady=(6, 2))

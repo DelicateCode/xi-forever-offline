@@ -20,7 +20,7 @@ packets), so it is what you see, not a guess.
 The launcher copies this add-on into Ashita but does not start it: it is off until a player turns it on in
 OPTIONS > Addons (or types /addon load weather). Nothing is sent to the game server and nothing leaves the PC.
 data.lua, tables.bin, assets\map.png and assets\icons.png are made by dev/weather/build_weather_addon.py from the
-XIFO app (src/weather, assets/weather); assets\newsdog.png (Biscuit) by dev/weather/make_newsdog.py.
+XIFO app (src/weather, assets/weather). The app's art/make_biscuit.cjs produces assets\newsdog.png and motion.lua together.
 ]]
 
 addon.name    = 'weather';
@@ -313,15 +313,25 @@ local function report(z, dayNo, hour, seed)
 end
 
 -- (text goes to the draw list and the chat log as it is, never through a printf format, so a "%" is safe)
+local function morningFog(hour)
+    return hour >= 2 and hour < 7;
+end
+local tickerDay, tickerMorning, tickerLine;
 local function tickerText(dayNo, hour)
+    -- Refresh on a new day and at 02:00 and 07:00 instead of repeating
+    -- the eight hunt queries in both passes every frame.
+    local morning = morningFog(hour);
+    if tickerDay == dayNo and tickerMorning == morning then return tickerLine; end
     local bits = { 'TODAY IS ' .. DAYS[dayNo % 8]:upper(), 'TOMORROW: ' .. DAYS[(dayNo + 1) % 8]:upper() };
     for el = 0, 7 do
         local h = hunt(el, dayNo, 1, false)[1];
         if h then bits[#bits + 1] = NAMES[h.wx]:upper() .. ' ' .. h.pct .. '% IN ' .. h.zone.name:upper(); end
     end
-    if hour < 7 then bits[#bits + 1] = 'MORNING FOG OUTSIDE TOWNS UNTIL 7:00'; end
+    if morning then bits[#bits + 1] = 'MORNING FOG OUTSIDE TOWNS UNTIL 7:00'; end
     bits[#bits + 1] = 'THE SERVER ROLLS THE WEATHER AGAIN EVERY FEW MINUTES';
-    return table.concat(bits, '   *   ') .. '   *   ';
+    tickerLine = table.concat(bits, '   *   ') .. '   *   ';
+    tickerDay, tickerMorning = dayNo, morning;
+    return tickerLine;
 end
 
 -----------------------------------------------------------------------
@@ -347,8 +357,38 @@ end
 
 local ICON_TEX = ASSETS .. 'icons.png';
 local DOG_TEX = ASSETS .. 'newsdog.png';
-local DOG = { w = 2048, h = 512, fw = 256, fh = 320, cols = 7, cw = 256, ch = 320, ox = 0, oy = 0 };   -- 7 frames, 64x80 at 4x
-local DOG_FRAMES = { idle0 = 0, idle1 = 1, talk0 = 2, talk1 = 3, point0 = 4, point1 = 5, cheer = 6 };
+local DOG = { w = 2048, h = 1024, fw = 256, fh = 320, cols = 8, cw = 256, ch = 320, ox = 0, oy = 0 };
+-- A partial install must not take the forecast or live readings offline. The
+-- first row retains the original seven poses even on the old 512px sheet.
+local function loadMotion()
+    local f = io.open(DOG_TEX, 'rb');
+    if f then
+        local header = f:read(24);
+        f:close();
+        if header and header:sub(21, 24) == string.char(0, 0, 2, 0) then DOG.h = 512; end
+    end
+    local ok, m = pcall(dofile, HERE .. 'motion.lua');
+    local function complete()
+        if type(m) ~= 'table' then return false; end
+        for _, key in ipairs({ 'fps', 'typeMs', 'readMs', 'minimumMs', 'restMs', 'flightMs', 'impactMs' }) do
+            if type(m[key]) ~= 'number' or m[key] <= 0 then return false; end
+        end
+        for _, key in ipairs({ 'idle', 'talk', 'point', 'hold', 'cheer' }) do
+            local clip = m[key];
+            if type(clip) ~= 'table' or #clip < 2 then return false; end
+            for i = 1, #clip do
+                local row = clip[i];
+                if type(row) ~= 'table' then return false; end
+                for j = 1, 4 do if type(row[j]) ~= 'number' then return false; end end
+            end
+        end
+        return true;
+    end
+    if DOG.h == 1024 and ok and complete() then return m; end
+    return { fps = 1, typeMs = 55, readMs = 45, minimumMs = 6000, restMs = 2500, flightMs = 0, impactMs = 0,
+        idle = {{0, 0}}, talk = {{2, 0}}, point = {{4, 0}}, hold = {{5, 0}}, cheer = {{6, 0}} };
+end
+local MOTION = loadMotion();
 local DOG_AT, DOG_SCALE = { x = 261, y = 162 }, 0.78;   -- his feet on the map grid; drawn a little smaller than 1:1
 local MAP_TEX = ASSETS .. 'map.png';
 
@@ -419,6 +459,60 @@ end
 -----------------------------------------------------------------------
 -- the broadcast: header, live strip, map, report, ticker
 -----------------------------------------------------------------------
+-- Draw only into the map's existing clip. No ImGui hit targets are added.
+local function wandStar(x, y, S, station, age, pose)
+    local flight = MOTION.flightMs;
+    if age >= flight + MOTION.impactMs then return; end
+    if age < flight then
+        local sx = DOG_AT.x + (pose[3] - 32) * DOG_SCALE;
+        local sy = DOG_AT.y - pose[2] + (pose[4] - 80) * DOG_SCALE;
+        local dx, dy = station.x - sx, station.y - sy;
+        local arc = math.min(22, 0.16 * math.sqrt(dx * dx + dy * dy));
+        for i = 3, 0, -1 do
+            local u = age / flight - 0.045 * i;
+            if u >= 0 then
+                local cx = x + (sx + dx * u) * S;
+                local cy = y + math.max(3, math.min(D.map.h - 3, sy + dy * u - 4 * arc * u * (1 - u))) * S;
+                local r = (i == 0 and 3 or 1.6 - i * 0.25) * S;
+                local col = gfx.col(C.yellow, 1 - 0.24 * i);
+                if i == 0 then
+                    gfx.rect(cx - r, cy - S, cx + r, cy + S, col);
+                    gfx.rect(cx - S, cy - r, cx + S, cy + r, col);
+                    gfx.rect(cx - S, cy - S, cx + S, cy + S, gfx.col(C.white));
+                else
+                    gfx.rect(cx - r, cy - r, cx + r, cy + r, col);
+                end
+            end
+        end
+    else
+        local u = (age - flight) / MOTION.impactMs;
+        local radius, r = 10 + 8 * u, S * (1.2 - 0.6 * u);
+        local col = gfx.col(C.yellow, 1 - u);
+        for i = 0, 15 do
+            local a = i * math.pi / 8;
+            local cx = x + (station.x + math.cos(a) * radius) * S;
+            local cy = y + (station.y + math.sin(a) * radius) * S;
+            gfx.rect(cx - r, cy - r, cx + r, cy + r, col);
+        end
+    end
+end
+
+local function presenterPose(cur, age)
+    local speech = #cur.text * MOTION.typeMs;
+    if age < speech then
+        local clip = cur.station and MOTION.point or MOTION.talk;
+        local tick = math.floor(age * MOTION.fps / 1000);
+        -- Repeat the latter half without recasting the wand mid-sentence.
+        local loop = math.floor(#clip / 2);
+        if tick >= #clip then tick = loop + (tick - #clip) % (#clip - loop); end
+        return clip[tick + 1];
+    end
+    local tick = math.floor((age - speech) * MOTION.fps / 1000);
+    if cur.outro and tick < #MOTION.cheer then return MOTION.cheer[tick + 1]; end
+    local clip = cur.station and MOTION.hold or MOTION.idle;
+    return clip[1 + tick % #clip];
+end
+
 local function broadcast(x, y, w, vc, beat)
     local y0 = y;
     local S = w / D.map.w;
@@ -498,7 +592,7 @@ local function broadcast(x, y, w, vc, beat)
             elseif mine or hover then
                 gfx.rect(ix - 2, iy - 2, ix + k * S + 2, iy + k * S + 2, gfx.col(C.white, 0.28), k * S);
             end
-            icon(top.wx, ix, iy, k * S, beat + i);
+            icon(top.wx, ix, iy, k * S, beat + i - 1);
             if clicked then
                 W.cfg.zone = s.zone;
                 W.area = z.area;
@@ -518,21 +612,16 @@ local function broadcast(x, y, w, vc, beat)
         gfx.frame(lx, ly, lx + tw, ly + th, gfx.col(C.yellow), 1);
         gfx.text(lx + 2.5 * S, ly + 1.2 * S, gfx.col(C.white), name, size, true);
     end
-    -- Biscuit: talks while his line is typed, points at the place he reads, cheers when he signs off
-    local dogTex = gfx.tex(DOG_TEX);
-    if dogTex and cur then
-        local typed = (now() - (cur.at or W.segAt)) / 0.028;
-        local talking = typed < #cur.text;
-        local flap = math.floor(now() / 0.17) % 2;
-        local f;
-        if cur.station then f = (talking and flap == 1) and 'point1' or 'point0';
-        elseif cur.outro and not talking then f = 'cheer';
-        elseif talking then f = flap == 1 and 'talk1' or 'talk0';
-        else f = beat % 2 == 1 and 'idle1' or 'idle0'; end
+    -- Typing, the speaker's gestures and the first wand cast use a single clock.
+    local age = cur and math.max(0, now() - (cur.at or W.segAt)) * 1000 or 0;
+    local typed = math.floor(age / MOTION.typeMs);
+    if not gfx.dry and cur then
+        local pose = presenterPose(cur, age);
         local dw, dh = 64 * DOG_SCALE * S, 80 * DOG_SCALE * S;
-        local dx, dy = x + DOG_AT.x * S - dw / 2, y + DOG_AT.y * S - dh;
+        local dx, dy = x + DOG_AT.x * S - dw / 2, y + (DOG_AT.y - pose[2]) * S - dh;
         gfx.clip(x, y, x + w, y + mh);
-        gfx.sprite(dogTex, DOG, DOG_FRAMES[f], dx, dy, dx + dw, dy + dh);
+        gfx.sprite(gfx.tex(DOG_TEX), DOG, pose[1], dx, dy, dx + dw, dy + dh);
+        if hi then wandStar(x, y, S, D.stations[hi], age, pose); end
         gfx.clip(nil);
     end
     y = y + mh;
@@ -542,7 +631,6 @@ local function broadcast(x, y, w, vc, beat)
     gfx.rect(x, y, x + w, y + ch, gfx.col(C.cap));
     gfx.rect(x, y, x + w, y + px(2), gfx.col(C.yellow));
     if cur then
-        local typed = math.floor((now() - (cur.at or W.segAt)) / 0.028);
         local text = cur.text:sub(1, math.min(#cur.text, math.max(0, typed)));
         if typed < #cur.text and beat % 2 == 0 then text = text .. '_'; end
         -- wrap by words
@@ -609,7 +697,7 @@ local function forecast(x, y, w, vc, beat)
         gfx.text(x + w - gfx.width(p, px(13), true), ry, gfx.col(C.white), p, px(13), true);
         ry = ry + px(18);
     end
-    if not z.town and vc.hour < 7 then
+    if not z.town and morningFog(vc.hour) then
         gfx.text(x + px(54), ry, gfx.col(C.dim), 'Morning fog until 7:00 outside towns.', px(12));
         ry = ry + px(16);
     end
@@ -760,7 +848,7 @@ local function segments(vc)
     local order = {};
     for i = 1, #D.stations do order[i] = i; end
     table.sort(order, function(a, b)
-        local ka, kb = (a * 37 + seed) % 19, (b * 37 + seed) % 19;
+        local ka, kb = ((a - 1) * 37 + seed) % 19, ((b - 1) * 37 + seed) % 19;
         if ka ~= kb then return ka < kb; end
         return a < b;
     end);
@@ -768,7 +856,7 @@ local function segments(vc)
     for n = 1, math.min(8, #order) do
         local s = D.stations[order[n]];
         local z = ZONE_BY_ID[s.zone];
-        if z then list[#list + 1] = { station = order[n], text = report(z, vc.dayNo, vc.hour, seed + n) }; end
+        if z then list[#list + 1] = { station = order[n], text = report(z, vc.dayNo, vc.hour, seed + n - 1) }; end
     end
     list[#list + 1] = { text = pick(OUTROS, seed), outro = true };
     return list;
@@ -776,12 +864,14 @@ end
 
 local function advance(vc)
     local t = now();
-    if W.segments == nil or W.segDay ~= vc.dayNo then
+    local fog = morningFog(vc.hour);
+    if W.segments == nil or W.segDay ~= vc.dayNo or W.segFog ~= fog then
+        W.jump, W.segFog = nil, fog;
         W.segments, W.segDay, W.step, W.segAt = segments(vc), vc.dayNo, 1, t;
         W.segments[1].at = t;
     end
     local cur = W.jump or W.segments[W.step];
-    local dur = math.max(3.6, #cur.text * 0.028 + 2.2);
+    local dur = math.max(MOTION.minimumMs, #cur.text * (MOTION.typeMs + MOTION.readMs) + MOTION.restMs) / 1000;
     if t - (cur.at or W.segAt) >= dur then
         if W.jump then
             W.jump = nil;

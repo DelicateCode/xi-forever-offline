@@ -545,5 +545,19 @@ do
     check(P.body('abcd1', 'putm', { 'mab12', 0, '3x4096x12' }, '00000000000000a1') == '2 abcd1 putm 00000000000000a1 mab12 0 3x4096x12', 'the words')
 end
 
+-- (0.8.5) a refusal in words about where the stack was going
+do
+    local move = { op = 'move', from = 4, to = 3, bag = 4 }
+    check(string.find(P.refusal(move, 'full'), 'squad mate\'s bag is full', 1, true) ~= nil, 'a full mate\'s bag')
+    check(string.find(P.refusal(move, 'rare'), 'squad mate already has', 1, true) ~= nil, 'a Rare item the mate has')
+    check(string.find(P.refusal(move, 'badreq'), 'to the Trove first', 1, true) ~= nil, 'an older server: the way by the trove')
+    check(P.refusal(move, 'rcombat') == P.message('rcombat'), 'other refusals keep their text')
+    check(string.find(P.refusal({ op = 'put', bag = 3 }, 'full'), 'squad mate\'s bag', 1, true) ~= nil, 'a deposit into a full mate\'s bag')
+    check(P.refusal({ op = 'move', from = 4, to = 0, bag = 4 }, 'full') == P.message('full'), 'to the trove: your storage')
+    check(P.refusal({ op = 'move', from = 0, to = 3, bag = 0 }, 'badreq') == P.message('badreq'), 'from the trove: a plain badreq')
+    check(P.refusal({ op = 'put', bag = P.CRAFT }, 'full') == P.message('full'), 'the craft storage is no mate')
+    check(P.refusal({ op = 'take', bag = 4 }, 'rare') == P.message('rare'), 'a withdrawal: you carry it')
+    check(P.refusal(nil, 'busy') == P.message('busy'), 'no transfer known')
+end
 print(string.format('protocol: %d checks, %d failures', checks, failures))
 os.exit(failures == 0 and 0 or 1)

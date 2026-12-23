@@ -642,7 +642,11 @@ do
         end
         g.GetContentRegionAvail = function() return 860, 520 end
         g.CalcTextSize = function(t) return #tostring(t) * 7, 14 end
-        g.IsItemHovered = function() return false end
+        m.tips = {}
+        g.IsItemHovered = function() return m.hover == true end
+        g.BeginTooltip = function() m.depth = m.depth + 1 return true end
+        g.EndTooltip = function() m.depth = m.depth - 1 end
+        g.TextUnformatted = function(t) m.tips[#m.tips + 1] = t end
         g.Image = function(texture) m.images[texture] = true end
         g.GetCursorScreenPos = function() return m.sx, m.sy end
         g.SetCursorScreenPos = function(p) m.sx, m.sy = p[1], p[2] end
@@ -687,7 +691,7 @@ do
             inited.g = m.g
             UI.init({ imgui = inited.im, theme = Theme, client = h.client, protocol = P, view = View, xifo = Xifo,
                       inventory = { max = function() return 30 end, get = function(slot) return sv.inv[slot] end },
-                      item_name = function(id) return 'item' .. id end, item = function() return {} end,
+                      item_name = function(id) return 'item' .. id end, item = function(id) return { Type = 1, Description = { 'help' .. id } } end,
                       icon = function(id) return id end, craft_icon = function(name) return name end,
                       prefs = prefs, craft = LIST, recipes = R, recipes_ui = RecipeUi })
         end
@@ -721,6 +725,9 @@ do
     frame(h, sv, { click = '##xt-rec-' .. COPPER_INGOT })
     m = frame(h, sv)
     check(m.has('4 x item640') and m.has('20 in Craft, 4 in Trove') and m.has('1 x item4096') and m.has('9 in Craft') and m.has('Goldsmithing 3 (you: 1.0)'), 'its materials')
+    local over = table.concat(frame(h, sv, { hover = true }).tips, '|')
+    check(string.find(over, 'item648|help648', 1, true) ~= nil and string.find(over, 'item640|help640', 1, true) ~= nil and string.find(over, 'item4096|help4096', 1, true) ~= nil,
+        '(0.8.6) what it makes and what it takes, on hover: ' .. over)
     check(m.has('Success') and m.has('85%') and m.has('none at this skill') and m.has('possible'), 'its chances')
     check(m.button('Craft 1##xt-rec-go').on and m.checks['Put the result in Craft##xt-rec-put'] == true and m.checks['Stop when it gives no more skill-ups##xt-rec-cap'] == false, 'its button and ticks')
     frame(h, sv, { click = 'Max##xt-rec-max' })

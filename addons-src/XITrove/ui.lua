@@ -186,6 +186,82 @@ local function resource(id)
     return (ok and (kind == 'table' or kind == 'userdata' or kind == 'cdata')) and res or nil
 end
 
+-- a tooltip that never reads its text as a format
+local function tip(text)
+    if text == nil or not (g().IsItemHovered and g().IsItemHovered()) then
+        return
+    end
+
+    if A.xifo and A.xifo.tooltip then
+        A.xifo.tooltip(g(), text)
+    elseif g().SetTooltip then
+        g().SetTooltip((string.gsub(tostring(text), '%%', '%%%%')))
+    end
+end
+
+-- (0.8.6) the tooltip of an item under the mouse: its name, what the game says about it (view.lua describe), then `note`
+-- (what this window has to say about the stack). ids: one item id or a list of them; none: the note alone. Read only while
+-- the mouse is on it. Nothing during a drag: the picture that follows the mouse is a tooltip too.
+local function item_tip(ids, note)
+    if U.drag ~= nil or not (g().IsItemHovered and g().IsItemHovered()) then
+        return
+    end
+
+    ids = type(ids) == 'table' and ids or { ids }
+    local lines = {}
+    for i, id in ipairs(ids) do
+        lines[#lines + 1] = { color = c().gold, text = name_of(id), gap = i > 1 }
+        -- (the game's record of an item it does not name says nothing true about it)
+        for _, one in ipairs(game_name(id) ~= nil and A.view.describe and A.view.describe(resource(id)) or {}) do
+            lines[#lines + 1] = { color = one.role == 'help' and c().text or c().secondary, text = one.text }
+        end
+    end
+
+    if note ~= nil then
+        lines[#lines + 1] = { color = c().muted, text = note, gap = #lines > 0 }
+    end
+
+    if #lines == 0 then
+        return
+    end
+
+    if not (g().BeginTooltip and g().EndTooltip and g().TextUnformatted) then
+        local plain = {}
+        for i, one in ipairs(lines) do
+            plain[i] = one.text
+        end
+
+        tip(table.concat(plain, '\n'))
+        return
+    end
+
+    if g().BeginTooltip() == false then
+        return
+    end
+
+    scoped(function() g().EndTooltip() end, function()
+        local wrap = g().PushTextWrapPos ~= nil and g().PopTextWrapPos ~= nil
+        if wrap then
+            g().PushTextWrapPos(s(340))
+        end
+
+        scoped(function()
+            if wrap then
+                g().PopTextWrapPos()
+            end
+        end, function()
+            for _, one in ipairs(lines) do
+                if one.gap and g().Separator then
+                    g().Separator()
+                end
+
+                -- (TextUnformatted: a '%' in a help text is never read as a format)
+                A.theme.with_colors(g(), { { 'ImGuiCol_Text', one.color } }, function() g().TextUnformatted(one.text) end)
+            end
+        end)
+    end)
+end
+
 local function category_of(id)
     if game_name(id) == nil then
         local known = server_item(id) -- (the game's record of such an item says nothing true about it)
@@ -213,19 +289,6 @@ local function my_job()
     end
 
     return job, level
-end
-
--- a tooltip that never reads its text as a format
-local function tip(text)
-    if text == nil or not (g().IsItemHovered and g().IsItemHovered()) then
-        return
-    end
-
-    if A.xifo and A.xifo.tooltip then
-        A.xifo.tooltip(g(), text)
-    elseif g().SetTooltip then
-        g().SetTooltip((string.gsub(tostring(text), '%%', '%%%%')))
-    end
 end
 
 -- the item's picture, or an empty square of the same size (rows stay aligned with or without one)
@@ -957,7 +1020,8 @@ local function list(id, side, entries, selectedKey, h)
                         end
                     end)
 
-                    tip(note)
+                    -- (a stack this game does not know has nothing but its note)
+                    item_tip((stack ~= nil and stack.row ~= nil and stack.row.unknown) and {} or (e.kind == 'group' and e.id or stack.id), note)
                     g().TableSetColumnIndex(2)
                     colored(e.kind == 'group' and c().text or c().secondary, qty)
                 end
@@ -1584,6 +1648,7 @@ local function headline(itemId, title, count, where, view, group)
     icon(itemId, s(24))
     same()
     colored(c().gold, title)
+    item_tip((view ~= nil and view.unknown) and {} or itemId)
     same()
     colored(c().secondary, string.format('x %d  (%s)', count, where))
     if group ~= nil then
@@ -1706,6 +1771,7 @@ local function sale_panel(h)
                 icon(line.itemId, size)
                 g().TableSetColumnIndex(1)
                 g().Text(name_of(line.itemId))
+                item_tip(line.itemId)
                 if ready then
                     local stacks, singles, gil = A.client.sell_split(line)
                     local parts = {}
@@ -2104,7 +2170,12 @@ local function details(invEntries, troveEntries)
         end
     else
         local v = sel.view
-        headline(sel.itemId, v and v.unknown and ('Unknown item ' .. sel.itemId) or name_of(sel.itemId), sel.count, in_craft() and 'craft storage' or 'trove', v,
+        local shown, placeName = 0, nil
+        if A.client.where then
+            shown, placeName = A.client.where()
+        end
+
+        headline(sel.itemId, v and v.unknown and ('Unknown item ' .. sel.itemId) or name_of(sel.itemId), sel.count, in_craft() and 'craft storage' or (shown ~= 0 and placeName or 'trove'), v,
             A.view.group_of(troveEntries, 't' .. tostring(sel.row)))
         local most = sel.count
         if v and v.stack and not in_craft() then
@@ -2425,7 +2496,7 @@ end
 function U.helpers()
     return {
         api = function() return A end, g = g, c = c, s = s, colored = colored, wrapped = wrapped, same = same, avail = avail, child = child, text_size = text_size,
-        button = button, primary = primary, tip = tip, icon = icon, combo = combo, combo_width = combo_width, pref = pref, set_pref = set_pref, name_of = name_of,
+        button = button, primary = primary, tip = tip, item_tip = item_tip, icon = icon, combo = combo, combo_width = combo_width, pref = pref, set_pref = set_pref, name_of = name_of,
         craft_row = craft_row, crafts = CRAFTS, LEVEL = LEVEL, recipes = A.recipes,
         craft_name = function(i) return A.recipes.CRAFTS[i] or '?' end,
         times = function(...) return A.theme.times(...) end,

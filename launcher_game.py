@@ -28,6 +28,7 @@ POLCORE_CLSID = {"JP": "{07974581-0DF6-4EF0-BD05-604B3ADA9BE9}", "US": "{3501F5D
 POLCORE_DLL = {"JP": "polcore.dll", "US": "polcore.dll", "EU": "polcoreeu.dll"}
 FFXI_CLSID = "{989D790D-6236-11D4-80E9-00105A81E890}"
 FFXI_DLL = "FFXi.dll"
+FFXIMAIN_CLSID = "{0DF0E951-D03C-4A94-90EF-40AE60668F5F}"
 MSI_DESCRIPTOR = "InprocServer32"     # the Windows Installer value inside an InprocServer32 key (see entries)
 FFXI_MSI_COMPONENT = "{2E08E9A0-5906-4A28-9D0A-7CBF0FAEE1D7}"   # the MSI component whose key file is FFXi.dll (US)
 # Square Enix's own full installer (FFXI, PlayOnline and every expansion), straight from Square Enix: part1.exe
@@ -86,7 +87,7 @@ class WinRegistry:
             pass
 
     def com_servers(self):
-        """[(clsid, dll)] for every 32-bit COM class whose DLL is in a PlayOnline or FINAL FANTASY XI folder."""
+        """[(clsid, dll)] for game and PlayOnline COM classes in the 32-bit view."""
         w = self.w
         found = []
         try:
@@ -106,7 +107,7 @@ class WinRegistry:
                         dll = w.QueryValueEx(key, "")[0]
                 except OSError:
                     continue
-                if isinstance(dll, str) and _game_dll(dll):
+                if isinstance(dll, str) and _game_dll(dll, clsid):
                     found.append((clsid, dll))
         return found
 
@@ -177,10 +178,13 @@ def _matches(current, wanted):
     return current is None if wanted is None else _same(current, wanted)
 
 
-def _game_dll(dll):
-    """True for a DLL inside a PlayOnline / FINAL FANTASY XI folder (the COM classes the game and PlayOnline use)."""
+def _game_dll(dll, clsid=""):
+    """Recognize game COM classes even when the player renamed the FFXI folder."""
     low = dll.lower()
-    return "final fantasy xi" in low or "playonline" in low
+    if "final fantasy xi" in low or "playonline" in low:
+        return True
+    # Only the known main class in a custom folder. _into_copy still checks the source root and copied file.
+    return clsid.upper() == FFXIMAIN_CLSID and ntpath.basename(low.strip('"')) == "ffximain.dll"
 
 
 def _into_copy(dll, roots, viewer, ffxi):
@@ -220,7 +224,7 @@ def _moved(registered, old_root, new_root, default_name):
     install; the newer PlayOnline layout (PlayOnlineViewer\\viewer\\com\\polcore.dll); the top of new_root; any file of
     that name in the copy except under patchfiles (PlayOnline's update staging, not the live files). If none
     exists, the first of those paths."""
-    registered = registered or ""
+    registered = (registered or "").strip('"')
     name = ntpath.basename(registered) or default_name
     rels = []
     if registered and old_root:
@@ -790,8 +794,15 @@ def refresh_copy(kit, cfg, retail_ffxi, retail_viewer=None, log=print, progress=
 
 
 # ----- Square Enix's official installer -----
+class DownloadInterrupted(RuntimeError):
+    """A short transfer or an unusable resume response. The caller can retry this file."""
+
+
 def download_to(url, path, log=print, context=None, chunk=1 << 20):
     """Streams a big file to disk; a stopped download carries on from where it was (<name>.part)."""
+    import http.client
+    import re
+    import urllib.error
     if os.path.exists(path):
         return path
     part = path + ".part"
@@ -799,15 +810,37 @@ def download_to(url, path, log=print, context=None, chunk=1 << 20):
     request = urllib.request.Request(url, headers={"User-Agent": "XI-Forever-Offline"})
     if have:
         request.add_header("Range", f"bytes={have}-")
-    with urllib.request.urlopen(request, timeout=60, context=context) as response:
-        if have and response.status != 206:      # the server started over: so do we
+    try:
+        response = urllib.request.urlopen(request, timeout=60, context=context)
+    except urllib.error.HTTPError as problem:
+        if not have or problem.code != 416:
+            raise
+        problem.close()
+        os.remove(part)
+        raise DownloadInterrupted(f"Server refused resume at byte {have} (HTTP 416). Cleared the stale part.") from None
+    with response:
+        length = response.headers.get("Content-Length")
+        total = int(length) if length is not None else None
+        if response.status == 206:
+            # Only append the requested offset. A valid 206 can also stop before the end of the whole file.
+            match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", response.headers.get("Content-Range", ""), re.I)
+            if match:
+                start, end, size = map(int, match.groups())
+            if not match or start != have or not start <= end < size or (total is not None and total != end - start + 1):
+                if have:
+                    os.remove(part)
+                raise DownloadInterrupted(f"Invalid HTTP 206 response for byte {have}. Restart this file from zero.")
+            total = size
+        else:                                   # the server started over: so do we
             have = 0
-        total = have + int(response.headers.get("Content-Length") or 0)
         mark = 0
         with open(part, "ab" if have else "wb") as handle:
             done = have
             while True:
-                data = response.read(chunk)
+                try:
+                    data = response.read(chunk)
+                except (http.client.IncompleteRead, ConnectionError, TimeoutError) as problem:
+                    raise DownloadInterrupted(f"Transfer stopped at {done} bytes ({type(problem).__name__}).") from None
                 if not data:
                     break
                 handle.write(data)
@@ -815,6 +848,10 @@ def download_to(url, path, log=print, context=None, chunk=1 << 20):
                 if total and done * 10 // total > mark:
                     mark = done * 10 // total
                     log(f"   {os.path.basename(path)}: {done * 100 // total}% of {total / 2**30:.1f} GB")
+    if total is not None and done != total:
+        if done > total:
+            os.remove(part)
+        raise DownloadInterrupted(f"Received {done} bytes of {total} expected by HTTP.")
     os.replace(part, path)
     return path
 

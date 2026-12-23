@@ -2,7 +2,8 @@
 
     python dev/weather/make_newsdog.py [--preview FILE]
 
-Writes addons-src/weather/assets/newsdog.png: 7 frames of 64x80 in a row (idle0, idle1, talk0, talk1, point0, point1,
+Legacy preview only. Build shipping sprites from xifo-app with node art/make_biscuit.cjs --kit PATH.
+Draws 7 frames of 64x80 in a row (idle0, idle1, talk0, talk1, point0, point1,
 cheer), drawn at 1x with shading and "selective outlines" (each outline pixel a darker shade of what it borders), blown
 up 4x nearest-neighbour and put on a power-of-two canvas for Direct3D 8. Pillow + numpy; it borrows the drawing
 helpers of the XIFO app's art/make_pixel_weather.py when the app is beside the kit, else its own copies below.
@@ -218,6 +219,8 @@ def dog(frame):
 
 
 def main(argv):
+    if "--preview" not in argv:
+        raise SystemExit("Run node art/make_biscuit.cjs --kit PATH from xifo-app to update both clients.")
     sheet = Image.new("RGBA", (W * len(FRAMES), H), (0, 0, 0, 0))
     for i, f in enumerate(FRAMES):
         sheet.paste(dog(f), (i * W, 0))
@@ -229,8 +232,6 @@ def main(argv):
         ph *= 2
     canvas = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
     canvas.paste(big, (0, 0))
-    os.makedirs(OUT, exist_ok=True)
-    canvas.save(os.path.join(OUT, "newsdog.png"), optimize=True)
     if "--preview" in argv:
         p = argv[argv.index("--preview") + 1]
         bg = Image.new("RGBA", (big.width // 2, big.height // 2), (30, 60, 140, 255))

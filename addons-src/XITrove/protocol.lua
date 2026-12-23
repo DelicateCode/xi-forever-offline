@@ -1051,6 +1051,23 @@ function P.message(code)
     return P.MESSAGES[code or ''] or ('The server refused (' .. tostring(code) .. ').')
 end
 
+-- (0.8.5) the refusal of a transfer, in words about where the stack was going: a squad mate's bag is not "your" storage.
+-- p: the transfer (op, from, to, bag); nil or any other request: the text of the code.
+function P.refusal(p, code)
+    local to = p ~= nil and ((p.op == 'move' and p.to) or (p.op == 'put' and p.bag)) or nil
+    if to ~= nil and to ~= 0 and to ~= P.CRAFT then
+        if code == 'full' then
+            return 'That squad mate\'s bag is full. Nothing was moved.'
+        elseif code == 'rare' then
+            return 'That squad mate already has that Rare item. Nothing was moved.'
+        elseif code == 'badreq' and p.op == 'move' and (p.from or 0) ~= 0 then
+            return 'This server cannot move things straight from one squad mate to another. Move it to the Trove first, then on. Nothing was moved.'
+        end
+    end
+
+    return P.message(code)
+end
+
 -- codes after which the outcome of a deposit or withdrawal is NOT known to be "nothing happened"
 P.UNCERTAIN = { halted = true, internal = true, server = true, toolong = true }
 

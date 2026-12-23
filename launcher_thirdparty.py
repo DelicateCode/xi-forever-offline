@@ -196,17 +196,20 @@ def ollama_list(exe, timeout=20):
 
 
 def ollama_models(run=None):
-    """The model names Ollama has pulled ([] when Ollama is missing or not running). `run` is a stand-in for tests."""
+    """Installed model names, [] without Ollama, None when the installed Ollama cannot report its models."""
     exe = find_ollama()
     if not exe:
         return []
     if run is None:
-        _code, text = ollama_list(exe)
+        code, text = ollama_list(exe)
     else:
         try:
-            text = run([exe, "list"], capture_output=True, text=True, errors="replace", timeout=20, creationflags=NO_WINDOW).stdout or ""
+            result = run([exe, "list"], capture_output=True, text=True, errors="replace", timeout=20, creationflags=NO_WINDOW)
+            code, text = result.returncode, result.stdout or ""
         except Exception:
-            return []
+            return None
+    if code != 0:
+        return None
     return [line.split()[0] for line in text.splitlines()[1:] if line.strip()]
 
 
@@ -214,7 +217,10 @@ def status(item, kit, ashita, state=None, server=None):
     """(installed, version text) from what this launcher recorded, else from the item's check file."""
     if item["source"]["type"] == "ollama_model":
         model = item["source"]["model"]
-        have = any(name == model or name == model + ":latest" for name in ollama_models())
+        models = ollama_models()
+        if models is None:   # Linux: the launcher stops its own Ollama on exit, including an update restart
+            return None, ""
+        have = model in models or model + ":latest" in models
         return have, model if have else ""
     if item.get("check_system"):             # something Windows itself keeps (the Visual C++ runtime)
         present, version, _why = system_file_status(item)
@@ -824,16 +830,24 @@ def import_gguf(gguf_path, name=None, log=print, run=None):
     return name
 
 
-def pull_model(model, log=print, popen=None):
+def pull_model(model, log=print, popen=None, only_missing=False):
     """ollama pull <model>, starting Ollama first when it is not running. Reports progress about every 20 seconds."""
     import subprocess
     exe = find_ollama()
     if not exe:
         raise RuntimeError("Ollama is not installed yet (install it first).")
-    if not ollama_models() and ollama_list(exe)[0] != 0:
+    models = ollama_models()
+    if models is None:
         subprocess.Popen([exe, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW,
                          **({} if os.name == "nt" else {"start_new_session": True}))
         time.sleep(5)
+        models = ollama_models()
+        if models is None:
+            raise RuntimeError("Ollama is not answering. Check that it is running and try again.")
+        only_missing = True
+    if only_missing and (model in models or model + ":latest" in models):
+        log(f"AI model {model} is already installed.")
+        return
     proc = (popen or subprocess.Popen)([exe, "pull", model], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                        creationflags=NO_WINDOW)
     last, buffer = 0.0, b""
@@ -1144,7 +1158,7 @@ def install(item, kit, ashita, fetch=_get, log=print, server=None, run=None, kee
 
 def _install(item, kit, ashita, fetch, log, server, run, started, remove_old=True):
     if item["source"]["type"] == "ollama_model":
-        pull_model(item["source"]["model"], log=log)
+        pull_model(item["source"]["model"], log=log, only_missing=item.get("check_model_first", False))
         return item["source"]["model"]
     root = target_root(item, kit, ashita, server)
     if not root:

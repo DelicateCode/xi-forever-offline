@@ -44,6 +44,25 @@ def _clean_name(v):
     return v if NAME_RE.match(v) else None
 
 
+def _without_identity(mate):
+    return {k: v for k, v in mate.items() if k not in ("mateUid", "squadId")}
+
+
+def _belongs_to_mate(current, sent):
+    """A job and slot can be reused. Prefer permanent identity, then the in-world row id."""
+    for field in ("mateUid", "squadId"):
+        if current.get(field) and sent.get(field):
+            return current[field] == sent[field]
+    # Old plans predate identity. A matching name alone must not revive a 75 on a new level 12.
+    # Compare the START level of that job with the roster including earlier pending gains.
+    if not sent.get("name") or sent["name"].casefold() != current["name"].casefold():
+        return False
+    job = sent.get("job") or current["job"]
+    known = current["level"] if job == current["job"] else (current.get("levels") or {}).get(str(job))
+    start = int(sent.get("start") or sent.get("level") or 1)
+    return known is not None and start <= known
+
+
 class Ventures:
     def __init__(self, folder, lock, now=time.time):
         self.folder = os.path.join(folder, "ventures")
@@ -87,12 +106,13 @@ class Ventures:
                 continue
             # (2026-12-10, Hasuko: every mate showed 75) a finished venture counts for the job the mate was on during
             # it: a mate that went out on BLM and is on WHM now keeps its WHM level (the BLM one goes in its levels)
-            went = {pm.get("slot"): int(pm.get("job") or 0) for pm in plan.get("mates", [])}
+            went = {pm.get("slot"): pm for pm in plan.get("mates", [])}
             for slot, (lv, xp) in V.end_state(plan, v["end"] - v["start"]).items():
                 m = by_slot.get(slot)
-                if not m:
+                sent = went.get(slot)
+                if not m or not sent or not _belongs_to_mate(m, sent):
                     continue
-                job = went.get(slot) or m.get("job")
+                job = int(sent.get("job") or m.get("job") or 0)
                 if isinstance(m.get("levels"), dict) and job and lv > int(m["levels"].get(str(job)) or 0):
                     m["levels"] = dict(m["levels"], **{str(job): lv})      # (a copy: the stored roster stays as sent)
                 if job == m.get("job") and (lv, xp) > (m["level"], m.get("exp", 0)):
@@ -118,6 +138,11 @@ class Ventures:
                         "job": _num(m.get("job"), 1, 22, 1),
                         "sjob": _num(m.get("sjob"), 0, 22), "level": _num(m.get("level"), 1, 99, 1),
                         "exp": _num(m.get("exp"), 0, 100000)}
+                if re.fullmatch(r"[0-9a-fA-F]{32}", str(m.get("mateUid") or "")):
+                    mate["mateUid"] = str(m["mateUid"]).lower()
+                row_id = m.get("squadId")
+                if type(row_id) is int and 0 < row_id <= 0xffffffff:
+                    mate["squadId"] = row_id
                 # (2026-11-28) for changing jobs in the app: each job's level, and the jobs Fate allows (Randomized)
                 if isinstance(m.get("levels"), dict):
                     mate["levels"] = {str(_num(j, 1, 22, 1)): _num(lv, 1, 99, 1) for j, lv in list(m["levels"].items())[:22]}
@@ -181,7 +206,7 @@ class Ventures:
         out = {"id": v["id"], "char": v["char"], "slots": v["slots"], "camp": v["camp"], "hours": v["hours"],
                "start": v["start"], "end": v["end"], "planned": plan["end"], "recalled": bool(v.get("recalled")),
                "over": over, "applied": bool(v.get("applied")), "seen": bool(v.get("seen")),
-               "party": plan["party"], "mates": plan["mates"], "solo": plan["solo"],
+               "party": plan["party"], "mates": [_without_identity(m) for m in plan["mates"]], "solo": plan["solo"],
                "events": [e for e in plan["events"] if e["t"] <= cut] + [{"t": cut, "k": "home"}] if v.get("recalled") else plan["events"],
                "results": V.results(plan, cut)}
         if over:
@@ -201,11 +226,14 @@ class Ventures:
                     m["level"], m["exp"] = m["levels"].get(str(j["job"])) or 1, 0
         return mates
 
-    def phone(self, owner, camps=False):
+    def phone(self, owner, camps=False, *, relay=False):
         now = self.now()
         with self.lock:
             roster = [dict(ch, mates=self._with_jobs(owner, ch, self._effective(owner, ch, now)))
                       for ch in (self.state["roster"].get(owner) or {}).values()]
+            if not relay:
+                for ch in roster:
+                    ch["mates"] = [_without_identity(m) for m in ch["mates"]]
             vs = [self._public(v, now) for v in self.state["list"].get(owner, [])]
         out = {"now": int(now), "roster": roster, "ventures": [v for v in vs if v], "hours": list(V.HOURS),
                "expPerHour": V.EXP_PER_HOUR, "partyFrom": V.PARTY_FROM}
@@ -251,6 +279,10 @@ class Ventures:
             if not (camp["lo"] - 3 <= low <= camp["hi"] + 3):
                 return {"error": f"{camp['title']} ({camp['spot']}) is for levels {camp['lo']}-{camp['hi']}."}
             plan = V.simulate(vid, camp["id"], mates, hours, now, ch.get("bots"))
+            # The simulation strips private roster metadata. Bind it only to the planner's saved copy.
+            identities = {m["slot"]: {k: m[k] for k in ("mateUid", "squadId") if k in m} for m in mates}
+            for sent in plan["mates"]:
+                sent.update(identities[sent["slot"]])
             self._write(os.path.join(self.folder, "plans", vid + ".json"), plan)
             lst.append({"id": vid, "char": ch["name"], "slots": [m["slot"] for m in mates], "camp": camp["id"],
                         "campTitle": f"{camp['title']} ({camp['spot']})", "hours": hours, "start": int(now),

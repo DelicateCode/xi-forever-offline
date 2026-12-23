@@ -64,6 +64,7 @@ class SquadChatTests(unittest.TestCase):
         sc.IN_FILE = base / "in.txt"
         sc.OUT_FILE = base / "out.txt"
         sc.STATE_FILE = base / "state.json"
+        sc.PLAYER_FILE = base / "player.json"
         sc.LORE_FILE = base / "lore.md"
         for directory in (sc.MATES, sc.MEMORY, sc.LOG_DIR, sc.ARCHIVE):
             directory.mkdir(parents=True, exist_ok=True)
@@ -214,6 +215,64 @@ class SquadChatTests(unittest.TestCase):
         finally:
             sc.random.choices = real_choices
         self.assertLess(captured["weights"]["Kasumi"], captured["weights"]["Gio"] * 0.5)
+
+    def test_journals_are_shared_with_absent_mates_of_this_character_only(self):
+        sc.PROFILES["Alt"] = dict(sc.PROFILES["Gio"], name="Alt")
+        sc.handle_line("CTX\tWindurst\t10\t0\tKasumi\tAlice\t1\tKasumi,Gio,Kasumi")
+        self.assertEqual(sc.active_profiles(), ["Kasumi"])
+        sc.handle_line("DEATH\tWindurst")
+        sc.handle_chat("Alice", "!note Red")
+        sc.handle_line("CTX\tWindurst\t10\t0\tAlt\tBob\t2\tAlt")
+        sc.handle_line("DEATH\tBastok")
+        for name in ("Kasumi", "Gio"):
+            self.assertEqual(sc.load_memory(name)["journal"], ["Alice fell in Windurst.", "Alice noted: Red"])
+        sc.handle_update("Kasumi", "level", "8")
+        self.assertIn("reached level 8", sc.load_memory("Kasumi")["journal"][-1])
+        self.assertEqual(sc.load_memory("Alt")["journal"], ["Bob fell in Bastok."])
+        prompt = sc.system_prompt(sc.PROFILES["Alt"], sc.load_memory("Alt"))
+        self.assertNotIn("Kasumi", prompt)
+        self.assertNotIn("Gio", prompt)
+
+    def test_stale_and_legacy_context_never_reuse_another_roster(self):
+        sc.handle_line("CTX\tWindurst\t10\t0\tKasumi\tAlice\t1\tKasumi,Gio")
+        sc.CONTEXT["roster_at"] = time.time() - 92
+        sc.handle_line("ZONE\tBastok")
+        sc.handle_line("CTX\tWindurst\t10\t0\tGio\tBob\t2")
+        sc.handle_line("DEATH\tWindurst")
+        sc.handle_line("CTX\tWindurst\t10\t0\t\tBob\t2")
+        sc.handle_line("DEATH\tBastok")
+        self.assertEqual(sc.load_memory("Kasumi")["journal"], [])
+        self.assertEqual(sc.load_memory("Gio")["journal"], ["Bob fell in Windurst."])
+
+    def test_switching_characters_drops_the_last_fight_world_and_story(self):
+        sc.PROFILES["Alt"] = dict(sc.PROFILES["Gio"], name="Alt")
+        sc.handle_line("CTX\tWindurst\t10\t1\tKasumi\tAlice\t1\tKasumi,Gio")
+        now = time.time()
+        sc.CONTEXT.update(fight={"target": "Goblin Smithy", "target_hp": 40, "hp": 80, "mp": 50, "mates": []}, fight_at=now,
+                          world={"near": ["Zephyrine"], "friends": [], "ls": "", "party": []}, world_at=now,
+                          story={"Windurst": {"current": "The Final Seal"}})
+        # same zone and level, another character: nothing of Alice's may reach Bob's prompt
+        sc.handle_line("CTX\tWindurst\t10\t0\tAlt\tBob\t2\tAlt")
+        self.assertIsNone(sc.CONTEXT["fight"])
+        self.assertIsNone(sc.CONTEXT["world"])
+        self.assertEqual(sc.CONTEXT["story"], {})
+        prompt = sc.system_prompt(sc.PROFILES["Alt"], sc.load_memory("Alt"))
+        self.assertNotIn("Goblin Smithy", prompt)
+        self.assertNotIn("Zephyrine", prompt)
+        # the same character again keeps what it has
+        sc.CONTEXT.update(fight={"target": "Mandragora", "target_hp": 90, "hp": 90, "mp": 90, "mates": []}, fight_at=time.time())
+        sc.handle_line("CTX\tWindurst\t10\t1\tAlt\tBob\t2\tAlt")
+        self.assertEqual(sc.CONTEXT["fight"]["target"], "Mandragora")
+
+    def test_a_note_right_after_dismissal_and_recall_reaches_this_roster(self):
+        sc.handle_line("CTX\tWindurst\t10\t0\tKasumi\tAlice\t1\tKasumi,Gio")
+        sc.handle_line("CTX\tWindurst\t10\t0\t\tAlice\t1\tKasumi,Gio")      # dismissed: nobody called, same roster
+        self.assertEqual(sc.active_profiles(), [])
+        sc.handle_chat("Alice", "!note After the dismissal")
+        sc.handle_line("CTX\tWindurst\t10\t0\tGio\tAlice\t1\tKasumi,Gio")   # recalled
+        sc.handle_chat("Alice", "!note After the recall")
+        for name in ("Kasumi", "Gio"):
+            self.assertEqual(sc.load_memory(name)["journal"], ["Alice noted: After the dismissal", "Alice noted: After the recall"])
 
     def test_note_goes_straight_into_every_journal(self):
         sc.handle_chat("Hurami", "!note We promised the gate guard a favour.")

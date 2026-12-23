@@ -24,7 +24,7 @@ window open or shut, for as long as this add-on is loaded.
 The launcher copies this add-on into Ashita but does not start it: it is off until a player turns it on in
 OPTIONS > Addons (or types /addon load craftzilla). data.lua and rules.lua are copies of the kit's
 dev/craftzilla/craftzilla_data.lua and craftzilla_rules.lua (the server reads the same two files);
-assets\*.png come from the XIFO app's art/make_pixel_craft.py --addon.
+The XIFO app's art/make_biscuit.cjs produces Biscuit's sprite sheet and motion.lua together.
 ]]
 
 addon.name    = 'craftzilla';
@@ -437,7 +437,7 @@ local function onLine(line)
             local names = {};
             for _, id in ipairs(numbers(f[6])) do names[#names + 1] = itemName(id); end
             tell('The synthesis failed. ' .. (#names > 0 and ('Lost: ' .. table.concat(names, ', ') .. '.') or 'Only the crystal was lost.'), 'bad');
-            Z.burst = { at = now(), kind = 'fail' };
+            Z.burst = { at = now(), kind = 'fail', label = 'Synthesis failed' };
         else
             local hq = outcome ~= 'nq';
             if hq then Z.hq = Z.hq + 1; end
@@ -610,14 +610,43 @@ end
 -- the workshop: Biscuit, the crystal, the burst (the app's src/crafting/Scene.tsx, on a 160x120 grid)
 -----------------------------------------------------------------------
 local SHOP = { w = 1024, h = 512, pw = 640, ph = 480 };
-local DOG = { w = 2048, h = 512, fw = 256, fh = 320, cols = 7, cw = 256, ch = 320, ox = 0, oy = 0 };       -- 7 frames, 64x80 at 4x
-local DOG_FRAMES = { hold0 = 0, hold1 = 1, work0 = 2, work1 = 3, wow = 4, cheer = 5, oops = 6 };
+local DOG = { w = 2048, h = 1024, fw = 256, fh = 320, cols = 8, cw = 256, ch = 320, ox = 0, oy = 0 };
+local DOG_TEX = ASSETS .. 'biscuit.png';
+-- Keep crafting usable if a partial install left the old 512px sprite sheet
+-- or omitted the optional animation data. The old poses remain in row one.
+local function loadMotion()
+    local f = io.open(DOG_TEX, 'rb');
+    if f then
+        local header = f:read(24);
+        f:close();
+        if header and header:sub(21, 24) == string.char(0, 0, 2, 0) then DOG.h = 512; end
+    end
+    local ok, m = pcall(dofile, HERE .. 'motion.lua');
+    local function complete()
+        if type(m) ~= 'table' or type(m.fps) ~= 'number' or m.fps <= 0 then return false; end
+        for _, key in ipairs({ 'idle', 'work', 'nq', 'hq', 'fail' }) do
+            local clip = m[key];
+            if type(clip) ~= 'table' or #clip == 0 then return false; end
+            for i = 1, #clip do
+                local row = clip[i];
+                if type(row) ~= 'table' then return false; end
+                for j = 1, 11 do if type(row[j]) ~= 'number' then return false; end end
+            end
+        end
+        return true;
+    end
+    if DOG.h == 1024 and ok and complete() then return m; end
+    local function still(frame) return {{frame, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0.1}}; end
+    return { fps = 1 / 2.6, idle = still(0), work = still(2), nq = still(5), hq = still(5), fail = still(6) };
+end
+local MOTION = loadMotion();
 local DOG_AT = { x = 48, y = 34, w = 64, h = 80 };
 local CRY = { w = 128, h = 1024, fw = 64, fh = 96, cols = 2, cw = 64, ch = 96, ox = 0, oy = 0 };            -- 9 colours x 2 frames, 16x24 at 4x
 local CRY_AT = { x = DOG_AT.x + 24, y = DOG_AT.y + 50, w = 16, h = 24, white = 8 };
 local CX, CY = CRY_AT.x + CRY_AT.w / 2, CRY_AT.y + CRY_AT.h / 2;
 local GLITTER = { [0] = '#FFFFFF', '#FFE27A', '#FFB3E6', '#9EE8FF' };
 local BURST = 1.7;
+local TAU = 2 * math.pi;
 
 -- a filled circle in rows one workshop pixel high (rows cut by the scene's edge stay round)
 local function disc(cx, cy, r, P, col)
@@ -638,45 +667,65 @@ local function diamond(x, y, r, col)
     gfx.triangle(x, y - r, x - r, y, x, y + r, col);
 end
 
+-- The same samples as the companion. Result clips win over a new auto-craft,
+-- but never move its start time. A server reply in flight holds the final pose.
+local function sample(t, work, k, burst)
+    local since = burst and (t - burst.at) or math.huge;
+    local clip = burst and MOTION[burst.kind];
+    if clip and since >= 0 and since < #clip / MOTION.fps then
+        return clip[math.floor(since * MOTION.fps) + 1], since;
+    end
+    if work then
+        -- Sprites snap to pixels, but the orbit moves between recorded angles.
+        local index = k * (#MOTION.work - 1);
+        local i = math.floor(index);
+        local row = MOTION.work[i + 1];
+        local nextRow = MOTION.work[i + 2] or row;
+        return row, nil, row[10] + (index - i) * (nextRow[10] - row[10]);
+    end
+    return MOTION.idle[1 + math.floor(t * MOTION.fps) % #MOTION.idle], nil;
+end
+
+local function orbit(x, y, P, k, bob, gather, turns, colour, near)
+    local radius = (21 + 9 * k) * (1 - gather);
+    if radius <= 0 then return; end
+    for i = 0, 7 do
+        local a = TAU * (i / 8 + turns * 0.3);
+        local depth = math.sin(a);
+        if (depth > 0) == near then
+            local cx = x + (CX + radius * math.cos(a)) * P;
+            local cy = y + (CY + bob + radius * depth * 0.39) * P;
+            local col = gfx.col(i % 2 == 1 and colour or '#FFF9D7', (0.4 + 0.6 * k) * (1 - gather));
+            diamond(cx, cy, (near and 2 or 1) * P * 0.7071, col);
+        end
+    end
+end
+
 -- phase 'idle' or 'work'; k how far through the craft (0-1); element 0-7; burst { at, kind, item, label } or nil
 local function scene(x, y, P, phase, k, element, burst)
-    local t = now();
-    local ms = t * 1000;
     local w, h = 160 * P, 120 * P;
+    if gfx.dry then return h; end
+    local t = now();
+    local work = phase == 'work';
+    local row, since, turns = sample(t, work, k, burst);
+    local frame, lift, bob, shimmer = row[1], row[2], row[3], row[4];
+    local other, blend, pulse, hot = (element + row[5]) % 8, row[6], row[7], row[8];
+    local gather, glow = row[9], row[11];
     local colour = ELEMENT_COLORS[element] or ELEMENT_COLORS[0];
-    local since = burst and (t - burst.at) or math.huge;
-    local bursting = since >= 0 and since < BURST;
     gfx.clip(x, y, x + w, y + h);
     gfx.rect(x, y, x + w, y + h, gfx.col('#4A382C'));
     gfx.image(gfx.tex(ASSETS .. 'workshop.png'), x, y, x + w, y + h, 0, 0, SHOP.pw / SHOP.w, SHOP.ph / SHOP.h);
-    if phase == 'work' then gfx.rect(x, y, x + w, y + h, gfx.col(colour, 0.05 + 0.1 * k)); end
-
-    -- Biscuit: calm when idle, tongue out at work, wide-eyed for the last moments, then a cheer or an "oops"
-    local frame = (math.floor(ms / 600) % 2 == 1) and 'hold1' or 'hold0';
-    if phase == 'work' then frame = k > 0.9 and 'wow' or ((math.floor(ms / 280) % 2 == 1) and 'work1' or 'work0'); end
-    if burst and since < BURST + 0.9 then frame = burst.kind == 'fail' and 'oops' or 'cheer'; end
-
-    -- the crystal: it shimmers through the other elements' colours, quicker as the craft goes on, and ends white-hot
-    local speed = 1 + k * 5;
-    local cycle = t * speed;
-    local other = (element + 1 + (math.floor(cycle / 2) % 7)) % 8;
-    local blend = phase == 'work' and (0.5 - 0.5 * math.cos(cycle * math.pi)) * (0.35 + 0.5 * k) or 0;
-    local hot = (phase == 'work' and k > 0.85) and (k - 0.85) / 0.15 or 0;
-    local bob = phase == 'work' and math.floor(math.sin(ms / (260 - 140 * k)) * (1 + k) + 0.5) or math.floor(math.sin(ms / 700) + 0.5);
-    local pulse = phase == 'work' and (1 + 0.08 * math.sin(ms / (160 - 90 * k)) + 0.18 * hot) or 1;
-    local shimmer = math.floor(ms / (phase == 'work' and 220 or 700)) % 2;
-    local showCrystal = not (burst and since < BURST + 0.9);
-    if showCrystal then
-        local glow = phase == 'work' and (0.18 + 0.3 * k + 0.12 * math.sin(ms / 200)) or 0.1;
-        local size = (26 + 30 * k + 14 * hot) * P;
+    gfx.rect(x + 56 * P, y + 109 * P, x + 104 * P, y + 116 * P, gfx.col('#150B14', math.max(0.08, 0.4 - lift * 0.04)), 4 * P);
+    if not since then
+        local size = (26 + 22 * k + 8 * hot) * P;
         local gx, gy = x + CX * P, y + (CY + bob) * P;
-        local halo = gfx.col(hot > 0.5 and '#FFFFFF' or colour, math.max(0, glow) * 0.6);
-        disc(gx, gy, size / 2, P, halo);
-        disc(gx, gy, size / 3, P, halo);
+        disc(gx, gy, size / 2, P, gfx.col(hot > 0.5 and '#FFFFFF' or colour, glow));
     end
-    local dogTex = gfx.tex(ASSETS .. 'biscuit.png');
-    gfx.sprite(dogTex, DOG, DOG_FRAMES[frame], x + DOG_AT.x * P, y + DOG_AT.y * P, x + (DOG_AT.x + DOG_AT.w) * P, y + (DOG_AT.y + DOG_AT.h) * P);
-    if showCrystal then
+    local dogTex = gfx.tex(DOG_TEX);
+    local dogY = y + (DOG_AT.y - lift) * P;
+    gfx.sprite(dogTex, DOG, frame, x + DOG_AT.x * P, dogY, x + (DOG_AT.x + DOG_AT.w) * P, dogY + DOG_AT.h * P);
+    if not since then
+        if work then orbit(x, y, P, k, bob, gather, turns, colour, false); end
         local tex = gfx.tex(ASSETS .. 'crystal.png');
         local cw, ch = CRY_AT.w * P * pulse, CRY_AT.h * P * pulse;
         local x0 = math.floor(x + CX * P - cw / 2 + 0.5);
@@ -684,9 +733,10 @@ local function scene(x, y, P, phase, k, element, burst)
         gfx.sprite(tex, CRY, element * 2 + shimmer, x0, y0, x0 + cw, y0 + ch, gfx.col('#FFFFFF', phase == 'idle' and 0.9 or 1));
         if blend > 0.02 then gfx.sprite(tex, CRY, other * 2 + shimmer, x0, y0, x0 + cw, y0 + ch, gfx.col('#FFFFFF', blend)); end
         if hot > 0 then gfx.sprite(tex, CRY, CRY_AT.white * 2 + shimmer, x0, y0, x0 + cw, y0 + ch, gfx.col('#FFFFFF', math.min(1, hot))); end
+        if work then orbit(x, y, P, k, bob, gather, turns, colour, true); end
     end
 
-    if burst then
+    if since then
         local fail = burst.kind == 'fail';
         -- a ring that opens, then glitter that flies out and falls (a break: grey puffs that drift up)
         if not fail and since >= 0 and since < 0.52 then
@@ -700,8 +750,8 @@ local function scene(x, y, P, phase, k, element, burst)
                 gfx.rect(dx - dot, dy - dot, dx + dot, dy + dot, col);
             end
         end
-        if bursting then
-            local n = fail and 9 or (burst.kind == 'hq' and 120 or 76);
+        if since < BURST then
+            local n = fail and 9 or (burst.kind == 'hq' and 54 or 30);
             local seed = math.floor(burst.at * 1000) % 7;
             for i = 0, n - 1 do
                 local a = i * 2.39996 + seed;
@@ -711,7 +761,7 @@ local function scene(x, y, P, phase, k, element, burst)
                 local life = fail and 1.1 or (1.0 + (i % 5) * 0.16);
                 if since <= life then
                     local size = (fail and (4 + (i % 3)) or (2 + (i % 3))) * (1 - 0.4 * (since / life));
-                    local twinkle = fail and 1 or ((math.floor(ms / 70 + i) % 3 == 0) and 0.35 or 1);
+                    local twinkle = fail and 1 or ((math.floor(since / 0.07 + i) % 3 == 0) and 0.35 or 1);
                     local alpha = math.min(1, 2.4 * (1 - since / life)) * twinkle;
                     local sx, sy, r = x + bx * P, y + by * P, size * P / 2;
                     if fail then
@@ -723,9 +773,8 @@ local function scene(x, y, P, phase, k, element, burst)
                 end
             end
         end
-        if not fail and since >= 0 and since < 0.26 then gfx.rect(x, y, x + w, y + h, gfx.col('#FFFFFF', 0.85 * (1 - since / 0.26))); end
         -- what was made pops up at the top
-        if not fail and since >= 0.25 and since < BURST + 0.9 then
+        if since >= 0.25 then
             local pop = math.min(1, (since - 0.25) / 0.22);
             local scale = pop < 1 and (0.3 + 0.9 * pop) or (1 + 0.2 * math.max(0, 1 - (since - 0.47) / 0.18));
             local size = 16 * P * scale;
@@ -738,7 +787,8 @@ local function scene(x, y, P, phase, k, element, burst)
                 local fs = math.max(11, 7 * P);
                 local label = gfx.fit(burst.label, fs, w - 8 * P, true);
                 local lw = gfx.width(label, fs, true);
-                gfx.shadowed(x + (w - lw) / 2, y + 6 * P + 16 * P + 2, gfx.col(burst.kind == 'hq' and '#FFE27A' or '#FFFFFF', fade),
+                local top = y + (burst.item and 22 or 6) * P + 2;
+                gfx.shadowed(x + (w - lw) / 2, top, gfx.col(fail and '#FFD3C8' or burst.kind == 'hq' and '#FFE27A' or '#FFFFFF', fade),
                     gfx.col('#2A1840', fade), label, fs, true);
             end
         end
@@ -987,6 +1037,7 @@ local function recipes(x, y, w)
             gfx.rect(x, y + rh - 1, x + w, y + rh, gfx.col(C.line));
             if clickedRow and why ~= 'skill' then
                 if Z.run then stopRun('Stopped. Nothing was used.', 'info'); end
+                if Z.cfg.recipe ~= recipe[1] then Z.burst = nil; end
                 Z.cfg.recipe = recipe[1];
                 Z.view = 'bench';
                 saveSettings();

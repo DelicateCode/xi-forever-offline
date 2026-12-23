@@ -2,7 +2,8 @@
 
 config.json "game_client": "vana", and vana-client-xifo installed in the kit's vana-client-xifo folder, and PLAY starts it
 in place of Ashita. Anything else, and Ashita starts as always; so does it when the client cannot be made ready or closes
-with an error in its first minute. Visits to a friend's world are not this module's.
+with an error in its first minute. A visit to a friend's world, and the GM game, are the launcher's own flows: the client
+is started for those too, told the boot profile that start uses.
 
 The launcher stays out of the client's business: everything that has to be done before a start (XIFO's add-ons, changed
 game files, monster data, settings) is `vana-client xifo prepare`, so the two projects can release apart. PROTOCOL is the
@@ -34,7 +35,7 @@ import zipfile
 KEY = "game_client"                     # config.json: "vana" = PLAY starts vana-client
 VALUE = "vana"
 FOLDER = "vana-client-xifo"             # inside the kit folder
-PROTOCOL = 2                            # `vana-client xifo protocol`; 2: play --xifo
+PROTOCOL = 3                            # `vana-client xifo protocol`; 3: play --xifo <kit> --boot <profile>
 OLDEST = 1
 QUICK = 60                              # seconds: an error sooner than this falls back to Ashita
 RELEASES = "https://gitlab.com/api/v4/projects/pplude%2Fvana-client-xifo/releases/permalink/latest"
@@ -125,16 +126,19 @@ def import_settings(kit, say, folders=None):
 
 
 # ------------------------------------------------------------------ PLAY
-def prepare(kit, say, run=subprocess.run):
-    """The protocol both sides speak. Raises when the client cannot be driven or made ready."""
+def prepare(kit, say, run=subprocess.run, boot=None):
+    """The protocol both sides speak. Raises when the client cannot be driven or made ready. `boot` is the Ashita boot
+    profile the launcher is starting the game with, so the client reads the same login and settings it would have."""
     environ = env(kit)
     asked = run([exe(kit), "xifo", "protocol"], env=environ, capture_output=True, text=True, timeout=60)
     said = (asked.stdout or "").strip()
     if asked.returncode != 0 or not said.isdigit() or int(said) < OLDEST:
         raise RuntimeError("this vana-client is too old for the launcher: install its latest version")
     spoken = min(int(said), PROTOCOL)
-    done = run([exe(kit), "xifo", "prepare", "--protocol", str(spoken), "--kit", os.path.abspath(kit)],
-               env=environ, capture_output=True, text=True, timeout=900)
+    command = [exe(kit), "xifo", "prepare", "--protocol", str(spoken), "--kit", os.path.abspath(kit)]
+    if spoken >= 3 and boot:                     # 3 and up: told which boot profile this start uses
+        command += ["--boot", boot]
+    done = run(command, env=environ, capture_output=True, text=True, timeout=900)
     for line in (done.stdout or "").splitlines():
         say("vana-client: " + line)
     if done.returncode != 0:
@@ -143,14 +147,18 @@ def prepare(kit, say, run=subprocess.run):
 
 
 def play(kit, cfg, check, say, popen=subprocess.Popen, run=subprocess.run, clock=time.monotonic, sleep=time.sleep,
-         folders=None):
+         folders=None, boot=None):
     """Starts the game and waits until it has closed. check() is the launcher's: it raises to stop, and the game is then
-    closed. True when the session was played here; False when Ashita should start instead."""
+    closed. True when the session was played here; False when Ashita should start instead. `boot` is the Ashita boot
+    profile the launcher is starting the game with (xiforever.ini, a visit's xiforever-coop.ini, the GM game's), so the
+    client signs in as that start would: only a client that knows the flag (protocol 3 and up) is ever given it."""
     try:
         import_settings(kit, say, folders)
-        spoken = prepare(kit, say, run)
+        spoken = prepare(kit, say, run, boot)
         # as XIFO set the game up: its login, and the character a card picked
         command = [exe(kit)] + (["play", "--xifo", os.path.abspath(kit)] if spoken >= 2 else [])
+        if spoken >= 3 and boot:                 # 3 and up: told which boot profile this start uses
+            command += ["--boot", boot]
         os.makedirs(os.path.join(kit, "logs"), exist_ok=True)
         output = open(os.path.join(kit, "logs", "vana-client.log"), "wb")
         with output:

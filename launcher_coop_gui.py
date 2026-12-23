@@ -1601,7 +1601,15 @@ class CoopTab(tk.Frame):
         go = tk.Button(text, text="PLAY" if not there else f"PLAY ({there['name']})", command=lambda w=world: self.play_world(w),
                        bg=GREEN if big else ACCENT, fg="#06121a", activebackground=GOLD, relief="flat", font=(_UI_FONT, 12 if big else 10, "bold"),
                        padx=18 if big else 12, pady=4 if big else 2, cursor="hand2")
-        go.pack(side="left", anchor="w", pady=(6, 0)) if world.get("friend") else go.pack(anchor="w", pady=(6, 0))
+        handheld = big and world["official"] and card.get("handheld") and co.same_handheld_site(world["invite"], co.handheld_site(self.kit))
+        if handheld or world.get("friend"):
+            go.pack(side="left", anchor="w", pady=(6, 0))
+        else:
+            go.pack(anchor="w", pady=(6, 0))
+        if handheld:
+            link = (lambda cid=there["charid"]: self.handheld_code(cid)) if there else self.handheld_visit
+            tk.Button(text, text="3DS CODE" if there else "PLAY ON 3DS", command=link, bg=ACCENT, fg="#06121a",
+                      activebackground=GOLD, relief="flat", font=BOLD, padx=10, pady=5, cursor="hand2").pack(side="left", padx=8, pady=(6, 0))
         if card.get("up") is False and not there:
             go.configure(state="disabled")
         if world.get("friend"):
@@ -1861,7 +1869,40 @@ class CoopTab(tk.Frame):
 
         self.job(lambda: co.start_visit(self.cfg, self.kit, invite, charid, log=self.log), done, f"{name} is packing...")
 
-    def visit_open(self, invite, charid, name, greeting):
+    def handheld_visit(self):
+        if not self.settings.get("enabled") or getattr(self.app, "running", False):
+            messagebox.showinfo("Play on 3DS", "Enable Co-op and stop the game first.", parent=self)
+            return
+        charid, name = self.picked_character(), self.character.get()
+        if not charid:
+            messagebox.showinfo("Play on 3DS", "Pick a character first. For an existing visit, use 3DS CODE in Co-op.", parent=self)
+            return
+        invite = co.handheld_site(self.kit)
+        if not invite:
+            messagebox.showinfo("Play on 3DS", "Update the launcher to get the official Hub link.", parent=self)
+            return
+
+        def checked(greeting):
+            if greeting.get("handheld") is not True or greeting.get("fingerprint") != invite["pin"]:
+                messagebox.showinfo("Play on 3DS", "The Hub is not accepting 3DS visits right now. Your character is still home.", parent=self)
+                return
+            self.visit_open(invite, charid, name, greeting, then=self.handheld_code)
+
+        self.job(lambda: co.hello(invite), checked, "Checking 3DS support at The Hub...")
+
+    def handheld_code(self, charid):
+        def show(result):
+            name, code = result
+            self.note(f"{name} is visiting The Hub. Keep this launcher open for checkpoints.")
+            messagebox.showinfo("Play on 3DS", f"Enter this private code on your 3DS within five minutes.\n\n"
+                                f"{code[:4]}  {code[4:8]}  {code[8:]}\n\n"
+                                f"Anyone with the code can play as {name}. Use it only on your own system. "
+                                "Leave this launcher open to save checkpoints. When finished, log out, choose Return on the 3DS "
+                                "and reopen this launcher if needed. To cancel, log out and use COME HOME.", parent=self)
+
+        self.job(lambda: co.handheld_code(self.cfg, self.kit, charid), show, "Requesting a private 3DS code...")
+
+    def visit_open(self, invite, charid, name, greeting, then=None):
         """The second half of VISIT for an open world, once it has answered."""
         world = (greeting.get("world") or {}).get("name") or invite["world"] or "that world"
         if not greeting.get("open"):
@@ -1884,7 +1925,7 @@ class CoopTab(tk.Frame):
                                       f"delivery box) for {days} days after each visit.\n" if days else "") +
                                    "\u2022 Auction listings and delivery-box items at home wait for the return.\n\nGo?", parent=self):
             return
-        self.arrive(lambda: co.start_visit(self.cfg, self.kit, invite, charid, log=self.log, password=password), charid, name, True)
+        self.arrive(lambda: co.start_visit(self.cfg, self.kit, invite, charid, log=self.log, password=password), charid, name, True, then=then)
 
     def arrive(self, work, charid, name, is_open, then=None):
         """Runs the trip in the background. An open world may answer that the name is taken there or that the
@@ -1992,6 +2033,8 @@ class CoopTab(tk.Frame):
             return
         self.button(first, "coop_play", self.play_there, "PLAY THERE").pack(side="left")
         self.button(first, "coop_home", self.come_home, "COME HOME").pack(side="left", padx=8)
+        if co.same_handheld_site(row["host"], co.handheld_site(self.kit)):
+            self.button(first, "coop_3ds", lambda cid=row["charid"]: self.handheld_code(cid), "3DS CODE").pack(side="left")
         allowed, why = co.can_take_back(row["host"])
         back = self.button(second, "coop_takeback", self.take_back, "TAKE BACK")
         back.pack(side="left")

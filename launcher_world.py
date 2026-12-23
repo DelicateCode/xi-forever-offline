@@ -407,6 +407,13 @@ class World:
     def open_door(self):
         """The co-op service visitors' launchers talk to."""
         self.host = co.Host(self.cfg, self.kit, self.settings, log=self.say)
+        if os.environ.get("XIFO_3DS_WORLD"):
+            try:
+                from launcher_3ds_gateway import enable_from_environment
+                enable_from_environment(self.host)
+                self.say("3DS support enabled on the existing TLS co-op port.")
+            except Exception:
+                self.say("3DS support is off. Check the Hub identity, private folder and resident setup.")
         try:
             self.host.start()
         except OSError as e:

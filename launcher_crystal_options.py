@@ -348,8 +348,8 @@ class CrystalOptionsPage(cr.CrystalPage):
                         buttons=[("Fill in preset", lambda: g.fill_preset(), bool(g.preset.get()))])
         self.heading("Window and size", width)
         self.r_dropdown("Window", g.window.get, list(core.WINDOW_MODES.values()), g.window.set, "Fullscreen, a window, or a window without borders.")
-        self.r_pair("Screen resolution", g.v["screen_w"], g.v["screen_h"], "The size of the game's window.", after=g.check)
-        self.r_pair("Menu resolution", g.v["menu_w"], g.v["menu_h"], "The size the menus are drawn at.", after=g.check,
+        self.r_pair("Screen resolution", g.v["screen_w"], g.v["screen_h"], "Borderless: leave both boxes empty to use the display size at PLAY.", after=g.check)
+        self.r_pair("Menu resolution", g.v["menu_w"], g.v["menu_h"], "Leave both empty to match an automatic screen size.", after=g.check,
                     buttons=[("Match screen", g.match_menu, True)])
         self.r_pair("3D (background) resolution", g.v["bg_w"], g.v["bg_h"], "The size the world is drawn at; larger is sharper.", after=g.check)
         warning = g.warning.get()

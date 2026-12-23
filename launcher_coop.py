@@ -442,7 +442,8 @@ class Host:
         self.connect = connect or (lambda: pp.connect(cfg))
         self.closing = False                 # the host pressed Stop hosting: no new arrivals, visitors are sent home
         self.server, self.thread = None, None
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()      # a 3DS return reuses send_home under the visit lock
+        self.handheld = None                # only launcher_world can opt the official Hub into 3DS
         self.last_checkpoint, self.last_seen, self.failures = {}, {}, {}
         self.save_dir = os.path.join(kit, "backups", "coop")
         self.tls = None                      # open worlds: the game server's own certificate, for visitors' launchers
@@ -490,8 +491,17 @@ class Host:
                         self.secure = None             # a broken hello: nothing is answered
                 super().setup()
 
+            def finish(self):
+                try:
+                    super().finish()
+                finally:
+                    if self.secure:
+                        self.request.close()  # wrap_socket detached the server's original socket
+
             def do_POST(self):
                 try:
+                    if self.secure and self.path.startswith("/3ds/v1/") and host.handheld is not None:
+                        return host.handheld.handle(self)
                     size = int(self.headers.get("Content-Length", "0"))
                     if self.path != PATH or size <= 0 or size > MAX_BODY or self.secure is None:
                         raise CoopError("no")
@@ -613,6 +623,8 @@ class Host:
                 reply, out = self._register(request, client), b""
             elif kind == "visitor" and op == "arrive":
                 reply, out = self._arrive_open(visitor, request, blob, client), b""
+            elif kind == "guest" and op == "handheld_code" and secure and self.handheld is not None:
+                reply, out = self.handheld.issue(guest, client), b""
             elif kind == "guest" and op == "status":
                 reply, out = self._status(guest), b""
             elif kind == "guest" and op == "checkpoint":
@@ -652,6 +664,7 @@ class Host:
         return {"ok": True, "world": world, "versions": versions(self.kit, self.cfg.get("server_dir")), "schema": signature,
                 "guests": len(guests), "max_guests": int(self.settings["max_guests"]), "open": self.open_for_arrivals(),
                 "rules": world_rules(self.kit), "fingerprint": self.fingerprint(),
+                "handheld": self.handheld is not None and self.open_for_arrivals(),
                 "open_world": bool(self.settings.get("open")), "password": bool(self.settings.get("password")),
                 "keep_days": pp.LOCKER_DAYS if self.settings.get("open") else 0,
                 "about": clean_about(self.settings.get("about")), "banner": banner_hash(self.kit) if self.settings.get("open") else ""}
@@ -1350,6 +1363,31 @@ def _guest_call(host, obj, blob=b"", timeout=25, post=None):
     return call(host, "guest:" + host["guest_id"], bytes.fromhex(host["gkey"]), obj, blob=blob, timeout=timeout, post=post)
 
 
+def handheld_site(kit):
+    """The one official Hub shipped in the kit. Never a user-entered or directory link."""
+    try:
+        with open(os.path.join(kit, WORLDS_FILE), encoding="utf-8") as handle:
+            return next(row["invite"] for row in read_worlds(handle.read()) if row["official"])
+    except (OSError, StopIteration, ValueError):
+        return None
+
+
+def same_handheld_site(host, site):
+    return bool(site and host.get("open") and all(host.get(k) == site[k] for k in ("pin", "address", "port")))
+
+
+def handheld_code(cfg, kit, charid, post=None, connect=None):
+    """Request a single-use code for an already locked, arrived Hub visitor."""
+    row = _away_row(cfg, charid, connect)
+    host = row["host"]
+    if not host.get("arrived") or not same_handheld_site(host, handheld_site(kit)):
+        raise CoopError("Only a character visiting The Hub can be linked to a 3DS.")
+    reply, _ = _guest_call(host, {"op": "handheld_code"}, post=post)
+    if not isinstance(reply.get("code"), str) or not re.fullmatch("[0-9A-F]{12}", reply["code"]):
+        raise CoopError("The Hub did not send a 3DS code.")
+    return row["name"], reply["code"]
+
+
 def can_take_back(host, now=None):
     """(allowed, why). Allowed at once when the character never arrived, else after the host was out of reach long enough."""
     now = now or time.time()
@@ -1855,6 +1893,7 @@ def world_card(kit, world, post=None, timeout=6):
     guests, most = int(greeting.get("guests", 0)), int(greeting.get("max_guests", 0))
     state = f"{guests} of {most} here" if greeting.get("open") else "not taking visitors right now"
     return {"state": state, "up": bool(greeting.get("open")), "name": name, "about": about, "banner": banner,
+            "handheld": greeting.get("handheld") is True,
             "password": bool(greeting.get("password")), "rules": short_rules(greeting.get("rules"))}
 
 

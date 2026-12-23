@@ -295,6 +295,39 @@ class CraftzillaWindow(unittest.TestCase):
             from PIL import Image
             with Image.open(os.path.join(CW.ADDON, "assets", name)) as im:
                 self.assertTrue(all(v & (v - 1) == 0 for v in im.size), f"{name} is {im.size}: Direct3D wants powers of two")
+                if name == "biscuit.png":
+                    self.assertEqual(im.size, (2048, 1024))
+
+    def test_auto_craft_poses_and_result_priority(self):
+        """An auto-craft keeps its timer while the previous result plays. No UI frame sends a craft."""
+        self.stock()
+        self.open_on_bronze()
+        self.w.press("Auto-craft")
+        motion = self.w.lua.eval("dofile")(os.path.join(CW.ADDON, "motion.lua"))
+        start = self.w.mod.Z.run.at
+
+        def verify(pose, crystal):
+            self.w.frame()
+            images = {os.path.basename(self.w.textures[c[1]]): c for c in self.w.cmds if c[0] == "image"}
+            self.assertEqual("crystal.png" in images, crystal)
+            dog, shop = images["biscuit.png"], images["workshop.png"]
+            frame = int(dog[6] * 2048 // 256) + 8 * int(dog[7] * 1024 // 320)
+            self.assertEqual(frame, pose[1])
+            self.assertAlmostEqual(dog[3] - shop[3], (34 - pose[2]) * (shop[4] - shop[2]) / 160, places=4)
+            self.assertEqual(self.w.mod.Z.run.at, start)
+
+        for kind in ("nq", "hq", "fail"):
+            burst = self.w.lua.table_from({"kind": kind})
+            self.w.mod.Z.burst = burst
+            for tick in range(len(motion[kind])):
+                burst.at = start - (tick + 0.5) / motion.fps
+                verify(motion[kind][tick + 1], False)
+            burst.at = start - len(motion[kind]) / motion.fps - 0.01
+            verify(motion.work[1], True)
+        for tick in (1, 6, 30, 125, 350, 535, 540, 594, 599):
+            self.w.time = self.w.started + start + (tick + 0.5) / motion.fps
+            verify(motion.work[tick + 1], True)
+        self.assertEqual(self.crafts_sent(), [])
 
 
 if __name__ == "__main__":

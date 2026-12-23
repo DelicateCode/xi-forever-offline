@@ -731,6 +731,7 @@ class SquadTab(tk.Frame):
         self.greeting_user = os.path.join(HERE, "squad-data", "squad_greetings_user.json")
         self.greeting_lua = os.path.join(cfg.get("server_dir", ""), "modules", "custom", "lua", "squad_greetings_data.lua")
         self.is_running = lambda: False          # the launcher sets this: True while the servers are up
+        self.db_start_error = lambda: None       # the launcher sets this: why the database did not start, or None
         self.build()
         self.after(300, self.load_characters)
 
@@ -1189,6 +1190,12 @@ class SquadTab(tk.Frame):
                     return fn()
                 except Exception as e2:
                     e = e2
+            why = self.db_start_error()
+            if why and self.conn is None:         # no connection because the database never started: say that instead
+                self.say(why)
+                messagebox.showerror("Database", why + "\n\nRestart your PC and open the launcher again. If this stays, "
+                                     "use SYSTEM > Logs > Bundle logs for the devs and send the zip.")
+                return None
             self.say(f"Error: {e}")
             messagebox.showerror("Squad", str(e))
             return None
@@ -2064,14 +2071,11 @@ class RatesTab(tk.Frame):
         except ValueError as e:
             messagebox.showerror("AI model", str(e))
             return
-        if model in tp.ollama_models():
-            messagebox.showinfo("AI model", f"Squad and town chat will use {model} from your next PLAY.")
-            return
-        self.ai_model_note.configure(text=f"Downloading {model} (several GB; you can keep using the launcher)...")
+        self.ai_model_note.configure(text=f"Checking {model} in Ollama and downloading it if missing...")
         def job():
-            tp.pull_model(model, log=lambda line: self.after(0, lambda: self.ai_model_note.configure(text=line)))
+            tp.pull_model(model, log=lambda line: self.after(0, lambda: self.ai_model_note.configure(text=line)), only_missing=True)
             return model
-        self._ai_work(job, "{name} is downloaded. Squad and town chat use it from your next PLAY.")
+        self._ai_work(job, "{name} is ready. Squad and town chat use it from your next PLAY.")
 
     def use_gguf(self):
         from tkinter import filedialog
@@ -2442,7 +2446,7 @@ class GraphicsTab(tk.Frame):
         self.preset = ttk.Combobox(top, values=list(core.GRAPHICS_PRESETS), state="readonly", width=24)
         self.preset.pack(side="left", padx=6)
         tk.Button(top, text="Fill in preset", command=self.fill_preset, bg=PANEL, fg=FG, relief="flat", padx=8).pack(side="left")
-        tk.Label(self, text="Applied when you press PLAY. Presets only change quality, not your screen size.", bg=BG, fg=DIM,
+        tk.Label(self, text="Borderless: clear both Screen boxes to follow the display at PLAY. Clear Menu too to match.", bg=BG, fg=DIM,
                  font=(UI_FONT, 9)).pack(anchor="w", padx=10)
 
         grid = tk.Frame(self, bg=BG)
@@ -2540,13 +2544,20 @@ class GraphicsTab(tk.Frame):
     def _reverse(self, table, text):
         return next((k for k, v in table.items() if v == text), None)
 
-    def collect(self):
+    def choices(self):
         values = {gid: var.get() for gid, var in self.v.items()}
         values["window_mode"] = self._reverse(core.WINDOW_MODES, self.window.get())
         values["textures"] = self._reverse(core.TEXTURE_LEVELS, self.textures.get())
         values["fonts"] = self._reverse(core.FONT_LEVELS, self.fonts.get())
         values["bump"], values["stab"], values["bg_sound"] = int(bool(self.bump.get())), int(bool(self.stab.get())), int(bool(self.bg_sound.get()))
-        return core.clean_graphics({k: v for k, v in values.items() if v is not None})
+        return core.graphics_choices({k: v for k, v in values.items() if v is not None})
+
+    def collect(self, *, at_play=False):
+        choices = self.choices()
+        if choices["screen_w"] != "":
+            return choices
+        size = self.winfo_screenwidth(), self.winfo_screenheight()
+        return core.display_graphics(choices, core.borderless_size(size) if at_play else size)
 
     def show(self, values):
         for gid, var in self.v.items():
@@ -2562,9 +2573,9 @@ class GraphicsTab(tk.Frame):
     def fill_preset(self):
         name = self.preset.get()
         if name:
-            values = self.collect()
+            values = self.choices()
             values.update(core.GRAPHICS_PRESETS[name])
-            self.show(core.clean_graphics(values))
+            self.show(core.graphics_choices(values))
 
     def match_menu(self):
         self.v["menu_w"].set(self.v["screen_w"].get())
@@ -3077,9 +3088,9 @@ class UpdatesTab(tk.Frame):
         tk.Label(frame, text="Publish an update for players", bg=PANEL, fg=FG, font=(UI_FONT, 12, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
         tk.Label(frame, text=("Players only get what you publish: your own changes and Phoenix updates reach them when you publish a new version. "
                               "This builds the launcher and the server and player zips, tags and pushes both repos and creates the GitHub "
-                              "releases. It shows everything first and asks before anything is pushed."),
+                              "releases. Full releases can also update XIFO. Review the versions before confirming."),
                  bg=PANEL, fg=DIM, wraplength=880, justify="left", font=(UI_FONT, 9)).pack(anchor="w", padx=12, pady=(0, 8))
-        tk.Button(frame, text="Publish update...", command=lambda: PublishDialog(self.app), bg=ACCENT, fg="white", relief="flat",
+        tk.Button(frame, text="Publish update...", command=lambda: PublishDialog.open(self.app), bg=ACCENT, fg="white", relief="flat",
                   padx=14, pady=5).pack(anchor="w", padx=12, pady=(0, 12))
 
     # ----- dev PC: updates your team sent (contributor mode) -----
@@ -3934,13 +3945,28 @@ class PublishDialog(tk.Toplevel):
     """Publish an update for players (dev PC). Shows the version, what changed and what is not ready yet; publishes after you confirm.
     The work is launcher_publish.publish."""
 
+    @classmethod
+    def open(cls, app):
+        dialog = getattr(app, "_publish_dialog", None)
+        if dialog is not None and dialog.winfo_exists():
+            dialog.deiconify()
+            dialog.lift()
+            dialog.focus_set()
+            return
+        app._publish_dialog = cls(app)
+
     def __init__(self, app):
         super().__init__(app)
         import launcher_publish as lpub
-        self.app, self.lpub = app, lpub
+        import launcher_xifo_publish as xifo
+        self.app, self.lpub, self.xifo = app, lpub, xifo
+        self.app_folder = xifo.app_dir(HERE)
+        self.prefer_app = os.path.exists(os.path.join(self.app_folder, ".git")) or bool(os.getenv("XIFO_APP_DIR"))
+        self.busy, self.plan = False, None
+        self.protocol("WM_DELETE_WINDOW", self.close_dialog)
         self.server = app.cfg["server_dir"]
         self.title("Publish an update for players")
-        self.geometry("820x680")
+        self.geometry("840x700")
         self.configure(bg=BG)
         self.q = queue.Queue()
         last = lpub.last_tag(HERE)
@@ -3948,13 +3974,24 @@ class PublishDialog(tk.Toplevel):
         top.pack(fill="x", padx=14, pady=(12, 4))
         tk.Label(top, text=f"Last published: {last or 'nothing yet'}     New version:", bg=BG, fg=FG).pack(side="left")
         self.version = tk.StringVar(value=lpub.next_version(last))
-        tk.Entry(top, textvariable=self.version, width=12, bg=PANEL, fg=FG, insertbackground=FG, relief="flat").pack(side="left", padx=6)
+        self.version_entry = tk.Entry(top, textvariable=self.version, width=12, bg=PANEL, fg=FG,
+                                      insertbackground=FG, relief="flat")
+        self.version_entry.pack(side="left", padx=6)
         self.prerelease = tk.BooleanVar(value=True)
-        tk.Checkbutton(top, text="Test build (only players with 'Get test builds' on get it)", variable=self.prerelease,
-                       bg=BG, fg=FG, selectcolor=PANEL, activebackground=BG, activeforeground=FG).pack(side="left", padx=(12, 0))
+        self.include_app = tk.BooleanVar(value=False)
+        self.test_box = tk.Checkbutton(top, text="Test build (testers only)", variable=self.prerelease,
+                                       command=self.change_kind, bg=BG, fg=FG, selectcolor=PANEL,
+                                       activebackground=BG, activeforeground=FG)
+        self.test_box.pack(side="left", padx=(12, 0))
+        self.app_box = tk.Checkbutton(top, text="Include XIFO app", variable=self.include_app,
+                                      command=self.run_checks, bg=BG, fg=FG, selectcolor=PANEL,
+                                      activebackground=BG, activeforeground=FG)
+        self.app_box.pack(side="left", padx=6)
+        self.app_status = tk.Label(self, text="", bg=BG, fg=FG, wraplength=780, justify="left", font=(UI_FONT, 9))
+        self.app_status.pack(anchor="w", padx=14, pady=4)
         tk.Label(self, text="Release notes (players see these). Filled in from your commit messages; edit them as you like.",
                  bg=BG, fg=DIM, font=(UI_FONT, 9)).pack(anchor="w", padx=14)
-        self.notes = tk.Text(self, height=10, bg=PANEL, fg=FG, insertbackground=FG, relief="flat", wrap="word", font=(UI_FONT, 9))
+        self.notes = tk.Text(self, height=8, bg=PANEL, fg=FG, insertbackground=FG, relief="flat", wrap="word", font=(UI_FONT, 9))
         self.notes.pack(fill="x", padx=14, pady=4)
         lines = ["## What's new", ""] + [f"- {c}" for c in lpub.changes(HERE, last)]
         server_changes = lpub.changes(self.server, lpub.last_tag(self.server))
@@ -3965,7 +4002,9 @@ class PublishDialog(tk.Toplevel):
         self.checks.pack(anchor="w", padx=14, pady=4)
         bar = tk.Frame(self, bg=BG)
         bar.pack(anchor="w", padx=14, pady=4)
-        tk.Button(bar, text="Check again", command=self.run_checks, bg=PANEL, fg=FG, relief="flat", padx=12).pack(side="left")
+        self.check_button = tk.Button(bar, text="Check again", command=self.run_checks, bg=PANEL, fg=FG,
+                                      relief="flat", padx=12)
+        self.check_button.pack(side="left")
         self.go = tk.Button(bar, text="Publish", command=self.publish, bg=ACCENT, fg="white", relief="flat", padx=18)
         self.go.pack(side="left", padx=8)
         self.log = tk.Text(self, bg=PANEL, fg=FG, relief="flat", font=(MONO_FONT, 9), wrap="word", state="disabled")
@@ -3973,39 +4012,125 @@ class PublishDialog(tk.Toplevel):
         self.run_checks()
         self.after(200, self.pump)
 
+    def close_dialog(self):
+        if self.busy:
+            messagebox.showinfo("Publish", "Wait for the current operation to finish.", parent=self)
+        else:
+            self.destroy()
+
+    def change_kind(self):
+        if self.prerelease.get():
+            self.prefer_app = self.include_app.get()
+            self.include_app.set(False)
+        else:
+            self.include_app.set(self.prefer_app)
+        self.run_checks()
+
+    def _set_busy(self, value):
+        self.busy = value
+        self.go.configure(state="disabled")
+        for widget in (self.test_box, self.check_button, self.version_entry, self.notes):
+            widget.configure(state="disabled" if value else "normal")
+        self.app_box.configure(state="disabled" if value or self.prerelease.get() else "normal")
+
     def run_checks(self):
-        problems, warnings = self.lpub.preflight(HERE, self.server, server_running=self.app.running)
+        if self.busy:
+            return
+        self.plan = None
+        test = self.prerelease.get()
+        include = not test and self.include_app.get()
+        running = self.app.running
+        self._set_busy(True)
+        self.checks.configure(text="Checking the kit and server...", fg=FG)
+        if test:
+            label = "Test builds never publish the XIFO app."
+        elif include:
+            label = "Checking committed XIFO changes..."
+        else:
+            label = f"Kit and server only. XIFO is off. App checkout: {self.app_folder}"
+        self.app_status.configure(text=label, fg=DIM)
+
+        def check():
+            plan = None
+            problems, warnings = [], []
+            try:
+                problems, warnings = self.lpub.preflight(HERE, self.server, server_running=running)
+                if include:
+                    plan = self.xifo.preview(self.app_folder)
+            except Exception as error:
+                problems.append(str(error))
+            self.q.put(("checked", problems, warnings, plan))
+        threading.Thread(target=check, daemon=True).start()
+
+    def checked(self, problems, warnings, plan):
+        self.plan = plan
+        if plan:
+            self.app_status.configure(text=plan.summary(), fg=FG)
+        elif self.include_app.get():
+            self.app_status.configure(text="XIFO needs review. You can turn it off for a kit-only release.", fg=GOLD)
         text = "\n".join(["Not ready: " + p for p in problems] + ["Check: " + w for w in warnings]) or "Ready to publish."
         self.checks.configure(text=text, fg=RED if problems else (GOLD if warnings else GREEN))
-        self.go.configure(state="disabled" if problems else "normal")
+        self._set_busy(False)
+        if not problems:
+            self.go.configure(state="normal")
 
     def publish(self):
         import re
+        if self.busy:
+            return
         version = self.version.get().strip()
         if not re.fullmatch(r"v\d+\.\d+\.\d+", version):
             messagebox.showinfo("Publish", "Use a version like v0.1.1.", parent=self)
             return
-        kind = "a test build" if self.prerelease.get() else "a full release (every player is offered it)"
-        if not messagebox.askyesno("Publish", f"Publish {version} as {kind}?\n\nThis will:\n"
-                                   "1. build XI Forever Offline.exe\n2. make the server and player zips\n"
-                                   f"3. tag both repos {version} and push the tags and the server's release branch\n"
-                                   "4. create both GitHub releases and upload the files\n\nIt takes a while (the server zip is ~400 MB).",
+        if self.app.running:
+            messagebox.showinfo("Publish", "Close the game first and check again.", parent=self)
+            return
+        test = self.prerelease.get()
+        include = not test and self.include_app.get()
+        if include and self.plan is None:
+            self.run_checks()
+            return
+        plan = self.plan if include else None
+        app_text = plan.summary() if plan else "XIFO app will not be published."
+        kind = "a test build" if test else "a full release (every player is offered it)"
+        if not messagebox.askyesno("Publish", f"Publish {version} as {kind}?\n\n"
+                                   "Build the launcher, package the server and player files, "
+                                   f"push both {version} tags and the server release branch, "
+                                   "then upload and publish both GitHub releases.\n\n" + app_text,
                                    parent=self):
             return
-        self.go.configure(state="disabled")
         notes = self.notes.get("1.0", "end").strip()
+        app_plan = plan if plan and plan.tag else None
+        self._set_busy(True)
+        self.checks.configure(text="Publishing. Keep the launcher open.", fg=GOLD)
 
         def work():
             try:
-                self.lpub.publish(HERE, self.server, version, notes, self.prerelease.get(), log=lambda m: self.q.put(m))
-            except Exception as e:
-                self.q.put(f"Stopped: {e}")
+                self.lpub.publish(HERE, self.server, version, notes, test, log=self.q.put, app_plan=app_plan)
+            except self.lpub.AppPublishError as error:
+                self.q.put(("finished", False, str(error)))
+            except Exception as error:
+                self.q.put(("finished", False, f"Stopped. Check the log and remote tags before retrying. {error}"))
+            else:
+                status = f"Kit and server {version} published."
+                if app_plan:
+                    status += f" XIFO {app_plan.tag} tag pushed. Check GitHub Actions for the result."
+                self.q.put(("finished", True, status))
         threading.Thread(target=work, daemon=True).start()
 
     def pump(self):
         try:
             while True:
                 line = self.q.get_nowait()
+                if isinstance(line, tuple):
+                    if line[0] == "checked":
+                        self.checked(*line[1:])
+                        continue
+                    _, success, line = line
+                    self.busy = False
+                    self.checks.configure(text=line, fg=GREEN if success else RED)
+                    # Reopen to recalculate versions after any partial publish.
+                    self.check_button.configure(text="Close", command=self.close_dialog, state="normal")
                 self.log.configure(state="normal")
                 self.log.insert("end", line + "\n")
                 self.log.see("end")
@@ -4067,13 +4192,17 @@ class App(tk.Tk):
             except Exception:
                 pass
         self.cfg = core.load_config(os.path.join(HERE, "config.json"))
-        self.db_proc = None
+        self.db_proc, self.db_start_error = None, None
         if self.cfg.get("mariadb_dir"):     # a player install: the kit's own MariaDB has no Windows service, so start it now
             try:                            # (the Squad tab reads the mates from it); stopped again when the launcher closes
                 import launcher_setup
                 self.db_proc = launcher_setup.start_portable(self.cfg)
             except Exception as e:
-                print(f"Could not start the database: {e}")
+                # (2026-12-21, a player's "Can't connect to server" on the Squad page) it was only printed, and the
+                # launcher has no console: now it is in launcher.log, and the Squad page says it (SquadTab.guard)
+                why = str(e) or e.__class__.__name__
+                self.db_start_error = why if "did not start" in why else f"The database did not start. Reason: {why}"
+                self.write_launcher_log(self.db_start_error)
         if IS_WINDOWS and self.cfg.get("game_copy"):   # a game copy switch left in place by a crash: put PlayOnline back
             try:
                 import launcher_game as lg
@@ -4275,6 +4404,7 @@ class App(tk.Tk):
                 import mariadb  # noqa: F401  (comes with the server's Python requirements)
                 self.squad_tab = SquadTab(tabs, self.cfg)
                 self.squad_tab.is_running = lambda: self.running
+                self.squad_tab.db_start_error = lambda: self.db_start_error
                 tabs.add(self.squad_tab, text="  Squad  ")
             except ImportError:
                 self.add_note(tabs, "Squad", "The Squad tab needs the Python 'mariadb' package.\nRun:  python -m pip install mariadb")
@@ -4662,6 +4792,8 @@ class App(tk.Tk):
                 row=row * 2, column=0, sticky="w", pady=(6, 0))
             shown = "" if version in ("", "installed") else " " + version      # (2026-11-30) not "installed installed"
             text = ("installed" + shown) if installed else "not installed"
+            if installed is None:
+                text = "Ollama unavailable. Model status unknown."
             if item.get("required"):      # (2026-11-30, the user) the launcher needs it: always installed and kept current, no buttons
                 text = ("installed" + shown + "  -  always kept installed and up to date") if installed else \
                     "missing: the launcher installs it again when it starts"
@@ -4671,6 +4803,9 @@ class App(tk.Tk):
                 row=row * 2, column=1, sticky="w", padx=10, pady=(6, 0))
             page_only = item["source"]["type"] == "page"
             label = "Open download page" if page_only else ("Reinstall / update" if installed else "Install")
+            if installed is None:
+                label = "Check / install"
+                item = dict(item, check_model_first=True)
             if not item.get("required"):
                 tk.Button(self.dl_rows, text=label, relief="flat", bg=PANEL if installed else ACCENT, fg=FG if installed else "white",
                           padx=10, command=lambda i=item: self.install_download(i)).grid(row=row * 2, column=2, sticky="w", pady=(6, 0))
@@ -4824,7 +4959,8 @@ class App(tk.Tk):
                 return
         self.dl_busy = True
 
-        self.say(f"{item['name']}: downloading...")
+        action = "checking Ollama" if item.get("check_model_first") else "downloading"
+        self.say(f"{item['name']}: {action}...")
 
         def work():
             # (Altair 2026-11-19: Reinstall / update showed nothing, its lines only went to the LOGS panel on the Play page)
@@ -4840,7 +4976,7 @@ class App(tk.Tk):
                                      remove_old=bool(self.cfg.get("remove_old_files", True)))
                 done = f"{item['name']} {version} is ready."
             except Exception as e:
-                done = f"{item['name']}: not installed ({e})."
+                done = f"{item['name']}: {e}" if item.get("check_model_first") else f"{item['name']}: not installed ({e})."
             self.dl_busy = False
             self.say(done)
             self.after(0, self.show_downloads)
@@ -5261,9 +5397,9 @@ class App(tk.Tk):
         except Exception as e:
             self.say(f"DLSS 5: {e}")
         if self.graphics_tab is not None:
-            self.graphics = self.graphics_tab.collect()
+            self.graphics = self.graphics_tab.collect(at_play=True)
             try:
-                core.save_graphics(HERE, self.graphics)
+                core.save_graphics(HERE, self.graphics_tab.choices())
             except OSError:
                 pass
             try:                               # (2026-11-23) draw distance: a block at the end of the start script
@@ -5889,6 +6025,7 @@ class App(tk.Tk):
             if not dev:                       # (a dev install has no database folder of the kit's: nothing to exchange)
                 self.xitrove_before_database(cfg) # (an unfinished whole-world restore: the database is not even started)
             started = None if dev else launcher_setup.start_portable(cfg)
+            self.db_start_error = None        # (it runs now, whatever happened when the launcher opened)
             if started is not None:
                 self.db_proc = started
                 self.say("Database started.")
@@ -6116,7 +6253,11 @@ class App(tk.Tk):
         if getattr(self, "world_only", False):
             self.run_world_only()
             return
-        if self.play_vana(cfg):          # the player's vana-client switch (launcher_vana.py); off or not installed: False
+        # (2026-12-20) the player's vana-client switch (launcher_vana.py): this start's own boot profile goes with it, so
+        # the client signs in as the game would have (the player's own world, a visit's profile, the GM game's). Off, not
+        # installed, or it could not start: the game starts as usual.
+        boot = getattr(self, "launch_boot", None) or cfg.get("ashita_boot", core.DEFAULT_BOOT)
+        if self.play_vana(cfg, boot):
             pass
         elif self.native_client:
             launcher_macos.play_native(HERE, cfg, self.check, self.say)
@@ -6165,12 +6306,17 @@ class App(tk.Tk):
                 launcher_client.apply_all(HERE, self.cfg.get("ffxi_client_dir", ""), self.cfg.get("server_dir", ""), log=self.say, ashita=self.cfg.get("ashita_dir"))
             except Exception:
                 pass
-        self.launch_boot = co.write_visit_boot(self.ashita, self.cfg.get("ashita_boot", core.DEFAULT_BOOT), host)
+        boot = co.write_visit_boot(self.ashita, self.cfg.get("ashita_boot", core.DEFAULT_BOOT), host)
+        self.launch_boot = boot
         self.visit_mode = True
         try:
-            self.launch_ashita()
+            # (2026-12-20) the visit's own profile, so the client signs in to the friend's world with the visit's login
+            # and checks that server's key (launcher_vana.py); the game starts as usual when it cannot.
+            if not self.play_vana(self.cfg, boot):
+                self.launch_ashita()          # which reads self.launch_boot, and clears it
         finally:
             self.visit_mode = False
+            self.launch_boot = None
         # (2026-11-23, the user: "when you log out it takes your character back, I don't want you to have to press a
         #  button") the game closed: the character comes home by itself
         if getattr(self, "coop_tab", None) is not None and self.cfg.get("coop_auto_home", True):
@@ -6411,11 +6557,11 @@ class App(tk.Tk):
             self.say(f"Could not change the game client ({e}).")
         self.show_downloads()
 
-    def play_vana(self, cfg):
+    def play_vana(self, cfg, boot=None):
         """PLAY in vana-client (launcher_vana.py) when the player switched it on, and wait for it to close. False:
-        start the game as usual (switched off, not installed, or it could not start)."""
-        if getattr(self, "pending_visit", None):
-            return False
+        start the game as usual (switched off, not installed, or it could not start). `boot` is the Ashita boot profile
+        this start uses (config.json's ashita_boot, a visit's xiforever-coop.ini, the GM game's): the client signs in as
+        that start would, told the same profile Ashita is."""
         try:
             import launcher_vana as vana
             if not vana.use(HERE, cfg):
@@ -6423,7 +6569,7 @@ class App(tk.Tk):
         except Exception as e:
             self.say(f"vana-client could not be started ({e}) - starting the game as usual.")
             return False
-        return vana.play(HERE, cfg, self.check, self.say)
+        return vana.play(HERE, cfg, self.check, self.say, boot=boot)
 
     def vana_row(self, row):
         """The Mods page's row for vana-client: its download from its own releases, and the game client switch."""

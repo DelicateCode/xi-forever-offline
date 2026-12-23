@@ -316,6 +316,11 @@ S("main.NEW_CHARACTER_CUTSCENE", "rules", "Comforts", FLAG, "New-character cutsc
 S("main.CASKET_SHOW_CODE", "rules", "Comforts", FLAG, "Caskets tell you the code",
   tip="A locked treasure casket tells your party its two-digit combination when you touch it; enter it to open. "
       "Off = the era's guessing game.")
+# (2026-12-21, Xombie's suggestion, Hurami: yes) off = the era: blue caskets hold the area's temporary items
+S("main.BLUE_CASKET_ITEMS", "rules", "Comforts", FLAG, "Blue caskets hold everyday items",
+  tip="On: a blue treasure casket holds everyday items you keep (materials and the like). "
+      "Off = the era: the area's temporary items (potions, ethers, remedies and so on), gone when you leave the area. "
+      "Gil and golden super caskets stay either way.")
 S("main.LEVEL_CAPS_OFF", "rules", "Comforts", FLAG, "Level caps off",
   tip="Level-capped fights and areas (capped battlefields, Promyvion, the Riverne sites and so on) no longer lower "
       "your level: you, your gear and your squad stay as they are. The game still takes your buffs off on the way in. "
@@ -329,6 +334,12 @@ S("main.TRADEABLE_DROPS", "rules", "Comforts", FLAG, "Tradeable drops",
       "Peacock Amulet Peacock Charm, Velocious Belt Speed Belt, Shikaree Ring Archer's Ring, Valis Bow Eurytos Bow, "
       "Retaliators Cross-Counters, Crier's Gaiters Herald's Gaiters. Not for Hardcore or Randomized characters. "
       "Off by default (as before). Needs a server with the 2026-12-01 map update.")
+S("main.HELM_REMEDY", "rules", "Comforts", FLAG, "HELM remedy",
+  tip="Fitting monsters can drop what you would otherwise mine, log, harvest, excavate, dig up, garden or fish (no real "
+      "fish): worms and Goblin Miners ore, treants logs, Quadav stones and so on. One extra roll per kill gives one item "
+      "at most, at up to 25% with 'Monster item drops' at 1; that setting and Treasure Hunter raise it. The monster's own "
+      "loot and the gathering itself stay as they are. Off = the era. Not for Hardcore, Randomized or Era characters, nor "
+      "for a party with one of them in it. (wildthing)")
 S("main.CONQUEST_OWN_FIRST", "rules", "Comforts", FLAG, "Your nation always 1st",
   tip="Your nation counts as 1st in Conquest wherever the game asks: its shops' 1st-place items, the Conquest "
       "Overseers, Signet. The real tally and who holds each region don't change. Off by default (the era: the tally "

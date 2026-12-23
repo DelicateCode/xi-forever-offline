@@ -236,15 +236,37 @@ class WeatherWindow(unittest.TestCase):
         self.assertNotIn("kupo", line.lower())
 
     def test_biscuit_talks_points_and_cheers(self):
-        """Which of his seven frames is drawn: talking while the line is typed, pointing at a place, cheering at the end."""
+        """Compare the rendered UVs and hop heights to the shared samples, including the wand and sign-off."""
+        from PIL import Image
+        with Image.open(os.path.join(ADDON, "assets", "newsdog.png")) as sheet:
+            self.assertEqual(sheet.size, (2048, 1024))
         self.w.command("/weather")
+        self.w.frame()
+        motion = self.w.lua.eval("dofile")(os.path.join(ADDON, "motion.lua"))
+        line = "Biscuit is reporting. " * 6
+        spoken = len(line) * motion.typeMs / 1000
         seen = set()
-        for _ in range(400):
-            self.w.frame(advance=0.37)
-            for c in self.w.cmds:
-                if c[0] == "image" and self.w.textures[c[1]].endswith("newsdog.png"):
-                    seen.add(int(c[6] * 2048 // 256))   # the frame from its left edge (u0): 256 px frames on a 2048 sheet
-        self.assertEqual(seen, set(range(7)), "every frame shows up in a few loops of the report")
+        for clip in ("talk", "point", "hold", "idle", "cheer"):
+            jump = self.w.lua.table_from({"text": line, "outro": clip == "cheer"})
+            if clip in ("point", "hold"):
+                jump.station = 1
+            self.w.mod.W.jump = jump
+            frames = motion[clip]
+            for tick in range(len(frames) + (8 if clip in ("point", "talk") else 0)):
+                age = (tick + 0.5) / motion.fps
+                if clip not in ("talk", "point"):
+                    age += spoken
+                jump.at = self.w.time - age
+                self.w.frame()
+                images = {os.path.basename(self.w.textures[c[1]]): c for c in self.w.cmds if c[0] == "image"}
+                dog, chart = images["newsdog.png"], images["map.png"]
+                frame = int(dog[6] * 2048 // 256) + 8 * int(dog[7] * 1024 // 320)
+                # A long report loops the speaking cycle, never the opening wand flourish.
+                pose = frames[tick + 1 if tick < len(frames) else tick + 1 - len(frames) // 2]
+                self.assertEqual(frame, pose[1], (clip, tick))
+                self.assertAlmostEqual(chart[5] - dog[5], pose[2] * (chart[4] - chart[2]) / 288, places=4)
+                seen.add(frame)
+        self.assertEqual(seen, set(range(24)))
 
 
 if __name__ == "__main__":

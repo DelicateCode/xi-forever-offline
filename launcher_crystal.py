@@ -1516,9 +1516,10 @@ RULES = [
         ("Strength", ["map.NM_HP_MULTIPLIER", "map.NM_MP_MULTIPLIER"], _BATTLE_NOTE),
         ("Regular monsters", ["main.MOB_RESPAWN_RATE"])]),
     ("Loot & treasure", "Drops, gil, seals, caskets, chests and coffers.", [
-        ("Drops", ["map.DROP_RATE_MULTIPLIER", "map.CRYSTAL_DROP_RATE", "main.SEAL_DROP_MINUTES", "main.TRADEABLE_DROPS"]),
+        ("Drops", ["map.DROP_RATE_MULTIPLIER", "map.CRYSTAL_DROP_RATE", "main.SEAL_DROP_MINUTES", "main.TRADEABLE_DROPS",
+                   "main.HELM_REMEDY"]),
         ("Gil", ["map.MOB_GIL_MULTIPLIER", "map.ALL_MOBS_GIL_BONUS", "main.GIL_RATE"]),
-        ("Treasure", ["main.CASKET_DROP_RATE", "main.TREASURE_WAIT_MULTIPLIER", "main.CASKET_SHOW_CODE"])]),
+        ("Treasure", ["main.CASKET_DROP_RATE", "main.TREASURE_WAIT_MULTIPLIER", "main.CASKET_SHOW_CODE", "main.BLUE_CASKET_ITEMS"])]),
     ("Market & shops", "The auction house, NPC prices and the guild shops.", [
         ("Auction house", ["main.AH_PRICE_RATE", "main.AH_OUT_OF_ERA", "map.AH_ANYWHERE", "dyna_currency_ah"]),
         ("Shops", ["main.NPC_SELL_RATE", "main.GUILD_SHOPS_ALWAYS_OPEN", "main.GUILD_SHOPS_ALWAYS_STOCKED"])]),

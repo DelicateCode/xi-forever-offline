@@ -274,10 +274,22 @@ def is_era(conn, char):
         return False
 
 
+def _same_roster_mate(current, other):
+    # Never borrow a higher level from a stale, untagged hub snapshot after the launcher upgrades.
+    for field in ("mateUid", "squadId"):
+        if current.get(field) and other.get(field):
+            return current[field] == other[field]
+    if any(m.get(key) for m in (current, other) for key in ("mateUid", "squadId")):
+        return False
+    return bool(current.get("name")) and current["name"].casefold() == str(other.get("name", "")).casefold()
+
+
 def build_roster(conn):
     cur = conn.cursor()
     try:
         chars = []
+        # The permanent UID survives a passport import. Older worlds have only their local row id.
+        has_uid = "uid" in A._columns(cur, "squad_mate")
         for charid, name in A.home_characters(conn):
             mates = []
             # (2026-11-25) a Randomized character's random squad: the mates look like Fate rolled them ([HC]RSLook<id>)
@@ -308,8 +320,11 @@ def build_roster(conn):
             except Exception:
                 pass
             if A._has(cur, "squad_mate"):
-                for mid, slot, mname, race, face, mjob, sjob in A._all(
-                        cur, "SELECT id, slot, name, race, face, mjob, sjob FROM squad_mate WHERE charid = ? ORDER BY slot", (charid,)):
+                column = ", uid" if has_uid else ""
+                rows = A._all(cur, "SELECT id, slot, name, race, face, mjob, sjob" + column +
+                              " FROM squad_mate WHERE charid = ? ORDER BY slot", (charid,))
+                for record in rows:
+                    mid, slot, mname, race, face, mjob, sjob = record[:7]
                     row = A._one(cur, "SELECT level, exp FROM squad_job WHERE squad_id = ? AND job = ?", (mid, mjob))
                     weapon = _weapon_skill(cur, mid, int(mjob or 1))
                     look = int(rs.get(f"[HC]RSLook{mid}", 0) or 0) if random_squad else 0
@@ -318,6 +333,9 @@ def build_roster(conn):
                     mate = {"slot": int(slot), "name": str(mname), "race": int(race or 1), "face": int(face or 0),
                             "weapon": weapon, "job": int(mjob or 1), "sjob": int(sjob or 0), "level": int((row or [1, 0])[0] or 1),
                             "exp": int((row or [1, 0])[1] or 0)}
+                    mate["squadId"] = int(mid)
+                    if has_uid and re.fullmatch(r"[0-9a-fA-F]{32}", str(record[7] or "")):
+                        mate["mateUid"] = str(record[7]).lower()
                     # (2026-11-28, Watts) for changing jobs in the app: each job's level, and Fate's jobs (Randomized)
                     try:
                         mate["levels"] = {str(int(j)): int(lv or 1) for j, lv in
@@ -1030,7 +1048,7 @@ class Relay:
     def _roster_view(self):
         """The squads as they stand: this launcher's own reading (fresh), moved on by what either planner knows of
         ventures that are over but not in the game yet."""
-        mine = self.local.phone(LOCAL).get("roster") if self.local is not None else None
+        mine = self.local.phone(LOCAL, relay=True).get("roster") if self.local is not None else None
         theirs = (self.hub_state or {}).get("roster") if self.paired() else None
         base = mine or theirs or []
         other = {ch["name"].lower(): {m["slot"]: m for m in ch.get("mates") or []} for ch in (theirs if mine else None) or []}
@@ -1040,8 +1058,11 @@ class Relay:
             for m in ch.get("mates") or []:
                 m = dict(m)
                 o = other.get(ch["name"].lower(), {}).get(m["slot"])
-                if o and o.get("job") == m.get("job") and (o["level"], o.get("exp", 0)) > (m["level"], m.get("exp", 0)):
+                if (o and o.get("job") == m.get("job") and _same_roster_mate(m, o)
+                        and (o["level"], o.get("exp", 0)) > (m["level"], m.get("exp", 0))):
                     m["level"], m["exp"] = o["level"], o.get("exp", 0)
+                m.pop("mateUid", None)
+                m.pop("squadId", None)
                 mates.append(m)
             out.append({"name": ch["name"], "mates": mates})
         return out

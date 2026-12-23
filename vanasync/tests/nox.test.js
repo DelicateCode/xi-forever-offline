@@ -19,17 +19,25 @@ function fixture() {
   return { tracks, sets: albums };
 }
 
-test("NOX has one album and three released tracks in numeric order, with no empty rows", () => {
+test("NØX has one album and six released tracks in numeric order, with no empty rows", () => {
   const lib = fixture();
   assert.equal(albums.length, 1);
   assert.equal(theme.by, ids[0]);
-  assert.equal(new Set(ids).size, 3);
+  assert.equal(new Set(ids).size, 6);
   assert.deepEqual(albumView(album, lib).main, ids);
   assert.deepEqual(albumView(album, lib).upcoming, []);
-  assert.equal(albumView(album, lib).progress, "3 of 8 tracks available");
+  assert.equal(albumView(album, lib).progress, "6 of 8 tracks available");
   assert.deepEqual(queueOf({ active: "set:A006" }, lib), ids);
   assert.ok(albumLine(ids[2], lib).startsWith(album.name));
   assert.equal(album.tracks[2].title, "LINK//HEART");
+  // (0.16.1) 04-06; the album keeps its id A006 and one name; NOX and NØX are the same artist
+  assert.deepEqual(album.tracks.map(t => t.no), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(album.tracks.slice(3).map(t => t.title),
+    ["君と歩いた道 (The Road We Walked Together)", "風を追いかけて (CHASE THE WIND!)", "CRYSTAL LINE"]);
+  assert.deepEqual(album.tracks.map(t => t.artist), ["NOX", "NOX", "NOX", "NOX", "NØX", "NØX"]);
+  assert.equal(album.artist, "NØX");
+  assert.equal(album.name, "また、ヴァナ・ディールで。｜See You Again in Vana’diel");
+  assert.equal(catalog.sets.filter(s => (s.name || "").includes("See You Again")).length, 1);
 });
 
 test("NOX joins Radio once, respects opt-outs across a reload and uses normal shuffle", () => {
@@ -43,8 +51,8 @@ test("NOX joins Radio once, respects opt-outs across a reload and uses normal sh
   assert.notEqual(round[0], ids[0]);
   assert.deepEqual(round.sort(), [...ids].sort());
   lib.tracks[ids[1]].removed = true;
-  assert.deepEqual(radioPool(prefs, lib), [ids[0], ids[2]].sort());
-  assert.deepEqual(activeQueue(ids, lib), [ids[0], ids[2]]);
+  assert.deepEqual(radioPool(prefs, lib), ids.filter(i => i !== ids[1]).sort());
+  assert.deepEqual(activeQueue(ids, lib), ids.filter(i => i !== ids[1]));
   prefs.radio = ["L001"];
   const again = settings(JSON.parse(JSON.stringify(prefs)));
   assert.equal(offerNewAlbums(again, lib), false);
