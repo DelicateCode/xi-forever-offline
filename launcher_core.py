@@ -2179,6 +2179,43 @@ def clean_graphics(values):
     return out
 
 
+def graphics_choices(values):
+    """Two empty Screen boxes mean automatic in Borderless. Keep that choice across launches."""
+    out = clean_graphics(values)
+    if out["window_mode"] == 3 and all(not str(values.get(k, None)).strip() for k in ("screen_w", "screen_h")):
+        out["screen_w"] = out["screen_h"] = ""
+        if all(not str(values.get(k, None)).strip() for k in ("menu_w", "menu_h")):
+            out["menu_w"] = out["menu_h"] = ""
+    return out
+
+
+def borderless_size(fallback):
+    """Ask again at PLAY. A Linux launcher left open across docking can have an old Tk screen size."""
+    if IS_LINUX:
+        try:
+            info = subprocess.run(["/usr/bin/xrandr", "--current"], timeout=0.75, capture_output=True,
+                                  text=True, errors="replace", check=True).stdout
+            # Borderless windows start at (0, 0). Avoid the combined width of an extended desktop.
+            output = re.search(r"^\S+ connected (?:primary )?(\d+)x(\d+)\+0\+0(?:\s|$)", info, re.MULTILINE)
+            if output:
+                return int(output[1]), int(output[2])
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return fallback
+
+
+def display_graphics(choices, size):
+    """Resolve the size for the boot file only. Explicit menu dimensions stay independent."""
+    values = dict(choices)
+    if values["screen_w"] == "":
+        width, height = size
+        if width >= 640 and height >= 480:
+            values["screen_w"], values["screen_h"] = width, height
+            if values["menu_w"] == "":
+                values["menu_w"], values["menu_h"] = width, height
+    return clean_graphics(values)
+
+
 def _section_bounds(lines):
     start = end = None
     for i, line in enumerate(lines):
@@ -2379,16 +2416,16 @@ def load_graphics(here, ini_path=None):
     """This PC's saved choices if it has any, otherwise the last saved ones, otherwise whatever the boot file says now."""
     mine = _load_graphics_devices(here).get(device_id())
     if isinstance(mine, dict):
-        return clean_graphics(mine)
+        return graphics_choices(mine)
     try:
         with open(graphics_path(here), "r", encoding="utf-8-sig") as f:
-            return clean_graphics(json.load(f))
+            return graphics_choices(json.load(f))
     except (OSError, ValueError):
         return read_boot_graphics(ini_path) if ini_path else dict(GRAPHICS_DEFAULTS)
 
 
 def save_graphics(here, values):
-    values = clean_graphics(values)
+    values = graphics_choices(values)
     with open(graphics_path(here), "w", encoding="utf-8") as f:
         json.dump(values, f, indent=2)
     try:                                    # (this PC's own set; never worth losing the save above over)

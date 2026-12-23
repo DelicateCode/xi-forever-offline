@@ -2446,7 +2446,7 @@ class GraphicsTab(tk.Frame):
         self.preset = ttk.Combobox(top, values=list(core.GRAPHICS_PRESETS), state="readonly", width=24)
         self.preset.pack(side="left", padx=6)
         tk.Button(top, text="Fill in preset", command=self.fill_preset, bg=PANEL, fg=FG, relief="flat", padx=8).pack(side="left")
-        tk.Label(self, text="Applied when you press PLAY. Presets only change quality, not your screen size.", bg=BG, fg=DIM,
+        tk.Label(self, text="Borderless: clear both Screen boxes to follow the display at PLAY. Clear Menu too to match.", bg=BG, fg=DIM,
                  font=(UI_FONT, 9)).pack(anchor="w", padx=10)
 
         grid = tk.Frame(self, bg=BG)
@@ -2544,13 +2544,20 @@ class GraphicsTab(tk.Frame):
     def _reverse(self, table, text):
         return next((k for k, v in table.items() if v == text), None)
 
-    def collect(self):
+    def choices(self):
         values = {gid: var.get() for gid, var in self.v.items()}
         values["window_mode"] = self._reverse(core.WINDOW_MODES, self.window.get())
         values["textures"] = self._reverse(core.TEXTURE_LEVELS, self.textures.get())
         values["fonts"] = self._reverse(core.FONT_LEVELS, self.fonts.get())
         values["bump"], values["stab"], values["bg_sound"] = int(bool(self.bump.get())), int(bool(self.stab.get())), int(bool(self.bg_sound.get()))
-        return core.clean_graphics({k: v for k, v in values.items() if v is not None})
+        return core.graphics_choices({k: v for k, v in values.items() if v is not None})
+
+    def collect(self, *, at_play=False):
+        choices = self.choices()
+        if choices["screen_w"] != "":
+            return choices
+        size = self.winfo_screenwidth(), self.winfo_screenheight()
+        return core.display_graphics(choices, core.borderless_size(size) if at_play else size)
 
     def show(self, values):
         for gid, var in self.v.items():
@@ -2566,9 +2573,9 @@ class GraphicsTab(tk.Frame):
     def fill_preset(self):
         name = self.preset.get()
         if name:
-            values = self.collect()
+            values = self.choices()
             values.update(core.GRAPHICS_PRESETS[name])
-            self.show(core.clean_graphics(values))
+            self.show(core.graphics_choices(values))
 
     def match_menu(self):
         self.v["menu_w"].set(self.v["screen_w"].get())
@@ -5390,9 +5397,9 @@ class App(tk.Tk):
         except Exception as e:
             self.say(f"DLSS 5: {e}")
         if self.graphics_tab is not None:
-            self.graphics = self.graphics_tab.collect()
+            self.graphics = self.graphics_tab.collect(at_play=True)
             try:
-                core.save_graphics(HERE, self.graphics)
+                core.save_graphics(HERE, self.graphics_tab.choices())
             except OSError:
                 pass
             try:                               # (2026-11-23) draw distance: a block at the end of the start script
