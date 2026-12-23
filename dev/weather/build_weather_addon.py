@@ -10,7 +10,7 @@ Writes  addons-src/weather/tables.bin   every table, one after another: 2160 lit
         addons-src/weather/data.lua     the zones, the stations, sizes and the pictures' layout
         addons-src/weather/assets/map.png, icons.png   on power-of-two canvases (Direct3D 8 takes them as they are),
                                      the see-through edges of the icons bled so no dark fringe shows when scaled
-The app's Moogle is not part of the add-on. Run it again when the app's weather data or art changes. Needs Pillow + numpy.
+For Biscuit, run node art/make_biscuit.cjs --kit PATH in xifo-app. Run it again when the app's weather data or art changes. Needs Pillow + numpy.
 """
 import base64
 import os
