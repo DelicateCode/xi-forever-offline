@@ -774,12 +774,12 @@
   {
    "id": "A006",
    "group": "album",
-   "name": "また、ヴァナ・ディールで。｜See You Again in Vana’diel – NOX【FFXI Forever Offline】",
-   "artist": "NOX",
+   "name": "また、ヴァナ・ディールで。｜See You Again in Vana’diel",
+   "artist": "NØX",
    "size": 8,
    "planned": [],
    "art": "/art/nox/Album_Cover.png",
-   "about": "NOX solo LP. The first three songs are available. HELLO, FOREVER! shares its recording with the optional launcher theme.",
+   "about": "NØX solo LP (NOX is the same artist's earlier spelling). Six of eight songs are out: 01-04 credited NOX, 05 onward NØX. HELLO, FOREVER! shares its recording with the optional launcher theme.",
    "tracks": [
     {
      "no": 1,
@@ -814,7 +814,51 @@
       "jnull",
       "Link Heart"
      ]
+    },
+    {
+     "no": 4,
+     "id": "bc73b7568819cd4a5724d552c0a8d8ce",
+     "title": "君と歩いた道 (The Road We Walked Together)",
+     "artist": "NOX",
+     "aliases": [
+      "J-NULL",
+      "jnull",
+      "The Road We Walked Together"
+     ]
+    },
+    {
+     "no": 5,
+     "id": "3b50b306462fdf3ce701f9d8dc874a49",
+     "title": "風を追いかけて (CHASE THE WIND!)",
+     "artist": "NØX",
+     "art": "/art/nox/05_CHASE_THE_WIND.png",
+     "aliases": [
+      "J-NULL",
+      "jnull",
+      "CHASE THE WIND",
+      "NOX"
+     ]
+    },
+    {
+     "no": 6,
+     "id": "e7120f7cf29ab3810cfafacf41eaf9a3",
+     "title": "CRYSTAL LINE",
+     "artist": "NØX",
+     "art": "/art/nox/06_CRYSTAL_LINE.png",
+     "aliases": [
+      "J-NULL",
+      "jnull",
+      "クリスタルライン",
+      "NOX"
+     ]
     }
+   ],
+   "aliases": [
+    "THANK YOU VANA'DIEL!",
+    "また、ヴァナ・ディールで。｜See You Again in Vana’diel – NOX【FFXI Forever Offline】"
+   ],
+   "artistAliases": [
+    "NOX"
    ]
   },
   {

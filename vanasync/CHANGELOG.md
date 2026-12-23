@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.16.1 — See You Again in Vana’diel, tracks 04-06 (2026-12-22)
+
+- Three more songs on the solo LP (A006): 04 君と歩いた道 (The Road We Walked Together), 05 風を追いかけて (CHASE THE WIND!)
+  and 06 CRYSTAL LINE (the full 4:39 version). All three are in Radio and marked NEW. 05 and 06 show their own artwork.
+- From 05 on the artist is spelled NØX. NOX is the same artist: one album, now named
+  また、ヴァナ・ディールで。｜See You Again in Vana’diel, artist NØX. 01-04 keep their NOX credit, files and artwork.
+- Game Sync, launcher themes, commercials, other albums and listener settings are unchanged.
+
 ## 0.16.0 — See You Again in Vana’diel (2026-12-21)
 
 - NOX and J-NULL shared the first three songs from the new NOX album. Find A006 in Playlists and Radio.

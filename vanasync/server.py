@@ -44,6 +44,8 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/art/nox/Album_Cover.png": ("art/nox/Album_Cover.png", "image/png"),
           "/art/nox/01_HELLO_FOREVER.webp": ("art/nox/01_HELLO_FOREVER.webp", "image/webp"),
           "/art/nox/02_Good_Morning_World.png": ("art/nox/02_Good_Morning_World.png", "image/png"),
+          "/art/nox/05_CHASE_THE_WIND.png": ("art/nox/05_CHASE_THE_WIND.png", "image/png"),     # (0.16.1) NØX LP 05
+          "/art/nox/06_CRYSTAL_LINE.png": ("art/nox/06_CRYSTAL_LINE.png", "image/png"),         # (0.16.1) NØX LP 06
           "/shell.js": ("shell.js", "text/javascript; charset=utf-8")}   # (0.11.0) the themed window
 ID = re.compile(r"[a-f0-9]{32}")
 MAX_IMPORT = 128 * 1024 * 1024

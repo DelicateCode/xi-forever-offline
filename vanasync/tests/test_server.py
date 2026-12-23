@@ -115,7 +115,8 @@ class CatalogTest(unittest.TestCase):
                                   "GILDED EMPIRE 09 - A Different Tomorrow.mp3", "GILDED EMPIRE 10 - Divine Machinery.mp3",
                                   "GILDED EMPIRE 11 - The Last Wager.mp3", "GILDED EMPIRE 12 - Beyond the Gold.mp3"])
         extra = [e for e in extra if e not in gilded]
-        nox = ["02_Good_Morning_World.mp3", "03 - LINK_HEART.mp3"]
+        nox = ["02_Good_Morning_World.mp3", "03 - LINK_HEART.mp3", "04 - The Road We Walked Together.mp3",
+               "05 - CHASE THE WIND.mp3", "06 - CRYSTAL LINE.mp3"]
         if (LAUNCHER_DIR / "01_HELLO_FOREVER.mp3").is_file():
             nox.insert(0, "01_HELLO_FOREVER.mp3")
         self.assertEqual([e for e in extra if e in nox], nox)
@@ -153,8 +154,8 @@ class CatalogTest(unittest.TestCase):
         shutil.copyfile(LAUNCHER_DIR / "01_HELLO_FOREVER.mp3", press / "01_HELLO_FOREVER.mp3")
         shared, sets = load_shared()
         lp, = (s for s in sets if s["id"] == "A006")
-        self.assertEqual(lp["name"], "また、ヴァナ・ディールで。｜See You Again in Vana’diel – NOX【FFXI Forever Offline】")
-        self.assertEqual((lp["artist"], lp["size"], lp["planned"]), ("NOX", 8, []))
+        self.assertEqual(lp["name"], "また、ヴァナ・ディールで。｜See You Again in Vana’diel")
+        self.assertEqual((lp["artist"], lp["size"], lp["planned"]), ("NØX", 8, []))
         source = launcher_id("01_hello_forever")
         ids = sorted((i for i, t in shared.items() if t["set"] == lp["id"]), key=lambda i: shared[i]["no"])
         for _ in range(2):
@@ -168,9 +169,12 @@ class CatalogTest(unittest.TestCase):
             self.assertTrue(set(ids).issubset(cat.list()))
             self.assertTrue(set(ids).isdisjoint(slots.values()))
             self.assertEqual([(library[i]["no"], library[i]["title"]) for i in ids],
-                             [(1, "HELLO, FOREVER!"), (2, "おはよう、世界！ (Good Morning, World!)"), (3, "LINK//HEART")])
+                             [(1, "HELLO, FOREVER!"), (2, "おはよう、世界！ (Good Morning, World!)"), (3, "LINK//HEART"),
+                              (4, "君と歩いた道 (The Road We Walked Together)"), (5, "風を追いかけて (CHASE THE WIND!)"),
+                              (6, "CRYSTAL LINE")])
             self.assertEqual([library[i]["art"] for i in ids], ["/art/nox/01_HELLO_FOREVER.webp",
-                                                               "/art/nox/02_Good_Morning_World.png", lp["art"]])
+                                                               "/art/nox/02_Good_Morning_World.png", lp["art"], lp["art"],
+                                                               "/art/nox/05_CHASE_THE_WIND.png", "/art/nox/06_CRYSTAL_LINE.png"])
 
     def test_hidden_import_stays_hidden_when_its_recording_becomes_official(self):
         track, _, _ = self.catalog.add("old.mp3", len(MP3), io.BytesIO(MP3), mp3_only=True)
@@ -226,7 +230,8 @@ class HTTPTest(unittest.TestCase):
     def test_packaged_art_only(self):
         self.assertIn("img-src 'self'", self.request("/")[1]["Content-Security-Policy"])
         for name, mime in [("Album_Cover.png", "image/png"), ("02_Good_Morning_World.png", "image/png"),
-                           ("01_HELLO_FOREVER.webp", "image/webp")]:
+                           ("01_HELLO_FOREVER.webp", "image/webp"), ("05_CHASE_THE_WIND.png", "image/png"),
+                           ("06_CRYSTAL_LINE.png", "image/png")]:
             status, headers, payload = self.request("/art/nox/" + name)
             self.assertEqual((status, headers["Content-Type"]), (200, mime))
             self.assertEqual(payload, (PACK.parent / "app/art/nox" / name).read_bytes())
