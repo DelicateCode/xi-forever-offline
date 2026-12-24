@@ -13,9 +13,9 @@ Each fixed name gives you the same bytes as the versioned file on that release. 
 
 Close both programs and back up your homebrew SD card. Extract the selected ZIP on your computer. Merge its `3ds` folder into the SD root, preserving other files, settings and journals. Safely eject the card. Open each app separately from Homebrew Launcher.
 
-**Hub client** opens an offline controls tour without data packs. Hold Y during launch to revisit the tour. Online registration, play, visiting, orders and Gambits require a compatible Hub service. Wait for the operator to enable it before attempting live play. This preview includes no game data or local world.
+**Hub client** opens an offline controls tour without data packs. Hold Y during launch to revisit the tour. Online registration, play, visiting, orders and Gambits need Wi-Fi and a compatible Hub service. The official Hub runs it, and sign-up there is open for testing. This preview includes no game data or local world.
 
-Use the [reviewed Windows data builder](https://github.com/hasanzainul10/xi-on-3dswitch/blob/7ab333dee0f0237de29c8ef7bb45353bb48e1b91/tools/setup_3ds.py) on your own game installation. Prepare the main set with zone packs in a separate folder with offline mode off. Keep the Hub executable and merge the prepared data into `3ds/xizone` and `3ds/xinet`. Preserve existing credentials and player files. A data format change may require fresh packs.
+Use **Characters > Set up my 3DS** in the Windows launcher. It makes the main set with zone packs from your own game, then merges `3ds/xizone` and `3ds/xinet` into the card and leaves credentials and player files alone. When `REVISION` in [apply.py](../game/apply.py) moves to a newer client, move the `data` source in `launcher_3ds.py` with it (its test compares them), and players make fresh data.
 
 **Companion** runs Weather, Guide, Fishing and Ventures without game packs. Fishing and Ventures are local practice with SD journals. They award no live items or XP. Pairing needs a compatible Armory service. Keep pairing codes and roster snapshots private.
 
@@ -47,6 +47,7 @@ Defaults support the public TEST builds. Use **Settings > Secrets and variables 
 | --- | --- |
 | `XIFO_3DS_RELEASES` | In either repo, set `false` before tagging to pause release uploads. Builds continue. Leave unset or set `true` for automatic TEST attachments. |
 | `FOXI_3DS_HOST` and `FOXI_3DS_PIN` | Launcher only. Defaults use the public test Hub IPv4 address and its pinned HTTPS key. Override both together. The pin is `SHA256:` followed by the unpadded base64 SPKI digest. |
+| `FOXI_3DS_OLD_HOSTS` | Launcher only. Earlier IPv4 addresses of the same Hub, separated by spaces. Set it when the Hub moves, or every system linked before the move is locked out. |
 | `FOXI_3DS_PORT` | Launcher HTTPS service port, default `54100`. |
 | `FOXI_3DS_CLIENT` | Launcher login protocol version, default `30261204_0`. |
 | `FOXI_3DS_SDK` | Either repo. Use a reviewed `devkitpro/devkitarm@sha256:…` digest. The default digest is pinned in the workflow. |

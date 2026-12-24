@@ -42,6 +42,27 @@ class WindowPrefsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.prefs.set_prefs({"savedAt": 5, "prefs": []})
 
+    def test_the_copy_from_before_the_album_renumbering_is_kept_once(self):
+        """(0.17.1) settings without catalogVersion name albums by the old ids: the host keeps that copy, once."""
+        keep = Path(self.temp.name) / "prefs.before-0.17.1.json"
+        old = {"savedAt": 100, "prefs": {"radio": ["A005"], "active": "set:A006"}}
+        self.assertTrue(self.prefs.set_prefs(old))
+        self.assertFalse(keep.exists())                      # an old copy replacing nothing: nothing to keep
+        self.assertTrue(self.prefs.set_prefs({"savedAt": 150, "prefs": {"radio": ["A005", "A006"]}}))
+        self.assertFalse(keep.exists())                      # still the old ids (an older player saving again)
+        moved = {"savedAt": 200, "prefs": {"radio": ["A004", "A005"], "active": "set:A005", "catalogVersion": 2}}
+        self.assertTrue(self.prefs.set_prefs(moved))
+        self.assertEqual(json.loads(keep.read_text(encoding="utf-8")),
+                         {"savedAt": 150, "prefs": {"radio": ["A005", "A006"]}})
+        self.assertEqual(self.prefs.prefs(), moved)
+        # later saves never replace the kept copy
+        self.assertTrue(self.prefs.set_prefs({"savedAt": 300, "prefs": {"radio": ["A004"], "catalogVersion": 2}}))
+        self.assertEqual(json.loads(keep.read_text(encoding="utf-8"))["savedAt"], 150)
+        # a fresh install (no copy on the host yet) keeps nothing
+        fresh = server.WindowPrefs(Path(self.temp.name) / "fresh")
+        self.assertTrue(fresh.set_prefs({"savedAt": 1, "prefs": {"catalogVersion": 2}}))
+        self.assertFalse((Path(self.temp.name) / "fresh" / "prefs.before-0.17.1.json").exists())
+
 
 class EndpointTests(unittest.TestCase):
     def setUp(self):

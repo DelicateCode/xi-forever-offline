@@ -13,6 +13,38 @@ open it.
 
 ## What you can see
 
+The page opens on the tab you had open last.
+
+### Live Players
+
+![Live Players tab: other players on a dimmed map of Vana'diel with their job icons, names and what they are doing, who is online now by area, job and level, and the list of players](docs/screenshots/players.png)
+
+The first tab: see the other people who are playing XI: Forever Offline, and let them see you. **It is off until you turn
+it on**: choose **On, show me**. Everyone stays in their own world: you can't meet, party or trade. After the update a
+popup shows what it looks like, with made-up players; **See an example** on the tab opens it again. Your choice is kept:
+once you turned sharing on or off, the popup does not come up again. The switch in the top bar shows whether you are
+sharing, on every tab, and turns it on or off.
+
+- **The map**: each player's job icon with a coloured dot for what they are doing (fighting, resting, travelling, in
+  town, crafting, fishing, away), names where there is room, and you in gold. Drag to move, scroll to zoom, point at a
+  player for more. Zoomed far out, crowded regions show a count. A player fades when their news is late and goes soon
+  after. The job icons are your own XIUI add-on's when you have it, else plain symbols. The bots of your own world
+  show too, small and see-through, and grow as you zoom in; untick **Bots in my world** to hide them.
+- **Arriving and leaving**: a warp light shows who comes and goes. Players get a tall one with rings, sparks and a short
+  tag, blue arriving and orange leaving; your bots a small one. It plays on logging in or out, sharing off, and turning
+  up in an area that does not connect to the last one (a Warp or Teleport). Walking or riding into the next area, or a
+  boat or airship, shows none. With animations turned off in Windows there is none either.
+- **Offline now**: who logged out within the last day, in a list of their own with when they were last active, and grey
+  on the map at their last place. After a day without playing they are gone.
+- **Online now**: how many play, the busiest areas, the jobs and levels, and a list to search and sort.
+- **What is sent**, only while sharing is on and you are in the game: a name (your character's, one you type, or
+  none), job, levels, area, your position rounded to 10 yalms, what you are doing, and a random code made on your PC.
+  The tab shows it word for word. When you log out, your last place stays on the others' map in grey for up to a day;
+  turning sharing off takes you off at once.
+- **How often**: every 1, 5, 15, 30 or 60 minutes, as you like; less often for everyone while many people play.
+- **The shared service** is a small program in this project ([online-service/](online-service/README.md)). It keeps one
+  row for each player, deleted a day after they last played, and no IP addresses.
+
 ### Bots
 
 Who is online, by nation, region and area, on a map of Vana'diel. San d'Oria, Bastok, Windurst and Jeuno each tint
@@ -39,6 +71,10 @@ placeholder rolls, and says why an NM left or how it came. Your checklist of bea
 you, your squad or your pet kill an NM, and each NM's card keeps its whole kill and drop history, and counts the
 times it killed you.
 
+- **The bottom list's height.** Drag the bar above Up now / NM log: up for a taller list and a smaller area map.
+  Double-click it for the usual size.
+- **Sort the lists.** Click a column heading in NMs here, Up now or the NMs found by name: again for the other way
+  round, a third time for the usual order.
 - **The game's own maps.** The area maps are the pictures your game client shows. With an XIPivot map pack such as
   Remapster's 2048 x 2048 maps, they are the pack's maps, the same as the game's map screen.
 - **Zoom and drag.** The area map zooms with the mouse wheel (up to 8x) or the - / + buttons and moves by dragging;
@@ -75,7 +111,8 @@ it took, reading and writing speed), and your squad's party chat. **Start Ollama
 
 The **World map** tab (after NMs) shows the [Vana'diel Atlas](atlas/README.md) (an older copy of it stays at
 [vanadiel-map.pages.dev](https://vanadiel-map.pages.dev), no longer updated) inside the monitor's page, with your world on it. Its side panel has pages: **Live** and **Travels** (below), **Map**
-(colours, expansions, layers, key places), **Monsters** (where to hunt, the monster library) and **Areas**.
+(colours, expansions, layers, key places), **Monsters** (where to hunt, the monster library), **Items** (below) and
+**Areas**.
 On the **Live** and **Travels** pages:
 
 - **You on the map**: a green mark with your name and the way you are heading, exact in the areas fitted to the game
@@ -110,12 +147,22 @@ On the **Live** and **Travels** pages:
   (`logs/atlas/`): the last 3,000 hours of play, and the heatmap for good. **Clear my history** forgets them. It
   writes them once a minute; Replay everything and long ranges read a thinned copy of each day, so they stay quick.
 
+On the **Items** page:
+
+- **Every item monsters drop**, about 2,900, sorted by what it is for: weapons, armour, accessories, crafting
+  materials, food and medicine, scrolls and tools, pops / keys / quests, seals and tokens, furnishings and the rest.
+  Each kind opens into its sections (Sword, Head, Bonecraft, Armour seals...); gear filters by job and level. Search
+  in English or Japanese; point at an item for its details.
+- **Pick one** and the map shows only the areas where it drops, each with the monsters there, their levels and the
+  best chance. Its card ranks the places: highest chance first, then the most monsters, with a Treasure Hunter switch.
+- **An area's card** lists what drops there, by kind; click an item to see all of its places.
+
 The atlas's area maps and item icons come from your game client through the monitor, as on the NMs tab.
 
 ### My stats
 
-Your character's own record, one of your characters at a time, on three pages: **Overview**, **Missions** and
-**Quests** (each of the last two with a find box that takes English or Japanese):
+Your character's own record, one of your characters at a time, on four pages: **Overview**, **Maps**, **Missions** and
+**Quests** (each of the last three with a find box that takes English or Japanese):
 
 - **Totals**: monsters defeated, NMs beaten, knockouts, time online, time on the move, areas visited, quests and
   missions done.
@@ -123,15 +170,23 @@ Your character's own record, one of your characters at a time, on three pages: *
 - **Monsters defeated**: each monster with its level, area, how many and when last, and the latest kills one by one.
 - **NMs beaten**, **knockouts** (when, where, by what and at which level), **areas visited** (time spent and first
   visit), and **levels reached** for each job.
+- **Maps**: the magical maps (the key items that show an area's map in the game) by region, with a tick on each one you
+  hold. For the others it says where to get them on your server: which towns' map shops sell it and for how much, the
+  quest or mission (click it for its guide), the treasure chest or coffer, or the trader, with map squares that pop up
+  the area's map. Beside them, each town's map shop with what you have not bought there yet. All of it is read from the
+  game server's own scripts; maps of expansions that are off are left out.
 - **Missions**: every mission of your nation's story (by rank, 1-1 to 9-2) and of each expansion your server has on
-  (Promathia by chapter), with a tick on each one done and the current one marked. **Quests**: every quest of each
+  (Promathia by chapter), with a tick on each one done and the current one marked. The other two nations' stories are
+  there too, after yours: click one to open it. They count in your totals once you have done any of them. **Quests**: every quest of each
   quest log, ticked when done. Quest, mission and chapter names come from your game client's own quest and mission
   logs, in English and Japanese: with **JP** on, the Japanese name comes first.
 - **A guide for each one**: click a mission, quest or limit break and a panel opens with the game's own log text in
   English and Japanese, a checklist of the items and key items it needs (ticked when you have them, with the bag
-  they are in) and how to get each one (where the quest hands it out, with its position; the key items an item is
+  they are in) and how to get each one (where the quest hands it out, with its map square; the key items an item is
   made of; the monsters that drop it; the shops that sell it; the recipes that make it; the auction house now),
-  where to go, the reward, and the walkthroughs of BG Wiki and FF11用語辞典 side by side with their pictures. The
+  where to go, the reward, and the walkthroughs of BG Wiki and FF11用語辞典 side by side with their pictures. Click a
+  place's map square, such as (H-8), and the area's map pops up with the spot marked, to zoom and drag (its **World map** button shows it
+  there too). The
   checklist comes from the game server's own scripts and database; the wiki pages are fetched the first time you
   open a guide and kept in the kit folder (`logs/stats/wiki/`). The panel takes two thirds of the window: drag its left edge for
   another width, use **A− / A+** for its text size (both are remembered), and its **Google** links search the
@@ -163,7 +218,8 @@ The monitor works with a plain XI: Forever Offline server. Its live data comes f
 | Live bots: positions on the map, HP/MP, level, party, what each is doing | no | yes |
 | World map: the atlas with its NMs, areas, routes and monster library | yes | yes |
 | World map: you on the map, live NMs, your travel history and heatmap | no | yes |
-| My stats: totals, limit breaks, quests, missions, areas visited | yes | yes |
+| Live Players (other people who share) | no | yes |
+| My stats: totals, limit breaks, maps, quests, missions, areas visited | yes | yes |
 | My stats: each monster you defeat, time on the move, knockouts, first visits and dates | no | yes |
 
 When a feed is missing, the tab that needs it says why. `python tools/install_server_addon.py <server> --status`
@@ -218,7 +274,10 @@ afterwards so it loads. If `server_dir` is not a game server folder, the page sa
 ## Updates
 
 The page tells you when a newer World monitor is out: a green notice at the top with what's new, **Update now** and
-**Later**. The monitor asks GitHub at most once a day. **Update now** downloads the new version, keeps the files it
+**Later**. The monitor asks GitHub about once an hour while its page is open (one small request, nothing about you);
+**Check for updates**, under the version at the top, asks right away. **Update now** downloads
+the new version's zip from its GitHub release (GitHub counts these downloads, which is how the project sees how many
+copies update; nothing else is sent), keeps the files it
 replaces in the kit's `logs/world_monitor_updates/`, restarts the monitor and reloads the page. Your NM checklist,
 kill history, logs and settings are not touched. A git checkout is only told: update it with `git pull`.
 
@@ -230,8 +289,9 @@ only when it starts). The page says so until you do.
 | Path | What |
 |---|---|
 | `world_monitor.py` | the web server and the World tab's data |
-| `world_monitor_*.py` | one module per part: `nms`, `maps`, `items`, `commands`, `perf`, `ai`, `ollama`, `control`, `features` (which live feeds a server writes), `addon` (installs the server add-on), `update` (newer versions from GitHub), `paths` (where the kit is), `atlas` (the World map's files, live data and travel history), `stats` (the My stats tab) |
+| `world_monitor_*.py` | one module per part: `nms`, `maps`, `items`, `commands`, `perf`, `ai`, `ollama`, `control`, `features` (which live feeds a server writes), `addon` (installs the server add-on), `update` (newer versions from GitHub), `paths` (where the kit is), `atlas` (the World map's files, live data and travel history), `stats` (the My stats tab), `guide` (its quest guides), `magic_maps` (its Maps page) |
 | `world_monitor/` | the page: plain HTML, CSS and JavaScript modules, no build step |
+| `online-service/` | the shared service of the Live Players tab ([its README](online-service/README.md)); not needed on your PC |
 | `atlas/` | the Vana'diel Atlas, served as the World map at `/atlas/` ([its README](atlas/README.md)); vanadiel-map.pages.dev keeps an older copy, no longer updated |
 | `server-addon/` | the Lua the monitor installs into the game server: `world_status.lua`, `party_feed.lua`, `nm_status.lua`, `nm_events.lua`, `player_trail.lua` |
 | `start_world_monitor.pyw` | what the desktop icon runs: open the page, starting the monitor first when it is not running |

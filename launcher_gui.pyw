@@ -327,6 +327,13 @@ def choose_button_sets():
     return {kind: load_button_images(kind, name) for kind, name in chosen.items()}
 
 
+def drawn_font(family, size, *style):
+    """(2026-12-23, the text size on OPTIONS > Theme) The lettering of a small drawing with fixed places (the PlayOnline
+    steps) keeps its size whatever text size is picked: written as Tk reads a font in one text, which launcher_theme
+    leaves alone, where a (family, size) pair would grow and run out of the drawing."""
+    return "{%s} %d %s" % (family, size, " ".join(style))
+
+
 def load_image(name, shrink=1):
     """A picture from the assets folder, or None if it is missing (the launcher still works without the art)."""
     try:
@@ -2011,7 +2018,8 @@ class RatesTab(tk.Frame):
                        wraplength=520, justify="left").grid(row=R[27], column=0, columnspan=2, sticky="w", padx=6, pady=2)
         self.short_quest_waits = tk.BooleanVar(value=rates.get("short_quest_waits", True))
         self.dyna_currency_ah = tk.BooleanVar(value=rates.get("dyna_currency_ah", False))   # (2026-12-08, Torvo) RULES > Comforts (launcher_pages shows it)
-        self.pankration = tk.BooleanVar(value=bool(rates.get("pankration", True)))   # (2026-12-12) RULES > Expansions (launcher_pages shows it); it was missing, so the newer pages fell back to the classic ones
+        self.wotg_nms = tk.BooleanVar(value=bool(rates.get("wotg_nms", False)))   # (2026-12-20) RULES > Notorious monsters (launcher_crystal RULES)
+        self.pankration = tk.BooleanVar(value=bool(rates.get("pankration", True)))   # (2026-12-12) RULES > Notorious monsters (launcher_crystal RULES); it was missing, so the newer pages fell back to the classic ones
         self.defense_skillups_always = tk.BooleanVar(value=rates.get("defense_skillups_always", False))
         self.gear_scaling_sync = tk.BooleanVar(value=rates.get("gear_scaling_sync", False))   # (2026-12-07, UnNamedKiller) RULES > Comforts (launcher_pages shows it)
         tk.Checkbutton(inner, text="Short quest waits: Chocobo's Wounds 1 minute between feedings (era: a game day each), "
@@ -2139,7 +2147,7 @@ class RatesTab(tk.Frame):
         return next((k for k, v in self.EVENTS_LABELS.items() if v == label), "date")
 
     BOOL_KEYS = ("all_crafts", "ah_sim", "era_exp", "conquest_sim", "crowds", "crowds_chat", "crowds_chat_ai", "crowds_field",
-                 "bots", "squad_chat", "full_bags", "modern_stacks", "spell_scrolls", "squad_keep_gear", "training_dummies", "bots_pass_loot", "squad_all_gear", "short_quest_waits", "gear_scaling_sync", "defense_skillups_always", "dyna_currency_ah", "weddings",
+                 "bots", "squad_chat", "full_bags", "modern_stacks", "spell_scrolls", "squad_keep_gear", "training_dummies", "bots_pass_loot", "squad_all_gear", "short_quest_waits", "gear_scaling_sync", "defense_skillups_always", "dyna_currency_ah", "weddings", "wotg_nms",
                  "event_harvest", "event_starlight", "event_egg_hunt", "event_horro", "event_doll", "event_new_year", "squad_aggro", "squad_chat_written") + tuple(core.EXTRAS_KEYS) + tuple(core.SQUAD_PERK_KEYS)
     TEXT_KEYS = (("crowds_per_zone", "crowds_size"), ("crowds_chat_amount", "crowds_chat_amount"),
                  ("crowds_field_parties", "crowds_field_parties"), ("bots_roster", "bots_roster"), ("bots_online", "bots_online"),
@@ -2275,6 +2283,7 @@ class RatesTab(tk.Frame):
         rates["dyna_currency_ah"] = bool(self.dyna_currency_ah.get())
         rates["weddings"] = bool(self.weddings.get())
         rates["pankration"] = bool(self.pankration.get())   # (2026-12-12) set on the Rules page
+        rates["wotg_nms"] = bool(self.wotg_nms.get())   # (2026-12-20) set on the Rules page
         rates["events"] = self.events_value()
         for k in ("event_harvest", "event_starlight", "event_egg_hunt", "event_horro", "event_doll", "event_new_year"):
             rates[k] = bool(getattr(self, k).get())
@@ -4213,6 +4222,7 @@ class App(tk.Tk):
         self.q = queue.Queue()
         self.procs, self.logfiles = {}, []
         self.running, self.stop_requested = False, False
+        self.world_only = self.world_waiting = self.world_game = False    # START WORLD (start_world_only)
         self.scripts = None
         self.ashita = self.cfg.get("ashita_dir")
         self.rates = core.load_rates(HERE)
@@ -4786,6 +4796,11 @@ class App(tk.Tk):
             items = [item for item in items if item.get("into") != "server"]
         if getattr(self, "dl_filter", None) is not None:      # the newer look lists addons and plugins on their own pages
             items = [item for item in items if self.dl_filter(item)]
+        try:                                      # (2026-12-23) the newest release of each, as the last check found it
+            latest = dict(tp.known_latest(HERE))
+        except Exception:
+            latest = {}
+        latest.update(newer or {})
         for row, item in enumerate(items):
             installed, version = tp.status(item, HERE, self.ashita, state, server=self.cfg.get("server_dir"))
             tk.Label(self.dl_rows, text=item["name"], bg=BG, fg=FG, font=(UI_FONT, 10, "bold"), anchor="w").grid(
@@ -4797,12 +4812,22 @@ class App(tk.Tk):
             if item.get("required"):      # (2026-11-30, the user) the launcher needs it: always installed and kept current, no buttons
                 text = ("installed" + shown + "  -  always kept installed and up to date") if installed else \
                     "missing: the launcher installs it again when it starts"
-            if newer and newer.get(item["id"]) and tp.is_newer(newer[item["id"]], version):
-                text += f"  (newer: {newer[item['id']]})"
+            # (2026-12-23, Discord Grim: nobody could tell whether an update was needed) said for each installed one
+            current, wanted = "unknown", None
+            if installed and not item.get("required"):
+                try:
+                    current, wanted = tp.update_state(item, version, latest)
+                except Exception:
+                    current, wanted = "unknown", None
+            if current == "newer":
+                text += f"  (newer: {tp.short_version(wanted)})"
+            elif current == "current":
+                text += "  \u00b7  up to date"
             tk.Label(self.dl_rows, text=text, bg=BG, fg=GREEN if installed else DIM, anchor="w").grid(
                 row=row * 2, column=1, sticky="w", padx=10, pady=(6, 0))
             page_only = item["source"]["type"] == "page"
-            label = "Open download page" if page_only else ("Reinstall / update" if installed else "Install")
+            label = "Open download page" if page_only else "Install" if not installed else \
+                {"newer": "Update", "current": "Reinstall"}.get(current, "Reinstall / update")
             if installed is None:
                 label = "Check / install"
                 item = dict(item, check_model_first=True)
@@ -4998,11 +5023,16 @@ class App(tk.Tk):
 
     def apply_download_patch(self, item):
         try:
-            for line in tp.apply_patch(HERE, self.ashita, item["patch"]):
-                self.say(f"{item['name']}: {line}")
-            self.say(f"{item['name']}: reload it in game (/addon reload {item['id']}).")
+            lines = list(tp.apply_patch(HERE, self.ashita, item["patch"]))
         except Exception as e:
             messagebox.showinfo("Downloads", f"{item['name']}: {e}")
+            return
+        for line in lines:
+            self.say(f"{item['name']}: {line}")
+        self.say(f"{item['name']}: reload it in game (/addon reload {item['id']}).")
+        # (2026-12-23, Discord Grim: the button gave no sign of having done anything; its lines only went to the Play
+        # page) the answer where the button is
+        messagebox.showinfo(item["name"], "\n".join(lines) + f"\n\nIf the game is open, reload it there: /addon reload {item['id']}")
 
     def apply_era_dats(self):
         if self.running:
@@ -5831,7 +5861,7 @@ class App(tk.Tk):
         finally:
             self.cleanup()
             self.running = False
-            self.world_only = False            # (a world-only start never carries over to the next PLAY)
+            self.world_only = self.world_waiting = False   # (a world-only start never carries over to the next PLAY)
             self.q.put(("done", None))
 
     def xitrove_before_database(self, cfg):
@@ -6253,6 +6283,11 @@ class App(tk.Tk):
         if getattr(self, "world_only", False):
             self.run_world_only()
             return
+        self.start_game()
+
+    def start_game(self):
+        """The game itself, into the world that is running (or START WORLD left waiting): returns when it has closed."""
+        cfg = self.cfg
         # (2026-12-20) the player's vana-client switch (launcher_vana.py): this start's own boot profile goes with it, so
         # the client signs in as the game would have (the player's own world, a visit's profile, the GM game's). Off, not
         # installed, or it could not start: the game starts as usual.
@@ -6268,23 +6303,78 @@ class App(tk.Tk):
 
     def start_world_only(self):
         """(2026-11-30, odqahn; the user: Linux only) START THE WORLD ONLY: the database and the servers as PLAY starts them,
-        but not the game, so another game client (vana client, a second PC) can log in. STOP closes the world."""
+        but not the game, so another game client (vana client, a second PC) can log in. STOP closes the world.
+        (2026-12-23, Dragus, Kenny Wong; the user: "we can add a start world button") START WORLD beside PLAY, on Windows
+        too. The world waits: PLAY, the character card or another client goes in, and closing the game leaves it up. It
+        runs under the rules of the character on the card (a Hardcore one's own), so that one can walk straight in."""
         if self.running:
             return
         self.world_only = True
+        self.world_rules = (0, False)
+        try:
+            import launcher_charcards as cards
+            import launcher_charcards_gui
+            recent = cards.recent(cards.HERE, self.cfg.get("game_user", ""))
+            if recent is not None:
+                self.world_rules = launcher_charcards_gui.rules_of(recent)
+        except Exception:
+            pass
+        self.autologin_slot = None
+        self.hardcore_mode, self.hardcore_perma = self.world_rules
         self.start()
         if not self.running:              # PLAY's own checks said no (nothing started)
             self.world_only = False
 
     def run_world_only(self):
-        self.say("The world is running without the game. Log in from your own game client to 127.0.0.1 with your game "
-                 f"account ({self.cfg.get('game_user', '')}). Press STOP to close the world.")
+        self.say("Another game client can log in at 127.0.0.1 with your game account "
+                 f"({self.cfg.get('game_user', '')}).")
+        ready = "Your world is up. PLAY or your character's card goes in, STOP closes it."
+        self.world_game = False
+        self.say(ready)
+        self.world_waiting = True
         try:
             while True:
                 self.check()
+                if self.world_game:
+                    self.world_waiting = self.world_game = False
+                    try:
+                        self.start_game()
+                    except Cancelled:
+                        raise
+                    except Exception as e:                # the world stays up: only the game did not start
+                        self.q.put(("logfile", f"The game could not be started in the waiting world: {e}"))
+                        ready = f"The game did not start ({str(e).splitlines()[0]}). Your world is still up. STOP closes it."
+                    else:
+                        ready = "The game closed. Your world is still up: PLAY goes back in, STOP closes it."
+                    self.check()
+                    try:                                  # the card's level, job and place
+                        import launcher_charcards_gui
+                        launcher_charcards_gui.refresh_after_game(self)
+                    except Exception:
+                        pass
+                    self.say(ready)
+                    self.world_waiting = True
                 time.sleep(1)
         finally:
-            self.world_only = False
+            self.world_only = self.world_waiting = False
+
+    def enter_world(self, slot=None, name=None):
+        """(the window's thread) The game goes into the world START WORLD left waiting, with this character logged in
+        (none = the game's own character screen). run_world_only, on the world's thread, starts it."""
+        if not self.running or not self.world_waiting or self.world_game:
+            return False
+        if IS_MAC:                                        # (the Mac's own client is made ready before the world starts)
+            self.say("On a Mac, press STOP, then PLAY to go in.")
+            return True
+        self.autologin_slot, self.autologin_name = slot, name
+        self.vanacore_card_slot = slot
+        try:
+            import launcher_charcards_gui
+            launcher_charcards_gui.before_start(self)
+        except Exception as e:
+            self.say(f"Character cards: {e}")
+        self.world_game = True
+        return True
 
     def launch_visit(self, visit):
         """Co-op: the game starts in a friend's world with the visiting character's login (launcher_coop.py)."""
@@ -6400,6 +6490,7 @@ class App(tk.Tk):
 
         def play():
             self.say("Game is running in your friend's world." if getattr(self, "visit_mode", False)
+                     else "Game is running. Closing it leaves your world up." if getattr(self, "world_only", False)
                      else "Game is running. Closing it will stop the servers.")
             started = time.time()
             while core.is_running("xiloader"):
@@ -7391,11 +7482,11 @@ class PolUpdateGuide(tk.Toplevel):
     def window(self, c, title):
         c.create_rectangle(8, 8, 202, 110, fill="#1b2a3a", outline="#3a5468")
         c.create_rectangle(8, 8, 202, 24, fill="#2c4258", outline="#3a5468")
-        c.create_text(14, 16, text=title, anchor="w", fill="#cfe3ee", font=(UI_FONT, 7))
+        c.create_text(14, 16, text=title, anchor="w", fill="#cfe3ee", font=drawn_font(UI_FONT, 7))
 
     def draw_1(self, c):
         self.window(c, "PlayOnline Viewer")
-        c.create_text(105, 52, text="Updating PlayOnline...", fill="#e9f1f5", font=(UI_FONT, 9))
+        c.create_text(105, 52, text="Updating PlayOnline...", fill="#e9f1f5", font=drawn_font(UI_FONT, 9))
         c.create_rectangle(30, 68, 180, 80, outline="#5f7f95")
         c.create_rectangle(31, 69, 120, 79, fill=ACCENT, outline="")
 
@@ -7403,28 +7494,28 @@ class PolUpdateGuide(tk.Toplevel):
         self.window(c, "PlayOnline - Member")
         for i, label in enumerate(("Square Enix ID", "Password", "One-time pass")):
             y = 36 + i * 22
-            c.create_text(16, y, text=label, anchor="w", fill="#9fb6c4", font=(UI_FONT, 7))
+            c.create_text(16, y, text=label, anchor="w", fill="#9fb6c4", font=drawn_font(UI_FONT, 7))
             c.create_rectangle(96, y - 8, 192, y + 8, fill="#0d1620", outline="#5f7f95")
             c.create_text(101, y, text="your own" if i == 0 else ("********" if i == 1 else "(if used)"), anchor="w",
-                          fill=GOLD, font=(MONO_FONT, 8, "bold"))
+                          fill=GOLD, font=drawn_font(MONO_FONT, 8, "bold"))
         c.create_rectangle(120, 94, 190, 106, fill="#2c4258", outline=GOLD)
-        c.create_text(155, 100, text="Connect", fill="#e9f1f5", font=(UI_FONT, 7, "bold"))
+        c.create_text(155, 100, text="Connect", fill="#e9f1f5", font=drawn_font(UI_FONT, 7, "bold"))
 
     def draw_3(self, c):
         self.window(c, "PlayOnline - Version Update")
-        c.create_text(105, 40, text="FINAL FANTASY XI", fill=GOLD, font=(UI_FONT, 8, "bold"))
-        c.create_text(105, 56, text="Downloading update...", fill="#e9f1f5", font=(UI_FONT, 8))
+        c.create_text(105, 40, text="FINAL FANTASY XI", fill=GOLD, font=drawn_font(UI_FONT, 8, "bold"))
+        c.create_text(105, 56, text="Downloading update...", fill="#e9f1f5", font=drawn_font(UI_FONT, 8))
         c.create_rectangle(30, 68, 180, 80, outline="#5f7f95")
         c.create_rectangle(31, 69, 95, 79, fill=ACCENT, outline="")
-        c.create_text(105, 98, text="10 - 60 minutes", fill=DIM, font=(UI_FONT, 7))
+        c.create_text(105, 98, text="10 - 60 minutes", fill=DIM, font=drawn_font(UI_FONT, 7))
 
     def draw_4(self, c):
         self.window(c, "FINAL FANTASY XI")
-        c.create_text(105, 44, text="Select Character", fill="#e9f1f5", font=(UI_FONT, 8))
+        c.create_text(105, 44, text="Select Character", fill="#e9f1f5", font=drawn_font(UI_FONT, 8))
         c.create_rectangle(40, 56, 170, 68, fill="#22364a", outline="#3a5468")
         c.create_rectangle(40, 72, 170, 84, fill="#3b5a2a", outline=GOLD, width=2)
-        c.create_text(105, 78, text="Exit", fill="#e9f1f5", font=(UI_FONT, 8, "bold"))
-        c.create_text(105, 100, text="then press I'm done", fill=DIM, font=(UI_FONT, 7))
+        c.create_text(105, 78, text="Exit", fill="#e9f1f5", font=drawn_font(UI_FONT, 8, "bold"))
+        c.create_text(105, 100, text="then press I'm done", fill=DIM, font=drawn_font(UI_FONT, 7))
 
     # ----- buttons -----
     def open_pol(self):

@@ -1,5 +1,5 @@
 --[[
-stinkshell 3.0  (XI: Forever Offline, 2026-12-19)
+stinkshell 3.1  (XI: Forever Offline, 2026-12-23)
 One linkshell for every XI: Forever Offline world. Your screen name is your character's name (the first player to use a
 name keeps it; anyone else gets Name2). Off by default; it needs the internet and the launcher running, which carries
 the lines to chat.xiforever.com and back (launcher_stinkshell.py).
@@ -26,7 +26,9 @@ shared with Discord, the app and the website. Use /l or /l2 for the slot you cho
   /stink ignore Name  (2.4, Tetsu) your own ignore list, like the game's /blist: that player's lines (and their joins
                       and leaves) no longer reach your chat log or the panel. /stink unignore Name takes them off,
                       /stink ignore alone lists them. /stink blist add|delete Name does the same. The list is yours
-                      only (kept in settings.txt); nobody is told.
+                      only (kept in settings.txt); nobody is told. (3.1, Darkroot) People on the website, the app and
+                      Discord too: /stink ignore website: Name (or mobile: Name, discord: Name). Just the Name does
+                      when the only one of that name on the shell is there.
 Moderators: /sl /mute Name [minutes], /sl /unmute, /sl /kick, /sl /ban, /sl /unban; /sl /login CODE once.
 
 It talks to the launcher through three files in config/addons/stinkshell: out.txt (what you say), in.txt (what the shell
@@ -36,7 +38,7 @@ command.
 
 addon.name    = 'stinkshell';
 addon.author  = 'XI: Forever Offline';
-addon.version = '3.0';
+addon.version = '3.1';   -- (3.1, 2026-12-23, Darkroot) the ignore list takes website, app and Discord names
 addon.desc    = 'Equip the green Stinkshell pearl in LS1 or LS2 for public chat with Discord, the app and the web.';
 addon.link    = 'https://xiforever.com';
 
@@ -159,9 +161,51 @@ end
 
 -- ---------------------------------------------------------------- the ignore list (2.4)
 -- Yours only: a name on it is skipped when the shell's lines are read, so nothing of theirs reaches the chat log or the
--- panel. Names are letters only, as character names are (Name2 for a second player of the same name).
+-- panel. A character is its name (Name2 for a second player of the same name); someone who is not in the game has where
+-- they talk from in front, as the shell shows them: "website: Name", "mobile: Name", "discord: Name". The list keeps
+-- those without the space (settings.txt holds no spaces), so names are compared without spaces.
+local PLACES = { website = 'website', web = 'website', site = 'website', mobile = 'mobile', app = 'mobile', phone = 'mobile', discord = 'discord' };
+
+local function ignoreKey(screen) return (screen:lower():gsub('%s+', '')); end
+
 local function ignored(screen)
-    return type(screen) == 'string' and S.ignore ~= nil and S.ignore[screen:lower()] ~= nil;
+    return type(screen) == 'string' and S.ignore ~= nil and S.ignore[ignoreKey(screen)] ~= nil;
+end
+
+-- What was typed after /stink ignore -> the name as the shell knows it, or nil when it can't be one.
+-- "website: Bob", "website:Bob" and "web Bob" are the same visitor. A bare name is a character's, unless nobody in the
+-- game has it here and exactly one visitor does.
+local function ignoreName(args, first)
+    local typed = {};
+    for i = first, #args do table.insert(typed, args[i]); end
+    local text = table.concat(typed, ' '):gsub('[<>]', ''):gsub('^%s+', ''):gsub('%s+$', '');
+    local place, rest = text:match('^(%a+)%s*:%s*(.+)$');
+    if place == nil and #typed > 1 then place, rest = text:match('^(%a+)%s+(.+)$'); end
+    if place ~= nil then
+        place = PLACES[place:lower()];
+        rest = rest:gsub('%s+', '');
+        if place == nil or not rest:match('^[%w_%-]+$') then return nil; end
+        return place .. ':' .. rest;
+    end
+    if not text:match('^[%w_%-]+$') then return nil; end
+
+    local want, found, many = text:lower(), nil, false;
+    local function look(screen)
+        if type(screen) ~= 'string' then return false; end
+        local key = ignoreKey(screen);
+        if key == want then return true; end          -- a character of that name is here
+        local from, name = key:match('^(%a+):(.+)$');
+        if from and name == want then
+            if found ~= nil and found ~= key then many = true; end
+            found = key;
+        end
+        return false;
+    end
+    for _, screen in ipairs(S.people or {}) do if look(screen) then return text; end end
+    for _, line in ipairs(S.lines or {}) do if look(line.screen) then return text; end end
+    if found ~= nil and not many and S.ignore[want] == nil then return found; end
+    if not text:match('^%a[%a%d]*$') then return nil; end
+    return text;
 end
 
 local function ignoreNames()
@@ -867,30 +911,33 @@ ashita.events.register('command', 'stinkshell_command', function (e)
             end
         elseif sub == 'ignore' or sub == 'unignore' or sub == 'blist' then
             -- (2.4, Tetsu: "a way to blist add players or some type of ignore list")
-            local name = args[3];
+            local name, first = args[3], 3;
             local add = (sub == 'ignore');
             if sub == 'blist' then
                 local what = (args[3] or ''):lower();
                 add = (what == 'add');
                 name = (what == 'add' or what == 'delete' or what == 'del' or what == 'remove') and args[4] or nil;
+                first = 4;
             end
             S.ignore = S.ignore or {};
-            if name == nil or name == '' then
+            local typed = name;
+            if name ~= nil and name ~= '' then name = ignoreName(args, first); end
+            if typed == nil or typed == '' then
                 local names = ignoreNames();
                 tell(#names > 0 and ('Ignored on the shell: ' .. table.concat(names, ', ') .. '. /stink unignore Name takes one off.')
                     or 'Nobody is on your ignore list. /stink ignore Name puts a player on it.');
-            elseif not name:match('^%a[%a%d]*$') then
-                tell('That is not a shell name. Use the name as it shows between < >.');
+            elseif name == nil then
+                tell('That is not a shell name. Use the name as it shows between < >, for example website: Name.');
             elseif add then
                 if S.me ~= nil and name:lower() == tostring(S.me):lower() then
                     tell('That is you.');
                 else
-                    S.ignore[name:lower()] = name;
+                    S.ignore[ignoreKey(name)] = name;
                     saveSettings();
                     tell(name .. ' is on your ignore list: their lines no longer reach you. /stink unignore ' .. name .. ' takes them off.');
                 end
-            elseif S.ignore[name:lower()] ~= nil then
-                S.ignore[name:lower()] = nil;
+            elseif S.ignore[ignoreKey(name)] ~= nil then
+                S.ignore[ignoreKey(name)] = nil;
                 saveSettings();
                 tell(name .. ' is off your ignore list.');
             else

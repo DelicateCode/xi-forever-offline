@@ -1,21 +1,23 @@
-// World monitor page: asks world_monitor.py for the world every 5 s and draws it. Tabs (Bots, NMs, World map, My stats, Local AI with
+// World monitor page: asks world_monitor.py for the world every 5 s and draws it. Tabs (Live Players, Bots, NMs, World map, My stats, Local AI with
 // the Party chat feed at its bottom, Server); only the open tab's data is asked for, besides /api/world, which the header needs.
 import { refreshPerf, setupPerf } from './perf.js';
 import { refreshAi } from './ai.js';
 import { refreshActivity, setupActivity } from './activity.js';
 import { refreshParty, setupParty } from './party.js';
 import { clock, refreshNms, setNmPlayers, setupNms } from './nms.js';
-import { drawAreas as drawAreaPanel, inPlace, placeLabel, rateOf } from './areas.js';
+import { drawAreas as drawAreaPanel, inPlace, placeLabel, rateOf, youOrLast } from './areas.js';
 import { featureMissing, worldAsker } from './monitor-state.js';
 import { drawHeader, setupHeader } from './header.js';
 import { refreshControl, setupControl } from './server-control.js';
 import { setupCommands, showCommands } from './commands.js';
 import { areaJa, dual, dualText, lang } from './lang.js';
 import { refreshMe, setupMe } from './me.js';
+import { setupNews } from './whats-new.js';
+import { setupShare } from './share-switch.js';
+import { keepTab, lastTab, startTab } from './last-tab.js';
 
 const REFRESH_MS = 5000;
-const TABS = ['world', 'nms', 'map', 'me', 'ai', 'server', 'commands'];
-const tabOf = (t) => (t === 'chat' ? 'ai' : t); // (2026-12-03) Party chat is now at the bottom of Local AI
+const TABS = ['players', 'world', 'nms', 'map', 'me', 'ai', 'server', 'commands'];
 
 const KINDS = {
   'hunt': { label: 'Hunting', cls: 'k-hunt' },
@@ -45,7 +47,7 @@ const hashParams = new URLSearchParams(location.hash.slice(1));
 // (the Commands tab's address holds its own filters: commands.js reads those)
 const params = hashParams.get('tab') === 'commands' ? new URLSearchParams('tab=commands') : hashParams;
 const view = {
-  tab: TABS.includes(tabOf(params.get('tab'))) ? tabOf(params.get('tab')) : 'world',
+  tab: startTab(location.hash, lastTab(), TABS), // (2.93.0) a plain address: the tab open last
   q: params.get('q') || '',
   show: params.get('show') || 'online',
   kind: params.get('kind') || '',
@@ -61,7 +63,7 @@ let world = null;
 function saveView() {
   if (view.tab === 'commands') return; // (commands.js keeps that tab's address)
   const p = new URLSearchParams();
-  if (view.tab !== 'world') p.set('tab', view.tab);
+  p.set('tab', view.tab); // (Bots too since 2.93.0: a plain address means the tab open last)
   if (view.q) p.set('q', view.q);
   if (view.show !== 'online') p.set('show', view.show);
   if (view.kind) p.set('kind', view.kind);
@@ -71,7 +73,7 @@ function saveView() {
   if (view.sort !== 'lvl') p.set('sort', view.sort);
   if (view.dir === 1) p.set('dir', 'asc');
   if (view.selected) p.set('bot', view.selected);
-  history.replaceState(null, '', p.toString() ? `#${p}` : location.pathname);
+  history.replaceState(null, '', `#${p}`);
 }
 
 // ------------------------------------------------------------------ header and tiles
@@ -156,7 +158,7 @@ function drawAreas(zones) {
     world.world_file ?? null,
     { mapV: world.map_v, // (2.20.2) the HD packs' mark for the picture addresses
       eastFile: world.east_file ?? null, // (2.25.0) the game's Near East map, for Aht Urhgan's map
-      myZone: world.players?.[0]?.zone ?? null, // (2.21.0) your area: its map shows when no area is picked
+      myZone: youOrLast(world.players, world.last)[0]?.zone ?? null, // (2.21.0) your area (2.83.0: where you were last): its map shows when no area is picked
       onPickBot: (id) => { view.selected = id; saveView(); drawAll(); drawDetail(); }, // (2.18.0) a dot on the area map
       kindLabel: (k) => kindOf(k).label,
       // (2.20.0) a job in the area's Who is here filters the bot list by it (again: every job)
@@ -303,7 +305,7 @@ async function drawDetail() {
 
 // ------------------------------------------------------------------ the monitor program against its files
 // (2026-12-03) the version badge, the Restart monitor and update banners are header.js; this page's own version:
-const PAGE_VERSION = '2.80.3';  // this page's version, for a program too old to say (kept equal to VERSION by a test)
+const PAGE_VERSION = '2.97.0';  // this page's version, for a program too old to say (kept equal to VERSION by a test)
 
 // ------------------------------------------------------------------ refresh
 function drawAll() {
@@ -350,7 +352,7 @@ async function refresh() {
   if (!pending) return;       // (2.39.1) the last request is still out: no pile of requests, nor of the tab's own
   try {
     world = await pending;
-    setNmPlayers(world.players);
+    setNmPlayers(youOrLast(world.players, world.last)); // (2.83.0) logged out: where you were last
     drawAll();
   } catch (e) {
     setNmPlayers([]);
@@ -362,15 +364,17 @@ async function refresh() {
 // ------------------------------------------------------------------ tabs
 function showTab(tab) {
   view.tab = tab;
-  // (2.34.0) the World map: the atlas in a frame, loaded the first time the tab opens (it measures its size then)
-  const frame = $('#atlas-frame');
-  if (tab === 'map' && frame && !frame.getAttribute('src')) frame.setAttribute('src', frame.dataset.src);
+  keepTab(tab);
   document.querySelectorAll('.view').forEach((v) => { v.hidden = v.dataset.view !== tab; });
+  // (2.34.0) the World map and (2.92.0) Live Players: a page in a frame, loaded the first time its tab opens (it
+  // measures its size then)
+  const frame = document.querySelector(`.view[data-view="${tab}"] > iframe[data-src]`);
+  if (frame && !frame.getAttribute('src')) frame.setAttribute('src', frame.dataset.src);
   document.querySelectorAll('.tabs a[data-tab]').forEach((a) => {
     if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
-  const names = { world: 'Bots', nms: 'NMs', map: 'World map', me: 'My stats', ai: 'Local AI', server: 'Server', commands: 'Commands' };
+  const names = { players: 'Live Players', world: 'Bots', nms: 'NMs', map: 'World map', me: 'My stats', ai: 'Local AI', server: 'Server', commands: 'Commands' };
   document.title = `${names[tab]} - World monitor - XI: Forever Offline`;
   drawDetail();
 }
@@ -425,19 +429,47 @@ document.addEventListener('keydown', (e) => {
 // (2.10.0) EN / JP, or the area names arriving: the Bots tab draws again.
 // (2.43.0) The World map's atlas follows the top bar's switch: told when its frame loads and at each change (it also
 // reads the same storage key, but storage can be blocked).
-const tellAtlas = () => $('#atlas-frame')?.contentWindow?.postMessage({ wmLang: lang() }, location.origin);
-$('#atlas-frame')?.addEventListener('load', tellAtlas);
-window.addEventListener('wm-lang', () => { drawAll(); tellAtlas(); });
+const frames = [$('#atlas-frame'), $('#players-frame')];
+const tellFrame = (f) => { if (f.getAttribute('src')) f.contentWindow?.postMessage({ wmLang: lang() }, location.origin); };
+for (const f of frames) f.addEventListener('load', () => tellFrame(f));
+window.addEventListener('wm-lang', () => { drawAll(); frames.forEach(tellFrame); });
+
+// a quest guide's map square: the World map opens the area with the spot marked (the atlas says when it is ready)
+let atlasReady = false;
+let spot = null;
+const sendSpot = () => {
+  if (!spot || !atlasReady) return;
+  $('#atlas-frame').contentWindow.postMessage({ wmSpot: spot }, location.origin);
+  spot = null;
+};
+window.addEventListener('message', (e) => {
+  if (e.origin !== location.origin || e.source !== $('#atlas-frame')?.contentWindow || !e.data?.wmReady) return;
+  atlasReady = true;
+  sendSpot();
+});
+window.addEventListener('wm-map-spot', (e) => {
+  spot = e.detail;
+  showTab('map');
+  saveView();
+  sendSpot();
+});
 
 // a typed address or a link with another #tab= switches tabs too
 window.addEventListener('hashchange', () => {
-  const tab = tabOf(new URLSearchParams(location.hash.slice(1)).get('tab') || 'world');
-  if (!TABS.includes(tab) || tab === view.tab) return;
+  const tab = startTab(location.hash, view.tab, TABS);
+  if (tab === view.tab) return;
   showTab(tab);
   refreshTab();
 });
 
 showTab(view.tab);
+if (!location.hash) saveView(); // (so F5 stays on this tab, whatever another window of the page has open)
+// (2.92.0) the popup about Live Players, once after the update; the tab's "See an example" opens it again
+const showNews = setupNews(() => { showTab('players'); saveView(); });
+window.addEventListener('message', (e) => {
+  if (e.origin === location.origin && e.source === $('#players-frame').contentWindow && e.data?.wmNews) showNews();
+});
+setupShare(() => { showTab('players'); saveView(); }, $('#players-frame'));
 setupPerf();
 setupMe();
 setupControl();

@@ -55,6 +55,8 @@ class CrystalSquadPage(co.CrystalOptionsPage):
         self.view, self.slot, self.known, self.texts, self.text_mate = 0, None, None, {}, None
         self.picked_at, self.sync_job, self.talk = 0.0, None, tk.DoubleVar(app, value=1.0)
         self.levels = {}
+        if cr.text_factor() > 1.0:       # (2026-12-23, text size) larger text: the buttons under the mates need more room
+            self.CATS_FOOT = int(170 * min(1.6, cr.text_factor())) + 24
         super().__init__(parent, app)
         self.hook_squad()
 
@@ -225,10 +227,14 @@ class CrystalSquadPage(co.CrystalOptionsPage):
         y = L["cats_y"] + min(len(self.categories), self.cat_room) * (self.slab_h + self.SLAB_GAP) + 18
         x, right = L["cats_x"], L["cats_x"] + L["cats_w"]
         who = tab.char_var.get() or "(no character)"
-        cv.create_text(x + 2, y, text="CHARACTER", anchor="w", fill=pal.DIM, font=(pal.font, 8, "bold"), tags="chrome")
-        cv.create_text(x + 2, y + 18, text=who.split(" (#")[0], anchor="w", fill=pal.FG, font=(pal.font, 11), tags="chrome")
+        big = cr.text_factor() > 1.0     # (2026-12-23, text size) larger text: each line under the one before, buttons that fit
+        caption = cv.create_text(x + 2, y, text="CHARACTER", anchor="w", fill=pal.DIM, font=(pal.font, 8, "bold"), tags="chrome")
+        name_y = y + 18
+        if big:
+            name_y = max(name_y, cv.bbox(caption)[3] + 2 + self.f[11].metrics("linespace") // 2)
+        cv.create_text(x + 2, name_y, text=who.split(" (#")[0], anchor="w", fill=pal.FG, font=(pal.font, 11), tags="chrome")
         if len(getattr(tab, "chars", []) or []) > 1:
-            self.cv_button(right, y + 18, "Next", self.next_character)
+            self.cv_button(right, name_y, "Next", self.next_character)
         # (2026-12-15) the squad's buttons: a neat grid of 3 x 2, every button the same size, each with its small sign
         cells = [("+", "New", "New mate", tab.new_mate, "gold"), ("✕", "Delete", "Delete the picked mate", tab.delete_mate, "warn"),
                  ("↻", "Refresh", "Refresh the characters and the squad", tab.load_characters, ""),
@@ -239,9 +245,17 @@ class CrystalSquadPage(co.CrystalOptionsPage):
         if getattr(tab, "alliance_plans_on", False) and callable(getattr(tab, "alliance_plans", None)):
             cells.append(("☰", "Plans", "Alliance plans", tab.alliance_plans, ""))
         gap = 6
+        across = 3
         cw = (L["cats_w"] - 2 * gap) // 3
+        top = y + 42
+        if big:                          # two (or one) in a row when three such words do not fit, and under the name
+            widest = max(self.f_bold.measure(text) for _s, text, *_r in cells) + 18 + 14
+            while across > 1 and (L["cats_w"] - (across - 1) * gap) // across < widest:
+                across -= 1
+            cw = (L["cats_w"] - (across - 1) * gap) // across
+            top = max(top, name_y + self.f[11].metrics("linespace") // 2 + 10)
         for i, (sign, text, tip, command, kind) in enumerate(cells):
-            self.grid_button(x + (i % 3) * (cw + gap), y + 42 + (i // 3) * (32 + gap), cw, sign, text, tip,
+            self.grid_button(x + (i % across) * (cw + gap), top + (i // across) * (32 + gap), cw, sign, text, tip,
                              lambda c=command: self.act(c), kind)
 
     def grid_button(self, left, top, width, sign, text, tip, command, kind=""):

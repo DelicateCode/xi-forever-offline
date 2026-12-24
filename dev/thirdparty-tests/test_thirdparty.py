@@ -583,10 +583,15 @@ class ThirdPartyTests(unittest.TestCase):
         self.assertEqual((newer, problems), ({b["id"]: "v1.10.0"}, []))
 
     def test_both_download_lists_use_the_same_comparison(self):
-        for name, needle in (("launcher_gui.pyw", "tp.is_newer(newer[item[\"id\"]], version)"),
-                             ("launcher_pages.py", "G.tp.is_newer(newest, version)")):
+        # (2026-12-23) both lists ask update_state, which says "newer", "current" (Up to date) or "unknown" and compares
+        # version numbers the way is_newer does (dev/thirdparty-tests/test_update_state.py)
+        for name, needle in (("launcher_gui.pyw", "tp.update_state(item, version, latest)"),
+                             ("launcher_pages.py", "G.tp.update_state(item, version, self.latest())")):
             with open(os.path.join(KIT, name), encoding="utf-8") as handle:
                 self.assertIn(needle, handle.read(), name)
+        item = {"id": "aa", "source": {"type": "github_release", "repo": "x/aa", "tag": "latest"}}
+        self.assertEqual(tp.update_state(item, "v1.9.0", {"aa": "v1.10.0"}), ("newer", "v1.10.0"))
+        self.assertEqual(tp.update_state(item, "v1.10.0", {"aa": "v1.9.0"}), ("current", "v1.9.0"))
 
     # ---- (v0.3.3 launcher fixes) the downloads are checked for newer versions when the launcher starts ----
     def two_items(self):

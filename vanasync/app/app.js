@@ -148,6 +148,10 @@ try {
   const before = localStorage.getItem(storageKey);
   if (before && !before.includes('"skinVersion"') && localStorage.getItem(storageKey + ".before-0.6.0") === null)
     localStorage.setItem(storageKey + ".before-0.6.0", before);
+  // (0.17.1) and as they were before the one-time album renumbering (core.js, CATALOG_VERSION), kept once. Going back
+  // to an older VanaSync means putting this copy back too: its album ids are the old ones.
+  if (before && !before.includes('"catalogVersion"') && localStorage.getItem(storageKey + ".before-0.17.1") === null)
+    localStorage.setItem(storageKey + ".before-0.17.1", before);
 } catch { /* nothing to keep */ }
 // (0.11.0) the Themed and the Standard window each keep their own browser storage: the host keeps a copy of the
 // settings too (prefs.json), and the newer of the two is used, so switching windows keeps everything
@@ -1177,6 +1181,15 @@ function renderPodcast() {
     const summary = document.createElement("summary");
     const ids = episodes(set);
     summary.textContent = set.name + " (" + ids.length + (ids.length === 1 ? " episode)" : " episodes)");
+    if (set.art) {       // (0.17.0) the series' cover, the same one every episode shows while it plays
+      const cover = document.createElement("img");
+      cover.alt = "";
+      cover.className = "album-cover";
+      cover.loading = "lazy";
+      cover.onerror = () => cover.remove();
+      cover.src = set.art;
+      summary.prepend(cover);
+    }
     const ol = document.createElement("ol");
     ol.append(...ids.map((id, index) => {
       const li = document.createElement("li");
@@ -1330,7 +1343,7 @@ function renderLibrary() {
   // Gameplay soundtrack: Battle Themes, the activities, Zone Music. Never in Radio.
   const gameplay = library.sets.filter(set => set.group === "gameplay");
   for (const set of gameplay.filter(s => s.section !== "zone")) {
-    section(set.id + " · " + set.name);
+    section(set.id + " · " + set.name, null, set.art);     // (0.17.0) every set shows its one cover
     // (0.9.0) battle themes in the same order as the battle menus: Solo, Party, Alliance, default before alternatives
     const rank = id => { const t = library.tracks[id]; const m = BATTLE_MODES.indexOf(t?.mode);
       return m < 0 ? 1000 + (t?.no ?? 0) : m * 100 + (t.variant || 0); };

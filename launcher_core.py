@@ -1043,6 +1043,14 @@ RATE_FIELDS = [
     ("main.DYNAMIS_LOCKOUT",            "main.lua", "DYNAMIS_LOCKOUT",             "Dynamis 72-hour wait (1 = on)",          1, 0, 1, "int"),
     # (2026-11-26, Ziegh) off = the AH simulator stocks only the era's items (ah_sim.py reads it from rates.json)
     ("main.AH_OUT_OF_ERA",              "main.lua", "AH_OUT_OF_ERA",               "Out of era items on the auction house (1 = on)", 0, 0, 1, "int"),
+    # (2026-12-23, Redacted, Tetsu; Hurami: "we can do a big job") the bot players' side of the auction house
+    # (server: modules/custom/lua/bots_economy.lua; an older server skips them)
+    ("main.BOT_AH_SHOPPING",            "main.lua", "BOT_AH_SHOPPING",             "Bots shop at the auction house (1 = on)", 1, 0, 1, "int"),
+    ("main.BOT_AH_ONLY",                "main.lua", "BOT_AH_ONLY",                 "Bots buy only what is for sale (1 = on)", 0, 0, 1, "int"),
+    ("main.BOT_BUY_RATE",               "main.lua", "BOT_BUY_RATE",                "How much bots buy (1 = as before)",     1.0, 0.0, 5.0, "float"),
+    ("main.BOT_PAY_RATE",               "main.lua", "BOT_PAY_RATE",                "What bots will pay (1 = usual price)",  1.0, 0.5, 3.0, "float"),
+    ("main.BOT_LIST_RATE",              "main.lua", "BOT_LIST_RATE",               "How much bots list (1 = as before)",    1.0, 0.0, 5.0, "float"),
+    ("main.BOT_ASK_RATE",               "main.lua", "BOT_ASK_RATE",                "What bots ask (1 = usual price)",       1.0, 0.5, 3.0, "float"),
     ("main.FAME_RATE",                  "main.lua", "FAME_RATE",                   "Fame from quests (1 = retail)",         1.0, 0.1, 20.0, "float"),
     # (2026-12-04, Kusa7) modules/custom/late/assault_rate.lua: Assault points and promotion points; an older server skips it
     ("main.ASSAULT_POINT_RATE",         "main.lua", "ASSAULT_POINT_RATE",          "Assault points (1 = retail)",           1.0, 1.0, 10.0, "float"),
@@ -1104,6 +1112,10 @@ RATE_FIELDS = [
     ("main.TRADEABLE_DROPS",            "main.lua", "TRADEABLE_DROPS",             "Drops made Rare/Ex later come tradeable (1 = on)", 0, 0, 1, "int"),
     # (2026-12-21, wildthing; Hurami: "call it helm remedy under comforts") server: custom/late/helm_remedy.lua; an older server lacks the key
     ("main.HELM_REMEDY",                "main.lua", "HELM_REMEDY",                 "Gathering items as extra monster drops (1 = on)", 0, 0, 1, "int"),
+    # (2026-12-23, Kiko's idea; Hurami: AscensionXI's HELM, on by default) server: custom/late/helm_skills.lua; an older server lacks the keys
+    ("main.HELM_SKILLS",                "main.lua", "HELM_SKILLS",                 "Gathering skills (1 = on)",             1,   0,   1,     "int"),
+    ("main.HELM_SKILL_RATE",            "main.lua", "HELM_SKILL_RATE",             "Gathering skill-up speed",              1.0, 0.0, 20.0,  "float"),
+    ("main.HELM_CLUSTER_RATE",          "main.lua", "HELM_CLUSTER_RATE",           "Clusters from gathering",               1.0, 0.0, 2.0,   "float"),
     ("main.GUILD_SHOPS_ALWAYS_STOCKED", "main.lua", "GUILD_SHOPS_ALWAYS_STOCKED",  "Guild shops never run out (1 = on)",  1,   0,   1,     "int"),
     ("map.FULL_MERITS",                 "map.lua",  "FULL_MERITS",                 "Every merit starts at its maximum (1 = on)", 0,   0,   1,     "int"),
     # (2026-12-06, Penta / JDHenry86 / krazy; the user: expanded caps, earned, world-wide, hardcore always era) server: merit.cpp
@@ -1127,6 +1139,9 @@ RATE_FIELDS = [
     # (2026-11-23, Rysan, Frost) server: custom/late/comforts.lua scales the chest/coffer "illusion" wait
     ("main.TREASURE_WAIT_MULTIPLIER",   "main.lua", "TREASURE_WAIT_MULTIPLIER",    "Chest and coffer wait (1 = the era, 0 = none)", 1.0, 0.0, 2.0, "float"),
     ("main.EPHEMERAL_MOOGLES",          "main.lua", "EPHEMERAL_MOOGLES",           "Ephemeral Moogles keep your crystals (1 = on)", 1, 0, 1, "int"),
+    # (2026-12-23, Minx, Dexee; Hurami: like the Ephemeral Moogles) the towns' Porter Moogles keep gear on Moogle Storage
+    # Slips (Abyssea era; server: zoneutils.cpp InsertNPCs); an older server lacks the key
+    ("main.PORTER_MOOGLES",             "main.lua", "PORTER_MOOGLES",              "Porter Moogles keep gear on storage slips (1 = on)", 1, 0, 1, "int"),
     # (2026-12-19) main.SQUAD_FALLEN_RECALL ("Call fallen mates anytime") is no longer written: folded into the call/death
     # timer (squad_call_cooldown, 0 = no wait). The server keeps the key at its default for Classic squadmates only; a
     # main.lua written with it on goes back to the default at the next PLAY (it was the launcher's value, not a hand edit).
@@ -1233,6 +1248,7 @@ RATE_DEFAULTS.update({"squad_keep_gear": False})   # gear given to the squad is 
 RATE_DEFAULTS.update({"spell_scrolls": False})  # squad mates need scrolls for spells of level 18+ (blue magic from monsters) (squad.lua)
 RATE_DEFAULTS.update({"weddings": True})   # (2026-11-27) the 2009 wedding service (modules/wedding, from KiplingFFXI); dev-only switch on the Era page
 RATE_DEFAULTS.update({"pankration": True})   # (2026-12-12) Pankration (modules/pankration, Sept 2007, in era); Rules > Expansions
+RATE_DEFAULTS.update({"wotg_nms": False})   # (2026-12-20) the WotG-era NMs in older areas (modules/custom/data/wotg_nms) and their recipes; RULES > Notorious monsters
 RATE_DEFAULTS.update({"short_quest_waits": True})   # Chocobo's Wounds 1 minute, Forge Your Destiny 1 hour (late/quest_waits.lua)
 RATE_DEFAULTS.update({"dyna_currency_ah": False})   # (2026-12-08, Torvo) on = Dynamis currency can go on the auction house (dyna_ah.py clears NoAuction in the game's item file)
 RATE_DEFAULTS.update({"defense_skillups_always": False})   # (2026-12-14, Darkroot) on = parry, shield and guard skill up on every hit (map.DEFENSIVE_OLD_SKILLUP_STYLE false); off = the era: only when it happens
@@ -1334,11 +1350,13 @@ RATE_PRESETS = {
     "Aht Urhgan era (real exp tables)": {"era_exp": True},
     "Relaxed solo": {"era_exp": False, "map.EXP_RATE": 2.0, "main.EXP_RATE": 2.0, "main.BOOK_EXP_RATE": 2.0, "main.ROE_EXP_RATE": 2.0, "map.CAPACITY_RATE": 2.0,
                      "map.DROP_RATE_MULTIPLIER": 1.5, "map.MOB_GIL_MULTIPLIER": 1.5, "main.GIL_RATE": 1.5, "main.CASKET_DROP_RATE": 0.15,
-                     "map.SKILLUP_CHANCE_MULTIPLIER": 2.0, "map.CRAFT_CHANCE_MULTIPLIER": 2.0, "map.FISHING_SKILL_MULTIPLIER": 2.0, "main.DIG_SKILL_RATE": 2.0},
+                     "map.SKILLUP_CHANCE_MULTIPLIER": 2.0, "map.CRAFT_CHANCE_MULTIPLIER": 2.0, "map.FISHING_SKILL_MULTIPLIER": 2.0, "main.DIG_SKILL_RATE": 2.0,
+                     "main.HELM_SKILL_RATE": 2.0},
     "Fast": {"era_exp": False, "map.EXP_RATE": 5.0, "main.EXP_RATE": 5.0, "main.BOOK_EXP_RATE": 5.0, "main.ROE_EXP_RATE": 5.0, "map.CAPACITY_RATE": 5.0,
              "map.EXP_LOSS_RATE": 0.5, "map.DROP_RATE_MULTIPLIER": 2.0, "map.MOB_GIL_MULTIPLIER": 3.0, "main.GIL_RATE": 3.0,
              "main.TABS_RATE": 3.0, "main.CASKET_DROP_RATE": 0.25, "map.SKILLUP_CHANCE_MULTIPLIER": 4.0, "map.CRAFT_CHANCE_MULTIPLIER": 4.0,
-             "map.CRAFT_HQ_CHANCE_MULTIPLIER": 1.5, "map.FISHING_SKILL_MULTIPLIER": 4.0, "main.DIG_SKILL_RATE": 4.0},
+             "map.CRAFT_HQ_CHANCE_MULTIPLIER": 1.5, "map.FISHING_SKILL_MULTIPLIER": 4.0, "main.DIG_SKILL_RATE": 4.0,
+             "main.HELM_SKILL_RATE": 4.0},
 }
 
 # Player installs (first-run setup) only see the options that fit this era project. The rest stay at their era values
@@ -1554,6 +1572,13 @@ def _adopt_hand_edits(here, rates, saved):
         pass      # (no config.json yet, an unreadable file: the defaults stand)
 
 
+def plays_era_classic(saved):
+    """True for a saved rates.json with the three comforts off that Era Classic's card names: classic bags, classic stacks
+    and no Home Point teleports. A new rule that is on by default but off in Era Classic stays off for such an install."""
+    return (saved.get("full_bags") is False and saved.get("modern_stacks") is False
+            and saved.get("main.HOMEPOINT_TELEPORT") == 0)
+
+
 def load_rates(here):
     rates = dict(RATE_DEFAULTS)
     try:
@@ -1577,6 +1602,10 @@ def load_rates(here):
             for key, value in V4_DEFAULTS.items():
                 if key not in saved:
                     rates[key] = value
+        if "main.HELM_SKILLS" not in saved and plays_era_classic(saved):
+            rates["main.HELM_SKILLS"] = 0   # (2026-12-23, Hurami: on by default) Era Classic is the game as it was: off there
+        if "main.PORTER_MOOGLES" not in saved and plays_era_classic(saved):
+            rates["main.PORTER_MOOGLES"] = 0   # (2026-12-23) the same for the Porter Moogles: off in Era Classic, as its Ephemeral Moogles are
         if int(saved.get("defaults_version", 1) or 1) < 2:
             # launcher 1.3.1: era exp tables and the conquest simulator are on by default; switch them on once for older settings
             rates["era_exp"], rates["conquest_sim"] = True, True
@@ -1652,6 +1681,8 @@ def load_rates(here):
             rates["weddings"] = bool(saved["weddings"])
         if "pankration" in saved:
             rates["pankration"] = bool(saved["pankration"])
+        if "wotg_nms" in saved:
+            rates["wotg_nms"] = bool(saved["wotg_nms"])
         if "events" in saved:
             rates["events"] = clean_events(saved["events"])
         for k in ("event_harvest", "event_starlight", "event_egg_hunt", "event_horro", "event_doll", "event_new_year"):
@@ -1772,7 +1803,7 @@ def apply_preset(rates, name):
                          ("squad_call_cooldown", 5), ("full_bags", True), ("modern_stacks", True), ("spell_scrolls", False), ("squad_keep_gear", False), ("training_dummies", False), ("training_dummies_explicit", False), ("bots_pass_loot", True), ("squad_all_gear", False),
                          ("xitrove", False),      # (a preset never switches XITrove on or off: it keeps what this PC has)
                          ("xitrove_squad_bags", False),
-                         ("short_quest_waits", True), ("gear_scaling_sync", False), ("defense_skillups_always", False), ("dyna_currency_ah", False), ("weddings", True), ("pankration", True), ("events", "date"), ("event_harvest", True), ("event_starlight", True), ("event_egg_hunt", True), ("event_horro", True), ("event_doll", True), ("event_new_year", True)):
+                         ("short_quest_waits", True), ("gear_scaling_sync", False), ("defense_skillups_always", False), ("dyna_currency_ah", False), ("weddings", True), ("pankration", True), ("wotg_nms", False), ("events", "date"), ("event_harvest", True), ("event_starlight", True), ("event_egg_hunt", True), ("event_horro", True), ("event_doll", True), ("event_new_year", True)):
         out[key] = rates.get(key, default)
     out["crowds_per_zone"] = rates.get("crowds_per_zone", 15)
     if out["buff_range"] not in BUFF_RANGES:
@@ -1802,6 +1833,7 @@ LOGIN_OPTIONAL_KEYS = {"TREASURES_OF_AHT_URGHAN", "TREASURES_OF_AHT_URHGAN"}   #
 
 MAP_OPTIONAL_KEYS = {"TRUST_AOE_RANGE"}   # only in newer servers' settings/default/map.lua: skipped without a message when missing
 MAIN_OPTIONAL_KEYS = {"SQUAD_BODIES"}   # older servers may not have this key
+MAIN_OPTIONAL_KEYS |= {"ENABLE_WOTG_NMS"}   # (2026-12-20) only in servers with the WotG-era NMs switch
 
 RATES_MARKER = "-- Generated by the XI: Forever Offline launcher (Rates tab) from settings/default/"
 OLD_RATES_MARKER = ("-- Generated by the FFXI Solo launcher (Rates tab) from settings/default/",
@@ -1872,6 +1904,46 @@ def ensure_listed_module(server_dir, entry, comment, enabled):
 def ensure_weddings(server_dir, enabled):
     """Weddings on or off (modules/init.txt), added when missing and on."""
     return ensure_listed_module(server_dir, WEDDING_ENTRY, WEDDING_COMMENT, enabled)
+
+
+WOTG_NMS_ENTRY = "custom/data/wotg_nms"   # (2026-12-20) data patch: the WotG-era NMs of older areas lose their content: wotg gate
+WOTG_NMS_COMMENT = ("# WotG-era notorious monsters in older areas (Nov 2009), with their recipes (main.ENABLE_WOTG_NMS). "
+                    "Launcher: Rules > Expansions")
+
+
+def wotg_nms_missing_templates(server_dir):
+    """The templates the WotG-era NM patch names that the server's own data no longer has, as "zone/Name". Merged onto
+    a zone without its template, the patch would make a half template and stop the map server at start, so the
+    switch stays off while this list is not empty (a server update that renamed one, before the list is regenerated)."""
+    import re
+    patch_dir = os.path.join(server_dir, "modules", *WOTG_NMS_ENTRY.split("/"), "zones")
+    missing = []
+    for zone in sorted(os.listdir(patch_dir)) if os.path.isdir(patch_dir) else ():
+        patch = os.path.join(patch_dir, zone, "mobs.yaml")
+        if not os.path.isfile(patch):
+            continue
+        with open(patch, encoding="utf-8-sig", errors="replace") as f:
+            names = re.findall(r"(?m)^  ([^\s#][^:]*):\s*(?:#.*)?$", f.read())
+        try:
+            with open(os.path.join(server_dir, "data", "zones", zone, "mobs.yaml"), encoding="utf-8-sig", errors="replace") as f:
+                have = set(re.findall(r"(?m)^  ([^\s#][^:]*):\s*(?:#.*)?$", f.read()))
+        except OSError:
+            have = set()
+        missing += [f"{zone}/{name}" for name in names if name not in have]
+    return missing
+
+
+def ensure_wotg_nms(server_dir, enabled):
+    """The WotG-era NMs in older areas on or off (modules/init.txt line custom/data/wotg_nms; servers ship it commented
+    out). Off by default: an off switch never adds the line. Kept off, with a message, while the patch names a template
+    the server data lacks. Returns a message when something changed or was refused, else None."""
+    if enabled:
+        missing = wotg_nms_missing_templates(server_dir)
+        if missing:
+            note = ensure_listed_module(server_dir, WOTG_NMS_ENTRY, WOTG_NMS_COMMENT, False)
+            return ("WotG-era NMs: left off, the server data no longer has " + ", ".join(missing[:5]) +
+                    (" and %d more" % (len(missing) - 5) if len(missing) > 5 else "") + (f" ({note})" if note else ""))
+    return ensure_listed_module(server_dir, WOTG_NMS_ENTRY, WOTG_NMS_COMMENT, enabled)
 
 
 def ensure_pankration(server_dir, enabled):
@@ -2020,6 +2092,15 @@ def apply_rates(server_dir, rates):
     # expansion its Moogle vanishes and nothing in it works, but the Mog House's exit menu still offers it. With this
     # off, the server takes "Mog Garden" as the way out to the area you came in from.
     wanted["main.lua"].append(("ENABLE_MOG_GARDEN", 1 if int(rates.get("main.ENABLE_SOA", 0) or 0) else 0, "int"))
+    # (2026-12-20) RULES > Notorious monsters "WotG-era NMs in older areas": their recipes are tagged WOTG_NMS
+    # (modules/custom/sql/wotg_nms_recipes.sql), so they open with the switch, and with Wings of the Goddess itself, as
+    # they did under WOTG. The monsters are the custom/data/wotg_nms line of modules/init.txt (ensure_wotg_nms, below).
+    # While the monsters are refused (the server data lost one of their templates), their recipes stay closed too.
+    try:
+        _wotg_nms = bool(rates.get("wotg_nms", False)) and not wotg_nms_missing_templates(server_dir)
+    except OSError:
+        _wotg_nms = False
+    wanted["main.lua"].append(("ENABLE_WOTG_NMS", 1 if _wotg_nms or int(rates.get("main.ENABLE_WOTG", 0) or 0) else 0, "int"))
     wanted["main.lua"].append(("GENERATE_CORE_DUMP", True, "bool"))
     # The watchdog kills the map server when one tick takes 2 s. On slower PCs a log in (the bots logging in with you and
     # catching up on their history) can take longer; that's fine offline, so allow 15 s before it counts as a hang.
@@ -2127,7 +2208,14 @@ def apply_rates(server_dir, rates):
             messages.append(note)
     except OSError as problem:
         messages.append(f"weddings: modules/init.txt could not be changed ({problem})")
-    # Pankration (Sept 2007, in era): on unless the player turns it off (Rules > Expansions)
+    # (2026-12-20) WotG-era NMs in older areas: off unless the player turns them on (RULES > Notorious monsters)
+    try:
+        note = ensure_wotg_nms(server_dir, bool(rates.get("wotg_nms", False)))
+        if note:
+            messages.append(note)
+    except OSError as problem:
+        messages.append(f"WotG-era NMs: modules/init.txt could not be changed ({problem})")
+    # Pankration (Sept 2007, in era): on unless the player turns it off (RULES > Notorious monsters)
     try:
         note = ensure_pankration(server_dir, bool(rates.get("pankration", True)))
         if note:

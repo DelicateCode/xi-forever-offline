@@ -235,12 +235,12 @@ def package(root, product, tag, repository, commit):
     if product == "game":
         info.update(hub_only=True, upstream=UPSTREAM, upstream_commit=PIN)
         about += ("Try the offline controls tour without game data. Hold Y at launch to revisit it.\n"
-                  "Registration and live Hub visits require a network connection and will be\n"
-                  "unavailable until the Hub enables its 3DS service. No offline world is included.\n\n"
-                  "For the full launcher, prepare the main data set from your own game installation\n"
-                  "on a computer. Keep the 3ds/xinet and 3ds/xizone data folders on the SD card.\n"
-                  "This ZIP contains no game data or server. Setup tool\n"
-                  f"https://github.com/{UPSTREAM}/blob/{PIN}/tools/setup_3ds.py\n\n")
+                  "Sign-up on The Hub is open for testing and needs Wi-Fi. Every mode can be made,\n"
+                  "Hardcore too. This is a test build: start with a character you can afford to lose.\n"
+                  "No offline world is included.\n\n"
+                  "To play, the SD card also needs data made from your own game. In the PC launcher,\n"
+                  "open Characters and press Set up my 3DS. It makes the data and copies everything.\n"
+                  "Keep the 3ds/xinet and 3ds/xizone folders. This ZIP contains no game data or server.\n\n")
     else:
         about += ("Try Weather and the field guide offline. Fishing and Ventures are practice only.\n"
                   "Your journals stay on this SD card. There are no live rewards, items or XP.\n\n")

@@ -220,7 +220,7 @@ class CrystalOptionsPage(cr.CrystalPage):
         if part == "@mods":
             page = self.real_pages().get("Mods")
             return getattr(page, "mod_count", 0)
-        return {"@display": 15, "@second": 4, "@controller": 28, "@shaders": 12, "@dlss": 9, "@theme": 3}.get(part, 0) or len(
+        return {"@display": 15, "@second": 4, "@controller": 28, "@shaders": 12, "@dlss": 9, "@theme": 4}.get(part, 0) or len(
             self.read_blocks(part[1:]))
 
     def show_page(self, page):
@@ -639,8 +639,10 @@ class CrystalOptionsPage(cr.CrystalPage):
         s, pal = self.sheet, self.pal
         link_w = self.f[9].measure("home page") + 8
         column = 330                                           # the buttons' column, the same on every row
-        text_w = width - 28 - column - 16
         sizes = [self.f_bold.measure(text_of(b)) + 30 for b in tool["buttons"]]
+        if cr.text_factor() > 1.0:       # (2026-12-23, text size) larger text: the column holds its widest button
+            column = min(int(width * 0.6), max(column, max(sizes, default=0) + link_w + 12 + 8))
+        text_w = width - 28 - column - 16
         lines, x, place = 1, 0, []
         room = column - link_w - 12
         for button, size in zip(tool["buttons"], sizes):
@@ -660,7 +662,12 @@ class CrystalOptionsPage(cr.CrystalPage):
         probe = s.create_text(0, 0, text=state.upper(), font=(pal.font, 7, "bold"), width=text_w, anchor="nw")
         state_h = s.bbox(probe)[3] if state else 0
         s.delete(probe)
-        height = max(48, 10 + 18 + state_h + 4 + words_h + 10, lines * 36 + 14)
+        name_h = 18                      # (2026-12-23, text size) larger text: the name's own height (two lines when it wraps)
+        if cr.text_factor() > 1.0:
+            probe = s.create_text(0, 0, text=tool["name"], font=(pal.font, 10, "bold"), width=text_w, anchor="nw")
+            name_h = max(name_h, s.bbox(probe)[3] + 1)
+            s.delete(probe)
+        height = max(48, 10 + name_h + state_h + 4 + words_h + 10, lines * 36 + 14)
         key = f"o{len(self.rows_art)}"
         y = self.y + 3
         normal = self.photo(("orow", width, height), lambda: cr.glass((width, height), pal.PANEL, 205, 128, edge=pal.FG, edge_alpha=16), master=s)
@@ -671,7 +678,7 @@ class CrystalOptionsPage(cr.CrystalPage):
         s.tag_bind(tag, "<Enter>", lambda e: (self.set_hover(key), self.say(words or tool["name"])))
         self.rows_art[key] = (art, normal, lit)
         s.create_text(14, y + 10, text=tool["name"], anchor="nw", fill=pal.FG, font=(pal.font, 10, "bold"), width=text_w, tags=("content", tag))
-        top = y + 10 + 18
+        top = y + 10 + name_h
         if state:
             s.create_text(14, top, text=state.upper(), anchor="nw", fill=pal.GLOW if installed else pal.OFF, font=(pal.font, 7, "bold"),
                           width=text_w, tags=("content", tag))
@@ -907,12 +914,16 @@ class CrystalOptionsPage(cr.CrystalPage):
 
     def r_dropdown(self, label, get, values, pick, tip, buttons=(), on=True):
         widths = [self.f_bold.measure(t) + 30 for t, _c, _e in buttons]
-        dd_w = min(300, max(170, max((self.f[9].measure(str(v)) for v in values), default=100) + 46))
+        dd_w = min(self.dropdown_most(), max(170, max((self.f[9].measure(str(v)) for v in values), default=100) + 46))
         y, mid, tag, right = self.row(label, tip, dd_w + sum(b + 8 for b in widths), on)
         for (text, command, ok), bw in zip(reversed(list(buttons)), reversed(widths)):
             self.button(right, mid, text, lambda c=command: self.act(c), ok and on, tag)
             right -= bw + 8
         self.dropdown(right, mid, dd_w, str(get()), list(values), pick, on, tag)
+
+    def dropdown_most(self):
+        """The widest a dropdown may be: 300, or with larger text (2026-12-23) up to half the sheet, so its words fit."""
+        return 300 if cr.text_factor() <= 1.0 else max(300, int((self.L["sheet_w"] - 12) * 0.5))
 
     def r_pair(self, label, var_a, var_b, tip, after=None, buttons=(), on=True):
         widths = [self.f_bold.measure(t) + 30 for t, _c, _e in buttons]
@@ -947,7 +958,18 @@ class CrystalOptionsPage(cr.CrystalPage):
             x += bw + 8
 
     def r_status(self, text, tip):
-        y, mid, tag, right = self.row("Status", tip, min(360, self.f_bold.measure(text) + 10))
+        if cr.text_factor() > 1.0:       # (2026-12-23, text size) measured as it is written; too long to sit beside the label: under it
+            s = self.sheet
+            probe = s.create_text(0, 0, text=text, font=(self.pal.font, 10, "bold"), anchor="nw")
+            wide = s.bbox(probe)[2] + 10
+            s.delete(probe)
+            if wide > self.L["sheet_w"] - 12 - 28 - 16 - 180:
+                self.row("Status", tip, 0)
+                self.note(text, colour=self.pal.GLOW)
+                return
+            y, mid, tag, right = self.row("Status", tip, wide)
+        else:
+            y, mid, tag, right = self.row("Status", tip, min(360, self.f_bold.measure(text) + 10))
         self.sheet.create_text(right, mid, text=text, anchor="e", fill=self.pal.GLOW, font=(self.pal.font, 10, "bold"), tags=("content", tag))
 
     def r_real(self, label, inputs, tip):
@@ -972,6 +994,11 @@ class CrystalOptionsPage(cr.CrystalPage):
             line.append((group, size))
             used += size + 8
         lines.append(line)
+        # (2026-12-23, text size) larger text: controls that leave the label no room go on the line under it
+        if cr.text_factor() > 1.0 and (label or "").strip() and lines[0]:
+            need = self.f[10].measure(label) + 28 + 16
+            if sum(z + 8 for _g, z in lines[0]) > self.L["sheet_w"] - 12 - need:
+                lines.insert(0, [])
         for n, line in enumerate(lines):
             y, mid, tag, right = self.row((label or " ") if n == 0 else " ", tip if n == 0 else "",
                                           min(room if n == 0 else self.L["sheet_w"] - 40, sum(s + 8 for _g, s in line)))
@@ -985,7 +1012,7 @@ class CrystalOptionsPage(cr.CrystalPage):
         if isinstance(item, CHECKS):
             return 80
         if isinstance(item, ttk.Combobox):
-            return min(300, max(170, max((self.f[9].measure(str(v)) for v in item.cget("values")), default=100) + 46))
+            return min(self.dropdown_most(), max(170, max((self.f[9].measure(str(v)) for v in item.cget("values")), default=100) + 46))
         if isinstance(item, (tk.Spinbox, ttk.Spinbox)):
             return 70
         if isinstance(item, (tk.Entry, ttk.Entry)):
@@ -1038,16 +1065,20 @@ class CrystalOptionsPage(cr.CrystalPage):
     def r_item(self, block, width):
         """An add-on or plugin: name, version and author, what it does; its links and buttons; its switch."""
         s, pal = self.sheet, self.pal
-        actions = block["actions"]
-        sizes = [self.real_size("one", a) for a in actions]
-        right_w = 80 + sum(z + 8 for z in sizes)
+        # (2026-12-23, Discord Grim: nobody could tell whether an update was needed) what the launcher knows about a
+        # download's version, "Up to date" or "newer: v1.2", in colour at the left of its buttons
+        status = next((t for t in block["tags"] if t == "Up to date" or t.lower().startswith("newer:")), "")
+        things = [(a, self.real_size("one", a)) for a in block["actions"]]
+        if status:
+            things.append((None, self.f_bold.measure(status) + 6))
+        right_w = 80 + sum(z + 8 for _a, z in things)
         text_w = width - 28 - right_w
-        place = [(0, 52 + sum(z + 8 for z in sizes[:i]), z, a) for i, (a, z) in enumerate(zip(actions, sizes))]
-        narrow = text_w < 160 and len(actions) > 1
+        place = [(0, 52 + sum(z + 8 for _a, z in things[:i]), z, a) for i, (a, z) in enumerate(things)]
+        narrow = text_w < 160 and len(things) > 1
         if narrow:      # (2026-12-15) a narrow window or large text: the buttons on more lines, the words keep their room
             room = int(width * 0.55)
             place, line, x = [], 0, 52
-            for action, size in zip(actions, sizes):
+            for action, size in things:
                 if x > (52 if line == 0 else 0) and x + size > room:
                     line, x = line + 1, 0
                 place.append((line, x, size, action))
@@ -1055,7 +1086,7 @@ class CrystalOptionsPage(cr.CrystalPage):
             right_w = max(x + z for _l, x, z, _a in place) + 16
             text_w = width - 28 - right_w
         desc = block["desc"]
-        meta_line = "  ".join(filter(None, [block["meta"]] + block["tags"]))
+        meta_line = "  ".join(filter(None, [block["meta"]] + [t for t in block["tags"] if t != status]))
         name_w = self.sheet_font_bold_w(block["name"])
         meta_under = narrow and meta_line and text_w - name_w - 10 < 110
         meta_h = 0
@@ -1066,7 +1097,21 @@ class CrystalOptionsPage(cr.CrystalPage):
         probe = s.create_text(0, 0, text=desc, font=self.f[9], width=text_w, anchor="nw")
         desc_h = s.bbox(probe)[3] if desc else 0
         s.delete(probe)
-        height = max(44, 28 + meta_h + desc_h + 8, (max(l for l, *_r in place) + 1) * 36 + 12 if narrow else 0)
+        # (2026-12-23) what is under the first line starts below it, however high it is: the name with larger text
+        # (text size), and the words beside the name when they take two lines (they ran into the row below). A first
+        # line of the usual height leaves everything where it always was (28).
+        first, big = 28, cr.text_factor() > 1.0
+        if big:
+            probe = s.create_text(0, 0, text=block["name"], font=(pal.font, 10, "bold"), anchor="nw")
+            first = max(first, 8 + s.bbox(probe)[3] + 2)
+            s.delete(probe)
+        if meta_line and not meta_under:
+            probe = s.create_text(0, 0, text=meta_line, font=self.f[9], width=max(60, text_w - (14 + name_w)), anchor="nw")
+            beside_h = s.bbox(probe)[3]
+            s.delete(probe)
+            if big or beside_h > self.f[9].metrics("linespace") * 1.5:
+                first = max(first, 10 + beside_h + 2)
+        height = max(44, first + meta_h + desc_h + 8, (max(l for l, *_r in place) + 1) * 36 + 12 if narrow else 0)
         key = f"o{len(self.rows_art)}"
         y = self.y + 3
         normal = self.photo(("orow", width, height), lambda: cr.glass((width, height), pal.PANEL, 205, 128, edge=pal.FG, edge_alpha=16), master=s)
@@ -1078,19 +1123,24 @@ class CrystalOptionsPage(cr.CrystalPage):
         self.rows_art[key] = (art, normal, lit)
         name = s.create_text(14, y + 8, text=block["name"], anchor="nw", fill=pal.FG, font=(pal.font, 10, "bold"), tags=("content", tag))
         if meta_under:
-            s.create_text(14, y + 28, text=meta_line, anchor="nw", fill=pal.DIM, font=self.f[9], width=text_w, tags=("content", tag))
+            s.create_text(14, y + first, text=meta_line, anchor="nw", fill=pal.DIM, font=self.f[9], width=text_w, tags=("content", tag))
         elif meta_line:
             s.create_text(s.bbox(name)[2] + 10, y + 10, text=meta_line, anchor="nw", fill=pal.DIM, font=self.f[9], width=max(60, text_w - s.bbox(name)[2]),
                           tags=("content", tag))
         if desc:
-            s.create_text(14, y + 28 + meta_h, text=desc, anchor="nw", width=text_w, fill=pal.DIM, font=self.f[9], tags=("content", tag))
+            s.create_text(14, y + first + meta_h, text=desc, anchor="nw", width=text_w, fill=pal.DIM, font=self.f[9], tags=("content", tag))
         mid = y + 22
         right = width - 12
         check = block["check"]
         self.drawn.add(str(check))
         self.toggle(right, mid, checked(check), lambda: self.act(check.invoke), enabled=enabled(check), tag=tag, word=False)
         for line, x, size, action in place:
-            self.real_control("one", action, right - x, mid + line * 36, size, tag)
+            if action is None:
+                newer = status.lower().startswith("newer")
+                s.create_text(right - x, mid + line * 36, text=status, anchor="e", font=self.f_bold, tags=("content", tag),
+                              fill=pal.GOLD if newer else getattr(getattr(pages, "G", None), "GREEN", pal.GLOW))
+            else:
+                self.real_control("one", action, right - x, mid + line * 36, size, tag)
         self.y = y + height
 
     def sheet_font_bold_w(self, words):
@@ -1118,7 +1168,12 @@ class CrystalOptionsPage(cr.CrystalPage):
         probe = s.create_text(0, 0, text=words, font=self.f[9], width=text_w, anchor="nw")
         words_h = s.bbox(probe)[3] if words else 0
         s.delete(probe)
-        height = max(48, 28 + words_h + 8, lines * 36 + 12)
+        first = 28                       # (2026-12-23, text size) larger text: the words start under the name, however high it is
+        if cr.text_factor() > 1.0:
+            probe = s.create_text(0, 0, text=block["name"], font=(pal.font, 10, "bold"), width=text_w, anchor="nw")
+            first = max(first, 8 + s.bbox(probe)[3] + 2)
+            s.delete(probe)
+        height = max(48, first + words_h + 8, lines * 36 + 12)
         key = f"o{len(self.rows_art)}"
         y = self.y + 3
         normal = self.photo(("orow", width, height), lambda: cr.glass((width, height), pal.PANEL, 205, 128, edge=pal.FG, edge_alpha=16), master=s)
@@ -1135,7 +1190,7 @@ class CrystalOptionsPage(cr.CrystalPage):
                           fill=pal.GLOW if ok else pal.OFF, font=(pal.font, 7, "bold"), width=max(80, text_w - (s.bbox(name)[2] - 14) - 10),
                           tags=("content", tag))
         if words:
-            s.create_text(14, y + 28, text=words, anchor="nw", width=text_w, fill=pal.DIM, font=self.f[9], tags=("content", tag))
+            s.create_text(14, y + first, text=words, anchor="nw", width=text_w, fill=pal.DIM, font=self.f[9], tags=("content", tag))
         for line, x, size, action in place:
             self.real_control("one", action, width - 12 - x, y + 6 + line * 36 + 18, size, tag)
         self.y = y + height
@@ -1169,6 +1224,12 @@ class CrystalOptionsPage(cr.CrystalPage):
                  s.create_text(x + 14, mid, text=now, anchor="w", fill=pal.FG if on else pal.DIM, font=self.f[9], width=width - 40,
                                tags=("content", tag)),
                  s.create_text(right - 14, mid, text="▾", anchor="e", fill=pal.GLOW if on else pal.DIM, font=self.f[10], tags=("content", tag))]
+        if cr.text_factor() > 1.0:       # (2026-12-23, text size) larger text: the choice stays on one line, smaller if it must
+            size = 9
+            s.itemconfigure(items[1], width=0)
+            while size > 6 and s.bbox(items[1])[2] > right - 30:
+                size -= 1
+                s.itemconfigure(items[1], font=(pal.font, size))
         if not on or not values:
             return
         for item in items:
@@ -1257,11 +1318,17 @@ class CrystalOptionsPage(cr.CrystalPage):
         cols, gap = 4, 10
         cw = (width - gap * (cols - 1)) // cols
         ch = 74
+        big = cr.text_factor() > 1.0     # (2026-12-23, text size) larger text: a card is as high as the longest name needs
+        if big:
+            for look in c.themes:
+                probe = s.create_text(0, 0, text=look["name"], font=(pal.font, 9, "bold"), width=cw - 20, anchor="nw")
+                ch = max(ch, 46 + s.bbox(probe)[3] + 8)
+                s.delete(probe)
         for index, look in enumerate(c.themes):
             x, y = (index % cols) * (cw + gap), self.y + 4 + (index // cols) * (ch + gap)
             worn = look["key"] == c.worn
             shades = theme.shades_of(look)
-            art = self.photo(("tcard", cw, worn), lambda worn=worn: cr.glass((cw, ch), cr.mix(pal.PANEL2, pal.GLOW, 0.25) if worn else pal.PANEL2,
+            art = self.photo(("tcard", cw, ch, worn), lambda worn=worn: cr.glass((cw, ch), cr.mix(pal.PANEL2, pal.GLOW, 0.25) if worn else pal.PANEL2,
                                                                        220, 160, edge=pal.GLOW if worn else pal.FG,
                                                                        edge_alpha=220 if worn else 34), master=s)
             tag = f"theme:{look['key']}"
@@ -1271,8 +1338,8 @@ class CrystalOptionsPage(cr.CrystalPage):
             s.create_rectangle(x + 20, y + 18, x + int(cw * 0.40), y + 21, fill=shades["FG"], outline="", tags=("content", tag))
             s.create_rectangle(x + 20, y + 26, x + int(cw * 0.33), y + 29, fill=shades["DIM"], outline="", tags=("content", tag))
             s.create_rectangle(x + cw - 50, y + 26, x + cw - 14, y + 35, fill=shades["GOLD"], outline="", tags=("content", tag))
-            s.create_text(x + 10, y + 57, text=look["name"], anchor="w", fill=pal.FG, font=(pal.font, 9, "bold" if worn else "normal"),
-                          width=cw - 20, tags=("content", tag))
+            s.create_text(x + 10, y + (46 if big else 57), text=look["name"], anchor="nw" if big else "w", fill=pal.FG,
+                          font=(pal.font, 9, "bold" if worn else "normal"), width=cw - 20, tags=("content", tag))
             s.tag_bind(tag, "<Button-1>", lambda e, k=look["key"]: self.after(10, lambda: c.set_theme(k)))
             s.tag_bind(tag, "<Enter>", lambda e, n=look["name"]: (s.configure(cursor="hand2"), self.say(f"Click to wear {n}: the whole launcher changes right away.")))
             s.tag_bind(tag, "<Leave>", lambda e: s.configure(cursor=""))
@@ -1290,6 +1357,27 @@ class CrystalOptionsPage(cr.CrystalPage):
                        else "After that the launcher goes back to normal by itself."))
         elif song_last and len(c.themes) <= 1:
             self.note(f"The opening theme is here until {song_last}.")
+        # (2026-12-23, Discord Quaiton; the user: "a slider for text size in the launcher") the launcher's own text, bigger
+        self.heading("Text", width)
+        self._text_row_at = self.y - 32                  # where this heading is, as the sheet is laid out now
+        if getattr(theme, "SHOW_TEXT_ROW", False):       # just changed: the window was made again, so back to this row
+            theme.SHOW_TEXT_ROW = False
+            self.after(450, lambda: self.categories[self.cat][0] == "Theme" and self.scroll_top(max(0, self._text_row_at - 8)))
+        size = tk.StringVar(self, value=str(c.text_pick))
+
+        def text_moved(*_a):
+            try:
+                c.text_pick = max(100, min(theme.TEXT_MOST, int(round(float(size.get())))))
+            except ValueError:
+                return
+            self.text_size_later(c)
+
+        size.trace_add("write", text_moved)
+        self._text_size = size
+        self.r_slider("Text size", size, 100, theme.TEXT_MOST, 5, True, "%",
+                      "How big the launcher's own text is. It changes when you let go: the window is made again, as for a theme.")
+        if c.text_pick != c.text_worn:
+            self.note(f"{c.text_pick}% is picked: the launcher's text has that size the next time it opens.", colour=pal.GOLD)
         if not c.sound:
             return
         self.heading("Opening theme", width)
@@ -1322,6 +1410,26 @@ class CrystalOptionsPage(cr.CrystalPage):
         self._volume = volume
         self.r_slider("Volume", volume, 0, 100, 5, True, "%", "How loud the opening theme plays.")
         self.r_buttons("Listen", [("Play it now", lambda: c.play(asked=True), True), ("Stop", c.stop, True)], "")
+
+
+    def text_size_later(self, c):
+        """(2026-12-23) The text size is changed once the slider (or its - or +) is let go: the window is made again for it,
+        which must not happen under a held mouse button."""
+        waiting = getattr(self, "_text_wait", None)
+        if waiting is not None:
+            try:
+                self.after_cancel(waiting)
+            except (tk.TclError, ValueError):
+                pass
+
+        def look():
+            self._text_wait = None
+            if getattr(self, "drag", None) is not None:      # still held: look again in a moment
+                self._text_wait = self.after(150, look)
+                return
+            c.set_text_size(c.text_pick)
+
+        self._text_wait = self.after(350, look)
 
 
 # ---------------------------------------------------------------- putting it in place

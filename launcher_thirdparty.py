@@ -1411,11 +1411,13 @@ def installed_versions(items, kit, ashita, server=None, state=None):
     return out
 
 
-def check_updates(items, versions, fetch=_get):
+def check_updates(items, versions, fetch=_get, latest=None):
     """Asks GitHub which installed downloads have a newer release: ({item id: newer tag}, [what went wrong]).
     `versions` is installed_versions(). Items that are not installed or are pinned are not asked about; one answer is
     asked for once however many items share a repository. When GitHub starts limiting this connection the check stops
-    there and says so (the rest were not checked), instead of showing "nothing newer" for all of them."""
+    there and says so (the rest were not checked), instead of showing "nothing newer" for all of them.
+    `latest`, when given, is filled with {item id: newest tag} for every item GitHub answered for (2026-12-23: so the
+    pages can say "Up to date" for the ones that are, not only "newer" for the ones that are not)."""
     newer, problems, answers = {}, [], {}
 
     def once(url, timeout=60):
@@ -1433,6 +1435,8 @@ def check_updates(items, versions, fetch=_get):
         except Exception as error:
             problems.append(f"{item['name']}: could not look up the newest version ({error}).")
             continue
+        if tag and latest is not None:
+            latest[item["id"]] = tag
         if tag and is_newer(tag, versions[item["id"]]):
             newer[item["id"]] = tag
     return newer, problems
@@ -1457,13 +1461,74 @@ def check_downloads(kit, items, versions, fetch=_get, force=False, now=None, eve
     if not force and isinstance(last.get("at"), (int, float)) and 0 <= now - last["at"] < every:
         known = last.get("newer") if isinstance(last.get("newer"), dict) else {}
         return {k: v for k, v in known.items() if k in versions and is_newer(v, versions[k])}, [], False
-    newer, problems = check_updates(items, versions, fetch)
+    latest = {}
+    newer, problems = check_updates(items, versions, fetch, latest)
     try:
         with open(path, "w", encoding="utf-8", newline="\n") as handle:
-            json.dump({"at": now, "newer": newer}, handle, indent=2)
+            json.dump({"at": now, "newer": newer, "latest": latest}, handle, indent=2)
     except OSError:
         pass
     return newer, problems, True
+
+
+# ----- (2026-12-23, Discord Grim: "the update button doesn't always tell me if I actually NEED to update") is an installed
+# download up to date? -----
+_COMMIT = re.compile(r"^[0-9a-f]{40}$")
+
+
+def known_latest(kit):
+    """{item id: newest release tag} as the last check for newer versions found them (thirdparty-check.json). {} before
+    the first check; an item GitHub gave no answer for is not in it."""
+    try:
+        with open(os.path.join(kit, CHECK_FILE), encoding="utf-8-sig") as handle:
+            last = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    latest = last.get("latest") if isinstance(last, dict) else None
+    return {str(k): str(v) for k, v in latest.items() if v} if isinstance(latest, dict) else {}
+
+
+def wanted_version(item, latest=None):
+    """The version the launcher would install for this item now, when that can be told without downloading anything:
+    the one the kit is pinned to (a release tag, a commit, a version shipped inside the kit), or, for an item that
+    follows its newest release, the tag the last check found (`latest`: known_latest()). None when it cannot be told:
+    a branch (it moves), an installer, an AI model, or no check yet."""
+    source = item.get("source") or {}
+    kind = source.get("type")
+    if kind == "github_release":
+        tag = source.get("tag", "latest")
+        return (latest or {}).get(item.get("id")) if tag == "latest" else tag
+    if kind == "github_archive":
+        ref = str(source.get("ref") or "")
+        return ref if _COMMIT.match(ref) else None
+    if kind == "kit":
+        return source.get("version") or None
+    return None
+
+
+def update_state(item, version, latest=None):
+    """For an installed item, with `version` what status() says is there: ("newer", version) when the launcher would
+    bring a newer one, ("current", version) when what is there is that one (or newer), ("unknown", None) when the two
+    cannot be compared: nothing to compare with (wanted_version), or an install whose version is not a number."""
+    wanted = wanted_version(item, latest)
+    version = str(version or "")
+    if not wanted or not version:
+        return "unknown", None
+    if version == str(wanted):
+        return "current", wanted
+    if (item.get("source") or {}).get("type") == "github_archive":
+        # commits do not sort. Another commit on record: the kit has moved on since. An install the launcher did not
+        # record (the add-on's own version number) cannot be held against a commit.
+        return ("newer", wanted) if _COMMIT.match(version) else ("unknown", None)
+    if parse_version(wanted) is None or parse_version(version) is None:
+        return "unknown", None
+    return ("newer", wanted) if is_newer(wanted, version) else ("current", wanted)
+
+
+def short_version(version):
+    """A version as it is shown: a 40-letter commit as its first 7, as git shows it; anything else as it is."""
+    version = str(version or "")
+    return version[:7] if _COMMIT.match(version) else version
 
 
 def credits_lines(kit):

@@ -5,6 +5,7 @@
 // the reward, and the walkthroughs of BG Wiki and FF11用語辞典 side by side. /api/guide gives the first parts at once;
 // each wiki comes from /api/guide/wiki when the panel opens (the monitor keeps the pages, and serves their pictures).
 import { areaJa, dual, lang } from './lang.js';
+import { closeMapPop, mapPopOpen, showMapPop } from './map-pop.js';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -64,8 +65,13 @@ export function guideLangs(chosen, withOther) {
 
 const LANG_NAME = { en: 'English', ja: '日本語' };
 
-export function posText(pos) {
-  return Array.isArray(pos) && pos.length === 3 ? `(${pos.map((v) => Math.round(v)).join(', ')})` : '';
+// A spot's map square ("(H-8)"; "(map)" off the lettered grid) as a link that pops up the area's map there; nothing
+// where no map of the area has it
+export function spotLink(p, name) {
+  if (!p || p.map == null || !Array.isArray(p.c)) return '';
+  return ` <a href="#" class="g-map" data-zone="${Number(p.zone)}" data-map="${Number(p.map)}" data-x="${Number(p.c[0])}"`
+    + ` data-y="${Number(p.c[1])}" data-grid="${esc(p.grid)}" data-name="${esc(name)}"`
+    + ` data-area="${esc(p.area)}" title="Show it on the map">(${esc(p.grid || 'map')})</a>`;
 }
 
 // One way to get a need, as a line of HTML
@@ -73,19 +79,19 @@ export function howLine(h, story = 'quest') {
   const where = h.area ? ` in ${area(h.zone, h.area)}` : '';
   switch (h.kind) {
     case 'here': return h.npc
-      ? `Get it from <b>${esc(h.npc)}</b>${where} <span class="muted">${posText(h.pos)}</span>`
+      ? `Get it from <b>${esc(h.npc)}</b>${where}${spotLink(h, h.npc)}`
       : `Handed to you during this ${story}${where}`;
     case 'combine': return `Made from ${h.parts} key items, found as below; they join into the item by themselves`;
     case 'drop': return `Drops from <b>${esc(h.mob)}</b>${where} <span class="muted">${h.rate}%</span>`;
     case 'steal': return `Steal from <b>${esc(h.mob)}</b>${where}`;
     case 'despoil': return `Despoil from <b>${esc(h.mob)}</b>${where}`;
-    case 'shop': return `Sold by <b>${esc(h.npc)}</b>${where} <span class="muted">${fmt(h.price)} gil</span>`;
+    case 'shop': return `Sold by <b>${esc(h.npc)}</b>${where}${spotLink(h, h.npc)} <span class="muted">${fmt(h.price)} gil</span>`;
     case 'craft': return `Craft: <b>${esc(h.craft)}</b> <span class="muted">level ${h.level}</span>`;
     case 'ah': return `Auction house: <b>${fmt(h.count)}</b> for sale now <span class="muted">from ${fmt(h.min)} gil</span>`;
     case 'quest':
     case 'mission': return `From the ${h.kind} <a href="#" class="g-link" data-g-kind="${h.kind === 'quest' ? 'q' : 'm'}" data-g-log="${h.log}" data-g-id="${h.id}">${dual(h.story, h.story_ja)}</a>`
-      + `${h.npc ? ` (${esc(h.npc)}${where})` : where}`;
-    case 'npc': return `From <b>${esc(h.npc)}</b>${where}`;
+      + `${h.npc ? `: ${esc(h.npc)}${where}${spotLink(h, h.npc)}` : where}`;
+    case 'npc': return `From <b>${esc(h.npc)}</b>${where}${spotLink(h, h.npc)}`;
     case 'mob': return `From defeating <b>${esc(h.mob || h.npc)}</b>${where}`;
     default: return esc(h.kind);
   }
@@ -159,7 +165,7 @@ function drawLocal(g) {
       + g.needs.map((n) => needRow(n, st.done, false, g.kind === 'q' ? 'quest' : 'mission')).join('') + '</section>'
     : (g.scripted ? '<section class="g-sec"><h3>What you need</h3><p class="muted">No items or key items in the server\'s script: talking to the people below is enough.</p></section>' : '');
   const where = g.where.length
-    ? `<section class="g-sec"><h3>Where to go</h3><ul class="g-where">${g.where.map((p) => `<li><b>${esc(p.name)}</b> ${area(p.zone, p.area)} <span class="muted">${posText(p.pos)}</span></li>`).join('')}</ul></section>`
+    ? `<section class="g-sec"><h3>Where to go</h3><ul class="g-where">${g.where.map((p) => `<li><b>${esc(p.name)}</b> ${area(p.zone, p.area)}${spotLink(p, p.name)}</li>`).join('')}</ul></section>`
     : '';
   const r = g.reward || {};
   const rewards = [
@@ -280,11 +286,26 @@ export async function openGuide(kind, log, id, char) {
 }
 
 export function closeGuide() {
+  closeMapPop();
   open = null;
   shown = null;
   asked += 1;
   $('#me-guide').hidden = true;
   document.body.classList.remove('g-open');
+}
+
+// (2.96.0) A click on a map square (pops up the map) or on a quest's or mission's name (opens its guide): true when it
+// was one. The guide panel's own, and the Maps page's
+export function followLink(e, currentChar) {
+  const spot = e.target.closest('.g-map');
+  const link = e.target.closest('.g-link');
+  if (!spot && !link) return false;
+  e.preventDefault();
+  if (spot) {
+    const d = spot.dataset;
+    showMapPop({ zone: Number(d.zone), map: Number(d.map), x: Number(d.x), y: Number(d.y), grid: d.grid, name: d.name, area: d.area });
+  } else openGuide(link.dataset.gKind, link.dataset.gLog, link.dataset.gId, currentChar());
+  return true;
 }
 
 export function setupGuide(currentChar) {
@@ -305,17 +326,13 @@ export function setupGuide(currentChar) {
       keep(ZOOM_KEY, zoom);
       return undefined;
     }
-    const link = e.target.closest('.g-link');
-    if (link) {
-      e.preventDefault();
-      return openGuide(link.dataset.gKind, link.dataset.gLog, link.dataset.gId, currentChar());
-    }
+    if (followLink(e, currentChar)) return undefined;
     const again = e.target.closest('.g-refresh');
     if (again) askWiki(again.dataset.lang, true);
     return undefined;
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && open) closeGuide();
+    if (e.key === 'Escape' && open && !mapPopOpen()) closeGuide(); // Esc closes the map popup first
   });
   // the top bar's EN | JP: the open guide follows it
   window.addEventListener('wm-lang', () => { if (open) drawLangs(); });

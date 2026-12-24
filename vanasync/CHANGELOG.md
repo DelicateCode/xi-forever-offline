@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.17.1 — Albums A001 to A006, square Resonance cover (2026-12-24)
+
+J and NØX's response to the 0.17.0 report (revision 1.2: final album numbering). Report: `handoff/REPORT-0.17.1.md`.
+0.17.0 was never published, so players go from 0.16.1 straight to this.
+
+- **The album ids run A001 to A006 without a gap.** Launcher Themes is retired: its one song, A Starlight to Remember,
+  is in Holiday Specials. Gilded Empire is A004 (was A005), the NØX LP is A005 (was A006) and Holiday Specials is A006
+  (A007 in 0.17.0). Ordinary launcher songs are the Launcher Collection's (L001), as before.
+- **Nothing changes for the listener.** Songs keep their ids and files, so playlists, hidden songs and song choices are
+  untouched. The settings that name an album (Radio's ticked albums, the Playlist Mode album, an album's shuffled
+  order) are moved to the new ids once, the first time the player opens. A choice made for Launcher Themes follows
+  A Starlight to Remember to Holiday Specials.
+- The settings from before the move are kept once: in the window's storage as `vanasync.settings.v1.before-0.17.1`
+  and beside `prefs.json` as `prefs.before-0.17.1.json`. Going back to an older VanaSync means putting those copies
+  back, because the older player reads the album ids the old way.
+- **Resonance of Vana'diel has J's new square cover.** Every other cover is the one its album had; it moved with the
+  album to the new id.
+- For whoever changes the catalog later: an album id is never reused or renumbered without raising `CATALOG_VERSION`
+  in `app/core.js` and adding the map there (see `finalAlbums`).
+
+## 0.17.0 — The LP is complete; one cover for every collection (2026-12-23)
+
+J and NØX's Final Tracks 07-08 handoff and Collection Artwork handoff (both 23 Dec). Report: `handoff/REPORT-0.17.0.md`.
+
+- **See You Again in Vana’diel is complete.** New: 07 EMPTY MIRROR and 08 灯火 (EVERLIGHT), the closing track (the
+  3:04 recording). Both are in the album, in Radio and marked NEW. 01-06 are unchanged.
+- **Every collection has one square cover**, and every one of its tracks shows it: in the Library, in Now Playing and
+  in Windows Now Playing. This covers the albums, the Launcher Collection, the gameplay sets (Battle Themes, Fishing,
+  Ventures, Mog Houses, Mounts, Station Promos) and the Out of Sync podcast. Before, only the NØX album had pictures.
+- No song has a picture of its own any more. The four NØX song pictures and the old album picture are no longer used
+  (`app/art/nox` is removed from the download).
+- **Holiday Specials (A007)** is a new album for seasonal launcher songs. A Starlight to Remember moved there from
+  Launcher Themes with the same id and file, so playlists, Radio choices and the launcher's Starlight theme are as they
+  were. Launcher Themes (A004) is for ordinary launcher songs; it has none right now, so it is not listed.
+- Game Sync, shuffle, commercials and listener settings are unchanged. Artwork does not put a track in Radio.
+
 ## 0.16.1 — See You Again in Vana’diel, tracks 04-06 (2026-12-22)
 
 - Three more songs on the solo LP (A006): 04 君と歩いた道 (The Road We Walked Together), 05 風を追いかけて (CHASE THE WIND!)

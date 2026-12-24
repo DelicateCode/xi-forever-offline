@@ -144,8 +144,56 @@ def refresh(kit, cfg, connect):
             save_cache(kit, second, twos)
     finally:
         conn.close()
+    try:                                                 # (2026-12-23) who was played: the Play page's own card
+        who = just_played(load_cache(kit, login), chars)
+        if who is not None:
+            save_recent(kit, login, who)
+    except Exception:
+        pass
     save_cache(kit, login, chars)
     return chars
+
+
+# (2026-12-23, Kenny Wong, Jaymz, Leith Valkyrian; the user: "a card with your most recent character") the character the
+# Play page shows beside PLAY: the one a card logged in last, or whose play time grew since the last look at the database
+# (one picked on the game's own screen). Without either (a new install of this): the one with the most hours.
+RECENT = "charcards-recent.json"
+
+
+def just_played(before, now):
+    """The charid whose play time grew the most between two readings, or None."""
+    old = {c.get("charid"): int(c.get("playtime") or 0) for c in before}
+    grown = [(int(c.get("playtime") or 0) - old[c["charid"]], c["charid"]) for c in now if c.get("charid") in old]
+    best = max(grown, default=(0, None))
+    return best[1] if best[0] > 0 else None
+
+
+def save_recent(kit, login, charid):
+    path = os.path.join(kit, RECENT)
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            data = {}
+    except (OSError, ValueError):
+        data = {}
+    data[str(login).lower()] = int(charid)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    os.replace(path + ".tmp", path)
+
+
+def recent(kit, login):
+    """The most recent character from the saved list (never one that has fallen), or None when there is none."""
+    chars = [c for c in load_cache(kit, login) if c.get("charid") and not (c.get("perma") and c.get("dead"))]
+    if not chars:
+        return None
+    try:
+        with open(os.path.join(kit, RECENT), encoding="utf-8") as f:
+            charid = json.load(f).get(str(login).lower())
+    except (OSError, ValueError, AttributeError):
+        charid = None
+    return next((c for c in chars if c["charid"] == charid), None) or max(chars, key=lambda c: int(c.get("playtime") or 0))
 
 
 # (2026-12-04, the user: "when i drag a card i can change the order of characters") the order the cards are shown in.
@@ -700,6 +748,70 @@ def render_card(c, lit=False, look=None):
         _glow(card, (44, 45), 46, (3, 5, 16), 245)
         card.alpha_composite(icon, (20, 19))
     return _frame(card, look, kind, lit)
+
+
+RECENT_CARD = (230, 96)          # beside PLAY, as high as it
+
+
+def render_recent(c, lit=False, look=None):
+    """The most recent character as a small card lying beside PLAY: the face, the name, its jobs and where it is, in the
+    colours of the launcher's look and with its mode's shield."""
+    from PIL import Image, ImageDraw, ImageEnhance, ImageOps
+
+    look = look or look_key()
+    kind = kind_of(c)
+    w, h = RECENT_CARD
+    top, bottom, panel, small = LOOK_PANELS[look]
+    light, dark, accent = METALS[look][kind]
+    paper = sum(panel[:3]) > 510
+    card = Image.new("RGBA", RECENT_CARD, panel[:3] + (255,))
+    d = ImageDraw.Draw(card)
+    for y in range(h):
+        d.line((0, y, w, y), fill=_mix(panel, bottom if not paper else dark, 0.30 * y / h))
+    side = 80
+    try:
+        with Image.open(face_path(c)) as im:
+            photo = ImageOps.fit(im.convert("RGBA"), (side, h), Image.LANCZOS, centering=(0.5, 0.12))
+        photo = _photo_for(look, photo)
+    except OSError:
+        photo = Image.new("RGBA", (side, h), top + (255,))
+        _text(ImageDraw.Draw(photo), (side // 2, h // 2), c.get("name", "?")[:1].upper(), _font(33, look), (255, 236, 183))
+    if lit:
+        photo = ImageEnhance.Brightness(photo).enhance(1.12)
+    card.alpha_composite(photo, (0, 0))
+    d.line((side, 0, side, h), fill=dark, width=3)
+    d.line((side + 1, 0, side + 1, h), fill=light)
+
+    ink = _mix(dark, small, 0.65) if paper else _mix(accent, light, 0.19)
+    if lit:
+        ink = _mix(ink, (0, 0, 0) if paper else (255, 255, 255), 0.4)
+    left, room = side + 12, w - side - 22
+    icon = _icon(kind, look, 24, perma=bool(c.get("perma") or c.get("plus")))
+
+    def line(y, text, size, colour, body=False, space=room):
+        face = "body" if body and look != "8bit" else look
+        font = _font(size, face)
+        while size > 11 and d.textlength(text, font=font) > space:
+            size -= 1
+            font = _font(size, face)
+        if d.textlength(text, font=font) > space:
+            while text and d.textlength(text + "...", font=font) > space:
+                text = text[:-1]
+            text = text.rstrip() + "..."
+        _text(d, (left, y), text, font, colour, anchor="lm", shadow=None if sum(colour) < 390 else (6, 9, 21))
+
+    line(19, "CONTINUE", 11, _mix(small, panel, 0.25), body=True, space=room - (28 if icon else 0))
+    line(40, c.get("name", "?"), 22, ink)
+    line(61, job_line(c), 13, small, body=True)
+    line(78, c.get("zone_name") or NATION_NAMES[NATIONS.get(c.get("nation", 0), "sandoria")], 12, _mix(small, panel, 0.16), body=True)
+    if icon is not None:
+        card.alpha_composite(icon, (w - 34, 8))
+    card = _border(card, look, "regular" if kind == "dualbox" else kind, lit)
+    if look in ("vaporwave", "vsr_remix", "aero", "playoffline"):        # rounded looks: nothing shows outside the corners
+        mask = Image.new("L", RECENT_CARD, 0)
+        ImageDraw.Draw(mask).rounded_rectangle([0, 0, w - 1, h - 1], radius=13, fill=255)
+        card.putalpha(mask)
+    return card
 
 
 @lru_cache(maxsize=8)

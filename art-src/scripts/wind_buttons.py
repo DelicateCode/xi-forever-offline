@@ -35,7 +35,7 @@ FIG = {
     'play': ['shantotto'], 'stop': ['yagudo'], 'dualbox': ['taru', 'mithra-girl'], 'dualbox_small': ['bust-m1', 'mithra-head'],
     'hardcore': ['black-mage'], 'squad': ['taru-kids'], 'config': ['cardian'], 'tools': ['taru-mage'],
     'addons': ['apu'], 'settings': ['scholar'], 'exit': ['mithra-head'], 'update': ['ajido'], 'logs': ['old-mage'],
-    'world': ['mithra'], 'rules': ['white-mage'], 'options': ['bust-f5'], 'system': ['mandragora'],
+    'world': ['mithra'], 'start_world': ['mithra-head'], 'rules': ['white-mage'], 'options': ['bust-f5'], 'system': ['mandragora'],
     'coop': ['taru', 'mithra-girl'], 'coop_on': ['bust-f3'], 'coop_host': ['shantotto'], 'coop_stop': ['yagudo'],
     'coop_cancel': ['yagudo'], 'coop_kick': ['black-mage'], 'coop_ban': ['yagudo'], 'coop_unban': ['white-mage'],
     'coop_visit': ['mithra'], 'coop_again': ['mithra'], 'coop_play': ['shantotto'], 'coop_home': ['bust-m4'],

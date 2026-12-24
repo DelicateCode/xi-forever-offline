@@ -1897,7 +1897,7 @@ class CoopTab(tk.Frame):
             messagebox.showinfo("Play on 3DS", f"Enter this private code on your 3DS within five minutes.\n\n"
                                 f"{code[:4]}  {code[4:8]}  {code[8:]}\n\n"
                                 f"Anyone with the code can play as {name}. Use it only on your own system. "
-                                "Leave this launcher open to save checkpoints. When finished, log out, choose Return on the 3DS "
+                                "Leave this launcher open to save checkpoints. When finished, log out, choose Send home on the 3DS "
                                 "and reopen this launcher if needed. To cancel, log out and use COME HOME.", parent=self)
 
         self.job(lambda: co.handheld_code(self.cfg, self.kit, charid), show, "Requesting a private 3DS code...")

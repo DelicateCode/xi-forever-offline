@@ -62,6 +62,29 @@ LATER_GEAR_IDS = frozenset({
     16185, 16186,                # Pelte (Duke Decapod), Spellcaster's Ecu (Mucoid Mass)
     16296,                       # Armiger's Lace (Tococo)
     17967,                       # Felling Axe (Barbastelle)
+    # (2026-12-23, SynfulWrath: Ecphoria Ring, a drop of East Ronfaure [S], on the auction house with "Out of era items"
+    # off) the 12-14 rule run over every later area this time: items the server's drop data (data/zones/*/mobs.yaml)
+    # gives only to monsters of the Wings of the Goddess past ([S]) areas and of Abyssea, that have an auction house
+    # category, no recipe that makes them, and a number inside the era's ranges. Gear first (Patrician's Cuffs,
+    # Ecphoria Ring, Ixion Cape, Skystrider ...), then the materials of those areas (Gnole Claw, Cobalt Ore, Iridium
+    # Ingot, the Abyssea trigger items ...).
+    12318, 15014, 15033, 15429, 15759, 15760, 15817, 15818, 15829, 15830, 15909, 15910, 15923, 15924,
+    16059, 16150, 16173, 16180, 16181, 16188, 16190, 16210, 16237, 16242, 16246, 16247, 16272, 16277,
+    16278, 16308, 16309, 16319, 16320, 16354, 16355, 16381, 17750, 17756, 17757, 17855, 17856, 17959,
+    17962, 17963, 18128,
+    2497, 2498, 2499, 2504, 2505, 2507, 2510, 2511, 2512, 2519, 2520, 2521, 2523, 2524,
+    2531, 2542, 2543, 2549, 2640, 2641, 2652, 2653, 2654, 2655, 2747, 2748, 2749, 2750,
+    2752, 2753, 2754, 2755, 2823, 2824, 2828, 2837, 2839, 2859, 2888, 2889, 2890, 2891,
+    2892, 2893, 2894, 2895, 2896, 2897, 2898, 2899, 2900, 2901, 2902, 2903, 2904, 2905,
+    2906, 2907, 2908, 2909, 2910, 2911, 2912, 2913, 2914, 2915, 2916, 2917, 2918, 2919,
+    2920, 2921, 2922, 2923, 2924, 2925, 2926, 2945, 2946, 2947, 2948, 2949, 2950, 2975,
+    3072, 3073, 3074, 3075, 3076, 3077, 3078, 3079, 3080, 3081, 3082, 3083, 3084, 3085,
+    3086, 3087, 3088, 3089, 3090, 3091, 3092, 3093, 3094, 3095, 3097, 3098, 3099, 3100,
+    3101, 3102, 3103, 3104, 3105, 3106, 3107, 3108, 3109, 3230, 3231, 3232, 3233, 3234,
+    3235, 3236, 3237, 3238, 3239, 3240, 3241, 3242, 3243, 3244, 3245, 3246, 3247, 3248,
+    3249, 3250, 3251, 3252, 3253, 3254, 3255, 3256, 3257, 3258, 3259, 3260, 3261, 3262,
+    3263, 3264, 3265, 3266, 3267, 3268, 3269, 3270, 3271, 3272, 3273, 3274, 3552, 5667,
+    5680, 5682, 5688, 5755,
 })
 LATER_AUTOMATON_IDS = frozenset({
     2413, 2414,  # Coiler, Steam Jacket (Ob, June 2008)
@@ -282,7 +305,12 @@ MARKET_SOURCES = ("horizon", "phoenix")       # an item priced straight from a s
 FAMOUS_PRICE_FILE = "ah_famous_prices.json"   # famous era items Horizon's market has no price for (edit freely); its "instead" part: hand prices used instead of the market's
 CRAFT_PRICE_FILE = "ah_craft_prices.json"     # dev/ah/make_craft_prices.py: prices that close the gap where a recipe's result sold for far more than its materials
 # (pupcraft, 2026-12-19: the craft file no longer lowers a PUP attachment's market price)
-PRICE_RULES = "npc2+dyna10k+hqera+cursed+stacks+hqall+craft+herald+nmgear+hqrecipe+pupmarket+pupcraft"   # part of the price stamp: a change restocks at the new prices (dyna10k: the 10,000 pieces, ah_famous_prices.json; herald, nmgear: Herald's Gaiters and other rare NM drops priced by hand, same file; cursed, hqall, hqrecipe: hq_floor; stacks: market_pair; craft: ah_craft_prices.json)
+PRICE_RULES = "npc2+dyna10k+hqera+cursed+stacks+hqall+craft+herald+nmgear+hqrecipe+pupmarket+pupcraft+clusters"   # part of the price stamp: a change restocks at the new prices (dyna10k: the 10,000 pieces, ah_famous_prices.json; herald, nmgear: Herald's Gaiters and other rare NM drops priced by hand, same file; cursed, hqall, hqrecipe: hq_floor; stacks: market_pair; craft: ah_craft_prices.json; clusters: CLUSTER_OF)
+
+# (2026-12-23, Kiko: clusters from gathering at the market's price are easy gil; Hurami: "a crystal stack + 200") a cluster
+# breaks into 12 crystals, one stack of the era, so it costs what those cost and a little more. {crystal: its cluster}
+CLUSTER_OF = {crystal: crystal + 8 for crystal in range(4096, 4104)}
+CLUSTER_EXTRA = 200
 
 
 def load_id_prices(name, here=HERE):
@@ -767,6 +795,13 @@ def eligible_items(conn, settings, price_data=None):
             pieces = fair * stack_size
             stack_fair = max(basesell * stack_size + 1, min(int(STACK_HIGH * pieces), max(stack_fair, -int(-(STACK_LOW * pieces) // 1))))
         items[itemid] = Item(itemid, name, stack_size, basesell, level, equipment, fair, stack_fair, source, cap)
+    for crystal, cluster in CLUSTER_OF.items():
+        crystal, cluster = items.get(crystal), items.get(cluster)
+        if crystal is None or cluster is None or not crystal.stack_fair:
+            continue
+        cluster.fair, cluster.source = int(crystal.stack_fair * 12 // crystal.stack_size) + CLUSTER_EXTRA, "crystals"
+        if cluster.stack_size > 1:
+            cluster.stack_fair = cluster.fair * cluster.stack_size
     hq_floor(items, settings.get("stock", {}).get("price_jitter", 0.15), recipe_hq_pairs(conn, items))
     return items
 
@@ -890,8 +925,15 @@ def _listing_price(item, stack, settings, rng):
     return max(item.basesell * item.stack_size + 1, int(unit * item.stack_size * settings["prices"]["stack_discount"]))
 
 
+# (2026-12-23, Discord Hexblood: "stacks of Vomp Carrots & Zegham Carrots") stackable items the market always has a full
+# stack of, whatever one of them costs. Chocobo feed is used by the dozen, and these two cost a little more than
+# max_stack_unit_price each, so only single carrots were for sale.
+ALWAYS_STACK_IDS = frozenset({5607, 5608})   # Vomp Carrot, Zegham Carrot
+
+
 def stocks_stacks(item, settings):
-    return item.stack_size > 1 and (bool(item.stack_fair) or item.fair <= settings["stock"]["max_stack_unit_price"])
+    return item.stack_size > 1 and (bool(item.stack_fair) or item.fair <= settings["stock"]["max_stack_unit_price"]
+                                    or item.itemid in ALWAYS_STACK_IDS)
 
 
 def stock(conn, settings, items, now, fraction=1.0, rng=None):
@@ -1200,6 +1242,7 @@ def report(items, settings):
         sources[it.source] = sources.get(it.source, 0) + 1
     names = {"horizon": "HorizonXI market price", "phoenix": "PhoenixXI market price (Horizon has none)", "craft": "crafting gap price (ah_craft_prices.json)", "estimate": "estimated from similar items' Horizon prices",
              "npc": "an NPC shop's price (the market price was higher)", "famous": "famous item price (ah_famous_prices.json)",
+             "crystals": "a stack of its crystals + %d gil" % CLUSTER_EXTRA,
              "formula": "vendor-price formula (no price file)", "hq": "twice the price of the item one quality step down", "fallback": "fallback price (no vendor or market price)"}
     lines = [f"Items that would be stocked: {len(items)}"]
     for key, count in sorted(sources.items()):
@@ -1225,6 +1268,7 @@ AUDIT_MATCH = 0.05       # within 5% of a server's price counts as matching it (
 AUDIT_DISAGREE = 2.0     # Horizon and Phoenix "disagree" when one's price is this many times the other's
 WHY = {"horizon": "HorizonXI market price", "phoenix": "PhoenixXI market price (Horizon has none)",
        "famous": "hand price (ah_famous_prices.json)", "npc": "capped at an NPC shop's price", "craft": "crafting gap price (ah_craft_prices.json)",
+       "crystals": "a stack of its crystals + %d gil" % CLUSTER_EXTRA,
        "hq": "raised so an HQ is never under the piece below it", "estimate": "estimated from the vendor price (no market price)",
        "formula": "vendor-price formula (no price file)", "fallback": "flat fallback (no vendor or market price)"}
 

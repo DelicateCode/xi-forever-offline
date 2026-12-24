@@ -93,6 +93,9 @@ systemctl restart xifo-armory
 systemctl enable --now xifo-app-web.timer >/dev/null 2>&1
 systemctl start xifo-app-web.service || true
 
+# (2026-12-23) a folder of the app's web build that has its own index.html is served as that page: /app/3ds/ is the
+# 3DS field guide (public/3ds in the app). Before, every folder address got the app's start page, and only
+# /app/3ds/index.html reached the guide. Checked with Caddy 2.6.2: no other address answers differently.
 cat > /etc/caddy/xifo-armory.inc <<'INC'
 handle /c/* {
 	reverse_proxy 127.0.0.1:54302
@@ -101,12 +104,13 @@ handle /armory* {
 	reverse_proxy 127.0.0.1:54302
 }
 redir /app /app/ 308
+redir /app/3ds /app/3ds/ 308
 handle_path /app/* {
 	root * /var/lib/xifo-app-web/current
 	@page not path /_expo/* /assets/*
 	header @page Cache-Control "no-cache"
 	header /_expo/* Cache-Control "public, max-age=31536000, immutable"
-	try_files {path} /index.html
+	try_files {path} {path}/index.html /index.html
 	file_server
 }
 INC

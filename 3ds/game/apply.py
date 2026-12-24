@@ -32,6 +32,8 @@ def config(env):
     """Only public release configuration goes into the binary."""
     host = str(ipaddress.IPv4Address(env["FOXI_3DS_HOST"]))
     port = int(env.get("FOXI_3DS_PORT") or 54100)
+    # Addresses the same Hub had before, so systems linked there still open.
+    old = [str(ipaddress.IPv4Address(h)) for h in (env.get("FOXI_3DS_OLD_HOSTS") or "").split()]
     pin = env["FOXI_3DS_PIN"]
     tag = env.get("FOXI_3DS_VERSION") or "dev"
     version = env.get("FOXI_3DS_CLIENT") or "30261204_0"
@@ -46,7 +48,8 @@ def config(env):
         raise ValueError("Invalid game data version")
     return (f'#pragma once\n#define FOX_HOST "{host}"\n#define FOX_PORT {port}\n'
             f'#define FOX_PIN "{pin}"\n#define FOX_VERSION "{tag}"\n'
-            f'#define FOX_CLIENT "{version}"\n')
+            f'#define FOX_CLIENT "{version}"\n'
+            '#define FOX_OLD_HOSTS' + "".join(f' , "{h}"' for h in old) + "\n")
 
 
 def replace(s, old, new):
@@ -70,6 +73,10 @@ def zone(s):
 #ifdef XI_LOCAL_SERVER
 #error "The XIFO Hub client cannot embed a local world."
 #endif''')
+    # A New 3DS gives an app 124 MB. Upstream asks for 60 here and for 94 plus
+    # 27 of code with its offline server, which this client never carries.
+    s = replace(s, "u32 __ctru_heap_size = 20u << 20;\nu32 __ctru_linear_heap_size = 40u << 20;",
+                "u32 __ctru_heap_size = 28u << 20;\nu32 __ctru_linear_heap_size = 60u << 20;")
     # Restrict both the title path and the otherwise independent reconnect.
     s = block(s, "/* signs in again with the profile and character last used */",
               "/*\n * The zone's pack,", "static int net_start(void);\n\n")
@@ -184,6 +191,14 @@ def squad(s):
                 '''else if (!strcmp(f[0], "end") && g_pm_fresh) {
 		g_npm = g_pm_fresh = g_xc_puller = 0;
 	} else if (!strcmp(f[0], "camp") && n >= 5)''')
+    # The panel's whole answer is the PC menu's: 72 chat lines for six mates,
+    # 160 for seventeen. This client reads the mates' own lines, the camp and
+    # auto-equip, so it asks for those alone (squad_panel_lean.lua: 12 and 23).
+    # A world without that file reads the word as no page and sends them all.
+    s = replace(s, "\txi_zone_say(&g_zone, 0, line);\n\tg_xq_sent = osGetTime();",
+                '\txi_zone_say(&g_zone, 0, strcmp(line, "!squad panel") ? line :\n'
+                '\t\t    "!squad panel lean");\n'
+                '\tg_xq_sent = osGetTime();')
     s = replace(s, "if (g_main == MAIN_XMATE)\n\t\txmate_again();",
                 '''if (g_main == MAIN_XSQUAD && g_main_at >= g_npm + XS_ROWS)
 		g_main_at = g_main_top = 0;

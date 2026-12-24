@@ -5,7 +5,7 @@ squad_chat.py - local Ollama sidecar for FFXI squad party chat.
 The server Lua writes tab-separated lines to in.txt and reads out.txt:
 
   in:   CHAT   <speaker> <text>
-        TALK   <mate>    <text>
+        TALK   <mate>    <text>   (the leader's /tell to that mate: the answer is private, TOLD)
         CTX    <zone>    <level> <engaged> [active names]
         FIGHT  <target> <target hp%> <your hp%> <your mp%> <mate:hp:mp,...>   (every 5 s while you fight)
         ACT    <kind> <who> <target> [damage]   (pull, won, ws, lowmp, hurt: a moment worth a line)
@@ -21,6 +21,7 @@ The server Lua writes tab-separated lines to in.txt and reads out.txt:
         DELETE <name>
 
   out:  SAY    <mate>    <text>
+        TOLD   <mate>    <text>   (the answer to a TALK line: the server sends it back by tell)
         NOTE   -          <text>
 
 The sidecar keeps one profile per mate in mates/, and one memory file per mate
@@ -572,7 +573,8 @@ def plain_ascii(text: str) -> str:
 
 # The game cuts a chat line at 150 characters (Altair, 2026-11-21: a mate's line ended in the middle of a word).
 # A longer line is sent as two or three lines instead, broken at the end of a sentence when there is one.
-CHAT_LINE_MAX = {"SAY": 145, "NOTE": 138}      # NOTE is shown with "[Squad] " in front
+CHAT_LINE_MAX = {"SAY": 145, "NOTE": 138, "TOLD": 120}     # NOTE is shown with "[Squad] " in front; TOLD goes out as a
+                                                             # tell, whose packet holds 127 characters
 CHAT_LINE_PARTS = 3
 
 
@@ -1188,9 +1190,17 @@ def fresh_example(profile: dict, name: str, memory: dict) -> str:
     return random.choice(pool) if pool else ""
 
 
-def prompt_line(mate_name: str, speaker: str, text: str) -> str:
+def prompt_line(mate_name: str, speaker: str, text: str, private: bool = False) -> str:
     """The last thing the model reads. A bare "Name: hello" is taken as a chat log to continue, which is
     how the mates ended up talking past the player; this asks for the answer instead."""
+    if private:
+        # (2026-12-23) a /tell: nobody else hears it, and the answer goes back by tell
+        return (
+            f'{speaker} tells you this in private, by /tell (nobody else in the party hears it): "{text}"\n\n'
+            f"Answer {speaker} directly, as one short private reply from {mate_name}. "
+            "If they asked something, answer it. "
+            "Do not describe yourself and do not change the subject."
+        )
     return (
         f'{speaker} says this in party chat: "{text}"\n\n'
         f"Answer {speaker} directly, as one short party-chat line from {mate_name}. "
@@ -1404,7 +1414,10 @@ def respond(
     allow_crosstalk: bool = True,
     priority: bool = False,
     heard: list | None = None,
+    private: bool = False,
 ) -> str | None:
+    # private (2026-12-23): the leader's /tell to this mate (a TALK line). The answer goes out as TOLD, so the server
+    # sends it back by tell; no other mate chimes in on it, and it does not count as this mate's turn in party chat.
     if PAUSED:
         return None
 
@@ -1426,7 +1439,7 @@ def respond(
     if event:
         messages.append({"role": "user", "content": f"[Event: {event}]\nSay one short line in character."})
     else:
-        content = prompt_line(mate_name, speaker, text)
+        content = prompt_line(mate_name, speaker, text, private=private)
         page = None if (reacting or recalling) else wiki_lookup(text)       # (Wiki answers: only when switched on)
         if page:
             content += wiki_block(page)
@@ -1479,19 +1492,19 @@ def respond(
     if event and mate_name not in active_profiles():
         log(f"{mate_name}: dropped a line, no longer in the party")
         return None
-    write_out("SAY", mate_name, reply)
+    write_out("TOLD" if private else "SAY", mate_name, reply)
     if event:
         if record_event:
             remember_event(event)
         remember_exchange(mate_name, speaker, "", reply)
     else:
         remember_exchange(mate_name, speaker, text, reply)
-        if not reacting:
+        if not reacting and not private:
             RECENT_SPEAKERS.append(mate_name)
     global LAST_SAY
     LAST_SAY = time.time()
     SAY_TIMES.append(LAST_SAY)
-    if allow_crosstalk:
+    if allow_crosstalk and not private:
         schedule_crosstalk(mate_name, reply, chain)
     return reply
 
@@ -2296,9 +2309,10 @@ def handle_line(line: str) -> None:
     if kind == "CHAT" and len(parts) >= 3:
         handle_chat(parts[1].strip(), "\t".join(parts[2:]))
     elif kind == "TALK" and len(parts) >= 3:
+        # (2026-12-23) the leader's /tell to this mate (server: modules/custom/lua/squad_tell.lua): answered in private
         name = parts[1].strip()
         if name in PROFILES:
-            respond(name, leader(), "\t".join(parts[2:]))
+            respond(name, leader(), "\t".join(parts[2:]), private=True)
     elif kind == "CTX" and len(parts) >= 3:
         CONTEXT["zone"] = clean_line(parts[1]).replace("_", " ") or CONTEXT["zone"]   # (the server sends Port_San_dOria)
         try:

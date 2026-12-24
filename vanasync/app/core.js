@@ -56,8 +56,45 @@ function windowSizesOf(raw) {
   return out;
 }
 
+// (0.17.1, J's Final Album Numbering handoff, 24 Dec) The album ids were renumbered once so that they run A001 to A006:
+// Launcher Themes (the old A004) is retired, Gilded Empire is A004 (was A005), the NØX LP is A005 (was A006) and
+// Holiday Specials is A006 (was A007 in the unreleased 0.17.0). Three ids now name a different album than before, so
+// settings saved before that are moved over exactly once. catalogVersion marks settings that use the final ids; settings
+// without the mark are read as the old ids, in one pass from the values as they were saved (never one replacement on
+// top of another). Songs are not touched: playlists, hidden songs, slots and song choices go by song id.
+// A later renumbering needs a higher CATALOG_VERSION and its own map here.
+export const CATALOG_VERSION = 2;
+const ALBUM_MOVED = { A005: "A004", A006: "A005", A007: "A006" };
+
+// Settings from before the renumbering, with their album ids as the final ones. The four places that name an album:
+// Radio's ticked albums, the albums Radio was already offered, the Playlist Mode album, and an album's shuffled order.
+// The old A004 held one song, A Starlight to Remember, which lives in Holiday Specials (A006) now: a choice made for
+// it follows the song there, unless these settings already knew Holiday Specials (as A007, from 0.17.0, which had
+// carried that choice over itself; the newer choice wins).
+export function finalAlbums(raw) {
+  if (!raw || typeof raw !== "object" || (Number(raw.catalogVersion) || 0) >= CATALOG_VERSION) return raw;
+  const list = value => Array.isArray(value) ? value : [];
+  const order = raw.albumOrder && typeof raw.albumOrder === "object" && !Array.isArray(raw.albumOrder) ? raw.albumOrder : {};
+  const knewHoliday = list(raw.radioKnown).includes("A007") || list(raw.radio).includes("A007") || "A007" in order;
+  const move = id => id === "A004" ? (knewHoliday ? null : "A006") : ALBUM_MOVED[id] ?? id;
+  const moved = ids => [...new Set(list(ids).map(move).filter(id => id !== null))];
+  const albumOrder = {};
+  for (const [set, ids] of Object.entries(order)) if (set !== "A004") albumOrder[ALBUM_MOVED[set] ?? set] = ids;
+  if ("A004" in order && !("A007" in order)) albumOrder.A006 = order.A004;
+  const out = { ...raw, albumOrder, catalogVersion: CATALOG_VERSION };
+  if (Array.isArray(raw.radio)) out.radio = moved(raw.radio);
+  if (Array.isArray(raw.radioKnown)) out.radioKnown = moved(raw.radioKnown);
+  // Playlist Mode: the old Launcher Themes always meant its one song, so it becomes Holiday Specials either way
+  if (typeof raw.active === "string" && raw.active.startsWith("set:")) {
+    const id = raw.active.slice(4);
+    out.active = "set:" + (id === "A004" ? "A006" : ALBUM_MOVED[id] ?? id);
+  }
+  return out;
+}
+
 export function settings(raw = {}) {
   raw = raw && typeof raw === "object" ? raw : {};
+  raw = finalAlbums(raw);       // (0.17.1) album ids from before the renumbering, once
   const album = Array.isArray(raw.album) ? raw.album.filter(validId).slice(0, 200) : [];
   // Saved playlists. A player from before 2026-11-27 had one list (album): it becomes the playlist "My album".
   const seen = new Set();
@@ -148,7 +185,9 @@ export function settings(raw = {}) {
     releaseNotice: raw.releaseNotice !== false,
     // (0.8.0) the listening albums Radio has already been offered: a new album joins Radio once; a choice made after
     // that (unticking it) stays
-    radioKnown: [...new Set(Array.isArray(raw.radioKnown) ? raw.radioKnown.filter(v => setId.test(v)) : [])]
+    radioKnown: [...new Set(Array.isArray(raw.radioKnown) ? raw.radioKnown.filter(v => setId.test(v)) : [])],
+    // (0.17.1) these settings name albums by the final ids (see finalAlbums above)
+    catalogVersion: CATALOG_VERSION
   };
 }
 

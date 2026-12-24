@@ -196,6 +196,10 @@ S("pankration", "rules", "Expansions", SWITCH, "Pankration",
   tip="The Pit in The Colosseum (Aht Urhgan Whitegate, Sept 2007): its door opens and Zandjarl trades Imperial coins "
       "for jettons at the era's rates. More of Pankration comes in later updates. On by default; off closes the door "
       "again. Applied at server start.")
+S("wotg_nms", "rules", "Notorious monsters", SWITCH, "WotG-era NMs in older areas",
+  tip="About 111 notorious monsters that the November 2009 update (the Wings of the Goddess era) added to older areas, "
+      "such as Tococo in South Gustaberg and Qu'Vho Deathhurler in Palborough Mines, with the recipes their drops are "
+      "for (Bedrock Barry's flawed garnet makes a Focus Collar). Off = era-accurate. Applied at the next PLAY.")
 S("map.DROP_RATE_MULTIPLIER", "rules", "Loot and gil", RATE, "Monster item drops")
 S("map.CRYSTAL_DROP_RATE", "rules", "Loot and gil", RATE, "Elemental crystals",
   tip="How often monsters drop elemental crystals (you still need Signet, or Sanction and Sigil where those apply). "
@@ -217,6 +221,26 @@ S("main.AH_OUT_OF_ERA", "rules", "Loot and gil", FLAG, "Out of era items",
   tip="Off = the auction house simulator stocks only items of the era (through Treasures of Aht Urhgan), so newer food "
       "like Altana's Repast and newer gear never show up for sale. On = every item the auction house menus can show. "
       "A change restocks the auction house at your next PLAY.")
+# (2026-12-23, Redacted: bots hardly buy; Tetsu: settings for it) the bot players' side of the auction house
+S("main.BOT_AH_SHOPPING", "rules", "Loot and gil", FLAG, "Bots shop at the auction house",
+  tip="Bot players look for gear and crafting materials among the real listings first, yours too, and pay about the "
+      "usual price. What nobody lists they still get elsewhere. Off = as before: they hardly buy what players list. "
+      "(Redacted)")
+S("main.BOT_AH_ONLY", "rules", "Loot and gil", FLAG, "Bots buy only what is for sale",
+  tip="Bot players get gear and crafting materials only from auction house listings and NPC shops. What nobody sells, "
+      "they go without, so what you list matters more and they dress more poorly. Works with \"Bots shop at the "
+      "auction house\" on. Best with the auction house simulator off.")
+S("main.BOT_BUY_RATE", "rules", "Loot and gil", RATE, "How much bots buy",
+  tip="How often bot players browse the auction house, and how much they buy there. 1x = as they do now, 0 = they "
+      "only get what they need. (Tetsu)")
+S("main.BOT_PAY_RATE", "rules", "Loot and gil", RATE, "What bots will pay",
+  tip="How much bot players accept to pay. 1x = about the usual price, 2x = up to twice that, below 1x = bargains "
+      "only. They never pay more than an NPC shop asks. (Tetsu)")
+S("main.BOT_LIST_RATE", "rules", "Loot and gil", RATE, "How much bots list",
+  tip="How many listings each bot player puts up. 1x = as they do now, 0 = none: they sell to NPC shops. (Tetsu)")
+S("main.BOT_ASK_RATE", "rules", "Loot and gil", RATE, "What bots ask",
+  tip="The prices bot players put on their own listings. 1x = about the usual price. They never ask more than an NPC "
+      "shop sells it for. (Tetsu)")
 S("main.NPC_SELL_RATE", "rules", "Loot and gil", RATE, "NPC sell prices",
   tip="The gil NPC shops pay for your items. 1x = retail, 2x = twice as much. Iron, Steel and Silver characters always "
       "sell at 1x. (Tailspin33)")
@@ -279,6 +303,17 @@ S("map.FISHING_SKILL_MULTIPLIER", "rules", "Skills and crafting", RATE, "Fishing
 S("main.DIG_SKILL_RATE", "rules", "Skills and crafting", RATE, "Chocobo digging skill",
   tip="How much each find while chocobo digging counts toward your digging skill. 1x = the era (months to reach 100), "
       "2x = twice as fast. There is no daily digging limit on your own world. (delukard)")
+S("main.HELM_SKILLS", "rules", "Skills and crafting", FLAG, "Gathering skills",
+  tip="Mining, logging, harvesting and excavation (HELM) become skills from 0 to 100, after AscensionXI's gathering. Areas "
+      "ask for 0, 20, 40, 60 or 80, more items join them as you improve, and 14 more areas get gathering points. Tools "
+      "only break when you find nothing, and finds can bring crystal clusters and earn points for Pickett's shop in Lower "
+      "Jeuno: gathering gear, and looks for gatherers and crafters. Characters you already play get a head start from "
+      "their level. !helm in the chat shows your skills. Off = the era, as in Era Classic. Not for Hardcore, Randomized or Era "
+      "characters.")
+S("main.HELM_SKILL_RATE", "rules", "Skills and crafting", RATE, "Gathering skill-ups",
+  tip="How fast the gathering skills rise. 1x = a find can raise one by 0.1 to 0.4, 2x = twice that. Only with Gathering skills on.")
+S("main.HELM_CLUSTER_RATE", "rules", "Skills and crafting", RATE, "Clusters from gathering",
+  tip="How often a find brings a crystal cluster. 1x = one find in 20, 2x = one in 10, 0 = never. Only with Gathering skills on.")
 S("map.FISHING_MINIGAME", "rules", "Skills and crafting", FLAG, "Fishing minigame",
   tip="On = today's fishing, where you fight the fish on screen. Off = era fishing: the bite line tells you what is on "
       "the hook, then you reel in (confirm) or let it go (cancel). The fishing screen still opens, but there is nothing "
@@ -391,6 +426,11 @@ S("main.NM_TIMER_MODE", "rules", "Comforts", NUMBER, "Timed NMs between sessions
 S("main.EPHEMERAL_MOOGLES", "rules", "Comforts", FLAG, "Ephemeral Moogles",
   tip="The crafting guilds' Ephemeral Moogles (from Seekers of Adoulin) are there and keep your crystals for you. "
       "On by default. (Gilder, stanky kong)")
+S("main.PORTER_MOOGLES", "rules", "Comforts", FLAG, "Porter Moogles",
+  tip="The Porter Moogles in the towns (from the Abyssea era) are there and keep gear for you. Buy a Moogle Storage "
+      "Slip from one for 1,000 gil. Trade it with a piece of gear the slip lists (artifact and relic armor, event "
+      "items and more) to store the piece, and trade the slip alone to take one back. Stored gear loses its "
+      "signature, and a lost slip loses what is on it. On by default. (Minx, Dexee)")
 S("main.ANCESTRY_MOOGLES", "rules", "Comforts", FLAG, "Ancestry Moogles",
   tip="The Ancestry Moogles in Port San d'Oria, Port Bastok and Windurst Walls (from Seekers of Adoulin) change your "
       "race, face, hair and size, free and as often as you like. On for a new install. (Yenkei)")

@@ -100,7 +100,7 @@ class BundledMonitor(unittest.TestCase):
 
     def test_troubleshooting_zip(self):
         logs = self.base / "logs"
-        for rel in ("atlas/days/day.json.gz", "ATLAS/index.json", "stats/players.json", "stats/wiki/page",
+        for rel in ("atlas/days/day.json.gz", "ATLAS/index.json", "stats/players.json", "stats/wiki/page", "online/settings.json",
                     "world_monitor_updates/backup/file.py", "world_monitor.log", "world-monitor.log", "map.log"):
             p = logs / rel
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -125,6 +125,29 @@ class BundledMonitor(unittest.TestCase):
         self.assertEqual(notes["groups"]["Games and events"].count("newyear"), 1)
         for rel in ("index.html", "style.css", "data/zones.json", "tiles/overview.webp", "game/points.json"):
             self.assertTrue((MONITOR / "atlas/public" / rel).is_file(), rel)
+
+
+class LivePlayers(unittest.TestCase):
+    """Sharing with other players' maps starts off, and the version in BUNDLED.md is the one that is here."""
+
+    def test_sharing_is_off_until_turned_on(self):
+        sys.path.insert(0, str(MONITOR))
+        self.addCleanup(sys.path.remove, str(MONITOR))
+        import world_monitor_online as online
+        sent = []
+        with tempfile.TemporaryDirectory() as folder:
+            me = {"name": "Tester", "job": "WAR", "zone": 100, "lvl": 5}
+            live = online.Online(folder, lambda: [me], post=lambda *a: sent.append(a) or (200, {}, ""), cities=set())
+            self.assertFalse(live.report()["share"])
+            for now in (1000, 5000, 90000):
+                live.tick(now)
+            self.assertEqual(sent, [])
+            self.assertEqual(os.listdir(folder), [])
+
+    def test_version_noted(self):
+        text = (MONITOR / "world_monitor.py").read_text(encoding="utf-8")
+        version = text.split('\nVERSION = "', 1)[1].split('"', 1)[0]
+        self.assertIn("World Monitor " + version, (MONITOR / "BUNDLED.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

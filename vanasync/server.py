@@ -41,11 +41,6 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/media.js": ("media.js", "text/javascript; charset=utf-8"),         # (0.15.0) media keys, Windows Now Playing
           "/loudness.js": ("loudness.js", "text/javascript; charset=utf-8"),   # (0.6.0) loudness levelling
           "/style.css": ("style.css", "text/css; charset=utf-8"),
-          "/art/nox/Album_Cover.png": ("art/nox/Album_Cover.png", "image/png"),
-          "/art/nox/01_HELLO_FOREVER.webp": ("art/nox/01_HELLO_FOREVER.webp", "image/webp"),
-          "/art/nox/02_Good_Morning_World.png": ("art/nox/02_Good_Morning_World.png", "image/png"),
-          "/art/nox/05_CHASE_THE_WIND.png": ("art/nox/05_CHASE_THE_WIND.png", "image/png"),     # (0.16.1) NØX LP 05
-          "/art/nox/06_CRYSTAL_LINE.png": ("art/nox/06_CRYSTAL_LINE.png", "image/png"),         # (0.16.1) NØX LP 06
           "/shell.js": ("shell.js", "text/javascript; charset=utf-8")}   # (0.11.0) the themed window
 ID = re.compile(r"[a-f0-9]{32}")
 MAX_IMPORT = 128 * 1024 * 1024
@@ -76,12 +71,24 @@ def write_atomic(path, text):
         raise
 
 
-def cover_url(record):
-    """Only the player's bundled images can be shown or offered to the OS media session."""
-    path = clean_text(record.get("art"))
-    if path in STATIC and STATIC[path][1].startswith("image/") and (APP / STATIC[path][0]).is_file():
-        return path
-    return ""
+# (0.17.0, J's Collection Artwork handoff, 23 Dec) one cover per set: app/art/<set id>/cover.webp. It is the set's
+# picture and the picture of every one of its tracks (lists, now playing, Windows Now Playing). No track has its own
+# picture: an "art" key in catalog.json is ignored. Only these bundled files are ever shown or given to the OS.
+SET_ID = re.compile(r"[GAPL]\d{3}")
+COVER_PATH = re.compile(r"/art/([GAPL]\d{3})/cover\.webp")
+
+
+def cover_file(set_id):
+    """The cover file of a set, or None (no such set id, no file, or not a plain file)."""
+    if not isinstance(set_id, str) or not SET_ID.fullmatch(set_id):
+        return None
+    path = APP / "art" / set_id / "cover.webp"
+    return path if path.is_file() and not path.is_symlink() else None
+
+
+def cover_url(set_id):
+    """The address of a set's cover in the player, "" when it has none."""
+    return "/art/" + set_id + "/cover.webp" if cover_file(set_id) else ""
 
 
 def load_shared():
@@ -98,9 +105,10 @@ def load_shared():
         group = entry.get("group") if entry.get("group") in ("album", "podcast") else "gameplay"
         sets.append({"id": entry["id"], "group": group, "name": clean_text(entry.get("name")) or entry["id"],
                      "section": clean_text(entry.get("section")), "artist": clean_text(entry.get("artist"))})
+        cover = cover_url(entry["id"])
+        if cover:
+            sets[-1]["art"] = cover
         if group == "album":
-            if cover := cover_url(entry):
-                sets[-1]["art"] = cover
             # (0.8.0, J's Growing Album Library handoff) the album's locked size, its project identity, and the titles
             # approved but not released yet (no audio): shown as Upcoming, never queued
             planned = [{"no": t["no"], "title": clean_text(t.get("title"))} for t in entry.get("planned") or []
@@ -119,7 +127,7 @@ def load_shared():
                                    "album": sets[-1]["name"] if group in ("album", "podcast") else clean_text(entry.get("album")),
                                    "role": clean_text(track.get("role")) or ("listening" if group == "album" else "episode"
                                                                               if group == "podcast" else "")}
-            if group == "album" and (cover := cover_url(track) or sets[-1].get("art")):
+            if cover:
                 tracks[track["id"]]["art"] = cover
             # (0.9.0) a bonus track (sorted after the main tracks, never counted in the album's size); a battle theme's
             # mode, song and variant (0 = that mode's default, N = Alternative NN) for the assignment menus
@@ -135,6 +143,10 @@ def load_shared():
                                             "variant": variant if isinstance(variant, int) and 0 <= variant < 100 else 0})
         if group == "album" and isinstance(entry.get("bonus"), int):
             sets[-1]["bonus"] = max(0, min(entry["bonus"], 10))
+    # (0.17.0) an album with no song and no announced title is not listed (Launcher Themes while the only launcher
+    # songs it held are seasonal ones, which live in Holiday Specials)
+    used = {track["set"] for track in tracks.values()}
+    sets = [s for s in sets if s["group"] != "album" or s["id"] in used or s.get("planned")]
     return tracks, sets
 
 
@@ -642,6 +654,7 @@ class Catalog:
         own tags, then the file name. Imports that nobody classified have no role (never in Radio)."""
         out = {}
         replaced = load_replacements()
+        launcher_cover = cover_url(LAUNCHER_SET["id"])
         playable = self.list()
         with self.lock:
             every = {folder.name: path.name for folder in self.tracks.iterdir()
@@ -656,6 +669,8 @@ class Catalog:
                                      "source": clean_text(launch.get("source")), "title": clean_text(launch.get("title")),
                                      "themes": [clean_text(t) for t in launch.get("themes") or []][:8],
                                      "files": [clean_text(f) for f in launch.get("files") or []][:8]}}
+                if launcher_cover:
+                    out[track_id]["art"] = launcher_cover       # (0.17.0) the Launcher Collection's one cover
                 if track_id in self.launcher_off:
                     out[track_id]["unavailable"] = True
                 by = replaced.get(str(launch.get("source", "")).split("#")[0])
@@ -1118,9 +1133,17 @@ class WindowPrefs:
         if not isinstance(saved, (int, float)) or isinstance(saved, bool):
             raise ValueError("bad savedAt")
         with self.lock:
-            if (self.prefs().get("savedAt") or 0) > saved:
+            current = self.prefs()
+            if (current.get("savedAt") or 0) > saved:
                 return False                    # an older copy (a window that was closing) does not win
             self.data.mkdir(parents=True, exist_ok=True)
+            # (0.17.1) the album ids were renumbered once and the player moves its settings over (core.js,
+            # catalogVersion). The host's copy from before that is kept once, beside prefs.json: going back to an older
+            # VanaSync means putting it back, because its album ids are the old ones.
+            keep = self.data / "prefs.before-0.17.1.json"
+            if (isinstance(current.get("prefs"), dict) and "catalogVersion" not in current["prefs"]
+                    and "catalogVersion" in raw["prefs"] and not keep.exists()):
+                write_atomic(keep, json.dumps(current))
             write_atomic(self.data / "prefs.json", json.dumps({"savedAt": saved, "prefs": raw["prefs"]}))
             return True
 
@@ -1214,6 +1237,11 @@ class Handler(BaseHTTPRequestHandler):
             if media_type.startswith("image/") and not (APP / name).is_file():
                 return self.reply(404, {"error": "Artwork unavailable"})
             return self.reply(200, (APP / name).read_bytes(), media_type)
+        if match := COVER_PATH.fullmatch(path):       # (0.17.0) a set's cover, the only pictures the player serves
+            cover = cover_file(match.group(1))
+            if cover is None:
+                return self.reply(404, {"error": "Artwork unavailable"})
+            return self.reply(200, cover.read_bytes(), "image/webp")
         if path == "/api/tracks":
             self.server.launcher.check()        # (0.5.0) a new launcher song shows up within a few seconds
             return self.reply(200, self.server.catalog.list())
@@ -1238,6 +1266,8 @@ class Handler(BaseHTTPRequestHandler):
             tracks = self.server.catalog.library(shared)
             if any(t.get("origin") == "launcher" for t in tracks.values()):
                 sets = sets + [dict(LAUNCHER_SET)]
+                if cover := cover_url(LAUNCHER_SET["id"]):
+                    sets[-1]["art"] = cover
             fresh, pending = self.server.releases.update(tracks)
             for track_id, info in fresh.items():
                 tracks[track_id].update(info)

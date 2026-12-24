@@ -222,7 +222,8 @@ def build_box(page, app, kit, look, save_value):
         anchor="w", padx=12, pady=(10, 2))
     tk.Label(box, text="See bots, NM timers, the World map and My stats in your browser. The app's Wiki > World "
                        "and the in-game /wm add-on also use this PC's monitor. While enabled, the server records "
-                       "players' travel, knockouts and party kills locally even with the page closed. To pause "
+                       "players' travel, knockouts and party kills locally even with the page closed. Its Live Players "
+                       "map of other people's worlds is off until you turn sharing on there. To pause "
                        "launcher-installed history, turn off both switches and restart the world.",
              bg=look["panel"], fg=look["dim"], wraplength=880, justify="left", font=(look["font"], 9)).pack(
         anchor="w", padx=12, pady=(2, 4))

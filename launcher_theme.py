@@ -413,6 +413,123 @@ def apply_font(root):
 _FONT_APPLIED = False
 
 
+# ---------- (2026-12-23, Discord Quaiton: "a way to increase the font / ui size"; the user: "a slider for text size in the
+# launcher") the launcher's own text, bigger ----------
+# config.json "text_size": percent, 100 (nothing kept) to TEXT_MOST. Every font the launcher's windows name in points (the
+# (family, size) pairs its files write, the fonts they make, Tk's own default fonts) is that much bigger. Lettering sized
+# in pixels (a size below 0: it is fitted to a picture) and the pictures themselves stay as they are.
+# The sizes are changed on their way into Tk, so it does the same on Windows, Linux and the Mac ("tk scaling" does not:
+# a Linux desktop that sets Xft.dpi and the Mac leave fonts alone). Like a theme, the window is made again to change it.
+TEXT_MOST = 150
+_TEXT = 1.0                      # this run's factor: 1.0 = every size as written
+SHOW_TEXT_ROW = False            # set when the slider made the window again: OPTIONS > Theme scrolls back to it once
+
+
+def text_size(cfg=None):
+    """The text size picked on OPTIONS > Theme, in percent: 100 to TEXT_MOST."""
+    try:
+        value = int(round(float((config() if cfg is None else cfg).get("text_size") or 100)))
+    except (TypeError, ValueError, AttributeError):
+        return 100
+    return max(100, min(TEXT_MOST, value))
+
+
+def load_text_size():
+    """Reads the pick: fonts made from now on have that size (a window already made keeps its own)."""
+    global _TEXT
+    _TEXT = text_size() / 100.0
+    return _TEXT
+
+
+def sized(points):
+    """A size in points at the picked text size. A size in pixels (below 0) and anything that is not a number stay."""
+    if _TEXT == 1.0 or isinstance(points, bool) or not isinstance(points, (int, float)) or points <= 0:
+        return points
+    return max(1, int(points * _TEXT + 0.5))
+
+
+def sized_font(font):
+    """A font the way the launcher's files write it, (family, size, ...), at the picked text size. Anything else (a font's
+    name, a font object) is left alone."""
+    if _TEXT != 1.0 and isinstance(font, (tuple, list)) and len(font) >= 2:
+        size = sized(font[1])
+        if size != font[1]:
+            return (font[0], size) + tuple(font[2:])
+    return font
+
+
+def size_named_fonts(root):
+    """Tk's own default fonts (what a label, a box or a tab that names no font is written in) at the picked text size.
+    Once for each window program: every one starts with fresh default fonts."""
+    if _TEXT == 1.0 or getattr(root, "_xifo_text_sized", False):
+        return
+    root._xifo_text_sized = True
+    for name in root.tk.splitlist(root.tk.call("font", "names")):
+        try:
+            size = int(root.tk.call("font", "configure", name, "-size"))
+            if size:                                   # (in points above 0, in pixels below: both grow, they are not fitted to art)
+                root.tk.call("font", "configure", name, "-size", (1 if size > 0 else -1) * max(1, int(abs(size) * _TEXT + 0.5)))
+        except Exception:
+            pass
+
+
+def _text_size_hooks():
+    """Puts sized_font() where every font passes on its way into Tk: a widget's options (a canvas text's, a text tag's and
+    a menu entry's too), a ttk style's, a font object's; and sizes Tk's default fonts when a window program starts. Each
+    of them changes nothing while the text size is 100%."""
+    if getattr(tk.Misc._options, "xifo_text", False):
+        return
+    from tkinter import font as tkfont
+    from tkinter import ttk
+    options, style, make, set_, copy, start_tk = (tk.Misc._options, ttk.Style.configure, tkfont.Font.__init__,
+                                                  tkfont.Font._set, tkfont.Font.copy, tk.Tk.__init__)
+
+    def _options(self, cnf, kw=None):
+        if _TEXT != 1.0:
+            try:
+                both = tk._cnfmerge((cnf, kw)) if kw else tk._cnfmerge(cnf)
+                if isinstance(both, dict) and "font" in both:
+                    both = dict(both)
+                    both["font"] = sized_font(both["font"])
+                    cnf, kw = both, None
+            except Exception:
+                pass
+        return options(self, cnf, kw)
+
+    def configure(self, style_name, query_opt=None, **kw):
+        if _TEXT != 1.0 and "font" in kw:
+            kw["font"] = sized_font(kw["font"])
+        return style(self, style_name, query_opt, **kw)
+
+    def font_init(self, root=None, font=None, name=None, exists=False, **given):
+        make(self, root, sized_font(font), name, exists, **given)
+
+    def font_set(self, kw):
+        if _TEXT != 1.0 and "size" in kw:
+            kw = dict(kw, size=sized(kw["size"]))
+        return set_(self, kw)
+
+    def font_copy(self):                               # (its sizes are sized already: copied as they are)
+        global _TEXT
+        keep, _TEXT = _TEXT, 1.0
+        try:
+            return copy(self)
+        finally:
+            _TEXT = keep
+
+    def tk_init(self, *args, **kw):
+        start_tk(self, *args, **kw)
+        try:
+            size_named_fonts(self)
+        except Exception:
+            pass
+
+    _options.xifo_text = True
+    tk.Misc._options, ttk.Style.configure = _options, configure
+    tkfont.Font.__init__, tkfont.Font._set, tkfont.Font.copy = font_init, font_set, font_copy
+    tk.Tk.__init__ = tk_init
+
+
 def colours(names):
     """The worn look's colours (and, if it has one, its font) for the names this file defines (BG, PANEL, GOLD ... UI_FONT): {} when
     the launcher wears its own, so nothing changes. On the way it notes the file's own colours (OWN): the Theme page shows them
@@ -461,6 +578,10 @@ def switch_live():
     install()
     FONT = load_font(LOOK)
     _FONT_APPLIED = False
+    try:
+        load_text_size()                              # (2026-12-23) the text size picked: the next window is made with it
+    except Exception:
+        pass
     for module_name, own in ORIGINAL.items():
         module = sys.modules.get(module_name)
         if module is None:
@@ -934,6 +1055,8 @@ class Controls:
         self.pick = self.worn                          # what is picked: it counts from the next start
         self.sound = music_file()                      # the worn look's opening theme
         self.music_on = config().get("theme_music") is not False
+        self.text_worn = int(round(_TEXT * 100))       # (2026-12-23) the text size this window was made with, in percent
+        self.text_pick = text_size()                   # ... and the one picked: the same, until the slider moves
         self.changed = []                              # things to redraw after a change
 
     def there(self):
@@ -1016,6 +1139,32 @@ class Controls:
     def volume_set(self, level):
         self.remember({"theme_volume": round(level, 2)})
         self.refresh()
+
+    def set_text_size(self, percent):
+        """(2026-12-23) The launcher's text size, 100 to TEXT_MOST percent. Like a theme, the window is made again with it
+        right away (App.rebuild_for_theme); while the world runs it counts from the next time the launcher opens."""
+        try:
+            percent = max(100, min(TEXT_MOST, int(round(float(percent)))))
+        except (TypeError, ValueError):
+            return
+        self.text_pick = percent
+        self.remember({"text_size": None if percent == 100 else percent})
+        self.refresh()
+        if percent == self.text_worn:
+            return
+        try:
+            if getattr(self.app, "running", False):    # a new window now would cut the launcher off from the world
+                messagebox.showinfo("XI: Forever Offline", f"The launcher's text is {percent}% the next time you open it.",
+                                    parent=self.app)
+            elif callable(getattr(self.app, "rebuild_for_theme", None)):
+                global SHOW_TEXT_ROW
+                SHOW_TEXT_ROW = True                   # the new window's Theme page opens on the Text row again
+                self.app.rebuild_for_theme()           # the window again, with the new text size (switch_live reads it)
+            elif messagebox.askyesno("XI: Forever Offline", f"The launcher's text is {percent}% the next time it opens.\n\n"
+                                                           "Restart the launcher now?"):
+                restart(self.app)
+        except Exception:
+            pass
 
     def set_theme(self, key):
         """Picks a theme. (2026-12-10) The window is made again in it right away (App.rebuild_for_theme), no restart. While
@@ -1129,6 +1278,30 @@ def add_page(app, tabs):
                 page.pending.pack(fill="x", pady=(0, 2), before=about_themes)
 
         c.changed.append(show_pick)
+    # (2026-12-23, Discord Quaiton; the user: "a slider for text size in the launcher") the launcher's own text, bigger
+    card = w.Card(page.body, "Text")
+    card.pack(fill="x", pady=(10, 0))
+    span = float(TEXT_MOST - 100)
+
+    def text_row(parent):
+        box = tk.Frame(parent, bg=w.PANEL)
+        page.text_percent = tk.Label(box, bg=w.PANEL, fg=w.DIM, font=(w.UI_FONT, 9), width=5, anchor="e")
+        page.text_percent.pack(side="right")
+        page.text_slider = Slider(box, (c.text_pick - 100) / span, lambda level: show_text(), lambda level: c.set_text_size(text_now()),
+                                  w.PANEL, w.LINE, w.GOLD, width=220, height=20)
+        page.text_slider.pack(side="right")
+        return box
+
+    def text_now():
+        return 100 + int(round(page.text_slider.value * span / 5.0)) * 5         # in steps of 5
+
+    def show_text():
+        page.text_percent.configure(text=f"{text_now()}%")
+
+    card.row("Text size", text_row)
+    show_text()
+    card.note("How big the launcher's own text is. It changes when you let go of the slider: the window is made again, as for "
+              "a theme. While the world runs it counts from the next time the launcher opens.", wrap=wrap)
     if c.sound:
         card = w.Card(page.body, "Opening theme")
         card.pack(fill="x", pady=(10, 0))
@@ -1241,3 +1414,8 @@ try:
     FONT = load_font(LOOK)
 except Exception:
     FONT = None
+try:                                                  # (2026-12-23) the text size picked on OPTIONS > Theme
+    load_text_size()
+    _text_size_hooks()
+except Exception:
+    _TEXT = 1.0

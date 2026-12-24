@@ -1,7 +1,7 @@
 # World Monitor in XI Forever Offline
 
-This kit includes [kenny-wong's XIFO World Monitor 2.80.3](https://github.com/kenny-wong/xifo-world-monitor/releases/tag/v2.80.3)
-from commit 9e489105706a1d65fe20c3f0d57fb4f405c85bb6 under GNU GPL v3. See [LICENSE](LICENSE),
+This kit includes [kenny-wong's XIFO World Monitor 2.97.0](https://github.com/kenny-wong/xifo-world-monitor/releases/tag/v2.97.0)
+from commit 80aa91197241e22d771d94b1404d01fec8e961ff under GNU GPL v3. See [LICENSE](LICENSE),
 [the upstream README](README.md#license) and [Atlas map credits](atlas/source/README.md).
 The kit includes the Python program, UI, tools, server add-on and all of atlas/public.
 The full source at the tag also includes tests, artwork, screenshots and Atlas build inputs.
@@ -16,3 +16,8 @@ when the page is closed. Turn off both switches and restart the world to pause t
 writers installed by the launcher. Independent server modules and standalone installs are
 managed separately. The launcher keeps your history and leaves logs/atlas and logs/stats out
 of troubleshooting reports. For data locations and retention, see the upstream README.
+
+Live Players (2.91.0) is off until the player turns sharing on in the page. Sharing sends the name they chose (or none),
+job, levels, area, a position rounded to 10 yalms and what they are doing to kenny-wong's service at
+xifo-world-monitor.pages.dev. The launcher neither turns it on nor sends anything itself; its choice is kept in the kit's
+logs/online/settings.json, which troubleshooting reports leave out.

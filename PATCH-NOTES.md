@@ -2,6 +2,76 @@
 
 Newest first. The launcher shows this file on SYSTEM > Patch notes; the same notes go to #patch-notes on Discord.
 
+## Next update
+
+### Gathering
+• Gathering has skills now. Mining, logging, harvesting and excavation go from 0 to 100. Areas ask for a skill, more items join them as you improve, and tools only break when you find nothing. Characters you already play get a head start from their level. After AscensionXI's gathering, an idea from Kiko.
+• 14 more areas get gathering points with it, from Dangruf Wadi to Cape Teriggan.
+• Finds can bring crystal clusters, and they earn points for Pickett's shop near the auction house in Lower Jeuno: gathering gear, and looks for gatherers and crafters that are only sold there.
+• !helm shows your skills and where to go. Under RULES > Skills & crafting, the Gathering skills switch turns it off and two sliders set how fast the skills rise and how often clusters come. It is on by default, and off in Era Classic and for Hardcore, Randomized and Era characters.
+• Your skills and HELM points travel with your character. The Hub has gathering skills on, and you keep your own skill-up and cluster rates there, like your other rates.
+• On the auction house, a crystal cluster now costs a stack of its crystals plus 200 gil.
+
+### Launcher
+• The character you played last has a card beside PLAY: one click and you are in. PLAY still shows all your characters. Thanks Kenny Wong, Jaymz and Leith Valkyrian.
+• START WORLD, a new button in every theme, starts your world without the game. Go in and out as you like; the world stays up until you press STOP. Thanks Dragus and Kenny Wong.
+• World Monitor 2.97.0 by Kenny Wong: Live Players, a map of other people who play in their own worlds. It is off until you turn sharing on. Also a magical maps page, an items page, sortable NM lists and maps in the quest guide.
+• Stinkshell: /stink ignore works for people on the website, the app and Discord too, for example /stink ignore website: Name. Thanks Darkroot.
+• Text size: OPTIONS > Theme has a slider that makes the launcher's own text bigger, up to one and a half times. The window is made again when you let go. Thanks Quaiton.
+• On the Addons and Plugins pages an installed download says Up to date when it is, and its button reads Reinstall. One with something newer shows the version and Update. Journal's Apply era edits now tells you what it did. Thanks Grim.
+
+### Treasure and the auction house
+• Treasure caskets have Take all. Choose still opens the usual window. Thanks Rambo Commando and Nyssara Veylith.
+• 1 casket in 10 holds a potion as well: a Potion, Hi-Potion or X-Potion by the monster's level.
+• Bot players look for gear and crafting materials among the real auction house listings first, yours too. Thanks Redacted.
+• RULES > Market & shops has settings for it: how much bots buy, what they will pay, how much they list and what they ask, and a switch that lets them buy only what is really for sale. Thanks Tetsu.
+• The auction house has stacks of Vomp Carrots and Zegham Carrots. Thanks Hexblood.
+
+### Squads
+• A squad mate's name no longer gets a letter added because of a character you deleted in the game, or because another of your characters had a squad mate of that name and deleted it. Mates that already carry the letter take their own name back the next time you call them. Thanks Blastinrails and Dexee.
+• Pressing Attack or Stop in the Squads menu no longer makes a squad mate answer "on it" every time. An order you type in party chat still gets its answer. Thanks Hasuko.
+• Squad mates say the Greetings you wrote for them again: when you call them, when they are knocked out and now and then with a weapon skill. Thanks Hasuko.
+• With squad chat on, a /tell to a squad mate is answered by that squad mate, with its own personality and what it remembers of you. The answer comes back as a tell. Thanks Crimson.
+• At the New Year and the Doll Festival, squad mates say their own festival line in party chat, and no longer a bot player's line in /say. Thanks Hasuko.
+• A wedding with a squad mate is no longer called off as it begins.
+
+## v0.5.7 · 22 December 2026
+
+### Squads
+• A squad mate whose merits are far from its saved record now catches up a little at a time, so the server no longer freezes at login with Expanded merit caps on. Merit changes sent from the launcher or the XIFO app wait their turn the same way. Thanks DelicateCode.
+• Mates without a target take the monster your party is already fighting, and with Alliances on they follow you to the monster you engage. Thanks wildcabbagepatch.
+• Squad Summoners no longer skip Predator Claws at melee range. Thanks wildcabbagepatch.
+• Automatic nukes and magic bursts skip elements the target absorbs, like Ice on Shiva Prime.
+• Back-line casters move when a pillar blocks their view of the target.
+• Tavnazian Salad goes to the Tank.
+• Squad chat keeps its journals to the character you are playing, and a note right after you dismiss a mate still reaches them.
+• The Squad page shows gear icons that load late.
+
+### Quests and fights
+• Class Reunion and Carbuncle Debacle start on the first click at the House of the Hero.
+• Fixed the Hydrogauge catch for the Corsair quest.
+• The Ru'Lude Gardens Survival Guide opens its normal menu again.
+• Fixed Valkeng (Puppetmaster Blues) working out its damage shares before anyone has hit it.
+• Bot-only parties open the blue caskets that hold temporary items.
+• Cures use the classic healing formula by default.
+
+### Craftzilla and Weather in game
+• Biscuit is animated: charging up, a cheer, an HQ double hop, a break reaction and a sign-off on the weather report.
+
+### XIFO 2.2.11
+• A pixel-art Play menu, a plateau banner on Home and crystal navigation.
+• Biscuit in a blazer presents the weather and works the Craftzilla bench.
+• Fishing: all 91 catches have new animated art, the line stays hooked to the fish, and the water, sun and moon move.
+• Craftzilla's Sell results button has a new setting, auction house, everything, that sells +1 results too. Keeping them stays the default.
+• NØX's LP tracks 04 to 06 are in VanaSync.
+
+### Launcher and add-ons
+• Borderless with both Screen boxes left blank fits your screen by itself.
+• XITrove 0.8.6 shows what an item is when you point at it. Thanks wildcabbagepatch.
+• VanaSync 0.16.1 adds The Road We Walked Together, CHASE THE WIND! and CRYSTAL LINE from NØX's LP.
+• The log bundle keeps the crash dump that belongs to its crash report and puts the report first.
+• If the server freezes, its log now shows what it was working on. Please send the log bundle with your report.
+
 ## v0.5.6 · 21 December 2026
 
 ### XI: Forever Offline on New 3DS (test)

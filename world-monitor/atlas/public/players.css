@@ -1,0 +1,257 @@
+/* The Live Players tab (players.html, js/players.js) in the World monitor's own colours. */
+:root {
+  --bg: #0f1218; --panel: #171b24; --panel-2: #1d2230; --line: #2a3142; --text: #e6e9ef; --ink-2: #c3c9d6; --muted: #98a1b5;
+  --accent: #d9b45a; --real: #5fd4ee; --bad: #ef7a6b; --ok: #4fc38a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  margin: 0; display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr) minmax(280px, 340px);
+  background: var(--bg); color: var(--text); font: 13px/1.45 "Segoe UI", system-ui, sans-serif;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1, h2 { margin: 0; font-size: 14px; font-weight: 600; }
+p { margin: 0; }
+.note { color: var(--muted); font-size: 12px; }
+
+/* what a player is doing */
+[data-do="fighting"] { --do: #ff4d46; }
+[data-do="resting"] { --do: #3fc24a; }
+[data-do="travelling"] { --do: #2f9bff; }
+[data-do="town"] { --do: #b04be0; }
+[data-do="crafting"] { --do: #ff7cc4; }
+[data-do="fishing"] { --do: #10b5a0; }
+[data-do="away"] { --do: #b9b4aa; }
+[data-do="offline"] { --do: #7f8796; }
+
+/* ---- the sides ---- */
+.left, .right { min-height: 0; overflow: auto; padding: 12px; background: var(--panel); }
+.left { display: grid; gap: 12px; align-content: start; border-right: 1px solid var(--line); }
+.right { display: flex; flex-direction: column; gap: 8px; border-left: 1px solid var(--line); overflow: hidden; }
+.card { display: grid; gap: 9px; padding: 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); }
+.seg button { flex: 1; border: 0; padding: 7px 8px; background: transparent; color: var(--ink-2); }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button:hover:not(:disabled) { background: rgba(255, 255, 255, .06); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #1b1608; font-weight: 600; }
+.seg button:disabled { opacity: .5; cursor: default; }
+.seg.small button { padding: 5px 4px; }
+.state { padding: 7px 10px; border-radius: 8px; background: var(--bg); border-left: 3px solid var(--muted); }
+.state[data-s="ok"] { border-left-color: var(--ok); }
+.state[data-s="limit"], .state[data-s="error"], .state[data-s="refused"] { border-left-color: var(--bad); }
+details > summary { cursor: pointer; padding: 6px 9px; border-radius: 8px; background: rgba(255, 255, 255, .05); color: var(--ink-2); }
+details > summary:hover { background: rgba(255, 255, 255, .1); color: var(--text); }
+details > * + * { margin-top: 9px; }
+pre { margin: 9px 0 0; padding: 8px; border-radius: 6px; background: var(--bg); font: 12px/1.45 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.field { display: grid; gap: 4px; color: var(--ink-2); }
+.check { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+.check input { accent-color: var(--accent); margin: 0; }
+input[type="text"], input[type="search"], select { min-width: 0; height: 32px; padding: 0 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+
+/* ---- online now ---- */
+.total { display: flex; align-items: baseline; gap: 8px; color: var(--ink-2); }
+.total b { font-size: 30px; line-height: 1; color: var(--real); font-variant-numeric: tabular-nums; }
+#onStats h3 { margin: 12px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.areas { list-style: none; margin: 0; padding: 0; }
+.areas li { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; }
+.bars { display: grid; gap: 4px 16px; font-size: 12px; }
+.bars.two { grid-template-columns: 1fr 1fr; }
+.bars > div { display: grid; grid-template-columns: 44px 1fr 22px; align-items: center; gap: 6px; }
+.bars.two > div { grid-template-columns: 20px 30px 1fr 18px; }
+.bars .ico { width: 18px; height: 18px; }
+.bars b, .areas b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bar { height: 7px; border-radius: 4px; background: rgba(255, 255, 255, .07); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 4px; background: var(--real); }
+
+/* ---- job icons: a sticker with a white outline, what they are doing as a dot at its corner ---- */
+.ico { position: relative; flex: none; display: inline-block; width: 24px; height: 24px; color: #2b2822; }
+.ico.big { width: 38px; height: 38px; }
+.ico img, .ico svg { display: block; width: 100%; height: 100%; filter: brightness(1.45) drop-shadow(1px 0 0 #fff) drop-shadow(-1px 0 0 #fff) drop-shadow(0 1px 0 #fff) drop-shadow(0 -1px 0 #fff); }
+.ico.px img { image-rendering: pixelated; }
+.ico[data-do]::after { content: ""; position: absolute; right: -3px; bottom: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--do); box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px rgba(8, 11, 18, .8); }
+.dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--do); box-shadow: 0 0 0 1.5px #fff; }
+.tag { display: inline-block; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; color: #0b0e14; background: var(--do); }
+
+/* ---- the map: the base map dimmed, so that the players are the brightest thing on it ---- */
+.mapbox { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.mapview { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+#map { position: absolute; inset: 0; overflow: hidden; background: #535258; cursor: grab; touch-action: none; user-select: none; }
+#map.dragging { cursor: grabbing; }
+.world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.tiles, .shapes, .markers, .labels, .shade { position: absolute; left: 0; top: 0; }
+.tiles img { position: absolute; display: block; max-width: none; pointer-events: none; }
+.shapes { display: none; }
+.shade { inset: 0; background: rgba(12, 16, 27, .58); pointer-events: none; }
+
+.mark { position: absolute; width: 0; height: 0; transform: scale(var(--inv)) translate(var(--dx, 0px), var(--dy, 0px)); z-index: 5; cursor: pointer; }
+.mark .ico { position: absolute; left: -15px; top: -15px; width: 30px; height: 30px; }
+.mark .ico img, .mark .ico svg { filter: brightness(1.6) drop-shadow(1.2px 0 0 #fff) drop-shadow(-1.2px 0 0 #fff) drop-shadow(0 1.2px 0 #fff) drop-shadow(0 -1.2px 0 #fff) drop-shadow(0 1px 4px #000); }
+#map:not([data-zoom="near"]) .mark:not(.me, .bot) .ico { left: -13px; top: -13px; width: 26px; height: 26px; }
+.mark .ico[data-do]::after { width: 11px; height: 11px; }
+.mark .name { position: absolute; left: 0; top: 18px; transform: translateX(-50%); display: none; padding: 1px 7px; border-radius: 6px; white-space: nowrap; font-weight: 600; color: #fff; background: rgba(8, 11, 18, .88); box-shadow: 0 0 0 1px rgba(255, 255, 255, .22); }
+.mark.named .name, .mark:hover .name, .mark.sel .name { display: block; }
+.mark:hover, .mark.sel { z-index: 8; }
+.mark.sel::before { content: ""; position: absolute; left: -23px; top: -23px; width: 46px; height: 46px; border: 2px dashed #fff; border-radius: 50%; }
+.mark.stale { opacity: .5; }
+/* offline: grey, smaller and under the players, where they were last */
+.mark.off { z-index: 4; opacity: .9; }
+#map .mark.off:not(.me, .bot) .ico { left: -11px; top: -11px; width: 22px; height: 22px; }
+.mark.off .ico img, .mark.off .ico svg { filter: grayscale(1) brightness(1.5) contrast(.7) drop-shadow(1px 0 0 #a3a9b6) drop-shadow(-1px 0 0 #a3a9b6) drop-shadow(0 1px 0 #a3a9b6) drop-shadow(0 -1px 0 #a3a9b6) drop-shadow(0 1px 3px #000); }
+.mark.off .name { top: 14px; font-weight: 400; color: #c3c9d6; }
+.mark.off:hover, .mark.off.sel { opacity: 1; z-index: 8; }
+/* your own bots: in colour, see-through, without the players' white outline; botLook() sizes them by the zoom */
+.mark.bot { z-index: 3; cursor: default; opacity: var(--bot-o, .6); }
+.mark.bot:hover { opacity: 1; }
+.mark.bot .ico { left: calc(var(--bot, 12px) / -2); top: calc(var(--bot, 12px) / -2); width: var(--bot, 12px); height: var(--bot, 12px); }
+.mark.bot .ico img, .mark.bot .ico svg { filter: brightness(1.4); } /* (one light filter: a shadow on 500 of them made dragging slow) */
+.mark.me { z-index: 7; cursor: default; }
+.mark.me .ico { left: -17px; top: -17px; width: 34px; height: 34px; }
+.mark.me .ico img, .mark.me .ico svg { filter: brightness(1.6) drop-shadow(1.5px 0 0 #ffcf4d) drop-shadow(-1.5px 0 0 #ffcf4d) drop-shadow(0 1.5px 0 #ffcf4d) drop-shadow(0 -1.5px 0 #ffcf4d) drop-shadow(0 1px 4px #000); }
+.mark.me::before { content: ""; position: absolute; left: -21px; top: -21px; width: 42px; height: 42px; border: 3px solid #ffcf4d; border-radius: 50%; animation: halo 2.4s ease-out infinite; }
+.mark.me .you { position: absolute; left: 0; bottom: 21px; transform: translateX(-50%); padding: 0 8px; border-radius: 999px; font: 800 11px/17px "Segoe UI", system-ui, sans-serif; letter-spacing: .04em; white-space: nowrap; color: #1b1608; background: #ffcf4d; box-shadow: 0 0 0 1.5px #1b1608; }
+@keyframes halo { from { transform: scale(.9); opacity: .9; } to { transform: scale(1.9); opacity: 0; } }
+.region { position: absolute; width: 0; height: 0; transform: scale(var(--inv)); z-index: 6; }
+.region button { position: absolute; transform: translate(-50%, -50%); min-width: 25px; padding: 2px 6px; font: 700 13px/1.3 "Segoe UI", system-ui, sans-serif; color: #06222b; background: var(--real); border: 1.5px solid #fff; border-radius: 999px; box-shadow: 0 1px 5px #000; }
+.region button:hover { background: #9be8f8; }
+body.example .mark { transition: left 1.8s linear, top 1.8s linear; }
+
+/* (2.97.0) the warp light: arriving it comes down, leaving it lifts the icon away. Small for your bots, tall with rings,
+   sparks and a tag for players. Each is an element of its own that goes when it is done (players.js, warp.js). */
+.fx { position: absolute; width: 0; height: 0; transform: scale(var(--inv)) translate(var(--dx, 0px), var(--dy, 0px)); pointer-events: none; }
+.fx i { position: absolute; display: block; font-style: normal; }
+.fx .ico { position: absolute; }
+
+.fx.bot { z-index: 3; opacity: var(--bot-o, .6); }
+.fx.bot .ico { left: calc(var(--bot, 12px) / -2); top: calc(var(--bot, 12px) / -2); width: var(--bot, 12px); height: var(--bot, 12px); }
+.fx.bot .ico img { filter: brightness(1.4); }
+.fx.bot .ico svg { color: #aab2c2; filter: brightness(1.4); }
+.fx.bot .beam { left: -3px; width: 6px; top: calc(var(--bot, 12px) / -2 - 22px); height: calc(var(--bot, 12px) + 22px); border-radius: 3px; background: linear-gradient(transparent, #9fd4ff 55%, #fff 85%, transparent); transform-origin: 50% 100%; }
+.fx.bot.in .ico { animation: warp .8s ease-out var(--d, 0s) both; }
+.fx.bot.in .beam { animation: beam .8s ease-out var(--d, 0s) both; }
+.fx.bot.out .ico { animation: away .7s ease-in both; }
+.fx.bot.out .beam { animation: beamup .7s ease-in both; }
+@keyframes warp { 0%, 25% { opacity: 0; transform: scale(.6, 1.5); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes beam { 0% { opacity: 0; transform: scaleY(.2); } 30% { opacity: .9; transform: scaleY(1); } 100% { opacity: 0; transform: scaleX(.15); } }
+@keyframes away { 0% { opacity: 1; transform: scale(1); } 55% { opacity: 1; transform: scale(.6, 1.5); } 100% { opacity: 0; transform: translateY(-22px) scale(.1, 2); } }
+@keyframes beamup { 0% { opacity: 0; transform: scaleX(.15); } 40% { opacity: .9; transform: none; } 100% { opacity: 0; transform: translateY(-28px) scale(.5, .3); } }
+
+.fx.big { z-index: 6; --c: #8fceff; --w: 16px; --h: 96px; }
+.fx.big.out { --c: #ffa25c; }
+.fx.big .ico { left: -15px; top: -15px; width: 30px; height: 30px; }
+#map:not([data-zoom="near"]) .fx.big .ico { left: -13px; top: -13px; width: 26px; height: 26px; }
+.fx.big .ico img, .fx.big .ico svg { filter: brightness(1.6) drop-shadow(1.2px 0 0 #fff) drop-shadow(-1.2px 0 0 #fff) drop-shadow(0 1.2px 0 #fff) drop-shadow(0 -1.2px 0 #fff) drop-shadow(0 1px 4px #000); }
+.fx.big .beam { left: calc(var(--w) / -2); width: var(--w); height: var(--h); top: calc(14px - var(--h)); border-radius: var(--w); transform-origin: 50% 100%; background: linear-gradient(transparent, var(--c) 50%, #fff 86%, transparent); box-shadow: 0 0 18px 4px color-mix(in srgb, var(--c) 45%, transparent); }
+.fx.big.in .beam { animation: pbeam 1.6s ease-out both; }
+.fx.big.out .beam { animation: pbeamup 1.6s ease-in both; }
+.fx.big.out .ico { animation: paway 1.4s ease-in both; }
+/* (arrived: the light's own icon goes as the map's shows again) */
+.fx.big.in .ico { animation: pwarp 1.6s ease-out both, handover .1s linear 1.6s forwards; }
+@keyframes handover { to { visibility: hidden; } }
+@keyframes pbeam { 0% { opacity: 0; transform: scale(.2, .1); } 18% { opacity: 1; transform: scale(1.5, 1); } 55% { opacity: 1; transform: scale(1, 1); } 100% { opacity: 0; transform: scale(.08, 1.1); } }
+@keyframes pbeamup { 0% { opacity: 0; transform: scaleX(.1); } 30% { opacity: 1; transform: scaleX(1.4); } 60% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-70px) scale(.15, .6); } }
+@keyframes pwarp { 0%, 20% { opacity: 0; transform: scale(.4, 2.4); } 55% { opacity: 1; transform: scale(1.35); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes paway { 0% { opacity: 1; transform: scale(1); } 30% { opacity: 1; transform: scale(1.35); } 65% { opacity: 1; transform: scale(.55, 1.9); } 100% { opacity: 0; transform: translateY(-60px) scale(.1, 2.6); } }
+/* two rings on the ground: spreading on arrival, closing in on leaving */
+.fx .ring { left: -22px; top: 2px; width: 44px; height: 22px; border: 2.5px solid var(--c); border-radius: 50%; box-shadow: 0 0 10px var(--c); opacity: 0; }
+.fx.in .ring { animation: spread 1.4s ease-out .25s both; }
+.fx.out .ring { animation: gather 1.1s ease-in both; }
+.fx.in .ring.two { animation-delay: .6s; }
+.fx.out .ring.two { animation-delay: .3s; }
+@keyframes spread { 0% { opacity: 0; transform: scale(.3); } 20% { opacity: 1; } 100% { opacity: 0; transform: scale(2.6); } }
+@keyframes gather { 0% { opacity: 0; transform: scale(2.6); } 40% { opacity: 1; } 100% { opacity: 0; transform: scale(.3); } }
+/* sparks going up, and who it is */
+.fx .spark { top: 6px; width: 4px; height: 4px; border-radius: 50%; background: #fff; box-shadow: 0 0 7px 2px var(--c); animation: rise 1.3s ease-out both; }
+.fx .spark:nth-of-type(5) { left: -18px; animation-delay: .15s; }
+.fx .spark:nth-of-type(6) { left: -9px; animation-delay: .26s; }
+.fx .spark:nth-of-type(7) { left: 3px; animation-delay: .37s; }
+.fx .spark:nth-of-type(8) { left: 12px; animation-delay: .48s; }
+.fx .spark:nth-of-type(9) { left: 20px; animation-delay: .59s; }
+@keyframes rise { 0% { opacity: 0; transform: translateY(0); } 20% { opacity: 1; } 100% { opacity: 0; transform: translateY(-62px); } }
+.fx .tag { left: 0; top: -44px; padding: 1px 9px; border-radius: 999px; white-space: nowrap; font: 800 12px/18px "Segoe UI", system-ui, sans-serif; color: #0b1420; background: var(--c); box-shadow: 0 0 0 1.5px #0b1420, 0 2px 8px #000; animation: tag 3.2s ease-out both; }
+@keyframes tag { 0% { opacity: 0; transform: translate(-50%, 10px); } 10%, 80% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -6px); } }
+
+/* the legend: a strip under the map, so that it hides nothing */
+.legend { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 8px 14px; background: var(--panel); border-top: 1px solid var(--line); }
+#onActs { display: flex; flex-wrap: wrap; gap: 2px 6px; }
+#onActs button { display: flex; align-items: center; gap: 8px; padding: 3px 8px; border: 0; border-radius: 6px; background: none; }
+#onActs button:hover { background: rgba(255, 255, 255, .1); }
+#onActs button[aria-pressed="false"] { opacity: .4; }
+#onActs b { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.legend-more { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
+.icons { display: flex; align-items: center; gap: 8px; }
+.icons select { height: 28px; }
+.zoombar { position: absolute; right: 12px; bottom: 12px; display: grid; gap: 6px; }
+.zoombar button { display: grid; place-items: center; width: 36px; height: 36px; font-size: 19px; line-height: 1; background: rgba(15, 18, 24, .93); border: 1px solid var(--line); border-radius: 8px; }
+.zoombar button:hover { background: #2a3142; }
+.zoombar svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.off-card { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); width: min(400px, calc(100% - 24px)); display: grid; gap: 10px; padding: 18px 20px; text-align: center; background: rgba(15, 18, 24, .95); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
+.off-card h2 { font-size: 17px; }
+.off-card button { margin: 3px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+.off-card button:hover { background: #2a3142; }
+.off-card button.main { border-color: var(--accent); background: var(--accent); color: #1b1608; font-weight: 600; }
+.off-card button.main:hover { background: #e9c876; }
+.made { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); padding: 4px 12px; border-radius: 999px; white-space: nowrap; font-weight: 600; color: #1b1608; background: var(--accent); }
+.tip { position: absolute; z-index: 5; max-width: 280px; padding: 8px 11px; pointer-events: none; background: rgba(8, 11, 18, .96); border: 1px solid #45506a; border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, .5); }
+.tip b { font-size: 14px; }
+.tip div { margin-top: 3px; color: var(--ink-2); }
+
+/* ---- the list ---- */
+.right h2 .count { margin-left: 4px; font-weight: 400; color: var(--muted); }
+.tools { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; }
+/* online and offline scroll on their own, so that both headings always show */
+.lists { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.lists .list { overflow: auto; }
+#onList { flex: 0 1 auto; min-height: 0; } /* "Offline now" comes right under it */
+#offBox { flex: 0 0 auto; min-height: 0; max-height: 42%; display: flex; flex-direction: column; }
+.list { list-style: none; margin: 0 -8px; padding: 0 2px; }
+#offBox { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+#offBox .note { margin: 2px 0 6px; }
+#offList .ico img, #offList .ico svg, .picked.off .ico img, .picked.off .ico svg { filter: grayscale(1) brightness(1.5) contrast(.7) drop-shadow(0 0 1px #a3a9b6); }
+#offList .who b, #offList .lv { color: var(--ink-2); }
+.list button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 11px; width: 100%; padding: 6px 7px; border: 0; border-radius: 8px; background: transparent; text-align: left; }
+.list button:hover { background: rgba(255, 255, 255, .07); }
+.list button[aria-pressed="true"] { background: rgba(95, 212, 238, .2); }
+.list button.stale { opacity: .55; }
+.list .me button { background: rgba(255, 207, 77, .1); }
+.list .me button:hover { background: rgba(255, 207, 77, .18); }
+.who .you { padding: 0 6px; border-radius: 999px; font-size: 10px; vertical-align: 1px; color: #1b1608; background: #ffcf4d; }
+.list .ico { width: 28px; height: 28px; }
+.who b, .who small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who b { font-size: 14px; }
+.list small { color: var(--ink-2); font-size: 12px; }
+.lv { text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
+.lv small { display: block; color: var(--muted); }
+.list .empty { padding: 18px 8px; text-align: center; color: var(--muted); }
+.picked { display: flex; align-items: center; gap: 14px; padding: 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; }
+.picked b { font-size: 15px; }
+.picked p { margin-top: 3px; }
+
+/* the plain symbols (no XIUI on this PC): white with a dark edge, yours in gold */
+.ico svg, .mark .ico svg { color: #fff; filter: drop-shadow(1px 0 0 #0b0e14) drop-shadow(-1px 0 0 #0b0e14) drop-shadow(0 1px 0 #0b0e14) drop-shadow(0 -1px 0 #0b0e14) drop-shadow(0 1px 3px #000); }
+.mark.me .ico svg { color: #ffcf4d; filter: drop-shadow(1.2px 0 0 #0b0e14) drop-shadow(-1.2px 0 0 #0b0e14) drop-shadow(0 1.2px 0 #0b0e14) drop-shadow(0 -1.2px 0 #0b0e14); }
+.mark.bot .ico svg { color: #aab2c2; }
+
+/* only the map, for the popup that tells about this tab */
+body.example { display: block; }
+body.example .left, body.example .right, body.example .legend-more, body.example .legend > .note { display: none; }
+body.example .mapbox { height: 100%; }
+
+@media (max-width: 1050px) {
+  body:not(.example) { display: flex; flex-direction: column; height: auto; }
+  .left { display: contents; }
+  #shareBox { order: 1; margin: 12px; }
+  .mapbox { order: 2; }
+  body:not(.example) .mapview { flex: none; height: 60vh; min-height: 320px; }
+  #onNow { order: 3; margin: 12px 12px 0; }
+  .right { order: 4; border: 0; background: none; overflow: visible; }
+  .lists, #offBox { display: block; max-height: none; }
+  .lists .list { overflow: visible; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mark.me::before { animation: none; }
+  body.example .mark { transition: none; }
+}

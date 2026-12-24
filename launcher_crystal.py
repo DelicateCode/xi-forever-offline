@@ -50,6 +50,16 @@ FPS = 60                # (2026-12-12, the user: "it feels like it's running at 
 _HIRES = {"count": 0}
 
 
+def text_factor():
+    """(2026-12-23) The text size picked on OPTIONS > Theme, as a factor (launcher_theme): 1.0 = the usual size. With larger
+    text the pages measure what they write, so nothing lies over anything else; at 1.0 every place is where it always was."""
+    try:
+        import launcher_theme
+        return float(getattr(launcher_theme, "_TEXT", 1.0) or 1.0)
+    except Exception:
+        return 1.0
+
+
 def hires(on):
     try:
         import ctypes
@@ -413,9 +423,15 @@ class CrystalPage(tk.Frame):
         for i, (name, _blurb, names) in enumerate(self.categories):
             y = self.cat_y(i)
             cv.create_image(cx, y, image=slab, anchor="nw", tags=("chrome", f"cat{i}"))
-            cv.create_text(cx + 18, y + self.slab_h // 2, text=name, anchor="w", font=(pal.font, 11 if self.slab_h >= 34 else 10), tags=("chrome", f"cat{i}", f"catname{i}"))
-            cv.create_text(cx + cw - 16, y + self.slab_h // 2, text=str(self.count(names)), anchor="e", font=(pal.font, 8),
-                           tags=("chrome", f"cat{i}", f"catn{i}"))
+            size = 11 if self.slab_h >= 34 else 10
+            label = cv.create_text(cx + 18, y + self.slab_h // 2, text=name, anchor="w", font=(pal.font, size), tags=("chrome", f"cat{i}", f"catname{i}"))
+            number = cv.create_text(cx + cw - 16, y + self.slab_h // 2, text=str(self.count(names)), anchor="e", font=(pal.font, 8),
+                                    tags=("chrome", f"cat{i}", f"catn{i}"))
+            if text_factor() > 1.0:          # (2026-12-23, text size) kept clear of its number
+                room = cv.bbox(number)[0] - 8
+                while size > 7 and cv.bbox(label)[2] > room:
+                    size -= 1
+                    cv.itemconfigure(label, font=(pal.font, size))
             cv.tag_bind(f"cat{i}", "<Button-1>", lambda e, i=i: self.pick(i))
             cv.tag_bind(f"cat{i}", "<Enter>", lambda e, i=i: (self.cv.configure(cursor="hand2"), self.say(self.categories[i][1])))
             cv.tag_bind(f"cat{i}", "<Leave>", lambda e: self.cv.configure(cursor=""))
@@ -710,14 +726,16 @@ class CrystalPage(tk.Frame):
         width = self.L["sheet_w"] - 12
         self.y = 0
         name, blurb, sections = self.categories[self.cat]
-        s.create_text(0, 4, text=name, anchor="nw", fill=pal.FG, font=(pal.font, 19), tags="content")
+        title = s.create_text(0, 4, text=name, anchor="nw", fill=pal.FG, font=(pal.font, 19), tags="content")
         title_w = self.f_title.measure(name)
-        self.y = 46
+        # (2026-12-23, text size) larger text makes the title taller: what follows starts under its real foot
+        foot = max(36, s.bbox(title)[3]) if text_factor() > 1.0 else 36
+        self.y = foot + 10
         if title_w + 16 + self.f[9].measure(blurb) <= self.L["sheet_w"]:
-            s.create_text(title_w + 16, 18, text=blurb, anchor="w", fill=pal.DIM, font=(pal.font, 9), tags="content")
+            s.create_text(title_w + 16, foot // 2, text=blurb, anchor="w", fill=pal.DIM, font=(pal.font, 9), tags="content")
         else:   # (2026-12-15) a narrow window or large text: the words go under the title, on as many lines as they need
-            item = s.create_text(0, 40, text=blurb, anchor="nw", fill=pal.DIM, font=(pal.font, 9), width=width, tags="content")
-            self.y = max(46, s.bbox(item)[3] + 8)
+            item = s.create_text(0, foot + 4, text=blurb, anchor="nw", fill=pal.DIM, font=(pal.font, 9), width=width, tags="content")
+            self.y = max(foot + 10, s.bbox(item)[3] + 8)
         self.prepare_sheet()
         for part in sections:
             if part == "@world":
@@ -788,6 +806,26 @@ class CrystalPage(tk.Frame):
                     pass
         self.hover = key
 
+    def fit_label(self, label, tag):
+        """(2026-12-23, text size) Larger text: a row's label that would run under the row's control is written a little
+        smaller, until it ends before the control."""
+        s = self.sheet
+        box = s.bbox(label)
+        if not box:
+            return
+        left = None
+        for item in s.find_withtag(tag):
+            if item == label:
+                continue
+            other = s.bbox(item)                         # (a slider's picture comes with its first frame: its place then)
+            x0 = other[0] if other else (s.coords(item) or [None])[0]
+            if x0 is not None and x0 > box[0] + 40:      # (not the row's own panel, which starts at the left edge)
+                left = x0 if left is None else min(left, x0)
+        size = 10
+        while left is not None and size > 7 and s.bbox(label)[2] > left - 8:
+            size -= 1
+            s.itemconfigure(label, font=(self.pal.font, size))
+
     def label(self, x, y, text, enabled, tag):
         colour = self.pal.FG if enabled else mix(self.pal.FG, self.pal.BG, 0.6)
         return self.sheet.create_text(x, y, text=text, anchor="w", fill=colour, font=self.f[10], tags=("content", tag))
@@ -799,7 +837,7 @@ class CrystalPage(tk.Frame):
         var = pages.variable_of(self.tab, entry)
         y, tag = self.row_base(width, entry["key"], entry["tip"] or entry["note"] or entry["label"], enabled)
         mid = y + self.ROW_H // 2
-        self.label(14, mid, entry["label"] or "When they run", enabled, tag)
+        label = self.label(14, mid, entry["label"] or "When they run", enabled, tag)
         if entry.get("dev"):
             s.create_text(14 + self.f[10].measure(entry["label"]) + 10, mid, text="DEV", anchor="w", fill=pal.OFF, font=(pal.font, 7, "bold"), tags=("content", tag))
         right = width - 12
@@ -811,6 +849,8 @@ class CrystalPage(tk.Frame):
             self.choice(right, mid, var, entry["options"], enabled, tag)
         elif kind in NUMBERS:
             self.slider(right, mid, var, entry, enabled, tag)
+        if text_factor() > 1.0:
+            self.fit_label(label, tag)
         notes = [(entry["note"], pal.DIM)] if entry["note"] else []
         if unused:
             notes.append((getattr(st, "LEVEL3_UNUSED_NOTE", ""), pal.GOLD))
@@ -908,6 +948,16 @@ class CrystalPage(tk.Frame):
         special = {str(k): v for k, v in (entry.get("special") or {}).items()}
         curve = 2.0 if kind != st.COUNT and (hi - lo) / (step or 1) > 120 else 1.0
         shown_text = lambda v: special.get(w.number_text(v, integer), w.number_text(v, integer) + unit)
+        if text_factor() > 1.0:          # (2026-12-23, text size) the number's place is as wide as its longest value
+            widest = 0
+            for sample in (value, lo, hi, lo + (step or 0), hi - (step or 0)):
+                probe = s.create_text(0, 0, text=shown_text(sample), font=(pal.font, 11, "bold"), anchor="nw")
+                widest = max(widest, s.bbox(probe)[2])
+                s.delete(probe)
+            if widest + 6 > num_w:
+                num_w = widest + 6
+                minus_x = num_right - num_w - 6 - bw
+                x = minus_x - 8 - sw
         number = s.create_text(num_right, mid, text=shown_text(value), anchor="e",
                       fill=pal.FG if enabled else pal.DIM, font=(pal.font, 11, "bold"), tags=("content", tag))
         item = s.create_image(x, mid - sh // 2, anchor="nw", tags=("content", tag))
@@ -1148,25 +1198,50 @@ class CrystalPage(tk.Frame):
             self.y = s.bbox(item)[3] + 2
 
     # ----- World: the world cards and the population -----
+    def card_fit(self, cards, cw, usual):
+        """(2026-12-23, text size) The World and Rule set cards with larger text: (how high the cards are, how far down
+        their words start). A name may take two lines beside its gem, the words as many as they need. At the usual text
+        size: the usual height, and the words where they always were."""
+        if text_factor() <= 1.0:
+            return usual, 34
+        s, head, body = self.sheet, 0, 0
+        for name, words in cards:
+            probe = s.create_text(0, 0, text=name, font=(self.pal.font, 11, "bold"), width=cw - 48, anchor="nw")
+            head = max(head, s.bbox(probe)[3])
+            s.delete(probe)
+            probe = s.create_text(0, 0, text=words, font=self.f[9], width=cw - 28, anchor="nw")
+            body = max(body, s.bbox(probe)[3])
+            s.delete(probe)
+        top = max(34, 8 + head + 4)
+        return max(usual, top + body + 14), top
+
+    def card_name(self, x, y, cw, name, tag):
+        """A card's name: on one line at the usual text size; with larger text it wraps beside the gem."""
+        s, pal = self.sheet, self.pal
+        if text_factor() <= 1.0:
+            return s.create_text(x + 14, y + 16, text=name, anchor="w", fill=pal.FG, font=(pal.font, 11, "bold"), tags=("content", tag))
+        return s.create_text(x + 14, y + 8, text=name, anchor="nw", width=cw - 48, fill=pal.FG, font=(pal.font, 11, "bold"),
+                             tags=("content", tag))
+
     def world_part(self, width):
         s, pal = self.sheet, self.pal
         world, population, rates = self.logic.now()
         gap = 10
         cw = (width - 2 * gap) // 3
-        ch = 150
+        ch, words_y = self.card_fit([(name, pages.WORLD_CARDS.get(key, about)) for key, (name, about) in core.WORLDS.items()], cw, 150)
         y = self.y + 4
         for index, (key, (name, about)) in enumerate(core.WORLDS.items()):
             x = index * (cw + gap)
             on = key == world
-            art = self.photo(("wc", cw, on), lambda on=on: glass((cw, ch), mix(pal.PANEL2, pal.GLOW, 0.30) if on else pal.PANEL2,
+            art = self.photo(("wc", cw, ch, on), lambda on=on: glass((cw, ch), mix(pal.PANEL2, pal.GLOW, 0.30) if on else pal.PANEL2,
                                                                225 if on else 190, 150 if on else 110, edge=pal.GLOW if on else pal.FG,
                                                                edge_alpha=200 if on else 34, chamfer=12), master=s)
             tag = f"world:{key}"
             s.create_image(x, y, image=art, anchor="nw", tags=("content", tag))
             gem = [(x + cw - 20, y + 12), (x + cw - 13, y + 20), (x + cw - 20, y + 32), (x + cw - 27, y + 20)]
             s.create_polygon(gem, fill=pal.GLOW if on else pal.OFF, outline=pal.CORE if on else "", tags=("content", tag))
-            s.create_text(x + 14, y + 16, text=name, anchor="w", fill=pal.FG, font=(pal.font, 11, "bold"), tags=("content", tag))
-            s.create_text(x + 14, y + 34, text=pages.WORLD_CARDS.get(key, about), anchor="nw", fill=pal.DIM if not on else mix(pal.FG, pal.BG, 0.2),
+            self.card_name(x, y, cw, name, tag)
+            s.create_text(x + 14, y + words_y, text=pages.WORLD_CARDS.get(key, about), anchor="nw", fill=pal.DIM if not on else mix(pal.FG, pal.BG, 0.2),
                           font=self.f[9], width=cw - 28, tags=("content", tag))
             if on:
                 line = s.create_image(x, y + ch - 2, anchor="w", tags=("content", tag))
@@ -1176,7 +1251,8 @@ class CrystalPage(tk.Frame):
             s.tag_bind(tag, "<Leave>", lambda e: s.configure(cursor=""))
         self.y = y + ch + 16
         mid = self.y + 14
-        s.create_text(0, mid, text="Population", anchor="w", fill=pal.FG, font=(pal.font, 10, "bold"), tags="content")
+        caption = s.create_text(0, mid, text="Population", anchor="w", fill=pal.FG, font=(pal.font, 10, "bold"), tags="content")
+        lead = max(100, s.bbox(caption)[2] + 12) if text_factor() > 1.0 else 100      # (2026-12-23, text size) clear of the word
         options = [(key, label) for key, (label, *_rest) in core.POPULATIONS.items()] + [("custom", "Custom")]
         holder = tk.StringVar(self, population)
 
@@ -1189,14 +1265,14 @@ class CrystalPage(tk.Frame):
         holder.trace_add("write", pick_population)
         self._population_var = holder
         widths = [self.f_bold.measure(text) + 24 for _v, text in options]
-        right = 100 + sum(widths) + 6
+        right = lead + sum(widths) + 6
         self.choice(right, mid, holder, options, True, "content")
         words = f"{rates['crowds_per_zone']} adventurers per town  ·  {rates['bots_online']} bot players online"
         if right + 14 + self.f[9].measure(words) <= self.L["sheet_w"]:
             s.create_text(right + 14, mid, text=words, anchor="w", fill=pal.DIM, font=self.f[9], tags="content")
             self.y = mid + 22
         else:   # (2026-12-15) a narrow window or large text: on the line under the choice
-            item = s.create_text(100, mid + 20, text=words, anchor="nw", fill=pal.DIM, font=self.f[9], width=width - 100, tags="content")
+            item = s.create_text(lead, mid + 20, text=words, anchor="nw", fill=pal.DIM, font=self.f[9], width=width - lead, tags="content")
             self.y = s.bbox(item)[3] + 8
 
     # ----- scrolling -----
@@ -1513,6 +1589,7 @@ RULES = [
     ("Notorious monsters", "When notorious monsters and land kings appear, and how strong they are.", [
         ("Spawns and timers", ["main.NM_LOTTERY_CHANCE", "main.NM_LOTTERY_COOLDOWN", "main.NM_TIMED_RESPAWN", "main.NM_TIMER_MODE",
                                "main.LAND_KINGS_TIMED"]),
+        ("Which notorious monsters", ["wotg_nms"]),   # (2026-12-20, the owner: NM rules go together, not under Expansions)
         ("Strength", ["map.NM_HP_MULTIPLIER", "map.NM_MP_MULTIPLIER"], _BATTLE_NOTE),
         ("Regular monsters", ["main.MOB_RESPAWN_RATE"])]),
     ("Loot & treasure", "Drops, gil, seals, caskets, chests and coffers.", [
@@ -1522,9 +1599,12 @@ RULES = [
         ("Treasure", ["main.CASKET_DROP_RATE", "main.TREASURE_WAIT_MULTIPLIER", "main.CASKET_SHOW_CODE", "main.BLUE_CASKET_ITEMS"])]),
     ("Market & shops", "The auction house, NPC prices and the guild shops.", [
         ("Auction house", ["main.AH_PRICE_RATE", "main.AH_OUT_OF_ERA", "map.AH_ANYWHERE", "dyna_currency_ah"]),
+        ("Bot players on the auction house", ["main.BOT_AH_SHOPPING", "main.BOT_AH_ONLY", "main.BOT_BUY_RATE",
+                                              "main.BOT_PAY_RATE", "main.BOT_LIST_RATE", "main.BOT_ASK_RATE"]),
         ("Shops", ["main.NPC_SELL_RATE", "main.GUILD_SHOPS_ALWAYS_OPEN", "main.GUILD_SHOPS_ALWAYS_STOCKED"])]),
-    ("Skills & crafting", "Combat and magic skill-ups, blue magic, crafting and the guilds.", [
+    ("Skills & crafting", "Combat and magic skill-ups, blue magic, gathering, crafting and the guilds.", [
         ("Skill-ups", ["map.SKILLUP_CHANCE_MULTIPLIER", "defense_skillups_always", "map.BLUE_LEARN_MULTIPLIER"]),
+        ("Gathering", ["main.HELM_SKILLS", "main.HELM_SKILL_RATE", "main.HELM_CLUSTER_RATE"]),
         ("Crafting", ["map.CRAFT_CHANCE_MULTIPLIER", "map.CRAFT_HQ_CHANCE_MULTIPLIER", "all_crafts", "main.GUILD_ALL_CONTRACTS"])]),
     ("Travel", "Getting around: warps, speed, mounts, Sneak and Invisible.", [
         ("Getting around", ["fast_travel", "main.JEUNO_OP_WARP", "map.BASE_SPEED", "main.SNEAK_INVIS_DURATION_MULTIPLIER"]),
@@ -1536,7 +1616,7 @@ RULES = [
         ("Field and nation", ["main.ENABLE_FIELD_SUPPORT", "main.CONQUEST_OWN_FIRST", "main.SIGNET_NEVER_EXPIRES"])]),
     ("Bags & storage", "Inventory space, stacks, account storage and the moogles.", [
         ("Bags and storage", ["full_bags", "modern_stacks", "xitrove"]),
-        ("Moogles", ["main.EPHEMERAL_MOOGLES", "main.ANCESTRY_MOOGLES"])]),
+        ("Moogles", ["main.EPHEMERAL_MOOGLES", "main.PORTER_MOOGLES", "main.ANCESTRY_MOOGLES"])]),
     ("Squad", "Squadmates get their own characters on first call. Adjust their gear and behavior here.", [
         ("Calling", ["squad_call_cooldown"]),
         ("Gear and spells", ["squad_gear", "squad_keep_gear", "spell_scrolls"]),
@@ -1593,20 +1673,21 @@ class CrystalRulesPage(CrystalPage):
         now = st.preset_now(core, self.rates, names, self.player)
         gap = 10
         count = max(1, len(pages.PRESET_CARDS))
-        cw, ch = (width - gap * (count - 1)) // count, 128
+        cw = (width - gap * (count - 1)) // count
+        ch, words_y = self.card_fit(pages.PRESET_CARDS, cw, 128)
         y = self.y
         for index, (name, words) in enumerate(pages.PRESET_CARDS):
             x = index * (cw + gap)
             on = name == now
-            art = self.photo(("preset", cw, on), lambda on=on: glass((cw, ch), mix(pal.PANEL2, pal.GLOW, 0.30) if on else pal.PANEL2,
+            art = self.photo(("preset", cw, ch, on), lambda on=on: glass((cw, ch), mix(pal.PANEL2, pal.GLOW, 0.30) if on else pal.PANEL2,
                                                                     225 if on else 190, 150 if on else 110, edge=pal.GLOW if on else pal.FG,
                                                                     edge_alpha=200 if on else 34, chamfer=12), master=s)
             tag = f"preset:{index}"
             s.create_image(x, y, image=art, anchor="nw", tags=("content", tag))
             gem = [(x + cw - 20, y + 12), (x + cw - 13, y + 20), (x + cw - 20, y + 32), (x + cw - 27, y + 20)]
             s.create_polygon(gem, fill=pal.GLOW if on else pal.OFF, outline=pal.CORE if on else "", tags=("content", tag))
-            s.create_text(x + 14, y + 16, text=name, anchor="w", fill=pal.FG, font=(pal.font, 11, "bold"), tags=("content", tag))
-            s.create_text(x + 14, y + 34, text=words, anchor="nw", fill=mix(pal.FG, pal.BG, 0.2) if on else pal.DIM,
+            self.card_name(x, y, cw, name, tag)
+            s.create_text(x + 14, y + words_y, text=words, anchor="nw", fill=mix(pal.FG, pal.BG, 0.2) if on else pal.DIM,
                           font=self.f[9], width=cw - 28, tags=("content", tag))
             if on:
                 line = s.create_image(x, y + ch - 2, anchor="w", tags=("content", tag))
@@ -1629,7 +1710,8 @@ class CrystalRulesPage(CrystalPage):
             except tk.TclError:
                 pass
         from tkinter import ttk
-        combo = ttk.Combobox(s, values=core.list_profiles(pages.G.HERE), state="readonly", width=18)
+        combo = ttk.Combobox(s, values=core.list_profiles(pages.G.HERE), state="readonly",
+                             width=max(8, int(18 / text_factor())))      # (2026-12-23, text size) as wide as it always was
         combo.set(self.tab.profile.get())
         self._combo = combo
         s.create_window(14, mid, window=combo, anchor="w", tags=("content", tag))

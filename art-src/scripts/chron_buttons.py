@@ -31,6 +31,7 @@ BUTTONS = {
     'stop':     ('STOP',     ['paladin'], 0.42),
     'dualbox':  ('DUALBOX',  ['red-mage', 'white-mage'], 0.55),
     'dualbox_small': ('DUALBOX', ['red-mage', 'white-mage'], 0.5),
+    'start_world': ('START WORLD', ['beastmaster'], 0.55),         # (2026-12-23) beside PLAY: the world without the game
     'hardcore': ('HARDCORE', ['dark-knight'], 0.62),
     'squad':    ('SQUADS',   ['thief', 'monk'], 0.6),
     'config':   ('CONFIG',   ['summoner'], 0.5),

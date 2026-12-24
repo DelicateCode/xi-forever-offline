@@ -26,6 +26,11 @@ def wanted(app):
 def play_pressed(app):
     """PLAY: the card screen (your characters and CREATE A CHARACTER), else straight to the game as before."""
     if app.running:
+        if getattr(app, "world_waiting", False):         # (2026-12-23) START WORLD: the world is up, the game is not
+            if wanted(app):
+                open_cards(app)
+            else:
+                app.enter_world()
         return
     if not wanted(app):
         app.autologin_slot = None
@@ -56,6 +61,35 @@ def open_cards(app):
         except tk.TclError:
             pass
     app.card_window = CardScreen(app)
+
+
+def rules_of(c):
+    """(mode, perma) a character's session runs under, as picked() and PLAY set them."""
+    mode = int(c.get("hc") or 0)
+    mode = mode if mode in (1, 2, 3, 4, 6) else 0
+    return mode, (bool(c.get("perma")) and mode == 4) or (bool(c.get("plus")) and mode == 6)
+
+
+def enter_waiting(app, c):
+    """(2026-12-23) START WORLD left the world up without the game: this character goes straight in. False when the world
+    has to start again for it (another mode's rules), or is not waiting."""
+    if not getattr(app, "world_waiting", False) or tuple(getattr(app, "world_rules", (0, False))) != rules_of(c):
+        return False
+    return app.enter_world(int(c["slot"]), c.get("name"))
+
+
+def play_recent(app, c):
+    """The card beside PLAY: that character, straight in."""
+    if app.running:
+        if not getattr(app, "world_waiting", False) or enter_waiting(app, c):
+            return
+        if _ask_restart(app, f"and log {c.get('name') or 'that character'} in"):
+            mode, perma = rules_of(c)
+            _restart_with(app, int(c["slot"]), c.get("name"), mode, perma=perma)
+        return
+    app.autologin_slot, app.autologin_name = int(c["slot"]), c.get("name")
+    app.hardcore_mode, app.hardcore_perma = rules_of(c)
+    app.start()
 
 
 def _connect(app):
@@ -116,6 +150,13 @@ def before_start(app, visit=None):
     if slot is not None:
         name = getattr(app, "autologin_name", "") or f"slot {slot + 1}"
         app.say(f"Ashita auto-login is set for {name}.")
+        try:                                              # (2026-12-23) the Play page's card shows this one from now on
+            login = app.cfg.get("game_user", "")
+            charid = next((c.get("charid") for c in cc.load_cache(cc.HERE, login) if c.get("slot") == slot), None)
+            if charid:
+                cc.save_recent(cc.HERE, login, charid)
+        except Exception:
+            pass
 
 
 def before_gm(app):
@@ -534,6 +575,10 @@ class CardScreen(tk.Toplevel):
                                 "fell.", parent=self)
             return
         if self.app.running:
+            if getattr(self.app, "world_waiting", False) and tuple(getattr(self.app, "world_rules", (0, False))) == rules_of(c):
+                self.close()
+                enter_waiting(self.app, c)
+                return
             if _ask_restart(self, f"and log {c.get('name') or 'that character'} in"):
                 mode = int(c.get("hc") or 0)
                 self.close()

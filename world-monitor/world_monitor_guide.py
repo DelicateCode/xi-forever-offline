@@ -34,6 +34,7 @@ import world_monitor_stats as stats_info
 
 UA = "xifo-world-monitor (local quest guide)"
 WIKI_KEEP_S = 30 * 86400        # a wiki page kept this long before it is fetched again
+WIKI_CLEAN_V = 3                # pages kept by an older _Cleaner are fetched again (3: hover boxes' big pictures)
 WIKI_TIMEOUT_S = 12
 IMG_MOST = 4 * 1024 * 1024
 WIKI_HOSTS = {"www.bg-wiki.com": "https://www.bg-wiki.com", "bg-wiki.com": "https://www.bg-wiki.com",
@@ -51,6 +52,7 @@ INSTANCED = {37, 38, 39, 40, 41, 42, 55, 56, 63, 66, 69, 77, 134, 135, 185, 186,
 KEY_ITEM_BITS, KEY_TABLE_BYTES = 512, 128   # chars.keyitems: tables of 512 (64 bytes owned + 64 bytes seen)
 
 KI_REF = r"xi\.(?:keyItem|ki)\.([A-Z0-9_]+)"
+MAPS_IN_SCRIPT = re.compile(r"\.MAP_OF_|xi\.maps\.onTrigger|xi\.besieged\.onTrigger|hourglassAndCurrencyExchangeNPCOnTrigger")
 ITEM_REF = r"xi\.item\.([A-Z0-9_]+)"
 
 
@@ -293,6 +295,12 @@ class ScriptIndex:
         self.ki_sources = {}    # KI name -> [{"kind": "q" | "m" | "npc" | "mob", ...}]
         self.shops = {}         # ITEM name -> [{"zone": folder, "npc", "price"}]
         self.npc_at = {}        # (zone id, NPC script name) -> {"name", "pos"} (data/zones/*/npcs.yaml)
+        self.map_texts = {}     # (2.96.0) path -> text of the scripts that name a magical map or sell some, kept for
+        #                         world_monitor_magic_maps.py
+
+    def _keep_for_maps(self, path, text):
+        if MAPS_IN_SCRIPT.search(text):
+            self.map_texts[os.path.relpath(path, self.server).replace("\\", "/")] = text
 
     def build(self):
         with self.lock:
@@ -312,6 +320,7 @@ class ScriptIndex:
                             continue
                         rec = read_script(text)
                         rec["file"] = os.path.relpath(path, self.server).replace("\\", "/")
+                        self._keep_for_maps(path, text)
                         self.scripts.setdefault(owner, rec)
                         for ki, wheres in rec["ki_given"].items():
                             for where in wheres:
@@ -329,6 +338,8 @@ class ScriptIndex:
                     if not f.endswith(".lua"):
                         continue
                     text = stats_info._read(os.path.join(dirpath, f))
+                    if part[1] == "npcs":
+                        self._keep_for_maps(os.path.join(dirpath, f), text)
                     who = f[:-4]
                     if part[1] == "npcs" and "xi.shop." in text:
                         for item, price in re.findall(r"\{\s*" + ITEM_REF + r"\s*,\s*(\d+)", text):
@@ -394,7 +405,11 @@ def has_key_item(blob, ki):
 # ---------------------------------------------------------------- the wikis
 class _Cleaner(html.parser.HTMLParser):
     """A wiki page's HTML cut down to plain tags: no scripts, styles, frames, forms, edit links or ads; links made
-    absolute and opened in a new tab; pictures through the monitor; headings from FF11用語辞典's "row h2" blocks."""
+    absolute and opened in a new tab; pictures through the monitor; headings from FF11用語辞典's "row h2" blocks.
+    What the wiki hides (class "hidden" or display: none) is left out, but for BG Wiki's picture hover boxes: a
+    thumbnail in an element with id X and a full-size copy in a hidden one with id "X-tooltip". With the classes gone
+    both showed, the same map twice (2.83.2); now the full-size copy is shown in place of the thumbnail (2.83.3).
+    big: the ids X whose element and "X-tooltip" both hold a picture (_hover_pictures)."""
     KEEP = {"p", "br", "ul", "ol", "li", "b", "strong", "i", "em", "table", "thead", "tbody", "tr", "th", "td", "h2",
             "h3", "h4", "h5", "dl", "dt", "dd", "span", "div", "a", "img", "sup", "sub", "hr", "caption", "blockquote",
             "small", "center", "font", "u", "s", "code", "pre"}
@@ -404,11 +419,13 @@ class _Cleaner(html.parser.HTMLParser):
                     "catlinks", "mw-jump-link")
     VOID = {"br", "img", "hr"}
 
-    def __init__(self, base):
+    def __init__(self, base, big=()):
         super().__init__(convert_charrefs=True)
         self.base = base
+        self.big = set(big)
         self.out = []
         self.skip = 0           # depth inside a dropped element
+        self.noimg = 0          # depth inside a hover box's thumbnail (its pictures left out)
         self.stack = []         # the tags opened (what each one was written as, or None)
 
     def _url(self, href):
@@ -423,11 +440,17 @@ class _Cleaner(html.parser.HTMLParser):
                 self.skip += 1
             return
         dropped = tag in self.DROP or any(c in cls for c in self.DROP_CLASSES) \
-            or (tag == "a" and "Command=" in (a.get("href") or "")) or a.get("id") == "toc"
+            or (tag == "a" and "Command=" in (a.get("href") or "")) or a.get("id") == "toc" \
+            or "hidden" in cls.split() or re.search(r"display\s*:\s*none", a.get("style") or "")
+        box = a.get("id") or ""
+        if box.endswith("-tooltip") and box[:-len("-tooltip")] in self.big and tag not in self.DROP:
+            dropped = False
         if dropped:
             if tag not in self.VOID:
                 self.skip = 1
             return
+        if tag not in self.VOID and (self.noimg or box in self.big):
+            self.noimg += 1
         if tag == "div" and any(t in ("h3", "h4", "h5") for t in self.stack):
             self.stack.append(None)       # (the blocks inside a FF11用語辞典 heading are not kept)
             return
@@ -445,7 +468,7 @@ class _Cleaner(html.parser.HTMLParser):
             self.out.append('<a href="%s" target="_blank" rel="noopener noreferrer">' % html.escape(url) if url else "<a>")
         elif tag == "img":
             url = self._url(a.get("src"))
-            if url and urllib.parse.urlparse(url).hostname in WIKI_HOSTS:
+            if url and not self.noimg and urllib.parse.urlparse(url).hostname in WIKI_HOSTS:
                 size = "".join(' %s="%s"' % (k, html.escape(a[k])) for k in ("width", "height")
                                if re.fullmatch(r"\d{1,4}", a.get(k) or ""))
                 self.out.append('<img src="/api/guide/img?u=%s" alt="%s" loading="lazy"%s>'
@@ -474,6 +497,8 @@ class _Cleaner(html.parser.HTMLParser):
         if self.skip:
             self.skip -= 1
             return
+        if self.noimg:
+            self.noimg -= 1
         if self.stack:
             was = self.stack.pop()
             if was:
@@ -493,8 +518,44 @@ class _Cleaner(html.parser.HTMLParser):
         return re.sub(r"<(p|div|span|li|td)>\s*</\1>", "", text).strip()
 
 
+class _HoverPictures(html.parser.HTMLParser):
+    """The ids of the elements that hold a picture (read before cleaning, for BG Wiki's hover boxes)."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.open = []          # (id, depth) of the open elements that have an id
+        self.depth = 0
+        self.found = set()
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "img":
+            self.found.update(box for box, _ in self.open)
+            return
+        if tag in _Cleaner.VOID:
+            return
+        self.depth += 1
+        box = dict(attrs).get("id")
+        if box:
+            self.open.append((box, self.depth))
+
+    def handle_endtag(self, tag):
+        if tag in _Cleaner.VOID:
+            return
+        if self.open and self.open[-1][1] == self.depth:
+            self.open.pop()
+        self.depth -= 1
+
+
+def _hover_pictures(raw):
+    """The ids X where both the element X and the element "X-tooltip" hold a picture."""
+    p = _HoverPictures()
+    p.feed(raw)
+    p.close()
+    return {box for box in p.found if box + "-tooltip" in p.found}
+
+
 def clean_html(raw, base):
-    p = _Cleaner(base)
+    p = _Cleaner(base, _hover_pictures(raw or "") if "-tooltip" in (raw or "") else ())
     p.feed(raw or "")
     p.close()
     return p.result()
@@ -536,7 +597,7 @@ class Wiki:
         key = "%s|%s" % (title, alt or "")
         path = self._path(lang, key)
         kept = atlas_info._load_json(path, None)
-        if kept and not refresh and self.now() - kept.get("t", 0) < WIKI_KEEP_S:
+        if kept and not refresh and kept.get("v") == WIKI_CLEAN_V and self.now() - kept.get("t", 0) < WIKI_KEEP_S:
             return kept
         try:
             doc = self._bg(title, alt) if lang == "en" else self._ffo(title, alt)
@@ -546,6 +607,7 @@ class Wiki:
             return {"error": "could not reach the wiki: %s" % getattr(e, "reason", e)}
         if doc.get("html"):
             doc["t"] = int(self.now())
+            doc["v"] = WIKI_CLEAN_V
             atlas_info._save_json(path, doc)
         return doc
 
@@ -637,13 +699,14 @@ def _pos(places_list, npc, zone):
 
 
 def build_guide(kind, log, qid, *, rec, title, state, texts, enums, names, owned, gil, ki_owned, item_sources,
-                ki_sources, shops, zone_names, npc_at=None):
+                ki_sources, shops, zone_names, npc_at=None, place=None):
     """A quest's or mission's guide for one character (see the module's docstring), from what the monitor gathered:
     rec: read_script() or None; title: (English, Japanese); state: {"done", "current", "at"}; texts: (Japanese log
     text, English log text); enums: {"item", "ki", "zone": {NAME: id}}; names: {"item": id -> (en, ja), "ki": id ->
     {"en", "ja", "desc_en", "desc_ja"}, "story": (kind, log, id) -> (en, ja)}; owned: {item id: {bag: count}}; gil;
     ki_owned: id -> bool; item_sources: id -> {"drops", "crafts", "ah"}; ki_sources / shops: ScriptIndex's;
-    zone_names: {zone id: English}; npc_at: ScriptIndex.npc_at (where each NPC stands)."""
+    zone_names: {zone id: English}; npc_at: ScriptIndex.npc_at (where each NPC stands);
+    place: (zone id, [x, height, north]) -> {"map", "c", "grid"} on the area's map, {} where no map has it."""
     npc_at = npc_at or {}
     zone_ids = enums.get("zone") or {}
     rec = rec or {}
@@ -658,10 +721,20 @@ def build_guide(kind, log, qid, *, rec, title, state, texts, enums, names, owned
         label = (at or {}).get("name") or npc_label(npc)
         return (label.replace("_", " ") if label != "???" else label), ((at or {}).get("pos") or _pos(place_list, npc, zid))
 
+    def stand(zid, pos):
+        """A spot's fields: its position, and where that is on the area's map."""
+        on_map = place(zid, pos) if place and pos and zid is not None else None
+        return dict(on_map or {}, pos=pos)
+
+    def source(zid, npc):
+        """The same for an NPC named outside this script, nothing when nobody knows where it stands."""
+        pos = spot(zid, npc)[1] if npc else None
+        return stand(zid, pos) if pos else {}
+
     def here(where):
         zid = zone_of(where[0], zone_ids)
         label, pos = spot(zid, where[1])
-        return dict(area(zid), kind="here", npc=label, pos=pos)
+        return dict(area(zid), kind="here", npc=label, **stand(zid, pos))
 
     def heres(wheres):
         """Where this script hands a thing out; a place with no NPC (an event's end) only when no NPC is named in
@@ -682,10 +755,13 @@ def build_guide(kind, log, qid, *, rec, title, state, texts, enums, names, owned
                     if (s["kind"], s["log"], s["id"]) == (kind, log, qid):
                         continue
                     en, ja = names["story"](s["kind"], s["log"], s["id"])
-                    how.append(dict(area(zone_of(s.get("zone"), zone_ids)), kind="quest" if s["kind"] == "q" else "mission",
-                                    story=en, story_ja=ja, log=s["log"], id=s["id"], npc=npc_label(s.get("npc"))))
+                    zid = zone_of(s.get("zone"), zone_ids)
+                    how.append(dict(area(zid), kind="quest" if s["kind"] == "q" else "mission", story=en, story_ja=ja,
+                                    log=s["log"], id=s["id"], npc=npc_label(s.get("npc")), **source(zid, s.get("npc"))))
                 else:
-                    how.append(dict(area(zone_of(s["zone"], zone_ids)), kind=s["kind"], npc=npc_label(s["npc"])))
+                    zid = zone_of(s["zone"], zone_ids)
+                    how.append(dict(area(zid), kind=s["kind"], npc=npc_label(s["npc"]),
+                                    **(source(zid, s["npc"]) if s["kind"] == "npc" else {})))
         return {"type": "ki", "id": kid, "name": info.get("en") or stats_info.pretty(ki), "ja": info.get("ja", ""),
                 "desc": info.get("desc_en", ""), "desc_ja": info.get("desc_ja", ""), "count": 1,
                 "owned": bool(ki_owned(kid)), "collect": bool((rec.get("ki_given") or {}).get(ki)),
@@ -713,7 +789,8 @@ def build_guide(kind, log, qid, *, rec, title, state, texts, enums, names, owned
         src = item_sources(iid) or {}
         how += [dict(area(d["zone"]), kind=d.get("kind", "drop"), mob=d["mob"], rate=d.get("rate")) for d in src.get("drops") or []]
         for s in (shops.get(item) or [])[:6]:
-            how.append(dict(area(zone_of(s["zone"], zone_ids)), kind="shop", npc=npc_label(s["npc"]), price=s["price"]))
+            zid = zone_of(s["zone"], zone_ids)
+            how.append(dict(area(zid), kind="shop", npc=npc_label(s["npc"]), price=s["price"], **source(zid, s["npc"])))
         how += [{"kind": "craft", "craft": c["craft"], "level": c["level"]} for c in src.get("crafts") or []]
         if (src.get("ah") or {}).get("count"):
             how.append(dict(src["ah"], kind="ah"))
@@ -735,12 +812,12 @@ def build_guide(kind, log, qid, *, rec, title, state, texts, enums, names, owned
     for zname, npc in rec.get("npcs") or []:
         zid = zone_of(zname, zone_ids)
         label, pos = spot(zid, npc)
-        where.append(dict(area(zid), name=label, pos=pos))
+        where.append(dict(area(zid), name=label, **stand(zid, pos)))
     for p in place_list:
         near = any(w["zone"] == p["zone"] and w["pos"] and abs(w["pos"][0] - p["x"]) + abs(w["pos"][2] - p["z"]) < 30
                    for w in where)
         if not near:
-            where.append(dict(area(p["zone"]), name=npc_label(p["name"]), pos=[p["x"], p["y"], p["z"]]))
+            where.append(dict(area(p["zone"]), name=npc_label(p["name"]), **stand(p["zone"], [p["x"], p["y"], p["z"]])))
     seen, uniq = set(), []
     for w in where:
         k = (w["zone"], w["name"], tuple(w["pos"] or ()))

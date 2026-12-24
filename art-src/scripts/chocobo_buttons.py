@@ -27,7 +27,7 @@ off_of = CB.off_of
 # name: the mount in its window (chocobo_lib.MOUNTS). Buttons not listed take one from POOL.
 MOUNT = {
     'play': 'chocobo_art', 'coop_play': 'chocobo_art', 'dualbox': 'chocobo', 'dualbox_small': 'chocobo',
-    'hardcore': 'bomb', 'squad': 'raptor', 'world': 'crawler', 'rules': 'wivre', 'options': 'chocobo',
+    'hardcore': 'bomb', 'squad': 'raptor', 'world': 'crawler', 'start_world': 'crawler', 'rules': 'wivre', 'options': 'chocobo',
     'system': 'wivre', 'exit': 'chocobo', 'stop': 'raptor', 'addons': 'bomb', 'settings': 'wivre', 'tools': 'raptor',
     'config': 'crawler', 'update': 'chocobo', 'logs': 'raptor', 'coop': 'crawler', 'coop_visit': 'crawler',
     'coop_host': 'chocobo',
