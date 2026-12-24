@@ -9,6 +9,7 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • 14 more areas get gathering points with it, from Dangruf Wadi to Cape Teriggan.
 • Finds can bring crystal clusters, and they earn points for Pickett's shop near the auction house in Lower Jeuno: gathering gear, and looks for gatherers and crafters that are only sold there.
 • !helm shows your skills and where to go. Under RULES > Skills & crafting, the Gathering skills switch turns it off and two sliders set how fast the skills rise and how often clusters come. It is on by default, and off in Era Classic and for Hardcore, Randomized and Era characters.
+• Your skills and HELM points travel with your character. The Hub has gathering skills on, and you keep your own skill-up and cluster rates there, like your other rates.
 • On the auction house, a crystal cluster now costs a stack of its crystals plus 200 gil.
 
 ### Launcher
