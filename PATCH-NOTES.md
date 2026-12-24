@@ -2,6 +2,15 @@
 
 Newest first. The launcher shows this file on SYSTEM > Patch notes; the same notes go to #patch-notes on Discord.
 
+## Next update
+
+### Gathering
+• Gathering has skills now. Mining, logging, harvesting and excavation go from 0 to 100. Areas ask for a skill, more items join them as you improve, and tools only break when you find nothing. Characters you already play get a head start from their level. After AscensionXI's gathering, an idea from Kiko.
+• 14 more areas get gathering points with it, from Dangruf Wadi to Cape Teriggan.
+• Finds can bring crystal clusters, and they earn points for Pickett's shop near the auction house in Lower Jeuno: gathering gear, and looks for gatherers and crafters that are only sold there.
+• !helm shows your skills and where to go. Under RULES > Skills & crafting, the Gathering skills switch turns it off and two sliders set how fast the skills rise and how often clusters come. It is on by default, and off in Era Classic and for Hardcore, Randomized and Era characters.
+• On the auction house, a crystal cluster now costs a stack of its crystals plus 200 gil.
+
 ## v0.5.7 · 22 December 2026
 
 ### Squads
