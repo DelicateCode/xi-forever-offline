@@ -160,6 +160,7 @@ SESSION_EXTRAS = {
             "gear_scaling_sync": False, "main.JEUNO_OP_WARP": 1,
             "main.HELM_REMEDY": 0,                     # (2026-12-21) off in every mode; the server refuses it to them as well
             "main.HELM_SKILLS": 0,                     # (2026-12-23) the same
+            "main.PORTER_MOOGLES": 1,                  # (2026-12-23) on like the profiles' Ephemeral Moogles; Era below: off
             # (2026-12-14) the squad's perks, one switch each now: all on in every mode, as before ("comforts")
             **{"squad_perk_" + name: True for name in (
                 "supplies", "spells", "maxSkills", "keepLevel", "callBack", "fastRest", "noShare", "ownerMerits",
@@ -172,7 +173,8 @@ SESSION_EXTRAS = {
     "perma": {"main.AF_UPGRADE_MIDNIGHT": 1},
     # Era keeps the Jeuno outpost warper off. Bots lot on drops like players, independent of direct trades.
     ERA: {"main.AF_UPGRADE_MIDNIGHT": 0, "dyna_currency_ah": False, "main.JEUNO_OP_WARP": 0,
-          "bots_pass_loot": False},
+          "bots_pass_loot": False,
+          "main.PORTER_MOOGLES": 0},                   # (2026-12-23) a later comfort, like its Ephemeral Moogles (ERA_PROFILE)
 }
 
 RULES = {

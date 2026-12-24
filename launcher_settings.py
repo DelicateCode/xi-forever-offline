@@ -422,6 +422,11 @@ S("main.NM_TIMER_MODE", "rules", "Comforts", NUMBER, "Timed NMs between sessions
 S("main.EPHEMERAL_MOOGLES", "rules", "Comforts", FLAG, "Ephemeral Moogles",
   tip="The crafting guilds' Ephemeral Moogles (from Seekers of Adoulin) are there and keep your crystals for you. "
       "On by default. (Gilder, stanky kong)")
+S("main.PORTER_MOOGLES", "rules", "Comforts", FLAG, "Porter Moogles",
+  tip="The Porter Moogles in the towns (from the Abyssea era) are there and keep gear for you. Buy a Moogle Storage "
+      "Slip from one for 1,000 gil. Trade it with a piece of gear the slip lists (artifact and relic armor, event "
+      "items and more) to store the piece, and trade the slip alone to take one back. Stored gear loses its "
+      "signature, and a lost slip loses what is on it. On by default. (Minx, Dexee)")
 S("main.ANCESTRY_MOOGLES", "rules", "Comforts", FLAG, "Ancestry Moogles",
   tip="The Ancestry Moogles in Port San d'Oria, Port Bastok and Windurst Walls (from Seekers of Adoulin) change your "
       "race, face, hair and size, free and as often as you like. On for a new install. (Yenkei)")

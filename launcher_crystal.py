@@ -1539,7 +1539,7 @@ RULES = [
         ("Field and nation", ["main.ENABLE_FIELD_SUPPORT", "main.CONQUEST_OWN_FIRST", "main.SIGNET_NEVER_EXPIRES"])]),
     ("Bags & storage", "Inventory space, stacks, account storage and the moogles.", [
         ("Bags and storage", ["full_bags", "modern_stacks", "xitrove"]),
-        ("Moogles", ["main.EPHEMERAL_MOOGLES", "main.ANCESTRY_MOOGLES"])]),
+        ("Moogles", ["main.EPHEMERAL_MOOGLES", "main.PORTER_MOOGLES", "main.ANCESTRY_MOOGLES"])]),
     ("Squad", "Squadmates get their own characters on first call. Adjust their gear and behavior here.", [
         ("Calling", ["squad_call_cooldown"]),
         ("Gear and spells", ["squad_gear", "squad_keep_gear", "spell_scrolls"]),

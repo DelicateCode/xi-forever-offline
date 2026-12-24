@@ -1139,6 +1139,9 @@ RATE_FIELDS = [
     # (2026-11-23, Rysan, Frost) server: custom/late/comforts.lua scales the chest/coffer "illusion" wait
     ("main.TREASURE_WAIT_MULTIPLIER",   "main.lua", "TREASURE_WAIT_MULTIPLIER",    "Chest and coffer wait (1 = the era, 0 = none)", 1.0, 0.0, 2.0, "float"),
     ("main.EPHEMERAL_MOOGLES",          "main.lua", "EPHEMERAL_MOOGLES",           "Ephemeral Moogles keep your crystals (1 = on)", 1, 0, 1, "int"),
+    # (2026-12-23, Minx, Dexee; Hurami: like the Ephemeral Moogles) the towns' Porter Moogles keep gear on Moogle Storage
+    # Slips (Abyssea era; server: zoneutils.cpp InsertNPCs); an older server lacks the key
+    ("main.PORTER_MOOGLES",             "main.lua", "PORTER_MOOGLES",              "Porter Moogles keep gear on storage slips (1 = on)", 1, 0, 1, "int"),
     # (2026-12-19) main.SQUAD_FALLEN_RECALL ("Call fallen mates anytime") is no longer written: folded into the call/death
     # timer (squad_call_cooldown, 0 = no wait). The server keeps the key at its default for Classic squadmates only; a
     # main.lua written with it on goes back to the default at the next PLAY (it was the launcher's value, not a hand edit).
@@ -1600,6 +1603,8 @@ def load_rates(here):
                     rates[key] = value
         if "main.HELM_SKILLS" not in saved and plays_era_classic(saved):
             rates["main.HELM_SKILLS"] = 0   # (2026-12-23, Hurami: on by default) Era Classic is the game as it was: off there
+        if "main.PORTER_MOOGLES" not in saved and plays_era_classic(saved):
+            rates["main.PORTER_MOOGLES"] = 0   # (2026-12-23) the same for the Porter Moogles: off in Era Classic, as its Ephemeral Moogles are
         if int(saved.get("defaults_version", 1) or 1) < 2:
             # launcher 1.3.1: era exp tables and the conquest simulator are on by default; switch them on once for older settings
             rates["era_exp"], rates["conquest_sim"] = True, True
