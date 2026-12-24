@@ -23,6 +23,21 @@ class HubRates(unittest.TestCase):
         out = pp.hub_rate_vars({"map.EXP_RATE": 1, "map.PLAYER_HP_MULTIPLIER": 3, "main.NM_LOTTERY_CHANCE": -1})
         self.assertEqual(set(out), {"[HR]map.EXP_RATE"})
 
+    def test_gathering_rates_travel(self):
+        # (2026-12-23) gathering skills are on at The Hub too: a visitor learns and finds clusters at its home world's rates
+        out = pp.hub_rate_vars({"main.HELM_SKILL_RATE": 4, "main.HELM_CLUSTER_RATE": 0.5, "main.HELM_SKILLS": 1})
+        self.assertEqual(out, {"[HR]main.HELM_SKILL_RATE": 4001, "[HR]main.HELM_CLUSTER_RATE": 501})
+
+    def test_gathering_skills_and_points_are_the_characters(self):
+        # the skills, the HELM points, the head start and the master's reward go to another world and come home unchanged
+        rows = [[7, name, value, 0] for name, value in (
+            ("HelmSkill[Mining]", 412), ("HelmSkill[Logging]", 1000), ("HelmSkill[Harvesting]", 35),
+            ("HelmSkill[Excavation]", 1), ("HelmSkill[Points]", 2485), ("HelmSkill[Start]", 1), ("HelmSkill[Master]", 2))]
+        there = pp._travel_rows("char_vars", block(rows)["char_vars"], {11: 501})
+        self.assertEqual(there, rows)
+        home = pp._travel_rows("char_vars", dict(block(rows)["char_vars"], rows=there), {501: 11})
+        self.assertEqual(home, rows)
+
     def test_bad_values_are_left_out(self):
         out = pp.hub_rate_vars({"map.EXP_RATE": "x", "map.DROP_RATE_MULTIPLIER": -2, "main.GIL_RATE": float("nan"),
                                 "main.TABS_RATE": None})

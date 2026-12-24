@@ -61,7 +61,8 @@ HUB_RATE_KEYS = ("map.EXP_RATE", "map.DROP_RATE_MULTIPLIER", "map.MOB_GIL_MULTIP
                   "map.SKILLUP_CHANCE_MULTIPLIER", "map.BLUE_LEARN_MULTIPLIER", "map.CRAFT_CHANCE_MULTIPLIER",
                   "map.CRAFT_HQ_CHANCE_MULTIPLIER", "map.FISHING_SKILL_MULTIPLIER",
                   "main.GIL_RATE", "main.TABS_RATE", "main.BOOK_EXP_RATE", "main.CASKET_DROP_RATE", "main.DIG_SKILL_RATE",
-                  "main.TM_CARD_DROP_RATE", "main.TM_CASKET_CARD_RATE", "main.TM_GIL_RATE", "main.TM_PRICE_RATE")
+                  "main.TM_CARD_DROP_RATE", "main.TM_CASKET_CARD_RATE", "main.TM_GIL_RATE", "main.TM_PRICE_RATE",
+                  "main.HELM_SKILL_RATE", "main.HELM_CLUSTER_RATE")     # (2026-12-23) gathering skills: helm_skills.lua
 HUB_RATE_MAX = 1_000_000                # 1,000,000x: no cap on purpose (the user), only a bound that fits the column
 
 
