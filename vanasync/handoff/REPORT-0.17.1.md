@@ -114,5 +114,5 @@ the note that a preference holding an album id would need a marker and a one-tim
 - The app has not been built or released with these changes.
 
 ## Release status
-Committed in both repositories when Hurami runs the commit commands; not published. Players get it with the next
-kit publish and the next app release.
+Committed and pushed in both repositories on 2026-12-24 (kit `ad3ef99`, app `ae700ff`). Not published: players get
+it with the next kit publish and the next app release.
