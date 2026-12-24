@@ -483,6 +483,16 @@ class Armory:
         os.makedirs(os.path.join(folder, "cards"), exist_ok=True)
         os.makedirs(os.path.join(folder, "market"), exist_ok=True)
         self.markets = {}               # (2026-12-09, app 2.0) owner -> the auction house their launcher last sent
+        # (2026-12-23, the hub: this service at 3.8 GB and all of one core, the character list waiting 21 s, the
+        # launchers' syncs answered 502) every snapshot ever asked for stayed in memory, each part of one was cleaned,
+        # merged and the whole snapshot written again inside the one lock. Now: the MARKETS_KEPT last used stay in memory
+        # (the rest is read from its file when asked for), a sync cleans what it was sent before it takes the lock, and in
+        # the server a changed snapshot is written by the saver thread every MARKET_SAVE_S seconds, its file outside the lock.
+        self._market_used = {}          # owner -> when its snapshot was last used
+        self._market_dirty = set()      # owners whose snapshot changed since it was written (the server only)
+        self._market_ids = set()        # every item id seen on a snapshot since the start (pictures: known_items)
+        self._market_deferred = False   # set by defer_saves: the saver thread writes the snapshots
+        self._market_io = threading.Lock()
         self.state = {"names": {}, "phones": {}, "pairs": {}, "queue": {}, "done": {}}
         path = os.path.join(folder, "state.json")
         if os.path.exists(path):
@@ -529,9 +539,8 @@ class Armory:
         return False
 
     def on_market(self, item_id):
-        key = str(item_id)
         with self.lock:
-            if any(m and key in (m.get("items") or {}) for m in self.markets.values()):
+            if item_id in self._market_ids:
                 return True
             return any(any(r and r[0] == item_id for b in rec["card"].get("bags") or [] for r in b.get("items") or [])
                        for rec in self.cards.values())
@@ -558,12 +567,7 @@ class Armory:
                     ids.update(e.get("id") for e in m.get("equip", []) or [])
                 for b in card.get("bags") or []:
                     ids.update(r[0] for r in b.get("items") or [] if r)
-            for m in self.markets.values():
-                for k in (m or {}).get("items") or {}:
-                    try:
-                        ids.add(int(k))
-                    except (TypeError, ValueError):
-                        pass
+            ids.update(self._market_ids)
             ids.discard(None)
             self._known = (frozenset(ids), now + self.KNOWN_KEEP_S)
             return self._known[0]
@@ -633,34 +637,108 @@ class Armory:
                         dirty.add(key)
                         print("save failed:", type(now_save[key][0]).__name__, e, flush=True)
 
+        # (2026-12-23) the auction house snapshots are written here too, every MARKET_SAVE_S seconds (flush_markets)
+        self._market_deferred = True
+
+        def flush_all():
+            flush()
+            self.flush_markets()
+
         def loop():
+            last = time.time()
             while True:
                 time.sleep(every)
                 if dirty:
                     flush()
+                if self._market_dirty and time.time() - last >= self.MARKET_SAVE_S:
+                    last = time.time()
+                    try:
+                        self.flush_markets()
+                    except Exception as e:
+                        print("market save failed:", e, flush=True)
 
         threading.Thread(target=loop, name="saver", daemon=True).start()
 
         def stop(_sig, _frame):
-            flush()
+            flush_all()
             raise SystemExit(0)
         try:
             signal.signal(signal.SIGTERM, stop)
         except ValueError:
             pass
-        return flush
+        return flush_all
 
     def _market_path(self, owner):
         return os.path.join(self.folder, "market", hashlib.sha256(str(owner).encode()).hexdigest()[:32] + ".json")
 
+    MARKETS_KEPT = 24       # snapshots kept in memory: the last used (one is some megabytes of JSON, ten times that here)
+    MARKET_SAVE_S = 15      # the server writes a changed snapshot at most this often
+
     def market(self, owner):
+        """The owner's snapshot (None: none). Call it with the lock held."""
         if owner not in self.markets:
             try:
                 with open(self._market_path(owner), encoding="utf-8") as handle:
                     self.markets[owner] = json.load(handle)
             except (OSError, ValueError):
                 self.markets[owner] = None
+            self._market_note(self.markets[owner])
+        self._market_used[owner] = time.time()
+        self._trim_markets(owner)
         return self.markets[owner]
+
+    def _market_note(self, mk):
+        for k in (mk or {}).get("items") or {}:
+            try:
+                self._market_ids.add(int(k))
+            except (TypeError, ValueError):
+                pass
+
+    def _trim_markets(self, keep=None):
+        extra = len(self.markets) - self.MARKETS_KEPT
+        if extra <= 0:
+            return
+        for owner in sorted(self.markets, key=lambda o: self._market_used.get(o, 0)):
+            if extra <= 0:
+                break
+            if owner == keep or owner in self._market_dirty:
+                continue                    # (not written yet: it stays until the saver has it)
+            self.markets.pop(owner, None)
+            self._market_used.pop(owner, None)
+            extra -= 1
+
+    def _market_changed(self, owner, mk, new):
+        """The owner's snapshot was set or added to (new: what came in). With the lock held."""
+        self._market_note(new)
+        self._market_used[owner] = time.time()
+        if self._market_deferred:
+            self._market_dirty.add(owner)
+        else:
+            self._write(self._market_path(owner), mk)
+        self._trim_markets(owner)
+
+    def flush_markets(self):
+        """Writes every changed snapshot: its text is made with the lock held, one owner at a time, its file is
+        written without it."""
+        with self.lock:
+            owners = list(self._market_dirty)
+        for owner in owners:
+            with self.lock:
+                self._market_dirty.discard(owner)
+                mk = self.markets.get(owner)
+                text = json.dumps(mk) if mk else None
+            if text is None:
+                continue
+            path = self._market_path(owner)
+            try:
+                with self._market_io:
+                    with open(path + ".part", "w", encoding="utf-8") as handle:
+                        handle.write(text)
+                    os.replace(path + ".part", path)
+            except OSError as e:            # (the launcher sends it again at its next sync)
+                print("market save failed:", e, flush=True)
+        with self.lock:
+            self._trim_markets()
 
     def save_card(self, rec):
         self._write(os.path.join(self.folder, "cards", rec["card"]["name"].lower() + ".json"), rec)
@@ -713,13 +791,22 @@ class Armory:
         # (2026-12-10, Hasuko: Satsuki fell off the memorial and the launcher) the launcher sends the cards of its fallen
         # Silver / permadeath characters that the game has since deleted, named here: they go (back) on the memorial
         memo = {str(n).lower() for n in (body.get("memorial") or [])[:40]} if isinstance(body.get("memorial"), list) else set()
+        # (2026-12-23) what was sent is checked and cleaned before the lock is taken: a part of an auction house is half
+        # a megabyte, and every other request of every launcher and phone waited while it was gone through
+        cleaned = []
+        for raw in cards[:40]:
+            try:
+                cleaned.append((raw, clean_card(raw), None))
+            except (ValueError, TypeError, AttributeError) as e:
+                cleaned.append((raw, None, e))
+        mk = clean_market(body.get("market"))
+        more = body.get("market_more")
+        part = clean_market(more) if isinstance(more, dict) else None
         with self.lock:
             if self.release_requested():
                 self.save()
-            for raw in cards[:40]:
-                try:
-                    card = clean_card(raw)
-                except (ValueError, TypeError, AttributeError) as e:
+            for raw, card, e in cleaned:
+                if card is None:
                     results[str((raw or {}).get("name", "?"))[:20] if isinstance(raw, dict) else "?"] = f"not taken ({e})"
                     continue
                 key = card["name"].lower()
@@ -737,20 +824,17 @@ class Armory:
                 self.cards[key] = rec
                 self.save_card(rec)
                 results[card["name"]] = "kept on the memorial" if rec.get("memorial") else "ok"
-            mk = clean_market(body.get("market"))
             if mk:
                 self.markets[owner] = mk
-                self._write(self._market_path(owner), mk)
+                self._market_changed(owner, mk, mk)
             # (2026-12-15, Dragus and Leith: "only 10-15 body pieces", "stacks don't show") one request takes 512 KB, so a
             # well-stocked auction house comes as its first part (above) and then the rest in parts like this one. A part
             # goes onto the snapshot with the same "at"; an older launcher never sends any.
-            more = body.get("market_more")
-            if isinstance(more, dict):
-                part = clean_market(more)
+            if part:
                 have = self.market(owner)
-                if part and have and part.get("at") == have.get("at"):
+                if have and part.get("at") == have.get("at"):
                     merge_market(have, part)
-                    self._write(self._market_path(owner), have)
+                    self._market_changed(owner, have, part)
             for name in (body.get("remove") or [])[:40]:
                 key = str(name).lower()
                 if self.state["names"].get(key) == owner:
@@ -1570,7 +1654,8 @@ def main():
         faulthandler.register(signal.SIGUSR1, all_threads=True)
     except (ImportError, AttributeError, ValueError):
         pass
-    flush = arm.defer_saves()
+    # (2026-12-23) every 5 s, was 2: the state file is 7 MB and is written with the lock held
+    flush = arm.defer_saves(every=5.0)
     server = ThreadingHTTPServer((args.host, args.port), make_handler(arm, args.static))
     server.daemon_threads = True
     print(f"armory on {args.host}:{args.port}, {len(arm.cards)} characters", flush=True)
