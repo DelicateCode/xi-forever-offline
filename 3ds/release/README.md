@@ -13,7 +13,7 @@ Each fixed name gives you the same bytes as the versioned file on that release. 
 
 Close both programs and back up your homebrew SD card. Extract the selected ZIP on your computer. Merge its `3ds` folder into the SD root, preserving other files, settings and journals. Safely eject the card. Open each app separately from Homebrew Launcher.
 
-**Hub client** opens an offline controls tour without data packs. Hold Y during launch to revisit the tour. Online registration, play, visiting, orders and Gambits require a compatible Hub service. Wait for the operator to enable it before attempting live play. This preview includes no game data or local world.
+**Hub client** opens an offline controls tour without data packs. Hold Y during launch to revisit the tour. Online registration, play, visiting, orders and Gambits need Wi-Fi and a compatible Hub service. The official Hub runs it, and sign-up there is open for testing. This preview includes no game data or local world.
 
 Use **Characters > Set up my 3DS** in the Windows launcher. It makes the main set with zone packs from your own game, then merges `3ds/xizone` and `3ds/xinet` into the card and leaves credentials and player files alone. When `REVISION` in [apply.py](../game/apply.py) moves to a newer client, move the `data` source in `launcher_3ds.py` with it (its test compares them), and players make fresh data.
 

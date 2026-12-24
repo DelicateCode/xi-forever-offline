@@ -6,13 +6,13 @@ These two previews run separately on New Nintendo 3DS, New Nintendo 3DS XL and N
 2. Back up your homebrew SD card. Extract the ZIP on a computer. Merge its `3ds` folder into the SD root. Preserve other files, especially saves, credentials and existing game data. Check for a nested `3ds/3ds` if the application is missing.
 3. Launch each entry separately from Homebrew Launcher. START exits. On future updates, close both programs and merge the newer ZIP, keeping your saves. The matching builds are created automatically. Copying them to your console is a separate step.
 
-**Test scope** — Start with the controls tour or the offline companion. This preview does not include a playable offline world. Wait for an explicit Hub testing notice before registering, moving characters or testing Hardcore.
+**Test scope** — Start with the controls tour or the offline companion. There is no offline world on the 3DS: you play on The Hub over Wi-Fi, and sign-up there is open for testing. Every mode the Hub offers can be made, Hardcore included. A Hardcore death is as final here as on a PC and this is still a test build, so start with a character you can afford to lose.
 
 ## XIFO companion
 
 Start `3ds/XIFO/XIFO.3dsx` from the Homebrew Launcher. Pick your local UTC offset, then use L and R or the six tabs. Weather and the field guide work offline. Try Fishing and Ventures. Their journals live on this SD card. These activities do not deposit items or XP into live characters.
 
-On Me, use a private six-character Armory pairing code or press X to read a resident's saved roster on the same system. Never post codes, SD files or logs. The Armory link lasts for this session.
+On Me, use a private six-character Armory pairing code or press X to read a resident's saved roster on the same system. Never post codes, SD files or logs. Newer companion builds keep the Armory link on this console until you forget it. Older ones ask for a new code at each start.
 
 - **Fishing** starts with a Willow Fishing Rod and Little Worms. Use the arrows to select a spot or tackle. Y changes Auto or Manual. A casts, B stops and X opens the catch log. Follow the lit direction in Manual. Auto catches up on elapsed time for up to seven days.
 - **Ventures** works with volunteers, a paired squad or a resident snapshot. Pick up to six mates. Use X to choose a camp, left or right to change it and up or down for duration. Choose the one-minute trial and press A twice to send. X triggers one skillchain at 55% enemy HP or less. A collects the report once the party returns. Close and reopen the app partway through another trip to check recovery.
@@ -26,13 +26,15 @@ To play, the SD card also needs data made from your own game. On a Windows PC wi
 
 The button runs [make_data.py](setup/make_data.py), which joins two versions of Inamul_Hasan's tools: the newest one that reads the December 2026 game and the one this client was built from. His setup tool at the client's own version stops at the December game. Afterwards the launcher looks for the five startup files, by size only. [check_sd.py](release/check_sd.py) does the same from a console.
 
-On an unregistered system, choose **Preview a character** for a dry run through the six modes. Try the D-pad and A to change options. B goes back. **Finish preview** returns to Welcome without sending a request or saving a character. Choose **Register this system** only when the service is ready.
+On an unregistered system, choose **Preview a character** for a dry run through the six modes. Try the D-pad and A to change options. B goes back. **Finish preview** returns to Welcome without sending a request or saving a character. Choose **Register this system** when you want to play: it links this console to The Hub, and **Create character** then makes one there for real, up to 16.
 
 After registering, open **Back up characters** and choose **Show my backup code**. Take a photo of the QR code and keep it private: anyone with it can play your characters. If the SD card or the console is lost or broken, choose **Restore characters** on the new one and show the photo to the outer camera, or type the 56 characters. A card moved to another console says its profile is unreadable and offers the same. The old file stays on the card as `xifo-device.bin.old`. Use the restored profile on one console at a time.
 
 When the Hub runs a newer release than this app, the version at the top right says so and the roster opens with an update line. Test builds do not say it.
 
-The official Hub must enable the new 3DS service before registration, character creation or a visit can succeed. An unavailable Hub is expected during early testing. Wait for server readiness before testing any travel. Use a disposable Normal character when enabled. Keep the home launcher open while visiting. Log out before sending the visitor home, then check pickup on the original computer.
+To bring a character from your PC instead, stop the game, open **Characters** in the launcher with Co-op enabled, pick the character and press **Play on 3DS...**. The launcher sends it to The Hub and shows a private 12-character code. On the 3DS choose **Play on another device** and enter the code within five minutes. Your save at home stays locked during the visit, so keep the launcher open for checkpoints. When you are done, log out in the game, choose **Send home** on the 3DS, then let the launcher on your PC pick the character up. The Hub decides which kinds of characters may visit, as it does for a visit from a PC.
+
+If sign-in fails, the title screen says why, and the same reason goes into `3ds/xinet/zone_log.txt` on the card as a line starting `hub sign-in:` or `hub zone:`. Quote that one line in a report, never the whole file. Nothing is lost: try again later.
 
 In game, open Main Menu and use L or R to reach Forever Offline. Hold or press Y to pin a shortcut. Orders take effect immediately. Gambits lets you inspect and assign existing rule sets, set a party role, review live decisions and adjust member plans on compatible Hubs. Check the server reply after confirmation. Author new rule sets on desktop.
 

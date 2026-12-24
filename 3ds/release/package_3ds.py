@@ -235,8 +235,9 @@ def package(root, product, tag, repository, commit):
     if product == "game":
         info.update(hub_only=True, upstream=UPSTREAM, upstream_commit=PIN)
         about += ("Try the offline controls tour without game data. Hold Y at launch to revisit it.\n"
-                  "Sign-up on The Hub is open for testing and needs Wi-Fi. Use a new or spare Normal\n"
-                  "character for now. No offline world is included.\n\n"
+                  "Sign-up on The Hub is open for testing and needs Wi-Fi. Every mode can be made,\n"
+                  "Hardcore too. This is a test build: start with a character you can afford to lose.\n"
+                  "No offline world is included.\n\n"
                   "To play, the SD card also needs data made from your own game. In the PC launcher,\n"
                   "open Characters and press Set up my 3DS. It makes the data and copies everything.\n"
                   "Keep the 3ds/xinet and 3ds/xizone folders. This ZIP contains no game data or server.\n\n")
