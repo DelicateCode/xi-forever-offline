@@ -191,6 +191,14 @@ def squad(s):
                 '''else if (!strcmp(f[0], "end") && g_pm_fresh) {
 		g_npm = g_pm_fresh = g_xc_puller = 0;
 	} else if (!strcmp(f[0], "camp") && n >= 5)''')
+    # The panel's whole answer is the PC menu's: 72 chat lines for six mates,
+    # 160 for seventeen. This client reads the mates' own lines, the camp and
+    # auto-equip, so it asks for those alone (squad_panel_lean.lua: 12 and 23).
+    # A world without that file reads the word as no page and sends them all.
+    s = replace(s, "\txi_zone_say(&g_zone, 0, line);\n\tg_xq_sent = osGetTime();",
+                '\txi_zone_say(&g_zone, 0, strcmp(line, "!squad panel") ? line :\n'
+                '\t\t    "!squad panel lean");\n'
+                '\tg_xq_sent = osGetTime();')
     s = replace(s, "if (g_main == MAIN_XMATE)\n\t\txmate_again();",
                 '''if (g_main == MAIN_XSQUAD && g_main_at >= g_npm + XS_ROWS)
 		g_main_at = g_main_top = 0;
