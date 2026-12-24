@@ -1,8 +1,9 @@
 """Porter Moogles (main.PORTER_MOOGLES, 2026-12-23; Minx and Dexee on Discord, Hurami: like the Ephemeral Moogles): a
 switch on RULES > Comforts, on by default for a new install and for one that was already there, on in Era+ and Easy
 mode, off in Era Classic. An install that plays Era Classic and never saved the key keeps it off; a saved choice always
-counts. A Hardcore or Randomized session has it on, as those profiles have the Ephemeral Moogles; an Era or Era+ session
-has it off. The value goes into settings/main.lua, and the line's comment stays.
+counts. A Hardcore or Randomized session has it on, as those profiles have the Ephemeral Moogles. An Era session has it
+off and an Era+ session on (Hurami, the same day: "off in regular era and on in era plus"); Era+'s Ephemeral Moogles stay
+off. The value goes into settings/main.lua, and the line's comment stays.
 No screen needed. Run:  python dev\\launcher-tests\\test_porter_moogles_switch.py"""
 import json
 import os
@@ -77,10 +78,18 @@ for mode, perma, label in ((1, False, "Iron"), (2, False, "Steel"), (3, False, "
     session = hardcore.session_rates(KIT, mine_off, mode, perma)
     check(session[KEY] == 1, f"{label}: on, whatever your own rules say")
     check(session[KEY] == session[SIBLING], f"{label}: the same as its Ephemeral Moogles")
-for perma, label in ((False, "Era"), (True, "Era+")):
-    session = hardcore.session_rates(KIT, mine_on, hardcore.ERA, perma)
-    check(session[KEY] == 0, f"{label}: off, whatever your own rules say")
-    check(session[KEY] == session[SIBLING], f"{label}: the same as its Ephemeral Moogles")
+era = hardcore.session_rates(KIT, mine_on, hardcore.ERA)
+check(era[KEY] == 0, "Era: off, whatever your own rules say")
+check(era[KEY] == era[SIBLING], "Era: the same as its Ephemeral Moogles")
+for mine, label in ((mine_off, "off"), (mine_on, "on")):
+    plus = hardcore.session_rates(KIT, mine, hardcore.ERA, True)
+    check(plus[KEY] == 1, f"Era+: on, with your own rules {label}")
+    check(plus[SIBLING] == 0, "Era+: its Ephemeral Moogles stay off")
+    check(plus["main.HOMEPOINT_TELEPORT"] == 1 and plus["map.EXP_RATE"] == 2.0 and plus["main.JEUNO_OP_WARP"] == 0,
+          "Era+: its fast travel, its 2x and Era's closed Jeuno warp are as they were")
+check(hardcore.ERA_PROFILE[KEY] == 0 and hardcore.ERA_PLUS_RATES[KEY] == 1, "Era's value is in its profile, Era+'s in its own rates")
+check(all(KEY not in hardcore.SESSION_EXTRAS[name] for name in ("all", hardcore.ERA)),
+      "not among the rules every mode gets: those would put it into an Era world too")
 check(hardcore.session_rates(KIT, mine_off, 0)[KEY] == 0, "a regular PLAY keeps your own choice")
 
 # --- the Rules page ----------------------------------------------------------------------------------------------

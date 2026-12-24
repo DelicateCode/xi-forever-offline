@@ -125,7 +125,7 @@ ERA_PROFILE = {
     "main.LEVEL_CAPS_OFF": 0, "main.SIGNET_NEVER_EXPIRES": 0,
     "main.TRADEABLE_DROPS": 0, "main.GUILD_SHOPS_ALWAYS_OPEN": 0, "main.GUILD_SHOPS_ALWAYS_STOCKED": 0,
     "map.FULL_MERITS": 0, "map.MAX_MERIT_POINTS": 30, "map.AH_ANYWHERE": 0, "main.CONQUEST_OWN_FIRST": 0,
-    "main.ANCESTRY_MOOGLES": 0, "main.EPHEMERAL_MOOGLES": 0, "main.TREASURE_WAIT_MULTIPLIER": 1.0,
+    "main.ANCESTRY_MOOGLES": 0, "main.EPHEMERAL_MOOGLES": 0, "main.PORTER_MOOGLES": 0, "main.TREASURE_WAIT_MULTIPLIER": 1.0,
     "main.ENABLE_FIELD_SUPPORT": 0, "main.DYNAMIS_LOCKOUT": 1, "main.NEW_CHARACTER_CUTSCENE": 1,
     # the squad (it comes as characters: late/hardcore.lua and squad_recruits.lua on the server)
     "spell_scrolls": True, "squad_all_gear": False, "squad_keep_gear": False, "main.SQUAD_UNLIMITED_JUICE": 0,
@@ -137,7 +137,9 @@ ERA_PLUS_RATES = {"map.EXP_RATE": 2.0, "main.EXP_RATE": 2.0, "main.BOOK_EXP_RATE
                   "map.BLUE_LEARN_MULTIPLIER": 2.0, "map.CRAFT_CHANCE_MULTIPLIER": 2.0, "map.FISHING_SKILL_MULTIPLIER": 2.0,
                   "main.DIG_SKILL_RATE": 2.0,
                   # (2026-12-19, the user: "lets add fast travel to our new era + mode") Home Point and Survival Guide teleports
-                  "main.HOMEPOINT_TELEPORT": 1, "main.ENABLE_SURVIVAL_GUIDE": 1}
+                  "main.HOMEPOINT_TELEPORT": 1, "main.ENABLE_SURVIVAL_GUIDE": 1,
+                  # (2026-12-23, the user: "off in regular era and on in era plus") the Porter Moogles and their storage slips
+                  "main.PORTER_MOOGLES": 1}
 # Character creation shows only the first four rules. Keep party and trade partners separate.
 ERA_PARTIES = "No Trusts. Party only with Era, Era+ and bot players"
 ERA_TRADES = "Trade with Era, Era+, Randomized and bot players"
@@ -160,21 +162,21 @@ SESSION_EXTRAS = {
             "gear_scaling_sync": False, "main.JEUNO_OP_WARP": 1,
             "main.HELM_REMEDY": 0,                     # (2026-12-21) off in every mode; the server refuses it to them as well
             "main.HELM_SKILLS": 0,                     # (2026-12-23) the same
-            "main.PORTER_MOOGLES": 1,                  # (2026-12-23) on like the profiles' Ephemeral Moogles; Era below: off
             # (2026-12-14) the squad's perks, one switch each now: all on in every mode, as before ("comforts")
             **{"squad_perk_" + name: True for name in (
                 "supplies", "spells", "maxSkills", "keepLevel", "callBack", "fastRest", "noShare", "ownerMerits",
                 "ownerProgress", "jobAnywhere", "levelLimit", "noAfflictor")},
             "defense_skillups_always": False},          # (2026-12-14) the era's defensive skill-ups in every mode
-    1: {"main.AF_UPGRADE_MIDNIGHT": 0, "dyna_currency_ah": False},
-    2: {"main.AF_UPGRADE_MIDNIGHT": 1, "dyna_currency_ah": False},
-    3: {"main.AF_UPGRADE_MIDNIGHT": 1, "dyna_currency_ah": False},
-    4: {"main.AF_UPGRADE_MIDNIGHT": 1},
-    "perma": {"main.AF_UPGRADE_MIDNIGHT": 1},
+    # (2026-12-23) the Porter Moogles: on in these four modes, as their profiles have the Ephemeral Moogles. Era's own
+    # value is in ERA_PROFILE (off) and Era+'s in ERA_PLUS_RATES (on), so they are not under "all"
+    1: {"main.AF_UPGRADE_MIDNIGHT": 0, "dyna_currency_ah": False, "main.PORTER_MOOGLES": 1},
+    2: {"main.AF_UPGRADE_MIDNIGHT": 1, "dyna_currency_ah": False, "main.PORTER_MOOGLES": 1},
+    3: {"main.AF_UPGRADE_MIDNIGHT": 1, "dyna_currency_ah": False, "main.PORTER_MOOGLES": 1},
+    4: {"main.AF_UPGRADE_MIDNIGHT": 1, "main.PORTER_MOOGLES": 1},
+    "perma": {"main.AF_UPGRADE_MIDNIGHT": 1, "main.PORTER_MOOGLES": 1},
     # Era keeps the Jeuno outpost warper off. Bots lot on drops like players, independent of direct trades.
     ERA: {"main.AF_UPGRADE_MIDNIGHT": 0, "dyna_currency_ah": False, "main.JEUNO_OP_WARP": 0,
-          "bots_pass_loot": False,
-          "main.PORTER_MOOGLES": 0},                   # (2026-12-23) a later comfort, like its Ephemeral Moogles (ERA_PROFILE)
+          "bots_pass_loot": False},
 }
 
 RULES = {
