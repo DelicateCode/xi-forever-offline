@@ -305,7 +305,12 @@ MARKET_SOURCES = ("horizon", "phoenix")       # an item priced straight from a s
 FAMOUS_PRICE_FILE = "ah_famous_prices.json"   # famous era items Horizon's market has no price for (edit freely); its "instead" part: hand prices used instead of the market's
 CRAFT_PRICE_FILE = "ah_craft_prices.json"     # dev/ah/make_craft_prices.py: prices that close the gap where a recipe's result sold for far more than its materials
 # (pupcraft, 2026-12-19: the craft file no longer lowers a PUP attachment's market price)
-PRICE_RULES = "npc2+dyna10k+hqera+cursed+stacks+hqall+craft+herald+nmgear+hqrecipe+pupmarket+pupcraft"   # part of the price stamp: a change restocks at the new prices (dyna10k: the 10,000 pieces, ah_famous_prices.json; herald, nmgear: Herald's Gaiters and other rare NM drops priced by hand, same file; cursed, hqall, hqrecipe: hq_floor; stacks: market_pair; craft: ah_craft_prices.json)
+PRICE_RULES = "npc2+dyna10k+hqera+cursed+stacks+hqall+craft+herald+nmgear+hqrecipe+pupmarket+pupcraft+clusters"   # part of the price stamp: a change restocks at the new prices (dyna10k: the 10,000 pieces, ah_famous_prices.json; herald, nmgear: Herald's Gaiters and other rare NM drops priced by hand, same file; cursed, hqall, hqrecipe: hq_floor; stacks: market_pair; craft: ah_craft_prices.json; clusters: CLUSTER_OF)
+
+# (2026-12-23, Kiko: clusters from gathering at the market's price are easy gil; Hurami: "a crystal stack + 200") a cluster
+# breaks into 12 crystals, one stack of the era, so it costs what those cost and a little more. {crystal: its cluster}
+CLUSTER_OF = {crystal: crystal + 8 for crystal in range(4096, 4104)}
+CLUSTER_EXTRA = 200
 
 
 def load_id_prices(name, here=HERE):
@@ -790,6 +795,13 @@ def eligible_items(conn, settings, price_data=None):
             pieces = fair * stack_size
             stack_fair = max(basesell * stack_size + 1, min(int(STACK_HIGH * pieces), max(stack_fair, -int(-(STACK_LOW * pieces) // 1))))
         items[itemid] = Item(itemid, name, stack_size, basesell, level, equipment, fair, stack_fair, source, cap)
+    for crystal, cluster in CLUSTER_OF.items():
+        crystal, cluster = items.get(crystal), items.get(cluster)
+        if crystal is None or cluster is None or not crystal.stack_fair:
+            continue
+        cluster.fair, cluster.source = int(crystal.stack_fair * 12 // crystal.stack_size) + CLUSTER_EXTRA, "crystals"
+        if cluster.stack_size > 1:
+            cluster.stack_fair = cluster.fair * cluster.stack_size
     hq_floor(items, settings.get("stock", {}).get("price_jitter", 0.15), recipe_hq_pairs(conn, items))
     return items
 
@@ -1223,6 +1235,7 @@ def report(items, settings):
         sources[it.source] = sources.get(it.source, 0) + 1
     names = {"horizon": "HorizonXI market price", "phoenix": "PhoenixXI market price (Horizon has none)", "craft": "crafting gap price (ah_craft_prices.json)", "estimate": "estimated from similar items' Horizon prices",
              "npc": "an NPC shop's price (the market price was higher)", "famous": "famous item price (ah_famous_prices.json)",
+             "crystals": "a stack of its crystals + %d gil" % CLUSTER_EXTRA,
              "formula": "vendor-price formula (no price file)", "hq": "twice the price of the item one quality step down", "fallback": "fallback price (no vendor or market price)"}
     lines = [f"Items that would be stocked: {len(items)}"]
     for key, count in sorted(sources.items()):
@@ -1248,6 +1261,7 @@ AUDIT_MATCH = 0.05       # within 5% of a server's price counts as matching it (
 AUDIT_DISAGREE = 2.0     # Horizon and Phoenix "disagree" when one's price is this many times the other's
 WHY = {"horizon": "HorizonXI market price", "phoenix": "PhoenixXI market price (Horizon has none)",
        "famous": "hand price (ah_famous_prices.json)", "npc": "capped at an NPC shop's price", "craft": "crafting gap price (ah_craft_prices.json)",
+       "crystals": "a stack of its crystals + %d gil" % CLUSTER_EXTRA,
        "hq": "raised so an HQ is never under the piece below it", "estimate": "estimated from the vendor price (no market price)",
        "formula": "vendor-price formula (no price file)", "fallback": "flat fallback (no vendor or market price)"}
 
