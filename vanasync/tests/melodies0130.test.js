@@ -65,11 +65,12 @@ test("Chains of Creation is complete: 8 of 8, DISSØNANCE, 06 is V3, nothing lef
   assert.ok(!a.planned?.length);
 });
 
-// (0.17.0) the song moved from Launcher Themes (A004, now empty) to Holiday Specials (A007): same id, same file
+// (0.17.0) the song moved from Launcher Themes to Holiday Specials: same id, same file. (0.17.1) Launcher Themes is
+// retired and Holiday Specials is A006 (A004 is Gilded Empire now).
 test("Starlight: one record in Holiday Specials, and it replaces the launcher's copy", () => {
-  const a = sets.A007;
-  assert.equal(sets.A004.name, "Launcher Themes");
-  assert.deepEqual(sets.A004.tracks, []);
+  const a = sets.A006;
+  assert.equal(Object.values(sets).some(s => s.name === "Launcher Themes"), false);
+  assert.equal(sets.A004.name, "Gilded Empire");
   assert.equal(a.name, "Holiday Specials");
   assert.equal(a.tracks.length, 1);
   assert.equal(a.tracks[0].title, "A Starlight to Remember");
@@ -87,5 +88,6 @@ test("every bundled file is there once, and matches its checksum", () => {
     }
   }
   const ids = new Set(files.map(f => f.sha256.slice(0, 32)));
-  for (const t of [...g, ...sets.A003.tracks, ...sets.A004.tracks]) assert.ok(ids.has(t.id), "bundled: " + t.title);
+  // (0.17.1) the launcher song of this handoff (A Starlight to Remember) is in Holiday Specials, A006
+  for (const t of [...g, ...sets.A003.tracks, ...sets.A006.tracks]) assert.ok(ids.has(t.id), "bundled: " + t.title);
 });

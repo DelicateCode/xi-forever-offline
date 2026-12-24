@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.17.1 — Albums A001 to A006, square Resonance cover (2026-12-24)
+
+J and NØX's response to the 0.17.0 report (revision 1.2: final album numbering). Report: `handoff/REPORT-0.17.1.md`.
+0.17.0 was never published, so players go from 0.16.1 straight to this.
+
+- **The album ids run A001 to A006 without a gap.** Launcher Themes is retired: its one song, A Starlight to Remember,
+  is in Holiday Specials. Gilded Empire is A004 (was A005), the NØX LP is A005 (was A006) and Holiday Specials is A006
+  (A007 in 0.17.0). Ordinary launcher songs are the Launcher Collection's (L001), as before.
+- **Nothing changes for the listener.** Songs keep their ids and files, so playlists, hidden songs and song choices are
+  untouched. The settings that name an album (Radio's ticked albums, the Playlist Mode album, an album's shuffled
+  order) are moved to the new ids once, the first time the player opens. A choice made for Launcher Themes follows
+  A Starlight to Remember to Holiday Specials.
+- The settings from before the move are kept once: in the window's storage as `vanasync.settings.v1.before-0.17.1`
+  and beside `prefs.json` as `prefs.before-0.17.1.json`. Going back to an older VanaSync means putting those copies
+  back, because the older player reads the album ids the old way.
+- **Resonance of Vana'diel has J's new square cover.** Every other cover is the one its album had; it moved with the
+  album to the new id.
+- For whoever changes the catalog later: an album id is never reused or renumbered without raising `CATALOG_VERSION`
+  in `app/core.js` and adding the map there (see `finalAlbums`).
+
 ## 0.17.0 — The LP is complete; one cover for every collection (2026-12-23)
 
 J and NØX's Final Tracks 07-08 handoff and Collection Artwork handoff (both 23 Dec). Report: `handoff/REPORT-0.17.0.md`.

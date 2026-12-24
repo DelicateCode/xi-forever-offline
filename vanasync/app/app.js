@@ -148,6 +148,10 @@ try {
   const before = localStorage.getItem(storageKey);
   if (before && !before.includes('"skinVersion"') && localStorage.getItem(storageKey + ".before-0.6.0") === null)
     localStorage.setItem(storageKey + ".before-0.6.0", before);
+  // (0.17.1) and as they were before the one-time album renumbering (core.js, CATALOG_VERSION), kept once. Going back
+  // to an older VanaSync means putting this copy back too: its album ids are the old ones.
+  if (before && !before.includes('"catalogVersion"') && localStorage.getItem(storageKey + ".before-0.17.1") === null)
+    localStorage.setItem(storageKey + ".before-0.17.1", before);
 } catch { /* nothing to keep */ }
 // (0.11.0) the Themed and the Standard window each keep their own browser storage: the host keeps a copy of the
 // settings too (prefs.json), and the newer of the two is used, so switching windows keeps everything

@@ -108,10 +108,6 @@ def load_shared():
         cover = cover_url(entry["id"])
         if cover:
             sets[-1]["art"] = cover
-        # (0.17.0) "splitFrom": the set this one's first songs moved out of (A007 out of A004): the player carries the
-        # listener's Radio and Playlist Mode choice for that set over to this one
-        if SET_ID.fullmatch(str(entry.get("splitFrom", ""))) and entry["splitFrom"] != entry["id"]:
-            sets[-1]["splitFrom"] = entry["splitFrom"]
         if group == "album":
             # (0.8.0, J's Growing Album Library handoff) the album's locked size, its project identity, and the titles
             # approved but not released yet (no audio): shown as Upcoming, never queued
@@ -1137,9 +1133,17 @@ class WindowPrefs:
         if not isinstance(saved, (int, float)) or isinstance(saved, bool):
             raise ValueError("bad savedAt")
         with self.lock:
-            if (self.prefs().get("savedAt") or 0) > saved:
+            current = self.prefs()
+            if (current.get("savedAt") or 0) > saved:
                 return False                    # an older copy (a window that was closing) does not win
             self.data.mkdir(parents=True, exist_ok=True)
+            # (0.17.1) the album ids were renumbered once and the player moves its settings over (core.js,
+            # catalogVersion). The host's copy from before that is kept once, beside prefs.json: going back to an older
+            # VanaSync means putting it back, because its album ids are the old ones.
+            keep = self.data / "prefs.before-0.17.1.json"
+            if (isinstance(current.get("prefs"), dict) and "catalogVersion" not in current["prefs"]
+                    and "catalogVersion" in raw["prefs"] and not keep.exists()):
+                write_atomic(keep, json.dumps(current))
             write_atomic(self.data / "prefs.json", json.dumps({"savedAt": saved, "prefs": raw["prefs"]}))
             return True
 
