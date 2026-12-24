@@ -25,6 +25,11 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 
 ### Squads
 • A squad mate's name no longer gets a letter added because of a character you deleted in the game, or because another of your characters had a squad mate of that name and deleted it. Mates that already carry the letter take their own name back the next time you call them. Thanks Blastinrails and Dexee.
+• Pressing Attack or Stop in the Squads menu no longer makes a squad mate answer "on it" every time. An order you type in party chat still gets its answer. Thanks Hasuko.
+• Squad mates say the Greetings you wrote for them again: when you call them, when they are knocked out and now and then with a weapon skill. Thanks Hasuko.
+• With squad chat on, a /tell to a squad mate is answered by that squad mate, with its own personality and what it remembers of you. The answer comes back as a tell. Thanks Crimson.
+• At the New Year and the Doll Festival, squad mates say their own festival line in party chat, and no longer a bot player's line in /say. Thanks Hasuko.
+• A wedding with a squad mate is no longer called off as it begins.
 
 ## v0.5.7 · 22 December 2026
 
