@@ -925,8 +925,15 @@ def _listing_price(item, stack, settings, rng):
     return max(item.basesell * item.stack_size + 1, int(unit * item.stack_size * settings["prices"]["stack_discount"]))
 
 
+# (2026-12-23, Discord Hexblood: "stacks of Vomp Carrots & Zegham Carrots") stackable items the market always has a full
+# stack of, whatever one of them costs. Chocobo feed is used by the dozen, and these two cost a little more than
+# max_stack_unit_price each, so only single carrots were for sale.
+ALWAYS_STACK_IDS = frozenset({5607, 5608})   # Vomp Carrot, Zegham Carrot
+
+
 def stocks_stacks(item, settings):
-    return item.stack_size > 1 and (bool(item.stack_fair) or item.fair <= settings["stock"]["max_stack_unit_price"])
+    return item.stack_size > 1 and (bool(item.stack_fair) or item.fair <= settings["stock"]["max_stack_unit_price"]
+                                    or item.itemid in ALWAYS_STACK_IDS)
 
 
 def stock(conn, settings, items, now, fraction=1.0, rng=None):

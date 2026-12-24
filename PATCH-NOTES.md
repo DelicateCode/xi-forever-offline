@@ -17,12 +17,15 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • START WORLD, a new button in every theme, starts your world without the game. Go in and out as you like; the world stays up until you press STOP. Thanks Dragus and Kenny Wong.
 • World Monitor 2.97.0 by Kenny Wong: Live Players, a map of other people who play in their own worlds. It is off until you turn sharing on. Also a magical maps page, an items page, sortable NM lists and maps in the quest guide.
 • Stinkshell: /stink ignore works for people on the website, the app and Discord too, for example /stink ignore website: Name. Thanks Darkroot.
+• Text size: OPTIONS > Theme has a slider that makes the launcher's own text bigger, up to one and a half times. The window is made again when you let go. Thanks Quaiton.
+• On the Addons and Plugins pages an installed download says Up to date when it is, and its button reads Reinstall. One with something newer shows the version and Update. Journal's Apply era edits now tells you what it did. Thanks Grim.
 
 ### Treasure and the auction house
 • Treasure caskets have Take all. Choose still opens the usual window. Thanks Rambo Commando and Nyssara Veylith.
 • 1 casket in 10 holds a potion as well: a Potion, Hi-Potion or X-Potion by the monster's level.
 • Bot players look for gear and crafting materials among the real auction house listings first, yours too. Thanks Redacted.
 • RULES > Market & shops has settings for it: how much bots buy, what they will pay, how much they list and what they ask, and a switch that lets them buy only what is really for sale. Thanks Tetsu.
+• The auction house has stacks of Vomp Carrots and Zegham Carrots. Thanks Hexblood.
 
 ### Squads
 • A squad mate's name no longer gets a letter added because of a character you deleted in the game, or because another of your characters had a squad mate of that name and deleted it. Mates that already carry the letter take their own name back the next time you call them. Thanks Blastinrails and Dexee.

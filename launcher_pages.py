@@ -1833,17 +1833,45 @@ class ListDownloads:
         except Exception:
             return False, ""
 
+    def latest(self):
+        """The newest release of each download as the last check for newer versions found it ({item id: tag}): what the
+        launcher kept from it (thirdparty-check.json), with this session's own check on top."""
+        try:
+            found = dict(G.tp.known_latest(G.HERE))
+        except Exception:
+            found = {}
+        found.update(self.newer)
+        return found
+
+    def state(self, item, installed, version):
+        """("newer" | "current" | "unknown", the version the launcher would install) for an installed download."""
+        if not installed or item["source"]["type"] == "page":
+            return "unknown", None
+        try:
+            return G.tp.update_state(item, version, self.latest())
+        except Exception:
+            return "unknown", None
+
     def controls(self, parent, item, installed, version, bg):
-        """Newer version (when the last check found one), the install or update button, the item's own extra button, its home page."""
+        """What the launcher knows (a newer version, or up to date), the install or update button, the item's own extra
+        button, its home page.
+        (2026-12-23, Discord Grim: the button always said Update, so nobody could tell whether there was one) An installed
+        download whose version is the one the launcher would install says "Up to date", and its button is Reinstall."""
         app = self.app
-        newest = self.newer.get(item["id"])
-        if newest and G.tp.is_newer(newest, version):
-            tk.Label(parent, text=f"newer: {newest}", bg=bg, fg=GOLD, font=(UI_FONT, 8, "bold")).pack(side="left", padx=(0, 8))
+        state, wanted = self.state(item, installed, version)
+        if state == "newer":
+            tk.Label(parent, text=f"newer: {G.tp.short_version(wanted)}", bg=bg, fg=GOLD, font=(UI_FONT, 8, "bold")).pack(side="left", padx=(0, 8))
+        elif state == "current":
+            mark = tk.Label(parent, text="Up to date", bg=bg, fg=G.GREEN, font=(UI_FONT, 8, "bold"))
+            mark.pack(side="left", padx=(0, 8))
+            w.Tip(mark, f"You have {G.tp.short_version(version)}, the version the launcher installs. Reinstall puts the same files in again.")
         if item["source"]["type"] == "page":
             label = "Open download page"
+        elif not installed:
+            label = "Install"
         else:
-            label = "Update" if installed else "Install"
-        w.button(parent, label, lambda: app.install_download(item), primary=not installed, small=True).pack(side="left")
+            label = "Reinstall" if state == "current" else "Update"
+        w.button(parent, label, lambda: app.install_download(item), primary=not installed or state == "newer", small=True).pack(side="left")
         if item.get("patch") and installed:
             w.button(parent, "Apply era edits", lambda: app.apply_download_patch(item), small=True).pack(side="left", padx=(6, 0))
         w.link(parent, "home page", lambda: app.open_url(item["homepage"]), bg=bg).pack(side="left", padx=(10, 0))

@@ -9,6 +9,8 @@ player  = as a player install sees it      classic = "classic_ui": true      che
 logs    = also run render_logs_checks.py (SYSTEM > Logs)      nologs = the Logs page fails while being made (use with logs)
 windows = the pages Windows makes (the Shaders page, no Linux part)       broken = the newer pages fail: the classic ones must open
 contributor = a signed-in team member's install (use with player)
+text    = also run render_text_checks.py: every category of the crystal pages, looked at for text lying over something.
+          With XIF_RENDER_TEXT=150 in the environment the pages are made at that text size (OPTIONS > Theme, 100 to 150).
 Fonts and spacing differ a little from Windows, so the last look is always on Windows itself."""
 import importlib.machinery
 import importlib.util
@@ -67,11 +69,24 @@ if player:
     cfg["mariadb_dir"] = os.path.join(kit, "mariadb")
 if classic:
     cfg["classic_ui"] = True
+if os.environ.get("XIF_RENDER_TEXT"):       # look at the pages at a text size, e.g. XIF_RENDER_TEXT=125 (OPTIONS > Theme)
+    cfg["text_size"] = int(os.environ["XIF_RENDER_TEXT"])
 if os.environ.get("XIF_RENDER_THEME"):       # look at the pages in one theme, e.g. XIF_RENDER_THEME=aero
     cfg["theme"] = os.environ["XIF_RENDER_THEME"]
-    _events = sorted(n[:-5] for n in os.listdir(os.path.join(KIT, "assets", "press")) if n.endswith(".json") and "__until-" in n)
+    _press = os.path.join(KIT, "assets", "press")
+    _events = sorted(n[:-5] for n in os.listdir(_press) if n.endswith(".json") and "__until-" in n
+                     and n[:-5].split("__until-")[1][:10] >= time.strftime("%Y-%m-%d"))
     if _events:                             # picked while today's limited-time theme was in date, so the pick holds
-        cfg["theme_event"] = _events[-1]
+        cfg["theme_event"] = _events[0]
+    for _name in os.listdir(_press):        # ... and after the standard theme's takeover, so that does not clear it
+        if _name.endswith(".json"):
+            try:
+                with open(os.path.join(_press, _name), encoding="utf-8-sig") as _f:
+                    _word = json.load(_f).get("takeover")
+                if isinstance(_word, str) and _word.strip():
+                    cfg["theme_takeover"] = _word.strip()
+            except (OSError, ValueError, AttributeError):
+                pass
 if "contributor" in flags:                  # a team member's install: signed in, may send Rule Sets
     cfg.update({"contributor": "tester", "contributor_areas": ["gambits"]})
 with open(os.path.join(kit, "config.json"), "w") as f:
@@ -144,5 +159,7 @@ if checks:
     exec(open(os.path.join(HERE_TESTS, "render_checks.py"), encoding="utf-8").read())
 if "logs" in flags and newer:               # (2026-12-04) SYSTEM > Logs, and the Play page without what moved there
     exec(open(os.path.join(HERE_TESTS, "render_logs_checks.py"), encoding="utf-8").read())
+if "text" in flags and newer:               # (2026-12-23) every category at this text size: nothing written over anything else
+    exec(open(os.path.join(HERE_TESTS, "render_text_checks.py"), encoding="utf-8").read())
 app.destroy()
 shutil.rmtree(work, ignore_errors=True)
