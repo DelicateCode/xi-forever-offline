@@ -279,6 +279,17 @@ S("map.FISHING_SKILL_MULTIPLIER", "rules", "Skills and crafting", RATE, "Fishing
 S("main.DIG_SKILL_RATE", "rules", "Skills and crafting", RATE, "Chocobo digging skill",
   tip="How much each find while chocobo digging counts toward your digging skill. 1x = the era (months to reach 100), "
       "2x = twice as fast. There is no daily digging limit on your own world. (delukard)")
+S("main.HELM_SKILLS", "rules", "Skills and crafting", FLAG, "Gathering skills",
+  tip="Mining, logging, harvesting and excavation (HELM) become skills from 0 to 100, after AscensionXI's gathering. Areas "
+      "ask for 0, 20, 40, 60 or 80, more items join them as you improve, and 14 more areas get gathering points. Tools "
+      "only break when you find nothing, and finds can bring crystal clusters and earn points for Pickett's shop in Lower "
+      "Jeuno: gathering gear, and looks for gatherers and crafters. Characters you already play get a head start from "
+      "their level. !helm in the chat shows your skills. Off = the era, as in Era Classic. Not for Hardcore, Randomized or Era "
+      "characters.")
+S("main.HELM_SKILL_RATE", "rules", "Skills and crafting", RATE, "Gathering skill-ups",
+  tip="How fast the gathering skills rise. 1x = a find can raise one by 0.1 to 0.4, 2x = twice that. Only with Gathering skills on.")
+S("main.HELM_CLUSTER_RATE", "rules", "Skills and crafting", RATE, "Clusters from gathering",
+  tip="How often a find brings a crystal cluster. 1x = one find in 20, 2x = one in 10, 0 = never. Only with Gathering skills on.")
 S("map.FISHING_MINIGAME", "rules", "Skills and crafting", FLAG, "Fishing minigame",
   tip="On = today's fishing, where you fight the fish on screen. Off = era fishing: the bite line tells you what is on "
       "the hook, then you reel in (confirm) or let it go (cancel). The fishing screen still opens, but there is nothing "

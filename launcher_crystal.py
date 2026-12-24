@@ -1523,8 +1523,9 @@ RULES = [
     ("Market & shops", "The auction house, NPC prices and the guild shops.", [
         ("Auction house", ["main.AH_PRICE_RATE", "main.AH_OUT_OF_ERA", "map.AH_ANYWHERE", "dyna_currency_ah"]),
         ("Shops", ["main.NPC_SELL_RATE", "main.GUILD_SHOPS_ALWAYS_OPEN", "main.GUILD_SHOPS_ALWAYS_STOCKED"])]),
-    ("Skills & crafting", "Combat and magic skill-ups, blue magic, crafting and the guilds.", [
+    ("Skills & crafting", "Combat and magic skill-ups, blue magic, gathering, crafting and the guilds.", [
         ("Skill-ups", ["map.SKILLUP_CHANCE_MULTIPLIER", "defense_skillups_always", "map.BLUE_LEARN_MULTIPLIER"]),
+        ("Gathering", ["main.HELM_SKILLS", "main.HELM_SKILL_RATE", "main.HELM_CLUSTER_RATE"]),
         ("Crafting", ["map.CRAFT_CHANCE_MULTIPLIER", "map.CRAFT_HQ_CHANCE_MULTIPLIER", "all_crafts", "main.GUILD_ALL_CONTRACTS"])]),
     ("Travel", "Getting around: warps, speed, mounts, Sneak and Invisible.", [
         ("Getting around", ["fast_travel", "main.JEUNO_OP_WARP", "map.BASE_SPEED", "main.SNEAK_INVIS_DURATION_MULTIPLIER"]),

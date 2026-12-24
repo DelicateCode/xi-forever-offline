@@ -1104,6 +1104,10 @@ RATE_FIELDS = [
     ("main.TRADEABLE_DROPS",            "main.lua", "TRADEABLE_DROPS",             "Drops made Rare/Ex later come tradeable (1 = on)", 0, 0, 1, "int"),
     # (2026-12-21, wildthing; Hurami: "call it helm remedy under comforts") server: custom/late/helm_remedy.lua; an older server lacks the key
     ("main.HELM_REMEDY",                "main.lua", "HELM_REMEDY",                 "Gathering items as extra monster drops (1 = on)", 0, 0, 1, "int"),
+    # (2026-12-23, Kiko's idea; Hurami: AscensionXI's HELM, on by default) server: custom/late/helm_skills.lua; an older server lacks the keys
+    ("main.HELM_SKILLS",                "main.lua", "HELM_SKILLS",                 "Gathering skills (1 = on)",             1,   0,   1,     "int"),
+    ("main.HELM_SKILL_RATE",            "main.lua", "HELM_SKILL_RATE",             "Gathering skill-up speed",              1.0, 0.0, 20.0,  "float"),
+    ("main.HELM_CLUSTER_RATE",          "main.lua", "HELM_CLUSTER_RATE",           "Clusters from gathering",               1.0, 0.0, 2.0,   "float"),
     ("main.GUILD_SHOPS_ALWAYS_STOCKED", "main.lua", "GUILD_SHOPS_ALWAYS_STOCKED",  "Guild shops never run out (1 = on)",  1,   0,   1,     "int"),
     ("map.FULL_MERITS",                 "map.lua",  "FULL_MERITS",                 "Every merit starts at its maximum (1 = on)", 0,   0,   1,     "int"),
     # (2026-12-06, Penta / JDHenry86 / krazy; the user: expanded caps, earned, world-wide, hardcore always era) server: merit.cpp
@@ -1334,11 +1338,13 @@ RATE_PRESETS = {
     "Aht Urhgan era (real exp tables)": {"era_exp": True},
     "Relaxed solo": {"era_exp": False, "map.EXP_RATE": 2.0, "main.EXP_RATE": 2.0, "main.BOOK_EXP_RATE": 2.0, "main.ROE_EXP_RATE": 2.0, "map.CAPACITY_RATE": 2.0,
                      "map.DROP_RATE_MULTIPLIER": 1.5, "map.MOB_GIL_MULTIPLIER": 1.5, "main.GIL_RATE": 1.5, "main.CASKET_DROP_RATE": 0.15,
-                     "map.SKILLUP_CHANCE_MULTIPLIER": 2.0, "map.CRAFT_CHANCE_MULTIPLIER": 2.0, "map.FISHING_SKILL_MULTIPLIER": 2.0, "main.DIG_SKILL_RATE": 2.0},
+                     "map.SKILLUP_CHANCE_MULTIPLIER": 2.0, "map.CRAFT_CHANCE_MULTIPLIER": 2.0, "map.FISHING_SKILL_MULTIPLIER": 2.0, "main.DIG_SKILL_RATE": 2.0,
+                     "main.HELM_SKILL_RATE": 2.0},
     "Fast": {"era_exp": False, "map.EXP_RATE": 5.0, "main.EXP_RATE": 5.0, "main.BOOK_EXP_RATE": 5.0, "main.ROE_EXP_RATE": 5.0, "map.CAPACITY_RATE": 5.0,
              "map.EXP_LOSS_RATE": 0.5, "map.DROP_RATE_MULTIPLIER": 2.0, "map.MOB_GIL_MULTIPLIER": 3.0, "main.GIL_RATE": 3.0,
              "main.TABS_RATE": 3.0, "main.CASKET_DROP_RATE": 0.25, "map.SKILLUP_CHANCE_MULTIPLIER": 4.0, "map.CRAFT_CHANCE_MULTIPLIER": 4.0,
-             "map.CRAFT_HQ_CHANCE_MULTIPLIER": 1.5, "map.FISHING_SKILL_MULTIPLIER": 4.0, "main.DIG_SKILL_RATE": 4.0},
+             "map.CRAFT_HQ_CHANCE_MULTIPLIER": 1.5, "map.FISHING_SKILL_MULTIPLIER": 4.0, "main.DIG_SKILL_RATE": 4.0,
+             "main.HELM_SKILL_RATE": 4.0},
 }
 
 # Player installs (first-run setup) only see the options that fit this era project. The rest stay at their era values
@@ -1554,6 +1560,13 @@ def _adopt_hand_edits(here, rates, saved):
         pass      # (no config.json yet, an unreadable file: the defaults stand)
 
 
+def plays_era_classic(saved):
+    """True for a saved rates.json with the three comforts off that Era Classic's card names: classic bags, classic stacks
+    and no Home Point teleports. A new rule that is on by default but off in Era Classic stays off for such an install."""
+    return (saved.get("full_bags") is False and saved.get("modern_stacks") is False
+            and saved.get("main.HOMEPOINT_TELEPORT") == 0)
+
+
 def load_rates(here):
     rates = dict(RATE_DEFAULTS)
     try:
@@ -1577,6 +1590,8 @@ def load_rates(here):
             for key, value in V4_DEFAULTS.items():
                 if key not in saved:
                     rates[key] = value
+        if "main.HELM_SKILLS" not in saved and plays_era_classic(saved):
+            rates["main.HELM_SKILLS"] = 0   # (2026-12-23, Hurami: on by default) Era Classic is the game as it was: off there
         if int(saved.get("defaults_version", 1) or 1) < 2:
             # launcher 1.3.1: era exp tables and the conquest simulator are on by default; switch them on once for older settings
             rates["era_exp"], rates["conquest_sim"] = True, True

@@ -156,6 +156,7 @@ SESSION_EXTRAS = {
     "all": {"map.CRYSTAL_DROP_RATE": 1.0, "main.MOB_RESPAWN_RATE": 1.0, "main.FOV_RETAIL_EXP": 0, "map.MERIT_CAPS_EXPANDED": 0,
             "gear_scaling_sync": False, "main.JEUNO_OP_WARP": 1,
             "main.HELM_REMEDY": 0,                     # (2026-12-21) off in every mode; the server refuses it to them as well
+            "main.HELM_SKILLS": 0,                     # (2026-12-23) the same
             # (2026-12-14) the squad's perks, one switch each now: all on in every mode, as before ("comforts")
             **{"squad_perk_" + name: True for name in (
                 "supplies", "spells", "maxSkills", "keepLevel", "callBack", "fastRest", "noShare", "ownerMerits",
