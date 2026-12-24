@@ -1589,6 +1589,7 @@ RULES = [
     ("Notorious monsters", "When notorious monsters and land kings appear, and how strong they are.", [
         ("Spawns and timers", ["main.NM_LOTTERY_CHANCE", "main.NM_LOTTERY_COOLDOWN", "main.NM_TIMED_RESPAWN", "main.NM_TIMER_MODE",
                                "main.LAND_KINGS_TIMED"]),
+        ("Which notorious monsters", ["wotg_nms"]),   # (2026-12-20, the owner: NM rules go together, not under Expansions)
         ("Strength", ["map.NM_HP_MULTIPLIER", "map.NM_MP_MULTIPLIER"], _BATTLE_NOTE),
         ("Regular monsters", ["main.MOB_RESPAWN_RATE"])]),
     ("Loot & treasure", "Drops, gil, seals, caskets, chests and coffers.", [

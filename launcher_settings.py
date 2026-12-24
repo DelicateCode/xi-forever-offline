@@ -196,6 +196,10 @@ S("pankration", "rules", "Expansions", SWITCH, "Pankration",
   tip="The Pit in The Colosseum (Aht Urhgan Whitegate, Sept 2007): its door opens and Zandjarl trades Imperial coins "
       "for jettons at the era's rates. More of Pankration comes in later updates. On by default; off closes the door "
       "again. Applied at server start.")
+S("wotg_nms", "rules", "Notorious monsters", SWITCH, "WotG-era NMs in older areas",
+  tip="About 111 notorious monsters that the November 2009 update (the Wings of the Goddess era) added to older areas, "
+      "such as Tococo in South Gustaberg and Qu'Vho Deathhurler in Palborough Mines, with the recipes their drops are "
+      "for (Bedrock Barry's flawed garnet makes a Focus Collar). Off = era-accurate. Applied at the next PLAY.")
 S("map.DROP_RATE_MULTIPLIER", "rules", "Loot and gil", RATE, "Monster item drops")
 S("map.CRYSTAL_DROP_RATE", "rules", "Loot and gil", RATE, "Elemental crystals",
   tip="How often monsters drop elemental crystals (you still need Signet, or Sanction and Sigil where those apply). "
