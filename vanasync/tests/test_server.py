@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server import (Catalog, GameBridge, LAUNCHER_DIR, LauncherCollection, MAX_IMPORT, NEW_DAYS, PACK,
+from server import (Catalog, GameBridge, cover_url, LAUNCHER_DIR, LauncherCollection, MAX_IMPORT, NEW_DAYS, PACK,
                     Releases, launcher_id, load_shared, tags)
 
 # (2026-11-27) the smallest thing that is really an MP3: one MPEG-1 Layer III frame header (128 kbit/s, 44.1 kHz)
@@ -116,7 +116,8 @@ class CatalogTest(unittest.TestCase):
                                   "GILDED EMPIRE 11 - The Last Wager.mp3", "GILDED EMPIRE 12 - Beyond the Gold.mp3"])
         extra = [e for e in extra if e not in gilded]
         nox = ["02_Good_Morning_World.mp3", "03 - LINK_HEART.mp3", "04 - The Road We Walked Together.mp3",
-               "05 - CHASE THE WIND.mp3", "06 - CRYSTAL LINE.mp3"]
+               "05 - CHASE THE WIND.mp3", "06 - CRYSTAL LINE.mp3",
+               "07 - EMPTY MIRROR.mp3", "08 - EVERLIGHT.mp3"]       # (0.17.0) the last two: the LP is complete
         if (LAUNCHER_DIR / "01_HELLO_FOREVER.mp3").is_file():
             nox.insert(0, "01_HELLO_FOREVER.mp3")
         self.assertEqual([e for e in extra if e in nox], nox)
@@ -171,10 +172,34 @@ class CatalogTest(unittest.TestCase):
             self.assertEqual([(library[i]["no"], library[i]["title"]) for i in ids],
                              [(1, "HELLO, FOREVER!"), (2, "おはよう、世界！ (Good Morning, World!)"), (3, "LINK//HEART"),
                               (4, "君と歩いた道 (The Road We Walked Together)"), (5, "風を追いかけて (CHASE THE WIND!)"),
-                              (6, "CRYSTAL LINE")])
-            self.assertEqual([library[i]["art"] for i in ids], ["/art/nox/01_HELLO_FOREVER.webp",
-                                                               "/art/nox/02_Good_Morning_World.png", lp["art"], lp["art"],
-                                                               "/art/nox/05_CHASE_THE_WIND.png", "/art/nox/06_CRYSTAL_LINE.png"])
+                              (6, "CRYSTAL LINE"), (7, "EMPTY MIRROR"), (8, "灯火 (EVERLIGHT)")])
+            # (0.17.0) every song shows the album's one cover; no song has a picture of its own
+            self.assertEqual(lp["art"], "/art/A006/cover.webp")
+            self.assertEqual([library[i]["art"] for i in ids], [lp["art"]] * 8)
+
+    def test_every_set_has_one_cover_and_its_tracks_show_it(self):
+        """(0.17.0, J's Collection Artwork handoff) gameplay sets, albums and the podcast alike."""
+        shared, sets = load_shared()
+        by = {s["id"]: s for s in sets}
+        for set_id in ("G001", "G002", "G003", "G004", "G005", "G006", "A001", "A002", "A003", "A005", "A006", "A007", "P001"):
+            self.assertEqual(by[set_id]["art"], "/art/" + set_id + "/cover.webp")
+        for track in shared.values():
+            self.assertEqual(track["art"], by[track["set"]]["art"])
+        self.assertEqual(cover_url("L001"), "/art/L001/cover.webp")
+        for bad in ("A999", "nox", "../A006", "A006/..", "", None, 6):
+            self.assertEqual(cover_url(bad), "")
+
+    def test_holiday_specials_holds_the_starlight_song_and_empty_launcher_themes_is_not_listed(self):
+        shared, sets = load_shared()
+        starlight = "e50fabfc73c43daa5fd49030cb49f165"
+        self.assertEqual((shared[starlight]["set"], shared[starlight]["album"], shared[starlight]["no"]),
+                         ("A007", "Holiday Specials", 1))
+        self.assertEqual(shared[starlight]["art"], "/art/A007/cover.webp")
+        self.assertNotIn("A004", [s["id"] for s in sets])
+        # the player carries a listener's Radio and Playlist Mode choice for Launcher Themes over to this set
+        self.assertEqual({s["id"]: s.get("splitFrom") for s in sets if s.get("splitFrom")}, {"A007": "A004"})
+        self.assertEqual([s["id"] for s in sets if s["group"] == "album"],
+                         ["A001", "A002", "A003", "A005", "A006", "A007"])
 
     def test_hidden_import_stays_hidden_when_its_recording_becomes_official(self):
         track, _, _ = self.catalog.add("old.mp3", len(MP3), io.BytesIO(MP3), mp3_only=True)
@@ -229,13 +254,15 @@ class HTTPTest(unittest.TestCase):
 
     def test_packaged_art_only(self):
         self.assertIn("img-src 'self'", self.request("/")[1]["Content-Security-Policy"])
-        for name, mime in [("Album_Cover.png", "image/png"), ("02_Good_Morning_World.png", "image/png"),
-                           ("01_HELLO_FOREVER.webp", "image/webp"), ("05_CHASE_THE_WIND.png", "image/png"),
-                           ("06_CRYSTAL_LINE.png", "image/png")]:
-            status, headers, payload = self.request("/art/nox/" + name)
-            self.assertEqual((status, headers["Content-Type"]), (200, mime))
-            self.assertEqual(payload, (PACK.parent / "app/art/nox" / name).read_bytes())
-        self.assertEqual(self.request("/art/nox/../../server.py")[0], 404)
+        # (0.17.0) the only pictures served: each set's cover.webp
+        for set_id in ("A001", "A006", "A007", "G001", "L001", "P001"):
+            status, headers, payload = self.request("/art/" + set_id + "/cover.webp")
+            self.assertEqual((status, headers["Content-Type"]), (200, "image/webp"))
+            self.assertEqual(payload, (PACK.parent / "app/art" / set_id / "cover.webp").read_bytes())
+        for gone in ("/art/nox/Album_Cover.png", "/art/nox/05_CHASE_THE_WIND.png", "/art/A999/cover.webp",
+                     "/art/A006/cover.png", "/art/A006/../../server.py", "/art/nox/../../server.py",
+                     "/art/A006/cover.webp/x", "/art/a006/cover.webp"):
+            self.assertEqual(self.request(gone)[0], 404, gone)
 
     def upload(self, name, payload):
         import json
@@ -329,8 +356,9 @@ class SharedCatalogTest(unittest.TestCase):
         bundled = [manifest[s]["sha256"][:32] for s in ("solo", "party", "alliance")] + \
                   [e["sha256"][:32] for e in manifest["extras"]]
         self.assertEqual(sorted(bundled), sorted(shared))
+        # (0.17.0) Holiday Specials (A007) is new; Launcher Themes (A004) has no song now, so it is not listed
         self.assertEqual([s["id"] for s in sets], ["G001", "G002", "G003", "G004", "G005", "G006", "A001", "A002", "A003",
-                                                   "A004", "A005", "A006", "P001"])
+                                                   "A005", "A006", "A007", "P001"])
         # gameplay sets hold gameplay tracks; (0.6.0) the VSR album (A002) holds listening music only
         # (0.12.0) a podcast series (P###) holds episodes only
         kinds = {"A": "album", "P": "podcast"}

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.17.0 — The LP is complete; one cover for every collection (2026-12-23)
+
+J and NØX's Final Tracks 07-08 handoff and Collection Artwork handoff (both 23 Dec). Report: `handoff/REPORT-0.17.0.md`.
+
+- **See You Again in Vana’diel is complete.** New: 07 EMPTY MIRROR and 08 灯火 (EVERLIGHT), the closing track (the
+  3:04 recording). Both are in the album, in Radio and marked NEW. 01-06 are unchanged.
+- **Every collection has one square cover**, and every one of its tracks shows it: in the Library, in Now Playing and
+  in Windows Now Playing. This covers the albums, the Launcher Collection, the gameplay sets (Battle Themes, Fishing,
+  Ventures, Mog Houses, Mounts, Station Promos) and the Out of Sync podcast. Before, only the NØX album had pictures.
+- No song has a picture of its own any more. The four NØX song pictures and the old album picture are no longer used
+  (`app/art/nox` is removed from the download).
+- **Holiday Specials (A007)** is a new album for seasonal launcher songs. A Starlight to Remember moved there from
+  Launcher Themes with the same id and file, so playlists, Radio choices and the launcher's Starlight theme are as they
+  were. Launcher Themes (A004) is for ordinary launcher songs; it has none right now, so it is not listed.
+- Game Sync, shuffle, commercials and listener settings are unchanged. Artwork does not put a track in Radio.
+
 ## 0.16.1 — See You Again in Vana’diel, tracks 04-06 (2026-12-22)
 
 - Three more songs on the solo LP (A006): 04 君と歩いた道 (The Road We Walked Together), 05 風を追いかけて (CHASE THE WIND!)

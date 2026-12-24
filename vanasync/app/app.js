@@ -1177,6 +1177,15 @@ function renderPodcast() {
     const summary = document.createElement("summary");
     const ids = episodes(set);
     summary.textContent = set.name + " (" + ids.length + (ids.length === 1 ? " episode)" : " episodes)");
+    if (set.art) {       // (0.17.0) the series' cover, the same one every episode shows while it plays
+      const cover = document.createElement("img");
+      cover.alt = "";
+      cover.className = "album-cover";
+      cover.loading = "lazy";
+      cover.onerror = () => cover.remove();
+      cover.src = set.art;
+      summary.prepend(cover);
+    }
     const ol = document.createElement("ol");
     ol.append(...ids.map((id, index) => {
       const li = document.createElement("li");
@@ -1330,7 +1339,7 @@ function renderLibrary() {
   // Gameplay soundtrack: Battle Themes, the activities, Zone Music. Never in Radio.
   const gameplay = library.sets.filter(set => set.group === "gameplay");
   for (const set of gameplay.filter(s => s.section !== "zone")) {
-    section(set.id + " · " + set.name);
+    section(set.id + " · " + set.name, null, set.art);     // (0.17.0) every set shows its one cover
     // (0.9.0) battle themes in the same order as the battle menus: Solo, Party, Alliance, default before alternatives
     const rank = id => { const t = library.tracks[id]; const m = BATTLE_MODES.indexOf(t?.mode);
       return m < 0 ? 1000 + (t?.no ?? 0) : m * 100 + (t.variant || 0); };

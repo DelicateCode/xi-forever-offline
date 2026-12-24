@@ -1,5 +1,5 @@
 {
- "_about": "VanaSync's shared catalog (2026-11-27, J's Radio handoff). Every bundled track belongs to one numbered set. group: gameplay (Battle Themes, activities, zone music: never in Radio) or album (artist and community albums: Radio may shuffle them). role says what a gameplay track is for. id: the first 32 hex digits of the file's sha256, as battle-pack.json seeds it. title/artist here are the approved credit and win over the file's own tags. New sets: add them here (and their files to battle-pack.json); the player lists them without any change to its code. (2026-11-29, J's Mount Music and catalog handoffs) Gameplay sets carry \"album\": \"Melodies of Forever\" and the credit \"J-NULL & NOX\"; titles read \"Title (where or when it plays)\". Mount Music: the default is the track the battle-pack manifest gives slot \"mount\" (Plume de Chocobo (Les Ailes de l'Envol), the authoritative final, id a81fc81a...); the original Plume de Chocobo stays as an alternative. The default is chosen by that id, never by which package came last. (0.6.0) A002 Straight Outta Vana'diel (VSR) is its own album: its track's file is read from the launcher's folder (battle-pack.json \"from\": \"launcher\"), so the kit holds the song once. (2026-12-02, J's Radio Commercials handoff) G006 VanaSync Radio — Station Promos: four short promos (role \"commercial\", credit J-NULL & NOX), played only by Radio's promo breaks; never in shuffle, playlists, assignments or song counts. File numbers name the clips, not their order. (0.8.0, J's Growing Album Library handoff, revision 3) an album may list \"planned\" titles (no, title) with no audio yet: the player shows them as Upcoming, never queues them; \"size\" is the album's locked track count; \"project\" names a project identity (DISSØNANCE). (0.12.0) a track may list \"aliases\": older or alternate titles the library's search also finds; they are never shown as the title. (0.12.0, J's Podcasts handoff) group \"podcast\" (set ids P###): a series whose tracks are episodes (role \"episode\"), played in order from the Podcasts section; never in Radio, promos, playlists or assignment menus. (0.12.0, J's Radio Commercials Vol. 2 handoff, 8 Dec) G006 holds eight promos: 5-8 (A Skill Issue, Identity Crisis, The Bastokan Economy, Offline, Together.) join the same rotation as 1-4.",
+ "_about": "VanaSync's shared catalog (2026-11-27, J's Radio handoff). Every bundled track belongs to one numbered set. group: gameplay (Battle Themes, activities, zone music: never in Radio) or album (artist and community albums: Radio may shuffle them). role says what a gameplay track is for. id: the first 32 hex digits of the file's sha256, as battle-pack.json seeds it. title/artist here are the approved credit and win over the file's own tags. New sets: add them here (and their files to battle-pack.json); the player lists them without any change to its code. (2026-11-29, J's Mount Music and catalog handoffs) Gameplay sets carry \"album\": \"Melodies of Forever\" and the credit \"J-NULL & NOX\"; titles read \"Title (where or when it plays)\". Mount Music: the default is the track the battle-pack manifest gives slot \"mount\" (Plume de Chocobo (Les Ailes de l'Envol), the authoritative final, id a81fc81a...); the original Plume de Chocobo stays as an alternative. The default is chosen by that id, never by which package came last. (0.6.0) A002 Straight Outta Vana'diel (VSR) is its own album: its track's file is read from the launcher's folder (battle-pack.json \"from\": \"launcher\"), so the kit holds the song once. (2026-12-02, J's Radio Commercials handoff) G006 VanaSync Radio — Station Promos: four short promos (role \"commercial\", credit J-NULL & NOX), played only by Radio's promo breaks; never in shuffle, playlists, assignments or song counts. File numbers name the clips, not their order. (0.8.0, J's Growing Album Library handoff, revision 3) an album may list \"planned\" titles (no, title) with no audio yet: the player shows them as Upcoming, never queues them; \"size\" is the album's locked track count; \"project\" names a project identity (DISSØNANCE). (0.12.0) a track may list \"aliases\": older or alternate titles the library's search also finds; they are never shown as the title. (0.12.0, J's Podcasts handoff) group \"podcast\" (set ids P###): a series whose tracks are episodes (role \"episode\"), played in order from the Podcasts section; never in Radio, promos, playlists or assignment menus. (0.12.0, J's Radio Commercials Vol. 2 handoff, 8 Dec) G006 holds eight promos: 5-8 (A Skill Issue, Identity Crisis, The Bastokan Economy, Offline, Together.) join the same rotation as 1-4. (0.17.0, J's Collection Artwork handoff, 23 Dec) Artwork: one cover per set, the file app/art/<set id>/cover.webp, shown for the set and for every one of its tracks (album lists, now playing, Windows Now Playing). A set without that file shows no picture. Tracks never carry their own picture: an \"art\" key in this file is ignored.",
  "version": 3,
  "sets": [
   {
@@ -637,19 +637,8 @@
    "group": "album",
    "name": "Launcher Themes",
    "artist": "J-NULL × NOX",
-   "about": "(0.13.0, J's Starlight Launcher handoff) songs written for the launcher's themes, kept playable all year in VanaSync. A Starlight to Remember is the Starlight Celebration theme's song (assets\\press\\starlight_a_starlight_to_remember.mp3): the launcher's own copy is replaced by this record in the player (see replacements), so it is listed once.",
-   "tracks": [
-    {
-     "no": 1,
-     "id": "e50fabfc73c43daa5fd49030cb49f165",
-     "title": "A Starlight to Remember",
-     "artist": "J-NULL × NOX",
-     "aliases": [
-      "jnull",
-      "Starlight"
-     ]
-    }
-   ]
+   "about": "(0.13.0, J's Starlight Launcher handoff) songs written for the launcher's themes, kept playable all year in VanaSync. A Starlight to Remember is the Starlight Celebration theme's song (assets\\press\\starlight_a_starlight_to_remember.mp3): the launcher's own copy is replaced by this record in the player (see replacements), so it is listed once. (0.17.0, J's Collection Artwork handoff, 23 Dec) Launcher Themes holds the ordinary, non-seasonal launcher songs only. A Starlight to Remember moved to Holiday Specials (A007), same id and file. While this set has no song the player does not list it.",
+   "tracks": []
   },
   {
    "id": "A005",
@@ -778,15 +767,13 @@
    "artist": "NØX",
    "size": 8,
    "planned": [],
-   "art": "/art/nox/Album_Cover.png",
-   "about": "NØX solo LP (NOX is the same artist's earlier spelling). Six of eight songs are out: 01-04 credited NOX, 05 onward NØX. HELLO, FOREVER! shares its recording with the optional launcher theme.",
+   "about": "NØX solo LP, complete (NOX is the same artist's earlier spelling): 01-04 credited NOX, 05-08 NØX. HELLO, FOREVER! shares its recording with the optional launcher theme. (0.17.0) Every song shows the album's one cover (app/art/A006/cover.webp); no song has its own picture.",
    "tracks": [
     {
      "no": 1,
      "id": "2a387f0e825feff9fa43374e7c6fa514",
      "title": "HELLO, FOREVER!",
      "artist": "NOX",
-     "art": "/art/nox/01_HELLO_FOREVER.webp",
      "aliases": [
       "J-NULL",
       "jnull",
@@ -798,7 +785,6 @@
      "id": "c38a4ec23c0965419e338d2236a95521",
      "title": "おはよう、世界！ (Good Morning, World!)",
      "artist": "NOX",
-     "art": "/art/nox/02_Good_Morning_World.png",
      "aliases": [
       "J-NULL",
       "jnull"
@@ -831,7 +817,6 @@
      "id": "3b50b306462fdf3ce701f9d8dc874a49",
      "title": "風を追いかけて (CHASE THE WIND!)",
      "artist": "NØX",
-     "art": "/art/nox/05_CHASE_THE_WIND.png",
      "aliases": [
       "J-NULL",
       "jnull",
@@ -844,11 +829,35 @@
      "id": "e7120f7cf29ab3810cfafacf41eaf9a3",
      "title": "CRYSTAL LINE",
      "artist": "NØX",
-     "art": "/art/nox/06_CRYSTAL_LINE.png",
      "aliases": [
       "J-NULL",
       "jnull",
       "クリスタルライン",
+      "NOX"
+     ]
+    },
+    {
+     "no": 7,
+     "id": "c4d64554ffeec24a1e3c85af55a2532f",
+     "title": "EMPTY MIRROR",
+     "artist": "NØX",
+     "aliases": [
+      "J-NULL",
+      "jnull",
+      "虚ろな鏡",
+      "NOX"
+     ]
+    },
+    {
+     "no": 8,
+     "id": "433a89f3698067c89bf33972f50b4326",
+     "title": "灯火 (EVERLIGHT)",
+     "artist": "NØX",
+     "aliases": [
+      "J-NULL",
+      "jnull",
+      "EVERLIGHT",
+      "Everlight",
       "NOX"
      ]
     }
@@ -859,6 +868,26 @@
    ],
    "artistAliases": [
     "NOX"
+   ]
+  },
+  {
+   "id": "A007",
+   "group": "album",
+   "name": "Holiday Specials",
+   "artist": "J-NULL × NOX",
+   "splitFrom": "A004",
+   "about": "(0.17.0, J's Collection Artwork handoff, 23 Dec) seasonal launcher songs, kept apart from Launcher Themes (A004): Starlight Celebration now, other holidays later. A Starlight to Remember keeps its id, its file (battle-pack\\Launcher Themes - A Starlight to Remember.mp3) and its entry in replacements; only the set it belongs to changed. The cover is A Starlight to Remember, Starlight Celebration Special. A new holiday song is added here, never to A004. \"splitFrom\": \"A004\": a listener's Radio choice and Playlist Mode choice for Launcher Themes carry over to this set.",
+   "tracks": [
+    {
+     "no": 1,
+     "id": "e50fabfc73c43daa5fd49030cb49f165",
+     "title": "A Starlight to Remember",
+     "artist": "J-NULL × NOX",
+     "aliases": [
+      "jnull",
+      "Starlight"
+     ]
+    }
    ]
   },
   {

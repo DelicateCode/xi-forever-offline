@@ -538,8 +538,20 @@ export function offerNewAlbums(prefs, library) {
     if (set.group !== "album" || !/^A\d{3}$/.test(set.id) || prefs.radioKnown.includes(set.id)) continue;
     if (!Object.values(library.tracks ?? {}).some(t => t.set === set.id && radioEligible(t))) continue;
     prefs.radioKnown.push(set.id);
-    if (!prefs.radio.includes(set.id)) prefs.radio.push(set.id);
+    // (0.17.0) an album split off another one (Holiday Specials off Launcher Themes) keeps the choice the player made
+    // for that one: unticked there, it stays out of Radio here too. Any other new album is ticked once, as before.
+    const origin = typeof set.splitFrom === "string" && prefs.radioKnown.includes(set.splitFrom) ? set.splitFrom : "";
+    if ((!origin || prefs.radio.includes(origin)) && !prefs.radio.includes(set.id)) prefs.radio.push(set.id);
     changed = true;
+  }
+  // (0.17.0) Playlist Mode on an album whose songs all moved to the album split off it follows them there
+  if (typeof prefs.active === "string" && prefs.active.startsWith("set:")) {
+    const from = prefs.active.slice(4), tracks = Object.values(library?.tracks ?? {});
+    const heir = (library?.sets ?? []).find(set => set.splitFrom === from && tracks.some(t => t.set === set.id));
+    if (heir && !tracks.some(t => t.set === from)) {
+      prefs.active = "set:" + heir.id;
+      changed = true;
+    }
   }
   return changed;
 }

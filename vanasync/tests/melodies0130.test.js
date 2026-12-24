@@ -65,9 +65,13 @@ test("Chains of Creation is complete: 8 of 8, DISSØNANCE, 06 is V3, nothing lef
   assert.ok(!a.planned?.length);
 });
 
-test("Starlight: one record in Launcher Themes, and it replaces the launcher's copy", () => {
-  const a = sets.A004;
-  assert.equal(a.name, "Launcher Themes");
+// (0.17.0) the song moved from Launcher Themes (A004, now empty) to Holiday Specials (A007): same id, same file
+test("Starlight: one record in Holiday Specials, and it replaces the launcher's copy", () => {
+  const a = sets.A007;
+  assert.equal(sets.A004.name, "Launcher Themes");
+  assert.deepEqual(sets.A004.tracks, []);
+  assert.equal(a.name, "Holiday Specials");
+  assert.equal(a.tracks.length, 1);
   assert.equal(a.tracks[0].title, "A Starlight to Remember");
   assert.ok(catalog.replacements.some(r => r.launcher === "starlight_a_starlight_to_remember" && r.by === a.tracks[0].id));
 });
