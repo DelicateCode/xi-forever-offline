@@ -27,6 +27,8 @@ items = [  # id, name, aH, level, ilevel (None = not gear)
     (16275, "ancient_torque", 20, 60, 0),        # inside the armor range, came later (LATER_GEAR_IDS)
     (16296, "armigers_lace", 20, 9, 0),          # (2026-12-18, Xen Light) only from Tococo, a Wings of the Goddess monster
     (16019, "forte_earring", 23, 40, 0),         # the same kind: Elusive Edwin's
+    (15817, "ecphoria_ring", 21, 49, 0),         # (2026-12-23, SynfulWrath) only from a monster of East Ronfaure [S]
+    (2521, "gnole_claw", 42, None, None),        # a material only the [S] areas and Abyssea drop
     (11800, "level_80_hat", 18, 80, 0),          # above the cap: hidden either way
     (26000, "item_level_ring", 21, 99, 119),     # item-level gear: hidden either way
     (2413, "coiler", 62, None, None),            # a later automaton attachment
@@ -53,13 +55,14 @@ check(11289 in hide and 18300 in hide, "other gear outside the era's ranges leav
 check(16275 in hide and 2413 in hide, "the later gear and attachments named one by one still leave it")
 check(11800 in hide and 26000 in hide, "gear above the cap and item-level gear, as before")
 check(not ({12505, 16535, 18235, 19012, 4096} & set(hide)), "the era's armor, weapons, Aht Urhgan ammo, grips and crystals stay")
-check(len(hide) == len(set(hide)) == 9, "each item once: " + str(sorted(hide)))
+check(len(hide) == len(set(hide)) == 11, "each item once: " + str(sorted(hide)))
 check(16296 in hide and 16019 in hide, "(2026-12-18) gear that only later notorious monsters drop leaves it too (Armiger's Lace, Forte Earring)")
 for itemid in hide:
     check(not a.in_era(itemid, True, 30, 0, 0, off["era"]) or itemid in (11800, 26000), f"{itemid}: hidden only if it is never stocked")
 a.hide_above_level(db, off)
 check(cat(11494) == 0 and cat(11289) == 0 and cat(18300) == 0 and cat(16275) == 0 and cat(2413) == 0, "hidden in the database")
 check(cat(12505) == 18 and cat(18235) == 15 and cat(19012) == 16 and cat(4096) == 35, "the era's own items keep their category")
+check(cat(15817) == 0 and cat(2521) == 0, "hidden too: what only the [S] areas and Abyssea drop")
 a.hide_above_level(db, off)            # (it runs at every start)
 check(cat(11494) == 0 and db.execute("SELECT ah FROM ah_sim_hidden WHERE itemid = 11494").fetchone()[0] == 18, "a second start keeps the remembered category")
 
@@ -74,6 +77,7 @@ a.hide_above_level(db, on)
 check(cat(11494) == 18 and cat(11289) == 17 and cat(18300) == 3, "switched on: the later gear is back in the menus")
 check(cat(16275) == 20, "... also the gear of LATER_GEAR_IDS (it used to stay hidden)")
 check(cat(16296) == 20 and cat(16019) == 23, "... and what only later notorious monsters drop (Armiger's Lace, Forte Earring)")
+check(cat(15817) == 21 and cat(2521) == 42, "... and what only the [S] areas and Abyssea drop (Ecphoria Ring, Gnole Claw)")
 check(cat(2413) == 62, "... and the later attachments")
 check(cat(11800) == 0 and cat(26000) == 0, "above the cap and item-level gear stay hidden with the switch on")
 left = {r[0] for r in db.execute("SELECT itemid FROM ah_sim_hidden")}
