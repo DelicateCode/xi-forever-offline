@@ -631,6 +631,7 @@ class PlayPage:
             log_problem("The HARDCORE button could not be made")
         if one_screen:
             app.dual_btn.pack_forget()
+        self.make_quick(row)
         self.strip.pack(in_=row, side="left", fill="x", expand=True)
         self.strip.lift()
         self.meter = w.WorldCrystal(row)
@@ -685,6 +686,92 @@ class PlayPage:
                 widget = getattr(self, name, None)
                 if widget is not None:
                     widget.pack_forget()
+
+    # ----- (2026-12-23, Kenny Wong, Dragus; the user: "a card with your most recent character ... a start world button") -----
+    def make_quick(self, row):
+        """Beside PLAY while the world sleeps: the character played last (a click logs it straight in) and START WORLD (the
+        world without the game). Both give way to the loading picture. Neither can stop PLAY from being made."""
+        self.quick, self.quick_shown, self.recent_btn, self.recent_key, self.world_btn = None, None, None, None, None
+        try:
+            self.quick = self.frame(row)
+            pictures = self.quick_fit(G.load_ui_images("start_world"), 270)
+            self.world_btn = G.ImageButton(self.quick, pictures, self.app.start_world_only, "START WORLD")
+            w.Tip(self.world_btn, "Starts your world without the game. It stays up until you press STOP: go in with PLAY or "
+                                  "your character's card, or from another game client, and closing the game leaves it running.")
+        except Exception:
+            self.quick = None
+            log_problem("The START WORLD button could not be made")
+
+    def quick_scale(self):
+        """How much of their full size the two may take: PLAY (270) and they share the picture's width."""
+        return max(0.6, min(1.0, (BANNER[0] - 270 - 18 - 12) / (230 + 270)))
+
+    def quick_fit(self, pictures, width):
+        """The pictures as they are, or smaller on a small screen."""
+        self.app._images.extend(i for i in pictures.values() if i)
+        scale = self.quick_scale()
+        if scale >= 0.99 or pictures.get("normal") is None:
+            return pictures
+        from PIL import Image, ImageTk
+        out = {}
+        for key, ending in (("normal", ""), ("hover", "_hover"), ("off", "_off")):
+            with Image.open(os.path.join(G.ASSETS, "ui", "start_world" + ending + ".png")) as im:
+                size = (round(im.width * scale), round(im.height * scale))
+                out[key] = ImageTk.PhotoImage(im.convert("RGBA").resize(size, Image.LANCZOS))
+        self.app._images.extend(out.values())
+        return out
+
+    def quick_room(self, shown):
+        """The width left for the status line beside PLAY (and STOP), the card and START WORLD."""
+        used = 288 * (2 if shown == "waiting" else 1) + round(242 * self.quick_scale())
+        used += round(270 * self.quick_scale()) + 12 if shown == "sleeping" else 0
+        return self.box.winfo_width() - used - 30
+
+    def refresh_recent(self):
+        """The card, drawn again when the character, its level, job or place changed."""
+        import launcher_charcards as cards
+        c = cards.recent(cards.HERE, self.app.cfg.get("game_user", "")) if getattr(self.app, "ashita", None) else None
+        key = c and tuple(c.get(k) for k in ("charid", "slot", "name", "mjob", "mlvl", "sjob", "slvl", "zone", "face", "race", "hc",
+                                             "perma", "plus"))
+        if key == self.recent_key:
+            return
+        self.recent_key = key
+        if self.recent_btn is not None:
+            self.recent_btn.destroy()
+            self.recent_btn = None
+        if c is None:
+            return
+        from PIL import Image, ImageTk
+        import launcher_charcards_gui
+        pictures, scale = {}, self.quick_scale()
+        for name, lit in (("normal", False), ("hover", True)):
+            im = cards.render_recent(c, lit)
+            if scale < 0.99:
+                im = im.resize((round(im.width * scale), round(im.height * scale)), Image.LANCZOS)
+            pictures[name] = ImageTk.PhotoImage(im)
+        self.recent_btn = G.ImageButton(self.quick, pictures, lambda: launcher_charcards_gui.play_recent(self.app, c),
+                                        str(c.get("name") or "PLAY"))
+        w.Tip(self.recent_btn, f"Play {c.get('name')} now, without the character screen. PLAY shows all your characters.")
+        self.recent_btn.pack(side="left", padx=(0, 12), before=self.world_btn if self.world_btn.winfo_manager() else None)
+
+    def show_quick(self, busy, waiting):
+        """The card while nothing starts or runs, and while START WORLD's world waits; START WORLD only while it sleeps."""
+        if self.quick is None:
+            return
+        shown = "sleeping" if not busy else "waiting" if waiting else None
+        if shown == self.quick_shown:
+            return
+        self.quick_shown = shown
+        # what the status line says beside them wraps: there is less room than there was
+        self.status_label.configure(wraplength=0 if shown is None else max(150, self.quick_room(shown)), justify="left")
+        self.world_btn.pack_forget()
+        if shown is None:
+            self.quick.pack_forget()
+            return
+        if shown == "sleeping":
+            self.world_btn.pack(side="left")
+        self.quick.pack(side="left", before=self.strip)
+        self.quick.lift()
 
     def dual_spot(self):
         """PLAY and STOP go before DUALBOX, when DUALBOX is shown (the one PLAY screen hides it: None = at the end)."""
@@ -763,14 +850,32 @@ class PlayPage:
         try:
             running = bool(app.running)
             busy = running or app.play_btn.state == "disabled"
-            if running != self.running_shown:
-                self.running_shown = running
-                if running:
+            # (2026-12-23) START WORLD: the world is up and waits. PLAY goes in, STOP closes it, no loading picture
+            waiting = running and bool(getattr(app, "world_waiting", False))
+            if (running, waiting) != self.running_shown:
+                if waiting or self.running_shown == (True, True):
+                    app.play_btn.configure(state="normal" if waiting else "disabled")
+                    busy = running or app.play_btn.state == "disabled"
+                self.running_shown = (running, waiting)
+                if waiting:
+                    app.stop_btn.pack_forget()
+                    app.play_btn.pack(side="left", padx=(0, 18), before=self.dual_spot())
+                    app.stop_btn.pack(side="left", padx=(0, 18), before=self.dual_spot())
+                elif running:
                     app.play_btn.pack_forget()
                     app.stop_btn.pack(side="left", padx=(0, 18), before=self.dual_spot())
                 else:
                     app.stop_btn.pack_forget()
                     app.play_btn.pack(side="left", padx=(0, 18), before=self.dual_spot())
+            try:
+                self.show_quick(busy, waiting)
+                if self.ticks % 7 == 0 and self.quick is not None:
+                    self.refresh_recent()
+            except Exception:
+                if not getattr(self, "quick_failed", False):
+                    self.quick_failed = True
+                    log_problem("The character card beside PLAY could not be drawn")
+            busy = busy and not waiting
             try:
                 updating = self.show_progress(running, busy)
             except Exception:
@@ -1148,8 +1253,8 @@ class LogsPage(w.ScrollPage):
         except Exception:
             log_problem("SYSTEM > Logs: the Hardcore button could not be made")
         w.button(bar, "Second window (dualbox)", app.start_second, small=True).pack(side="left", padx=(0, 8))
-        if not sys.platform.startswith("win"):      # (2026-11-30, odqahn; the user: Linux only) for another game client
-            w.button(bar, "Start the world only (for another game client)", app.start_world_only, small=True).pack(side="left")
+        # (2026-11-30, odqahn: for another game client; since 2026-12-23 on Windows too, as START WORLD beside PLAY)
+        w.button(bar, "Start the world only (for another game client)", app.start_world_only, small=True).pack(side="left")
         self.tick()
 
     def make_bundle(self):

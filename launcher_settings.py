@@ -217,6 +217,26 @@ S("main.AH_OUT_OF_ERA", "rules", "Loot and gil", FLAG, "Out of era items",
   tip="Off = the auction house simulator stocks only items of the era (through Treasures of Aht Urhgan), so newer food "
       "like Altana's Repast and newer gear never show up for sale. On = every item the auction house menus can show. "
       "A change restocks the auction house at your next PLAY.")
+# (2026-12-23, Redacted: bots hardly buy; Tetsu: settings for it) the bot players' side of the auction house
+S("main.BOT_AH_SHOPPING", "rules", "Loot and gil", FLAG, "Bots shop at the auction house",
+  tip="Bot players look for gear and crafting materials among the real listings first, yours too, and pay about the "
+      "usual price. What nobody lists they still get elsewhere. Off = as before: they hardly buy what players list. "
+      "(Redacted)")
+S("main.BOT_AH_ONLY", "rules", "Loot and gil", FLAG, "Bots buy only what is for sale",
+  tip="Bot players get gear and crafting materials only from auction house listings and NPC shops. What nobody sells, "
+      "they go without, so what you list matters more and they dress more poorly. Works with \"Bots shop at the "
+      "auction house\" on. Best with the auction house simulator off.")
+S("main.BOT_BUY_RATE", "rules", "Loot and gil", RATE, "How much bots buy",
+  tip="How often bot players browse the auction house, and how much they buy there. 1x = as they do now, 0 = they "
+      "only get what they need. (Tetsu)")
+S("main.BOT_PAY_RATE", "rules", "Loot and gil", RATE, "What bots will pay",
+  tip="How much bot players accept to pay. 1x = about the usual price, 2x = up to twice that, below 1x = bargains "
+      "only. They never pay more than an NPC shop asks. (Tetsu)")
+S("main.BOT_LIST_RATE", "rules", "Loot and gil", RATE, "How much bots list",
+  tip="How many listings each bot player puts up. 1x = as they do now, 0 = none: they sell to NPC shops. (Tetsu)")
+S("main.BOT_ASK_RATE", "rules", "Loot and gil", RATE, "What bots ask",
+  tip="The prices bot players put on their own listings. 1x = about the usual price. They never ask more than an NPC "
+      "shop sells it for. (Tetsu)")
 S("main.NPC_SELL_RATE", "rules", "Loot and gil", RATE, "NPC sell prices",
   tip="The gil NPC shops pay for your items. 1x = retail, 2x = twice as much. Iron, Steel and Silver characters always "
       "sell at 1x. (Tailspin33)")

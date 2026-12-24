@@ -1522,6 +1522,8 @@ RULES = [
         ("Treasure", ["main.CASKET_DROP_RATE", "main.TREASURE_WAIT_MULTIPLIER", "main.CASKET_SHOW_CODE", "main.BLUE_CASKET_ITEMS"])]),
     ("Market & shops", "The auction house, NPC prices and the guild shops.", [
         ("Auction house", ["main.AH_PRICE_RATE", "main.AH_OUT_OF_ERA", "map.AH_ANYWHERE", "dyna_currency_ah"]),
+        ("Bot players on the auction house", ["main.BOT_AH_SHOPPING", "main.BOT_AH_ONLY", "main.BOT_BUY_RATE",
+                                              "main.BOT_PAY_RATE", "main.BOT_LIST_RATE", "main.BOT_ASK_RATE"]),
         ("Shops", ["main.NPC_SELL_RATE", "main.GUILD_SHOPS_ALWAYS_OPEN", "main.GUILD_SHOPS_ALWAYS_STOCKED"])]),
     ("Skills & crafting", "Combat and magic skill-ups, blue magic, gathering, crafting and the guilds.", [
         ("Skill-ups", ["map.SKILLUP_CHANCE_MULTIPLIER", "defense_skillups_always", "map.BLUE_LEARN_MULTIPLIER"]),

@@ -56,6 +56,8 @@ import sys
 import threading
 import time
 import webbrowser
+import http.client
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -68,9 +70,11 @@ import world_monitor_control as control_info
 import world_monitor_features as features_info
 import world_monitor_guide as guide_info
 import world_monitor_items as items_info
+import world_monitor_magic_maps as magic_info
 import world_monitor_maps as maps_info
 import world_monitor_nms as nms_info
 import world_monitor_ollama as ollama_log
+import world_monitor_online as online_info
 import world_monitor_perf as perf
 import world_monitor_stats as stats_info
 import world_monitor_update as update_info
@@ -734,7 +738,77 @@ import world_monitor_update as update_info
 #   2.80.3 The NM card's "Retail" row and the NM table's "Retail" column are now "Era default": they show the zone
 #          data's own values for the era the server plays, before your RULES, which are not always retail today
 #          (Leaping Lizzy's 1 h lottery cooldown is the one from before the November 2013 update, which removed it)
-VERSION = "2.80.3"
+#   2.81.0 Update now downloads the zip attached to each release instead of GitHub's source zip (user, 2026-12-21)
+#   2.82.0 World map: an Items page. Items sorted by what they are for (weapons, armour, crafting, pops, seals...),
+#          then by kind; pick one and the map shows the monsters that drop it, the best chance in each area and the
+#          best places first (with Treasure Hunter); an area's card lists what drops there (user, 2026-12-21)
+#   2.83.0 Logged out, the maps show where you were last seen (user, 2026-12-21: "If I am logged out, show me the last
+#          on location"): the NMs tab (area cards, the area map, the world map, the You button), the Bots tab's area
+#          map and the World map, as a still, hollow mark with "last seen ... ago". From the travel history
+#          (Store.last_seen, kept after the "out"; older histories read from their newest day)
+#   2.83.1 World map: Find me makes your spot stand out: yellow rings close in on it, a ring pulses round it and your dot
+#          bounces for a few seconds, on the world map and the area map (user, 2026-12-21: "very subtle")
+#   2.83.2 Quest guide: an English walkthrough showed each BG Wiki map twice, a small one and a big one (user,
+#          2026-12-22, Infiltrate Davoi). The big one is the wiki's hidden hover copy; what a wiki hides is now left
+#          out, and wiki pages kept by the old cleaner are fetched again
+#   2.83.3 Quest guide: a BG Wiki hover box now shows its full-size map in place of the small one (user, 2026-12-22:
+#          "keep the large one"); wiki pages kept before are fetched again
+#   2.84.0 NMs: your kills and deaths in an NM's history show your job, support job and levels then ("WAR75/NIN37"), on
+#          the NMs tab's card and the World map's; the server add-on logs them from now on, and older ones get the
+#          main job and level from the travel history (user, 2026-12-22: "For each NM, your deaths and kills should
+#          also log the job/subjob and my lv at that time")
+#   2.85.0 NMs: click a column heading to sort "NMs here", Up now and the NMs found by name; click it again for the
+#          other way round and a third time for the usual order. Your choice is kept (user, 2026-12-22: "Add sorting
+#          function on the NM tab")
+#   2.85.1 NMs: "NMs here" keeps one line for each NM; a long rule under Era default or Yours is cut with "..." and
+#          shows in full when you point at it (user, 2026-12-23: "not wrap and single line for each NMs")
+#   2.86.0 NMs: drag the bar above Up now / NM log to make that list taller or shorter (the area map takes the
+#          rest); double-click it for the usual size. Kept for next time (user, 2026-12-23, from a player on a
+#          laptop: "the bottom list has a short height")
+#   2.87.0 My stats > Missions: the other two nations' missions are listed after your own, closed until you click one,
+#          with their guides. They count in your totals once you have done any of them (user, 2026-12-23: "Even I am
+#          San, can I also check other Nation missions?")
+#   2.88.0 Quest guide: places show as map squares ("H-8") in place of the game's own coordinates, and each opens the
+#          World map on that area with the spot marked (user, 2026-12-23: "it is not readable for user")
+#   2.89.0 Quest guide: a map square pops up the area's map over the guide, with the spot marked, in place of switching
+#          to the World map; a button in the popup still goes there (user, 2026-12-23: "pop up the map on same page")
+#   2.90.0 Quest guide: the map popup zooms (wheel, pinch, double-click, the - and + buttons) and drags; the spot's ring
+#          and name keep their size (user, 2026-12-23: "able to zoom in out")
+#   2.91.0 World map > Players: turn sharing on and see the other people who play XI: Forever Offline and share too, on
+#          the map and in a list, with who is online now by area, job and level. Off until you turn it on: nothing is
+#          sent or received (user, 2026-12-23: "see who is playing online"). The add-on tells your support job
+#          and whether you rest, craft or fish. The shared service's own code is in online-service/
+#   2.92.0 Live Players: the people who play and share have a tab of their own, before Bots, with a dimmed map on which
+#          they stand out, their names, what they are doing and the list beside it (user, 2026-12-23: "put this new
+#          feature on separate tab"); the World map is as it was before 2.91.0. After the update a popup shows what it
+#          looks like, with made-up players, and how to turn it on
+#   2.93.0 The page opens on the tab you had open last, not always on Bots; a link to a tab still opens that tab. The popup
+#          about Live Players does not come up again once you turned sharing on or off, in any browser on this PC (user,
+#          2026-12-23: "remember their last choice and not asking again")
+#   2.93.1 Only one monitor runs on a port. While the monitor restarted, the launcher could start a second one and Windows
+#          let both have the port: your status went to the Live Players service twice as often. The one that comes
+#          second now ends by itself (user, 2026-12-23: "only one copy can run")
+#   2.94.0 Live Players: who logged out stays for a day, greyed, at the last place on the map and in a list of their own,
+#          "Offline now", with when they were last active; that goes for you too. Turning sharing off still takes you off
+#          at once. The top bar shows whether you share, and turns it on or off. Check for updates, under the version,
+#          asks GitHub right away; by itself the monitor asks once a day (user, 2026-12-23)
+#   2.94.1 The monitor asks GitHub for a newer version once an hour while its page is open, not once a day, so an update
+#          shows sooner (user, 2026-12-23)
+#   2.95.0 Live Players: the bots of your own world show from the start, in colour, small and see-through, and grow as you
+#          zoom in; a bot no longer hides a player's name. Untick "Bots in my world" to hide them (user, 2026-12-23)
+#   2.95.1 Live Players: the list shows as soon as it is there after a start of the monitor; the page looked again only
+#          after 5 seconds and said "Connecting..." until then (user, 2026-12-23)
+#   2.96.0 My stats: a Maps page shows which magical maps you hold, by region, and where to get the others: which town's
+#          map shop sells each and for how much, the quest, the treasure chest or coffer, or the trader. Read from your
+#          server's own scripts, so it fits the server and the expansions you play with (user, 2026-12-23: "show which
+#          map I have and where can I buy them or get them? group those map with region")
+#   2.96.1 Live Players: you are at the top of the "Online now" list, marked YOU; "Offline now" comes right under that
+#          list and shows when nobody is in it too (user, 2026-12-23: "show me on the online list of top")
+#   2.97.0 Live Players: a warp light shows who arrives and who goes. Your bots get a small one; players a tall one with
+#          rings, sparks and a tag ("is online", "logged out", "left", "moved here"), blue arriving and orange leaving.
+#          Walking or riding into the next area, or a boat or airship, shows none (user, 2026-12-23: "can the bots pop in
+#          to map with some effects?", picked D, "also make same effect for Players but more obvious")
+VERSION = "2.97.0"
 STARTED = time.time()       # when this copy of the program started (files changed after it are not running yet)
 
 HERE = paths.HERE           # this program and its page (the kit is paths.KIT: config.json, logs, the checklist)
@@ -745,6 +819,7 @@ ROSTER_CACHE_S = 10         # the database is read at most this often
 DB_RETRY_S = 5              # after the database did not answer, it is not tried again for this long
 COMMANDS_CACHE_S = 30       # the server's command files are read again at most this often
 LIVE_STALE_S = 20           # the live file is "stale" when older than this (the server writes every 5 s)
+TAKE_PORT_WAIT_S = 10       # (2.93.1) a start tries this long for a port the copy before it is still letting go of
 HAND_OVER_WAIT_S = 20       # a restart waits this long for the new copy to answer before taking the port back
 
 JOBS = ["", "WAR", "MNK", "WHM", "BLM", "RDM", "THF", "PLD", "DRK", "BST", "BRD", "RNG", "SAM", "NIN", "DRG", "SMN",
@@ -1282,7 +1357,7 @@ class Database:
 
 # ---------------------------------------------------------------- the web server
 class Monitor:
-    def __init__(self, cfg, perf_csv=None, atlas_dir=None, stats_dir=None):
+    def __init__(self, cfg, perf_csv=None, atlas_dir=None, stats_dir=None, online_dir=None):
         self.cfg = cfg
         self.paths = server_paths(cfg)
         self.db = Database(cfg)
@@ -1301,6 +1376,8 @@ class Monitor:
         # (2.79.0) a trade's summary on a drop: the items' Japanese names and the quest's name from the client
         self.nms.items_ja = items_info.Items(cfg.get("ffxi_client_dir") or "", files=items_info.JA_FILES)
         self.nms.quest_name = lambda log, qid: self.story_name("q", log, qid)
+        # (2.84.0) your level and job at NM kills and deaths logged before the NM log carried them: travel history
+        self.nms.levels_at = lambda asks: self.atlas_store().levels_at(asks)
         # (2026-12-03) the database row of the Server tab is the process on the database port the game uses (this PC
         # also ran a MariaDB service on 3306 that was read instead, and Windows refused its numbers)
         try:
@@ -1323,6 +1400,15 @@ class Monitor:
         self.quest_local, self.mission_local, self.chapters_ja = {}, {}, {}
         self.guide_parts = None                     # (2.73.0) the quest guide: scripts, enums, client texts, wiki
         self.guide_lock = threading.Lock()
+        self.magic_parts = None                     # (2.96.0) the Maps page: (the server's switches, MagicMaps)
+        self.magic_sources = None
+        self.magic_lock = threading.Lock()
+        # (2.91.0) the Live Players tab: its settings are in the kit's logs/online/ (or a test's own folder).
+        # online_service_url in config.json, or XIFO_ONLINE_URL: another shared service (for trying one on this PC)
+        self.online = online_info.Online(online_dir or paths.kit_file("logs", "online"), self.live_players,
+                                         recent=lambda: self.atlas_store().names()[:8], place=self.placed_players,
+                                         url=os.environ.get("XIFO_ONLINE_URL") or cfg.get("online_service_url") or None,
+                                         version=VERSION)
         self.restart_wanted = threading.Event()     # set by POST /api/restart; main() hands the port over
         self.restart_error = None                   # why the last restart failed (this copy took the port back)
 
@@ -1330,6 +1416,15 @@ class Monitor:
         """This running copy against the files on disk, for the page's Restart monitor offer."""
         return {"version": VERSION, "pid": os.getpid(), "started": int(STARTED), "files": files_state(),
                 "restart_error": self.restart_error}
+
+    def live_players(self):
+        """(2.91.0) The real players in the game now, from the live file; [] when it is old or missing."""
+        live = read_live(self.paths["live"])
+        return live.get("players") or [] if live.get("ok") and not live.get("stale") else []
+
+    def online_report(self):
+        """(2.91.0) GET /api/online: the Live Players tab, with the job icon sets of the player's own XIUI add-on."""
+        return dict(self.online.report(), icons=online_info.icon_themes(self.cfg.get("ashita_dir")))
 
     def players_online(self):
         """Real players logged in now: the live file when it is fresh, else the database's sessions; None unknown."""
@@ -1380,10 +1475,12 @@ class Monitor:
         totals["online_max"] = setting
         totals["online_target"] = min(setting, int(totals["roster"] * ONLINE_SHARE + 0.5)) if setting is not None else None
         live_info = {k: live.get(k) for k in ("ok", "reason", "age", "stale", "time", "every", "stopped", "asleep", "basic")}
+        players = self.placed_players(live.get("players") or [] if live.get("ok") else [])
         return {"version": VERSION, "program": self.program(), "live": live_info, "server": server, "db_ok": db_error is None,
                 "db_error": db_error, "totals": totals, "zones": zones, "bots": rows,
-                "players": self.placed_players(live.get("players") or [] if live.get("ok") else []), "now": int(time.time()),
-                "world_file": self.world_file(), "east_file": self.east_file(), "map_v": self.map_version(), "features": self.features(), "addon": self.addon_state()}
+                "players": players, "last": [] if players else self.last_seen(), "now": int(time.time()),
+                "world_file": self.world_file(), "east_file": self.east_file(), "map_v": self.map_version(), "features": self.features(), "addon": self.addon_state(),
+                "online": self.online.brief()}      # (2.94.0) the top bar's sharing switch
 
     def placed_players(self, players):
         """(2.15.0) The real players with their floor and spot on their area's map (maps_info.place_players)."""
@@ -1391,6 +1488,25 @@ class Monitor:
         nms = getattr(self, "nms", None)    # (2.17.0) the floors' spawn heights put a player's floor right
         return maps_info.place_players(players, maps if maps is not None and maps.available() else None,
                                        nms.floor_heights if nms is not None else None)
+
+    def last_seen(self, most=8):
+        """(2.83.0, user 2026-12-21: "If I am logged out, show me the last on location") Where the players of the
+        travel history were last seen, newest first, placed on their area's maps like the players online (map, c,
+        grid): [{name, t, zone, x, y, z, lvl, job, ...}]. Sent only while nobody is logged in."""
+        try:
+            store = self.atlas_store()
+            store.ingest()
+            rows = store.last_seen()[:most]
+        except Exception as e:
+            print("[world monitor] travel log: %s" % e, file=sys.stderr)
+            return []
+        key = [(r["name"], r["t"], r["zone"], r["x"], r["z"]) for r in rows]
+        cached = getattr(self, "_seen_placed", None)
+        if cached and cached[0] == key:
+            return cached[1]
+        placed = self.placed_players(rows)
+        self._seen_placed = (key, placed)
+        return placed
 
     def area_bots(self, zone):
         """(2.18.0) One area's maps with its online bots and the real players at their spots, for the Bots tab's area
@@ -1405,7 +1521,8 @@ class Monitor:
         keep = ("id", "name", "lvl", "job", "sub", "kind", "doing", "hpp", "map", "c", "grid")
         return {"zone": zone, "maps_ok": ok, "maps": maps.maps_of(zone) if ok else [],
                 "bots": [{k: b[k] for k in keep if k in b} for b in self.placed_players(here)],
-                "players": [p for p in w["players"] if p.get("zone") == zone], "map_v": w["map_v"]}
+                "players": [p for p in w["players"] if p.get("zone") == zone],
+                "last": [p for p in w.get("last", [])[:1] if p.get("zone") == zone], "map_v": w["map_v"]}
 
     def map_version(self):
         """(2.20.2) The mark of the HD map packs in use (maps.version(), "game" without packs or the client): the Bots
@@ -1703,12 +1820,41 @@ class Monitor:
                 }
             return self.guide_parts
 
+    def magic_maps(self, char_id=None):
+        """(2.96.0) GET /api/me/maps: the magical maps by region, which ones a character of yours holds, and where to get
+        each on this server (world_monitor_magic_maps.py). Apart from /api/me, since its first look reads the server's
+        scripts (a few seconds)."""
+        ids = [p["id"] for p in self.db.players()]
+        if not ids:
+            return {"char": None}
+        char_id = char_id if char_id in ids else ids[0]
+        g = self.guide_data()
+        settings = nms_info.read_settings(self.paths["server"])
+        switches = sorted((k, v) for k, v in settings.items() if k == "RESTRICT_CONTENT" or k.startswith("ENABLE_"))
+        with self.magic_lock:
+            if self.magic_sources is None:
+                self.magic_sources = magic_info.Sources(self.paths["server"], g["index"],
+                                                        commands_info.loaded_module_files(self.paths["server"]))
+            if self.magic_parts is None or self.magic_parts[0] != switches:
+                self.magic_parts = (switches, magic_info.MagicMaps(
+                    self.magic_sources, g["ki_names"], g["enums"]["ki"], g["enums"]["zone"], self.maps.region_names(),
+                    self.db.zones(), g["index"].npc_at, self.spot_on_map, self.story_name,
+                    lambda tag: nms_info.content_on(tag, settings)))
+            magic = self.magic_parts[1]
+        gil, keys = self.db.gil_and_keys(char_id)
+        return dict(magic.of(lambda ki: guide_info.has_key_item(keys, ki)), char=char_id, gil=gil)
+
     def story_name(self, kind, log, qid):
         """(English, Japanese) of a quest or mission."""
         self.stats()
         local, ids = (self.quest_local, self.quest_ids) if kind == "q" else (self.mission_local, self.mission_ids)
         en, ja = ((local or {}).get(log) or {}).get(qid) or ((ids or {}).get(log, {}).get(qid) or "", "")
         return en, ja
+
+    def spot_on_map(self, zone, pos):
+        """{"map", "c", "grid"} of a quest guide's spot (pos: x, height, north), {} where no map has it."""
+        row = self.placed_players([{"zone": zone, "x": pos[0], "y": pos[1], "z": pos[2]}])[0]
+        return {k: row[k] for k in ("map", "c", "grid") if k in row}
 
     def guide(self, char_id, kind, log, qid):
         """(2.73.0) One quest's or mission's guide for one of your characters (world_monitor_guide.build_guide)."""
@@ -1755,7 +1901,7 @@ class Monitor:
             owned=owned, gil=gil, ki_owned=lambda kid: guide_info.has_key_item(keys, kid),
             item_sources=lambda iid: self.db.item_sources(iid, zone_ok), ki_sources=g["index"].ki_sources,
             shops=g["index"].shops,
-            zone_names=self.db.zones(), npc_at=g["index"].npc_at)
+            zone_names=self.db.zones(), npc_at=g["index"].npc_at, place=self.spot_on_map)
 
     def guide_wiki(self, kind, log, qid, lang, refresh=False):
         """(2.73.0) The walkthrough of a quest or mission from a wiki: BG Wiki (en) or FF11用語辞典 (ja)."""
@@ -1788,12 +1934,13 @@ class Monitor:
             recent = store.names()[:8]
         except Exception as e:
             print("[world monitor] travel log: %s" % e, file=sys.stderr)
+        last = [] if players else self.last_seen()     # (2.83.0) where you were, while you are logged out
         feats = self.features()
         live_info = {k: live.get(k) for k in ("ok", "reason", "age", "stale", "time")}
         if server_up is False:
             live_info.update({"ok": False, "reason": "the server is stopped"})
         return {"v": 1, "version": VERSION, "now": int(time.time()), "server_up": server_up, "live": live_info,
-                "players": players, "recent": recent, "nms": rows, "nm_live": nml.get("live"), "events": events["events"],
+                "players": players, "last": last, "recent": recent, "nms": rows, "nm_live": nml.get("live"), "events": events["events"],
                 "history": events.get("history"),
                 "features": {k: feats.get(k) for k in ("world_status", "nm_status", "nm_events", "player_trail")},
                 "addon": {"pending": self.addon_state().get("pending")}, "maps": maps is not None}
@@ -1861,14 +2008,20 @@ def make_handler(monitor):
                     return self.send(200, monitor.world())
                 if url.path.startswith("/api/guide"):         # (2.73.0) the My stats tab's quest guide
                     return self.guide_get(url)
-                if url.path == "/api/me":                     # (2.70.0) the My stats tab
+                if url.path in ("/api/me", "/api/me/maps"):   # (2.70.0) the My stats tab, (2.96.0) its Maps page
                     try:
                         cid = int((parse_qs(url.query).get("char") or ["0"])[0])
                     except ValueError:
                         cid = 0
-                    return self.send(200, monitor.me(cid or None))
+                    return self.send(200, (monitor.me if url.path == "/api/me" else monitor.magic_maps)(cid or None))
                 if url.path.startswith("/api/atlas/"):        # (2.31.0) the World map's live data and history
                     return self.atlas_get(url)
+                if url.path == "/api/online":                 # (2.91.0) the Live Players tab
+                    return self.send(200, monitor.online_report())
+                if url.path == "/api/online/job":
+                    q = parse_qs(url.query)
+                    png = online_info.job_icon(monitor.cfg.get("ashita_dir"), (q.get("set") or [""])[0], (q.get("job") or [""])[0])
+                    return self.send(200, png, "image/png", "max-age=86400") if png else self.send(404, {"error": "no such icon"})
                 if url.path == "/api/update":
                     return self.send(200, monitor.updater.status())
                 if url.path == "/api/program":
@@ -2098,6 +2251,16 @@ def make_handler(monitor):
                 if gone is False:
                     return self.send(409, {"error": "another World monitor on this PC keeps the history: forget it there"})
                 return self.send(200, {"ok": True, "points": gone})
+            if url.path == "/api/online":           # (2.91.0) the Live Players tab's settings: {share, name, anon, every, me}
+                if not page_allowed(self.headers, self.server.server_address[1], "online"):
+                    return self.send(403, {"error": "only the World map on this PC can change what is shared"})
+                try:
+                    monitor.online.change(json.loads(raw.decode("utf-8") or "null"))
+                except ValueError as e:         # (also bad JSON)
+                    return self.send(400, {"error": str(e)})
+                except OSError as e:
+                    return self.send(500, {"error": "the settings could not be saved: %s" % e})
+                return self.send(200, monitor.online_report())
             if url.path == "/api/nms/checklist":
                 if not page_allowed(self.headers, self.server.server_address[1], "checklist"):
                     return self.send(403, {"error": "only the World monitor page on this PC can change the checklist"})
@@ -2196,6 +2359,39 @@ def make_handler(monitor):
     return Handler
 
 
+class PageServer(ThreadingHTTPServer):
+    # (2.91.0) the World map asks for dozens of files at once; with the usual queue of 5 a busy moment (reading map
+    # pictures) refused some of them and the map stayed empty until a reload
+    request_queue_size = 128
+    # (2.93.1) Python asks for SO_REUSEADDR, with which Windows lets two programs listen on one port: a second monitor ran
+    # unseen beside the first. Elsewhere it only means a port just let go of can be taken again
+    allow_reuse_address = os.name != "nt"
+
+
+def monitor_answers(port):
+    """True when a World monitor (not another program) answers on the port."""
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/api/program" % port, timeout=3) as res:
+            return "version" in json.loads(res.read())
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+
+
+def take_port(port, handler, wait=TAKE_PORT_WAIT_S):
+    """(2.93.1) The page's server on `port`, or None when another World monitor has it: this copy is not needed. OSError
+    when another program keeps the port."""
+    end = time.time() + wait
+    while True:
+        try:
+            return PageServer(("127.0.0.1", port), handler)
+        except OSError:
+            if monitor_answers(port):
+                return None
+            if time.time() >= end:
+                raise
+        time.sleep(0.2)
+
+
 def _stop_on_restart(monitor, httpd):
     monitor.restart_wanted.wait()
     time.sleep(0.3)             # the page gets its answer first
@@ -2256,6 +2452,16 @@ def main(argv=None):
               file=sys.stderr, flush=True)
         return 2
 
+    url = "http://127.0.0.1:%d/" % args.port
+
+    def already_running():
+        print("World monitor: one is running already: %s" % url, flush=True)
+        if not args.no_browser:
+            webbrowser.open(url)
+        return 0
+
+    if port_answers(args.port) and monitor_answers(args.port):      # (2.93.1; take_port settles two starts at once)
+        return already_running()
     cfg = load_config()
     addon_result = None
     if not (args.no_addon or os.environ.get("XIFO_WM_NO_ADDON") == "1"):     # (the tests' real starts set it)
@@ -2265,6 +2471,14 @@ def main(argv=None):
         print("World monitor: %s" % addon_result["message"], flush=True)
     monitor = Monitor(cfg)
     monitor.addon_result = addon_result
+    try:
+        httpd = take_port(args.port, make_handler(monitor))     # (before anything is written or sent)
+    except OSError as e:
+        print("World monitor: port %d is used by another program (%s). Close it, or start the monitor on another port "
+              "(--port)." % (args.port, e), file=sys.stderr, flush=True)
+        return 1
+    if httpd is None:
+        return already_running()
     monitor.perf.rewrite()          # (keeps the readings file to its last few days)
     monitor.perf.start()
     monitor.status.start()
@@ -2272,14 +2486,13 @@ def main(argv=None):
     threading.Thread(target=monitor.warm_nms, daemon=True).start()         # (2.10.8) and the NMs tab
     threading.Thread(target=monitor.warm_atlas, daemon=True).start()       # (2.31.0) the travel log's backlog
     threading.Thread(target=monitor.stats_loop, daemon=True).start()       # (2.70.0) kills and dates for My stats
-    url = "http://127.0.0.1:%d/" % args.port
+    threading.Thread(target=monitor.online.loop, daemon=True).start()      # (2.91.0) sharing with other players, if on
     print("World monitor %s: %s  (Ctrl+C to stop)" % (VERSION, url), flush=True)
     if not args.no_browser:
         webbrowser.open(url)
     while True:
         # (2026-12-03) Restart monitor on the page: this copy lets go of the port, a fresh copy takes it, and this
         # one ends; if the fresh copy does not come up, this one takes the port back and the page says why
-        httpd = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(monitor))
         threading.Thread(target=_stop_on_restart, args=(monitor, httpd), daemon=True).start()
         try:
             httpd.serve_forever()
@@ -2297,6 +2510,9 @@ def main(argv=None):
         if error is None:
             os._exit(0)         # the fresh copy answers; end at once (sampler threads, open requests)
         monitor.restart_error = error
+        httpd = take_port(args.port, make_handler(monitor))
+        if httpd is None:       # (2.93.1) another copy came up meanwhile, such as the launcher's
+            os._exit(0)
         print("World monitor: restart failed, carrying on: %s" % error, file=sys.stderr, flush=True)
 
 

@@ -34,7 +34,7 @@ off_of = CB.off_of
 EMBLEM = {
     'play': 'rings', 'stop': 'candle', 'dualbox': 'rings', 'dualbox_small': 'rings', 'hardcore': 'heart',
     'squad': 'bells', 'config': 'key', 'tools': 'key', 'addons': 'lily', 'settings': 'key', 'exit': 'arch',
-    'update': 'renew', 'logs': 'quill', 'world': 'star', 'rules': 'quill', 'options': 'lily', 'system': 'laurel',
+    'update': 'renew', 'logs': 'quill', 'world': 'star', 'start_world': 'star', 'rules': 'quill', 'options': 'lily', 'system': 'laurel',
     'coop': 'bells', 'coop_on': 'bells', 'coop_host': 'arch', 'coop_stop': 'candle', 'coop_copy': 'letter',
     'coop_copylink': 'letter', 'coop_newcode': 'key', 'coop_sendhome': 'arch', 'coop_test': 'burst',
     'coop_visit': 'star', 'coop_again': 'renew', 'coop_play': 'rings', 'coop_home': 'arch', 'coop_takeback': 'heart',

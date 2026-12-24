@@ -314,7 +314,7 @@ LABELS.update(home='HOME', coop_share='SHARE MY PC')
 ICONS = {
     0: 'play coop_play coop_visit coop_again coop_sendhome',
     1: 'home coop_home coop_host coop_takeback',
-    2: 'world coop_test coop_tailscale coop_places',
+    2: 'world start_world coop_test coop_tailscale coop_places',
     3: 'rules logs coop_copy coop_copylink coop_save coop_load coop_file coop_carry_save coop_carry_load coop_carry_folder',
     4: 'squad dualbox dualbox_small coop_share',
     5: 'config tools options settings coop_newcode coop_password',
@@ -353,7 +353,7 @@ def button(key, hover):
     size = B.size_of(key)
     w, h = [n // B.PX for n in size]
     bands = BLUE
-    if key in ('play', 'home', 'coop_host', 'coop_play', 'coop_on'):
+    if key in ('play', 'start_world', 'home', 'coop_host', 'coop_play', 'coop_on'):
         bands = PINE
     if key in C.STOPPING:
         bands = RUBY

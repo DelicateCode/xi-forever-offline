@@ -4213,6 +4213,7 @@ class App(tk.Tk):
         self.q = queue.Queue()
         self.procs, self.logfiles = {}, []
         self.running, self.stop_requested = False, False
+        self.world_only = self.world_waiting = self.world_game = False    # START WORLD (start_world_only)
         self.scripts = None
         self.ashita = self.cfg.get("ashita_dir")
         self.rates = core.load_rates(HERE)
@@ -5831,7 +5832,7 @@ class App(tk.Tk):
         finally:
             self.cleanup()
             self.running = False
-            self.world_only = False            # (a world-only start never carries over to the next PLAY)
+            self.world_only = self.world_waiting = False   # (a world-only start never carries over to the next PLAY)
             self.q.put(("done", None))
 
     def xitrove_before_database(self, cfg):
@@ -6253,6 +6254,11 @@ class App(tk.Tk):
         if getattr(self, "world_only", False):
             self.run_world_only()
             return
+        self.start_game()
+
+    def start_game(self):
+        """The game itself, into the world that is running (or START WORLD left waiting): returns when it has closed."""
+        cfg = self.cfg
         # (2026-12-20) the player's vana-client switch (launcher_vana.py): this start's own boot profile goes with it, so
         # the client signs in as the game would have (the player's own world, a visit's profile, the GM game's). Off, not
         # installed, or it could not start: the game starts as usual.
@@ -6268,23 +6274,78 @@ class App(tk.Tk):
 
     def start_world_only(self):
         """(2026-11-30, odqahn; the user: Linux only) START THE WORLD ONLY: the database and the servers as PLAY starts them,
-        but not the game, so another game client (vana client, a second PC) can log in. STOP closes the world."""
+        but not the game, so another game client (vana client, a second PC) can log in. STOP closes the world.
+        (2026-12-23, Dragus, Kenny Wong; the user: "we can add a start world button") START WORLD beside PLAY, on Windows
+        too. The world waits: PLAY, the character card or another client goes in, and closing the game leaves it up. It
+        runs under the rules of the character on the card (a Hardcore one's own), so that one can walk straight in."""
         if self.running:
             return
         self.world_only = True
+        self.world_rules = (0, False)
+        try:
+            import launcher_charcards as cards
+            import launcher_charcards_gui
+            recent = cards.recent(cards.HERE, self.cfg.get("game_user", ""))
+            if recent is not None:
+                self.world_rules = launcher_charcards_gui.rules_of(recent)
+        except Exception:
+            pass
+        self.autologin_slot = None
+        self.hardcore_mode, self.hardcore_perma = self.world_rules
         self.start()
         if not self.running:              # PLAY's own checks said no (nothing started)
             self.world_only = False
 
     def run_world_only(self):
-        self.say("The world is running without the game. Log in from your own game client to 127.0.0.1 with your game "
-                 f"account ({self.cfg.get('game_user', '')}). Press STOP to close the world.")
+        self.say("Another game client can log in at 127.0.0.1 with your game account "
+                 f"({self.cfg.get('game_user', '')}).")
+        ready = "Your world is up. PLAY or your character's card goes in, STOP closes it."
+        self.world_game = False
+        self.say(ready)
+        self.world_waiting = True
         try:
             while True:
                 self.check()
+                if self.world_game:
+                    self.world_waiting = self.world_game = False
+                    try:
+                        self.start_game()
+                    except Cancelled:
+                        raise
+                    except Exception as e:                # the world stays up: only the game did not start
+                        self.q.put(("logfile", f"The game could not be started in the waiting world: {e}"))
+                        ready = f"The game did not start ({str(e).splitlines()[0]}). Your world is still up. STOP closes it."
+                    else:
+                        ready = "The game closed. Your world is still up: PLAY goes back in, STOP closes it."
+                    self.check()
+                    try:                                  # the card's level, job and place
+                        import launcher_charcards_gui
+                        launcher_charcards_gui.refresh_after_game(self)
+                    except Exception:
+                        pass
+                    self.say(ready)
+                    self.world_waiting = True
                 time.sleep(1)
         finally:
-            self.world_only = False
+            self.world_only = self.world_waiting = False
+
+    def enter_world(self, slot=None, name=None):
+        """(the window's thread) The game goes into the world START WORLD left waiting, with this character logged in
+        (none = the game's own character screen). run_world_only, on the world's thread, starts it."""
+        if not self.running or not self.world_waiting or self.world_game:
+            return False
+        if IS_MAC:                                        # (the Mac's own client is made ready before the world starts)
+            self.say("On a Mac, press STOP, then PLAY to go in.")
+            return True
+        self.autologin_slot, self.autologin_name = slot, name
+        self.vanacore_card_slot = slot
+        try:
+            import launcher_charcards_gui
+            launcher_charcards_gui.before_start(self)
+        except Exception as e:
+            self.say(f"Character cards: {e}")
+        self.world_game = True
+        return True
 
     def launch_visit(self, visit):
         """Co-op: the game starts in a friend's world with the visiting character's login (launcher_coop.py)."""
@@ -6400,6 +6461,7 @@ class App(tk.Tk):
 
         def play():
             self.say("Game is running in your friend's world." if getattr(self, "visit_mode", False)
+                     else "Game is running. Closing it leaves your world up." if getattr(self, "world_only", False)
                      else "Game is running. Closing it will stop the servers.")
             started = time.time()
             while core.is_running("xiloader"):

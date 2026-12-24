@@ -11,6 +11,21 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • !helm shows your skills and where to go. Under RULES > Skills & crafting, the Gathering skills switch turns it off and two sliders set how fast the skills rise and how often clusters come. It is on by default, and off in Era Classic and for Hardcore, Randomized and Era characters.
 • On the auction house, a crystal cluster now costs a stack of its crystals plus 200 gil.
 
+### Launcher
+• The character you played last has a card beside PLAY: one click and you are in. PLAY still shows all your characters. Thanks Kenny Wong, Jaymz and Leith Valkyrian.
+• START WORLD, a new button in every theme, starts your world without the game. Go in and out as you like; the world stays up until you press STOP. Thanks Dragus and Kenny Wong.
+• World Monitor 2.97.0 by Kenny Wong: Live Players, a map of other people who play in their own worlds. It is off until you turn sharing on. Also a magical maps page, an items page, sortable NM lists and maps in the quest guide.
+• Stinkshell: /stink ignore works for people on the website, the app and Discord too, for example /stink ignore website: Name. Thanks Darkroot.
+
+### Treasure and the auction house
+• Treasure caskets have Take all. Choose still opens the usual window. Thanks Rambo Commando and Nyssara Veylith.
+• 1 casket in 10 holds a potion as well: a Potion, Hi-Potion or X-Potion by the monster's level.
+• Bot players look for gear and crafting materials among the real auction house listings first, yours too. Thanks Redacted.
+• RULES > Market & shops has settings for it: how much bots buy, what they will pay, how much they list and what they ask, and a switch that lets them buy only what is really for sale. Thanks Tetsu.
+
+### Squads
+• A squad mate's name no longer gets a letter added because of a character you deleted in the game, or because another of your characters had a squad mate of that name and deleted it. Mates that already carry the letter take their own name back the next time you call them. Thanks Blastinrails and Dexee.
+
 ## v0.5.7 · 22 December 2026
 
 ### Squads

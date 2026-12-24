@@ -560,6 +560,18 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 
 /* ---------- 1.4.0: NMs and quest / mission NPCs on the area maps ---------- */
 .mini-map { position: relative; }
+/* the spot a quest guide's map square opened: a ring and its name, the same size on screen at every zoom */
+.spot-pin { position: absolute; width: 0; height: 0; z-index: 3; pointer-events: none; transform: scale(var(--inv, 1)); }
+.mini-map > .spot-pin { --inv: 1; }
+.spot-pin::before, .spot-pin::after { content: ""; position: absolute; left: -10px; top: -10px; width: 20px; height: 20px; box-sizing: border-box; border: 3px solid #e11d48; border-radius: 50%; }
+.spot-pin::before { box-shadow: 0 0 0 1.5px #fff, inset 0 0 0 1.5px #fff; }
+.spot-pin::after { animation: spot-pulse 1.4s ease-out infinite; }
+.spot-pin b { position: absolute; left: 0; bottom: 15px; transform: translateX(-50%); white-space: nowrap; padding: 2px 8px; border-radius: 6px; background: #14110a; color: #fff; font: 700 12px/1.4 "Segoe UI", system-ui, sans-serif; }
+.spot-pin.below b { bottom: auto; top: 15px; }
+.spot-pin.left b { transform: translateX(-12px); }
+.spot-pin.right b { transform: translateX(calc(-100% + 12px)); }
+@keyframes spot-pulse { from { transform: scale(1); opacity: 1; } to { transform: scale(2.8); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .spot-pin::after { animation: none; opacity: 0; } }
 .pts { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; --u: 1; }
 .pt { pointer-events: visiblePainted; cursor: pointer; } /* (monitor 2.51.0) a hand, not the help cursor's question mark */
 .pt > * { transform: scale(calc(var(--u) * 5.5)); stroke: #fff; stroke-width: 0.32; paint-order: stroke; transition: transform .12s; }
@@ -1208,6 +1220,42 @@ img.fam-pic.fam-box { object-fit: cover; border-radius: 4px; filter: none; }
 .lp.me .lp-dot { fill: #22c55e; }
 .lp.me .lp-ring { stroke: #22c55e; animation: lp-ring 1.8s ease-out infinite; transform-box: fill-box; transform-origin: center; }
 @keyframes lp-ring { 0% { opacity: 1; } 100% { opacity: 0; } }
+/* (monitor 2.83.0) logged out: where you were last seen, hollow and dashed, no pulse */
+.live-mark.me.away .lm-dot { background: rgba(34, 197, 94, .25); border: 2.5px dashed #22c55e; }
+.live-mark.me.away .lm-dot::after { display: none; }
+.live-mark.me.away .lm-name { background: rgba(22, 101, 52, .72); font-weight: 500; }
+.lp.me.away .lp-dot { fill: rgba(34, 197, 94, .25); stroke: #22c55e; stroke-dasharray: .5 .3; }
+.lp.me.away .lp-ring { animation: none; opacity: 0; }
+/* (monitor 2.83.1) Find me: yellow rings close in on your spot, then a ring pulses round it; your dot bounces */
+.live-ping { position: absolute; width: 0; height: 0; transform: scale(var(--inv)); z-index: 7; pointer-events: none; }
+.live-ping i, .live-ping b { position: absolute; left: 0; top: 0; border-radius: 50%; opacity: 0; box-sizing: border-box; }
+.live-ping i { border: 5px solid #facc15; box-shadow: 0 0 0 2px rgba(0, 0, 0, .6), inset 0 0 0 2px rgba(0, 0, 0, .6); animation: ping-in .9s cubic-bezier(.3, .5, .4, 1) .35s forwards; }
+.live-ping i:nth-child(2) { animation-delay: .7s; }
+.live-ping i:nth-child(3) { animation-delay: 1.05s; }
+@keyframes ping-in {
+  0% { width: 260px; height: 260px; margin: -130px 0 0 -130px; opacity: 0; }
+  20% { opacity: 1; }
+  100% { width: 30px; height: 30px; margin: -15px 0 0 -15px; opacity: .9; }
+}
+.live-ping b { width: 44px; height: 44px; margin: -22px 0 0 -22px; border: 4px solid #facc15; box-shadow: 0 0 0 2px rgba(0, 0, 0, .6), 0 0 18px 4px rgba(250, 204, 21, .55); animation: ping-hold .7s ease-in-out 1.8s 4 alternate both, ping-out .5s ease-in 4.1s forwards; }
+@keyframes ping-hold { from { opacity: 1; transform: scale(1); } to { opacity: .75; transform: scale(1.35); } }
+@keyframes ping-out { to { opacity: 0; } }
+.live-mark.found { z-index: 8; }
+.live-mark.found .lm-dot { animation: me-found .45s ease-in-out .35s 8 alternate; }
+@keyframes me-found { to { transform: scale(1.45); } }
+.live-mark.found .lm-name { background: #166534; font-weight: 700; box-shadow: 0 0 0 2px #facc15, 0 2px 6px rgba(0, 0, 0, .6); }
+.lp-ping { pointer-events: none; }
+.lp-ping .lpp { transform: scale(calc(var(--u) * 5.5)); }
+.lp-ping circle { fill: none; stroke: #facc15; stroke-width: .55; opacity: 0; animation: lpp-in .9s cubic-bezier(.3, .5, .4, 1) calc(var(--pt, 0s) + .3s) forwards; }
+.lp-ping circle:nth-child(2) { animation-delay: calc(var(--pt, 0s) + .65s); }
+.lp-ping circle:nth-child(3) { animation-delay: calc(var(--pt, 0s) + 1s); }
+@keyframes lpp-in { 0% { r: 14px; opacity: 0; } 20% { opacity: 1; } 100% { r: 2px; opacity: .9; } }
+.lp-ping .lpp-hold { r: 2.6px; stroke-width: .5; animation: lpp-hold .7s ease-in-out calc(var(--pt, 0s) + 1.7s) 4 alternate both, ping-out .4s ease-in calc(var(--pt, 0s) + 4.2s) forwards; }
+@keyframes lpp-hold { from { opacity: 1; r: 2.4px; } to { opacity: .7; r: 3.4px; } }
+@media (prefers-reduced-motion: reduce) {
+  .live-ping i, .lp-ping circle:not(.lpp-hold) { display: none; }
+  .live-ping b, .lp-ping .lpp-hold, .live-mark.found .lm-dot { animation: none; opacity: 1; }
+}
 
 /* NMs live: a chip on each big NM's card (timer / killed), rings and a live dot while up (below), killed cards greyed */
 .kp-live {
@@ -1272,6 +1320,8 @@ img.fam-pic.fam-box { object-fit: cover; border-radius: 4px; filter: none; }
 .nm-hist ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 110px; overflow: auto; }
 .nm-hist .ic { width: 16px; height: 16px; vertical-align: -3px; margin-right: 3px; }
 .nm-hist small { color: var(--ink-3); }
+.nm-hist .nm-jobs { color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; } /* (2.84.0) your job and level then */
+.nm-hist .nm-jobs.guess { color: var(--ink-3); }
 .nm-hist-sum { margin: 0; color: var(--ink-2); }
 
 /* where to camp for your level: the list in the Live box and numbered pins on the map */
@@ -1500,3 +1550,98 @@ body.heat-mode .live-heat-marks { display: block; }
 @media (max-width: 720px) { .ptabs { margin: 0 -12px; padding: 6px 12px 0; } .ptabs button { font-size: 12px; } }
 .tip:has(.beat-kill) { max-width: 320px; }
 .tip .beat-dn { font-size: 11px; color: #fcd34d; }
+
+/* ---------- the Items page (monitor 2.82.0, js/items-page.js) ---------- */
+
+/* six tabs share the bar */
+.ptabs button { padding-left: 2px; padding-right: 2px; font-size: 12.5px; }
+
+.it-tools { padding-bottom: 6px; }
+
+
+/* shelves: a 3 x 3 grid of tiles */
+.it-shelves { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-top: 8px; }
+.it-shelf { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 6px; align-items: center;
+  min-width: 0; padding: 6px 7px; border-radius: 9px; border: 1px solid var(--panel-line); background: rgba(255, 255, 255, .03);
+  cursor: pointer; text-align: left; }
+.it-shelf svg { grid-row: 1 / 3; width: 22px; height: 22px; fill: none; stroke: var(--ink-2); stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+.it-shelf-nm { font-size: 12px; font-weight: 600; line-height: 1.15; color: var(--ink); overflow: hidden; text-overflow: ellipsis;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.it-shelf .count { font-size: 11px; }
+.it-shelf:hover { background: rgba(255, 255, 255, .08); }
+.it-shelf.on { background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.it-shelf.on svg { stroke: var(--accent); }
+
+/* sections of the shelf: chips */
+.it-subs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.it-subs[hidden] { display: none; }
+.it-chip { padding: 3px 9px; border-radius: 999px; border: 1px solid var(--panel-line); background: none; font-size: 12px; color: var(--ink-2); cursor: pointer; }
+.it-chip .count { font-size: 11px; }
+.it-chip:hover { background: rgba(255, 255, 255, .08); color: var(--ink); }
+.it-chip.on { background: color-mix(in srgb, var(--accent) 28%, transparent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--ink); font-weight: 700; }
+.it-gear-row[hidden] { display: none; }
+.it-gear-row select { flex: 1 1 auto; }
+.it-order-row .seg { margin-left: auto; }
+
+/* the list */
+.it-head { margin: 8px 0 2px; font-size: 12px; color: var(--ink-3); }
+.it-list { display: grid; gap: 1px; }
+.it-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 8px; align-items: center; width: 100%; padding: 4px 6px;
+  border: 0; border-radius: 7px; background: none; cursor: pointer; text-align: left; font-size: 13px; }
+.it-row:hover, .it-row:focus-visible { background: rgba(255, 255, 255, .08); outline: none; }
+.it-row.sel { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.it-ico { width: 28px; height: 28px; }
+.it-nm { min-width: 0; display: flex; flex-direction: column; }
+.it-main { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.it-nm small { font-size: 11px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.it-meta { font-size: 11px; color: var(--ink-3); text-align: right; line-height: 1.3; white-space: nowrap; }
+.it-tag { margin-left: 5px; padding: 0 4px; border-radius: 4px; font-size: 10px; font-weight: 700; vertical-align: 1px; }
+.it-tag.rare { background: #6d4aa8; color: #fff; }
+.it-tag.ex { background: #2f6b51; color: #fff; }
+.it-grp { display: flex; align-items: center; gap: 6px; margin: 10px 0 2px; font-size: 12.5px; color: var(--ink-2); }
+.it-grp svg { width: 16px; height: 16px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+#itFocus .iicon { width: 24px; height: 24px; }
+
+/* the item's card */
+.it-card { margin-top: 10px; padding: 10px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: rgba(0, 0, 0, .22); }
+.it-card[hidden] { display: none; }
+.it-card-top { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 10px; align-items: start; }
+.it-big { width: 40px; height: 40px; }
+.it-card-names { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.it-card-names b { font-size: 15px; }
+.it-kind { font-size: 12px; color: var(--accent); }
+.it-gear { font-size: 12px; color: var(--ink-2); }
+.it-close { width: 28px; height: 28px; }
+.it-desc { margin: 8px 0 0; font-size: 12px; color: var(--ink-2); white-space: pre-line; }
+.it-th-row { margin-top: 8px; }
+.it-th-row .seg { margin-left: auto; }
+.it-where-h { margin-top: 10px; font-size: 13px; }
+.it-where { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
+.it-where > li { border-radius: 8px; background: rgba(255, 255, 255, .03); padding: 3px 4px 4px; }
+.it-area { display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 4px; border: 0; border-radius: 6px; background: none;
+  cursor: pointer; font-weight: 600; font-size: 13px; text-align: left; }
+.it-area:hover { background: rgba(255, 255, 255, .08); }
+.it-area .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.it-rank { width: 18px; height: 18px; flex: none; display: grid; place-items: center; border-radius: 50%; font-size: 11px; font-weight: 700;
+  background: rgba(255, 255, 255, .1); color: var(--ink-2); }
+.it-where > li:first-child .it-rank { background: var(--accent); color: #1d1a15; }
+.it-best { color: #fde68a; font-variant-numeric: tabular-nums; }
+.it-where ul { list-style: none; margin: 0; padding: 0 0 0 30px; }
+.it-where ul li { display: flex; gap: 8px; align-items: baseline; font-size: 12.5px; padding: 1px 4px; }
+.it-where ul .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.it-where ul .meta { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; }
+.it-pct { min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; font-size: 12.5px; }
+
+/* the chance on the map's badges */
+.mob-badge .mb-ch { margin-left: 4px; padding: 0 5px; border-radius: 999px; background: #fde68a; color: #1d1a15; font-weight: 800; font-size: 11.5px; }
+#map[data-zoom="far"] .mob-badges.item-mode .mob-badge .mb-tag { display: block; }
+#map[data-zoom="far"] .mob-badges.item-mode .mb-names, #map[data-zoom="far"] .mob-badges.item-mode .mb-tag b { display: none; }
+#map:not([data-zoom="near"]) .mob-badges.item-mode .mb-names { display: none; }
+
+/* the area card: what drops here */
+.it-area-box { margin-top: 6px; }
+.it-here .it-grp { margin: 8px 0 1px; }
+.it-here ul { max-height: none; }
+.it-here li .iicon { margin-right: 6px; }
+.it-here li .meta { margin-left: 6px; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }

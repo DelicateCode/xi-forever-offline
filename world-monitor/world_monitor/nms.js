@@ -5,10 +5,11 @@
 // /api/nms (every NM, asked once), /api/nms/live (states, every 5 s while the tab is open), /api/nms/events (the NM
 // log: spawns, kills, despawns, placeholder rolls, from the server's log/nm_events.jsonl), /api/nms/area (spawn
 // areas on an area's maps), /api/map (a map picture). Plain DOM and SVG.
-import { POS, WORLD_POS, EAST_POS, EAST_SKETCH, SHORT, NATION_TITLE, isCapital, isEast, landClass, nameAt, landOf, landsSvg, nationLegend, shieldPath, sheetFor, sheetButton, bindSheetButtons, regionOf as gameRegionOf } from './areas.js';
+import { POS, WORLD_POS, EAST_POS, EAST_SKETCH, SHORT, NATION_TITLE, isCapital, isEast, landClass, nameAt, landOf, landsSvg, nationLegend, shieldPath, sheetFor, sheetButton, bindSheetButtons, regionOf as gameRegionOf, agoText, youMarkAway } from './areas.js';
 import { featureMissing } from './monitor-state.js';
 import { attachZoom, homeView, pictureTransform, project, zoomText } from './map-zoom.js';
 import { areaJa, dual, dualText, lang, order, regionJa, regionLabel } from './lang.js';
+import { markHeads, nextSort, savedSort, sortRows, stateRank } from './nm-sort.js';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -436,6 +437,9 @@ const S = {
   deaths: {}, // (2026-12-06) NM key -> how many times it killed your character (/api/nms/checklist, from the NM log)
   historyStamp: null, // (2026-12-05) the kill / drop history's stamp (/api/nms/events): a change reads the checklist again
   done: ['all', 'todo', 'beaten'].includes(saved.done) ? saved.done : 'all',
+  // (2.85.0) each table's sorted column, null: its own order (nm-sort.js)
+  sort: { area: savedSort(saved.sort?.area), up: savedSort(saved.sort?.up), found: savedSort(saved.sort?.found) },
+  split: saved.split > 0 && saved.split < 1 ? saved.split : null, // (2.86.0) the bottom list's share of the board's height
   checkError: '',
   events: [], // the NM log, oldest first (/api/nms/events)
   eventsReason: null, // why there is no log, when there is none
@@ -482,13 +486,14 @@ export function playersOn(players, zone, map) {
 }
 
 // What the "You" button says: "You: <area> G-8", or "<name>: ..." when more than one player is on. DOM-free (tested).
-export function youText(p, many, area) {
+export function youText(p, many, area, now) {
+  if (p.seen != null) return `Last seen: ${area}${p.grid ? ` ${p.grid}` : ''}, ${agoText(p.seen, now)}`; // (2.83.0)
   return `${many ? p.name : 'You'}: ${area}${p.grid ? ` ${p.grid}` : ''}`;
 }
 
 function store() {
   try {
-    localStorage.setItem(STORE, JSON.stringify({ region: S.region, zone: S.zone, kinds: [...S.kinds], exps: [...S.exps], done: S.done, logKind: S.logKind, feed: S.feed }));
+    localStorage.setItem(STORE, JSON.stringify({ region: S.region, zone: S.zone, kinds: [...S.kinds], exps: [...S.exps], done: S.done, logKind: S.logKind, feed: S.feed, sort: S.sort, split: S.split }));
   } catch { /* storage blocked: keep it for this visit only */ }
 }
 
@@ -502,6 +507,26 @@ const lostTo = (n) => isLost(entryOf(n), S.deaths[n.key]);
 const nameCell = (n) => `<td class="nm-name">${esc(n.name)}${tallyHtml(entryOf(n), S.deaths[n.key])}</td>`;
 const doneBox = (n) => `<input type="checkbox" class="done-box" data-key="${esc(n.key)}"${isBeaten(entryOf(n)) ? ' checked' : ''} `
   + `aria-label="${esc(n.name)} beaten" title="${isBeaten(entryOf(n)) ? 'Beaten: untick to clear it (kills and drops)' : 'Tick when you have beaten it'}">`;
+
+// (2.85.0) what each sortable column sorts an NM by; where: its grid squares (the area's table only), upFor: seconds
+// it has been up (the Up now list only)
+function sortValue(n, key, { where, upFor } = {}) {
+  switch (key) {
+    case 'done': return isBeaten(entryOf(n)) ? 1 : 0;
+    case 'name': return n.name;
+    case 'lvl': return n.lvl?.[0] != null ? [n.lvl[0], n.lvl[1]] : null;
+    case 'area': return order(zoneName(n.zone), areaJa(n.zone))[0]; // (the name shown first)
+    case 'how': return KIND_LABEL[n.kind];
+    case 'ph': return phText(n, true);
+    case 'added': return Date.parse(addedWhen(n, expOf(n.exp))?.date);
+    case 'now': return stateRank(stateOf(n.i));
+    case 'where': return where?.join(', ');
+    case 'era': return n.retail;
+    case 'yours': return n.yours !== n.retail ? n.yours : null; // ("same" goes last)
+    case 'upfor': return upFor;
+    default: return null;
+  }
+}
 
 // saves one NM's checklist entry: shown at once, put back if the save fails
 async function markNm(key, action, slug) {
@@ -744,13 +769,14 @@ function drawWorld(list) {
     if (youRegions.has(region)) {
       // (a gold tag at the ring's upper right: region names sit under the bubbles)
       const ry = out + 9 * k;
-      const w = 22 * k;
+      const away = S.players[0]?.seen != null; // (2.83.0) logged out: "LAST", the ring still
+      const w = (away ? 27 : 22) * k;
       const h = 10 * k;
       const tx = x + ry * 0.72;
       const ty = y - ry * 0.72;
-      rings += `<circle cx="${x}" cy="${y}" r="${ry.toFixed(1)}" class="w-you-halo"/><circle cx="${x}" cy="${y}" r="${ry.toFixed(1)}" class="w-you"/>`
+      rings += `<g class="${away ? 'w-away' : ''}"><circle cx="${x}" cy="${y}" r="${ry.toFixed(1)}" class="w-you-halo"/><circle cx="${x}" cy="${y}" r="${ry.toFixed(1)}" class="w-you"/>`
         + `<rect x="${(tx - w / 2).toFixed(1)}" y="${(ty - h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${(h / 2).toFixed(1)}" class="w-you-pill"/>`
-        + `<text x="${tx.toFixed(1)}" y="${(ty + h * 0.3).toFixed(1)}" class="w-you-tag" style="font-size: ${(7 * k).toFixed(1)}px">YOU</text>`;
+        + `<text x="${tx.toFixed(1)}" y="${(ty + h * 0.3).toFixed(1)}" class="w-you-tag" style="font-size: ${(7 * k).toFixed(1)}px">${away ? 'LAST' : 'YOU'}</text>${away ? '<title>Where you were when you logged out</title>' : ''}</g>`;
     }
   }
   html += `<g class="w-rings" aria-hidden="true">${rings}</g><g class="w-names" aria-hidden="true">${names}</g>`;
@@ -849,25 +875,32 @@ function drawUpList(ups) {
   // (while the server is stopped, up for as long as it was up when the map server last wrote the NMs' state)
   const stopped = S.live?.server_up === false && S.live?.live?.time;
   const now = stopped ? S.live.live.time : Date.now() / 1000 + S.clockOff;
-  let html = '<table class="grid nm-up-table"><thead><tr><th class="done" title="Beaten (tick to mark)">&#10003;</th><th>NM</th><th class="num">Lv</th><th>Area</th><th>How</th><th title="The release it came with (Japan)">Added</th><th>Now</th><th title="How long ago it came up (from the NM log)">Up for</th></tr></thead><tbody>';
+  let html = '<table class="grid nm-up-table"><thead><tr><th class="done" data-sort="done" title="Beaten (tick to mark)">&#10003;</th><th data-sort="name">NM</th><th class="num" data-sort="lvl">Lv</th><th data-sort="area">Area</th><th data-sort="how">How</th><th data-sort="added" title="The release it came with (Japan)">Added</th><th data-sort="now">Now</th><th data-sort="upfor" title="How long ago it came up (from the NM log)">Up for</th></tr></thead><tbody>';
+  // (2.85.0) sorted by a column: one list, without the region headings
+  const upFor = (n) => {
+    const since = upSince(S.events, n.i);
+    return since != null ? Math.max(0, now - since) : null;
+  };
+  const rows = sortRows(ups, S.sort.up, (u, key) => sortValue(u.nm, key, { upFor: upFor(u.nm) }));
   let region = null;
-  for (const u of ups) {
+  for (const u of rows) {
     const n = u.nm;
-    if (u.region !== region) {
+    if (!S.sort.up && u.region !== region) {
       region = u.region;
       const count = ups.filter((x) => x.region === region).length;
       html += `<tr class="nm-up-region" data-region="${esc(region)}"><th colspan="8">${dual(region, regionJa(region))} <span class="muted">${fmt(count)}</span></th></tr>`;
     }
     const st = stateText(u.st, n.kind);
-    const since = upSince(S.events, n.i);
+    const up = upFor(n);
     const cls = [n.i === S.sel ? 'sel' : '', u.hidden ? 'filtered' : '', isBeaten(entryOf(n)) ? 'beaten' : '', lostTo(n) ? 'lost' : ''].filter(Boolean).join(' ');
     html += `<tr data-zone="${n.zone}" data-i="${n.i}" class="${cls}"${u.hidden ? ' title="Your filters (Added with / How they spawn / checklist) hide it on the maps and lists"' : ''}>`
       + `<td class="done">${doneBox(n)}</td>${nameCell(n)}<td class="num">${levelText(n.lvl)}</td><td>${zoneHtml(n.zone)}</td>`
       + `<td title="${esc(KIND_HELP[n.kind])}">${esc(KIND_LABEL[n.kind])}</td><td class="added">${addedCell(n)}</td><td class="${st.cls}">${esc(st.text)}</td>`
-      + `<td class="muted">${since != null ? esc(clock(Math.max(0, now - since))) : ''}</td></tr>`;
+      + `<td class="muted">${up != null ? esc(clock(up)) : ''}</td></tr>`;
   }
   html += '</tbody></table>';
   if (el.dataset.drawn !== html) { el.innerHTML = html; el.dataset.drawn = html; }
+  markHeads(el, S.sort.up);
 }
 
 // the countdown to the map server's next NM file, once a second while the NMs tab is open; at zero it asks at once
@@ -951,10 +984,12 @@ async function drawRegion(list) {
     el.dataset.drawn = '';
     el.style.gridTemplateColumns = ''; // (the mini maps' grid, 2.22.1)
     el.className = 'nm-found scroll';
-    el.innerHTML = list.length ? `<table class="grid"><thead><tr><th class="done" title="Beaten (tick to mark)">&#10003;</th><th>NM</th><th class="num">Lv</th><th>Area</th><th>How</th><th>Added</th><th>Now</th></tr></thead><tbody>${list.slice(0, 300).map((n) => {
+    const found = sortRows(list, S.sort.found, sortValue); // (sorted before the cut at 300)
+    el.innerHTML = list.length ? `<table class="grid"><thead><tr><th class="done" data-sort="done" title="Beaten (tick to mark)">&#10003;</th><th data-sort="name">NM</th><th class="num" data-sort="lvl">Lv</th><th data-sort="area">Area</th><th data-sort="how">How</th><th data-sort="added">Added</th><th data-sort="now">Now</th></tr></thead><tbody>${found.slice(0, 300).map((n) => {
       const st = stateText(stateOf(n.i), n.kind);
       return `<tr data-zone="${n.zone}" data-i="${n.i}" class="${isBeaten(entryOf(n)) ? 'beaten' : ''}${lostTo(n) ? ' lost' : ''}"><td class="done">${doneBox(n)}</td>${nameCell(n)}<td class="num">${levelText(n.lvl)}</td><td>${zoneHtml(n.zone)}</td><td>${esc(KIND_LABEL[n.kind])}</td><td class="added">${addedCell(n)}</td><td class="${st.cls}">${esc(st.text)}</td></tr>`;
     }).join('')}</tbody></table>` : '<p class="empty">No NM by that name with these filters.</p>';
+    markHeads(el, S.sort.found);
     return;
   }
   $('#nm-region-title').innerHTML = dual(S.region, regionJa(S.region));
@@ -972,13 +1007,14 @@ async function drawRegion(list) {
     const m = a?.maps?.[0];
     // (2.15.0) you are in this area: "you" on its card, and a gold mark on its small map when you are on that floor
     const you = S.players.some((p) => p.zone === z);
-    const youDots = m ? playersOn(S.players, z, m.map).map((p) => `<circle cx="${p.c[0]}" cy="${p.c[1]}" r="16" class="you-dot"/>`).join('') : '';
+    const youDots = m ? playersOn(S.players, z, m.map).map((p) => `<circle cx="${p.c[0]}" cy="${p.c[1]}" r="16" class="you-dot${p.seen ? ' away' : ''}"/>`).join('') : '';
+    const away = you && S.players[0].seen != null; // (2.83.0) logged out: the area you were in last
     const thumb = S.cat.maps_ok && m
       ? `<img src="${mapUrl(m.file, true)}" alt="" loading="lazy"><svg viewBox="0 0 512 512" aria-hidden="true">${dotsSvg(z, a, zones[z], 9)}<g class="live" data-zone="${z}"></g>${youDots}</svg>`
       : '<span class="muted">no map</span>';
     return `<button class="nm-card${z === S.zone ? ' sel' : ''}${you ? ' you-here' : ''}" data-zone="${z}">
       <div class="nm-thumb">${thumb}</div>
-      <span class="nm-card-name">${you ? '<span class="you" title="You are here">you</span> ' : ''}${zoneHtml(z)}</span>
+      <span class="nm-card-name">${you ? (away ? '<span class="you away" title="You were here when you logged out">you</span> ' : '<span class="you" title="You are here">you</span> ') : ''}${zoneHtml(z)}</span>
       <span class="nm-card-note">${zones[z].length} NM${zones[z].length === 1 ? '' : 's'}${up ? `, <b class="s-up">${up} up</b>` : ''}</span>
       ${beaten ? `<span class="nm-card-done${beaten === zones[z].length ? ' all' : ''}">&#10003; ${beaten}/${zones[z].length} beaten</span>` : ''}</button>`;
   }).join('');
@@ -1051,20 +1087,23 @@ async function drawArea(list) {
   if (!a.maps.some((m) => m.map === S.map)) S.map = a.maps[0]?.map ?? 0;
   $('#nm-floors').innerHTML = a.maps.length > 1
     ? a.maps.map((m, k) => `<button data-map="${m.map}" class="${m.map === S.map ? 'on' : ''}">Map ${esc(m.label ?? String(k + 1))}`
-      + `${S.players.some((p) => p.zone === z && p.map === m.map) ? ' <span class="you" title="You are on this map">you</span>' : ''}</button>`).join('') : '';
+      + `${S.players.some((p) => p.zone === z && p.map === m.map) ? (S.players[0].seen ? ' <span class="you away" title="You were on this map when you logged out">last seen</span>' : ' <span class="you" title="You are on this map">you</span>') : ''}</button>`).join('') : '';
 
   const spawnsOf = {};
   for (const sp of a.spawns) (spawnsOf[sp.i] = spawnsOf[sp.i] || []).push(sp);
 
   // the table
-  $('#nm-table tbody').innerHTML = here.map((n) => {
+  const gridsOf = (i) => [...new Set((spawnsOf[i] || []).map((sp) => sp.grid).filter(Boolean))];
+  const rows = sortRows(here, S.sort.area, (n, key) => sortValue(n, key, { where: gridsOf(n.i) }));
+  markHeads($('#nm-table'), S.sort.area);
+  $('#nm-table tbody').innerHTML = rows.map((n) => {
     const st = stateText(stateOf(n.i), n.kind);
-    const where = [...new Set((spawnsOf[n.i] || []).map((sp) => sp.grid).filter(Boolean))];
+    const where = gridsOf(n.i);
     const cls = [n.i === S.sel ? 'sel' : '', isBeaten(entryOf(n)) ? 'beaten' : '', lostTo(n) ? 'lost' : ''].filter(Boolean).join(' ');
     return `<tr data-i="${n.i}" class="${cls}"><td class="done">${doneBox(n)}</td>${nameCell(n)}<td class="num">${levelText(n.lvl)}</td>`
       + `<td title="${esc(KIND_HELP[n.kind])}">${esc(KIND_LABEL[n.kind])}</td><td class="ph" title="${esc(phText(n))}">${esc(phText(n, true))}</td><td class="added">${addedCell(n)}</td><td class="${st.cls}">${esc(st.text)}</td>`
-      + `<td>${esc(where.slice(0, 3).join(', '))}${where.length > 3 ? '...' : ''}</td><td class="wrap">${esc(n.retail)}</td>`
-      + `<td class="wrap yours${n.yours !== n.retail ? ' changed' : ''}">${n.yours !== n.retail ? esc(n.yours) : '<span class="muted">same</span>'}</td></tr>`;
+      + `<td>${esc(where.slice(0, 3).join(', '))}${where.length > 3 ? '...' : ''}</td><td class="rule" title="${esc(n.retail)}">${esc(n.retail)}</td>`
+      + `<td class="rule yours${n.yours !== n.retail ? ' changed' : ''}" title="${esc(n.yours)}">${n.yours !== n.retail ? esc(n.yours) : '<span class="muted">same</span>'}</td></tr>`;
   }).join('') || '<tr><td colspan="10" class="empty">No NMs here with these filters.</td></tr>';
 
   // the map
@@ -1078,7 +1117,7 @@ async function drawArea(list) {
     shown.sort((p, q) => (q.i === S.sel) - (p.i === S.sel));
     const labelOf = (i) => `${isBeaten(entryOf(S.cat.nms[i])) ? '✓ ' : ''}${lostTo(S.cat.nms[i]) ? '✗ ' : ''}${S.cat.nms[i].name}`;
     const yous = playersOn(S.players, z, m.map);
-    const youName = (p) => (S.players.length > 1 ? p.name : 'You');
+    const youName = (p) => (p.seen ? `Last seen ${agoText(p.seen)}` : S.players.length > 1 ? p.name : 'You');
     // where each up NM stands now (the live position, on the map its spawn area is on): its dot and name move there
     const now = {};
     for (const n of here) {
@@ -1142,6 +1181,7 @@ async function drawArea(list) {
       // (2.15.0) you: a gold dot with a pulsing ring and your name, on top of everything (clicks go through to the NMs)
       for (const p of yous) {
         const [x, y] = P(p.c);
+        if (p.seen) { marks += youMarkAway(x, y, p); continue; } // (2.83.0) logged out: where you were last
         marks += `<g class="you-mark"><circle cx="${x}" cy="${y}" r="12" class="you-pulse"/><circle cx="${x}" cy="${y}" r="6.5" class="you-dot"/>`
           + `<text x="${x}" y="${y - 12}" class="you-label">${esc(youName(p))}</text>`
           + `<title>${esc(p.name)} is here${p.grid ? ` (${p.grid})` : ''}</title></g>`;
@@ -1419,17 +1459,31 @@ export function deathsText(h) {
   return `<span class="s-died">${fmt(h.death_count)} time${h.death_count === 1 ? '' : 's'}</span>${last ? ` <span class="muted">(last ${esc(WHEN(last.t))})</span>` : ''}`;
 }
 
+// (2.84.0, user 2026-12-22: "For each NM, your deaths and kills should also log the job/subjob and my lv at that
+// time") your character's jobs at a kill or death: "WAR75/NIN37"; the name first when it is not `shownName` (a party
+// bot's kill); from the travel history (logged before 2.84.0) only the main job. '' without them. DOM-free (tested)
+export function jobsHtml(you, shownName = '') {
+  if (!you || !you.job) return '';
+  const main = `${you.job}${you.lvl ?? ''}`;
+  const text = you.sub ? `${main}/${you.sub}${you.slvl || ''}` : main;
+  const title = you.from === 'trail' ? 'Your level and main job then, from the travel history (the support job is logged from World monitor 2.84.0 on)'
+    : `${you.name || 'You'}: ${you.sub ? `main job ${main}, support job ${you.sub}${you.slvl || ''}` : `${main}, no support job`}`;
+  const who = you.name && you.name !== shownName ? `${esc(you.name)} ` : '';
+  return ` <span class="nm-jobs${you.from === 'trail' ? ' guess' : ''}" title="${esc(title)}">${who}${esc(text)}</span>`;
+}
+
 export function historyHtml(h, shown = 10) {
   if (!h) return '';
   const kills = (h.kills || []).slice(0, shown).map((k) => `<li class="${k.mine ? 'mine' : ''}"><time>${esc(WHEN(k.t))}</time>`
-    + `<span>${k.by ? `by ${esc(k.by)}` : 'killer unknown'}${k.who && k.who !== 'you' ? ` <span class="muted">(${esc(WHO[k.who] || k.who)})</span>` : ''}</span></li>`).join('');
+    + `<span>${k.by ? `by ${esc(k.by)}` : 'killer unknown'}${k.who && k.who !== 'you' ? ` <span class="muted">(${esc(WHO[k.who] || k.who)})</span>` : ''}`
+    + `${jobsHtml(k.you, k.by)}</span></li>`).join('');
   const drops = (h.drops || []).slice(0, shown).map((x) => `<li class="${x.mine ? 'mine' : ''}"><time>${esc(WHEN(x.t))}</time>`
     + `<span>${x.item ? `<img class="iicon" src="/api/item/icon?id=${x.item}" alt="" loading="lazy">` : ''}${esc(x.name)}`
     + `${x.to ? ` <span class="muted">to ${esc(x.to)}${x.mine ? '' : ' (a bot)'}</span>` : ''}</span></li>`).join('');
   // (2026-12-06) your deaths to it: when, and which of your characters
-  const deaths = (h.deaths || []).slice(0, shown).map((x) => `<li class="died"><time>${esc(WHEN(x.t))}</time><span>${esc(x.player || 'you')}</span></li>`).join('');
+  const deaths = (h.deaths || []).slice(0, shown).map((x) => `<li class="died"><time>${esc(WHEN(x.t))}</time><span>${esc(x.player || 'you')}${jobsHtml(x.you, x.player)}</span></li>`).join('');
   const more = (n, all) => (all > n ? `<li class="muted">and ${fmt(all - n)} more</li>` : '');
-  return `<h4 class="nm-h4">History <span class="hint">from the NM log: kills, what dropped and your deaths to it; your kills and drops are marked on your checklist by themselves</span></h4>`
+  return `<h4 class="nm-h4">History <span class="hint">from the NM log: kills, what dropped and your deaths to it, with your job and level then; your kills and drops are marked on your checklist by themselves</span></h4>`
     + '<div class="nm-history">'
     + `<div><h5>Kills <span class="muted">${fmt(h.kill_count || 0)}${h.kill_count ? `, yours ${fmt(h.mine_count || 0)}` : ''}</span></h5>`
     + `${kills ? `<ul>${kills}${more(shown, h.kill_count || 0)}</ul>` : '<p class="hint">None seen yet.</p>'}</div>`
@@ -1570,7 +1624,7 @@ function drawYou() {
   const el = $('#nm-you');
   const many = S.players.length > 1;
   el.hidden = !S.players.length;
-  const html = S.players.map((p, k) => `<button class="nm-you-btn" data-k="${k}" title="Show ${esc(p.name)}'s area and where ${many ? 'they are' : 'you are'} on its map">`
+  const html = S.players.map((p, k) => `<button class="nm-you-btn${p.seen ? ' away' : ''}" data-k="${k}" title="${p.seen ? `Show where ${esc(p.name)} was when you logged out` : `Show ${esc(p.name)}'s area and where ${many ? 'they are' : 'you are'} on its map`}">`
     + `<span class="nm-you-dot" aria-hidden="true"></span>${esc(youText(p, many, zoneName(p.zone)))}</button>`).join('');
   if (el.dataset.drawn !== html) {
     el.innerHTML = html;
@@ -1686,13 +1740,27 @@ function pickZone(z, i = null) {
 // list / NM log under it keeps the rest), and small enough that the list keeps 360 px beside it while the picked NM's
 // column is open. That column (23.66% of the window) pushes the middle only on a board 1564 px or wider (a window of
 // 1600 px; narrower, it lies over the middle: style.css). boardW / boardH: the board's inner size. DOM-free (tested).
-export function boardSizes(boardW, boardH) {
+// (2.86.0, a player's feedback: "the bottom list has a short height") feed: the share of the board's height you gave the
+// Up now list / NM log by dragging the bar above it, or null for the size above; the area map then gets the rest.
+const AREA_CHROME = 37 + 16 + 12; // the area panel's head and padding, the gap under it
+export const AREA_LEAST = 160;    // the smallest area map a drag leaves
+const FEED_LEAST = 90;            // and the shortest list: its tabs and a row or two
+
+// the list's share when the area map is made `area` px on a board boardH px high. DOM-free (tested).
+export function feedShare(boardH, area) {
+  const size = Math.max(AREA_LEAST, Math.min(area, boardH - AREA_CHROME - FEED_LEAST));
+  return (boardH - AREA_CHROME - size) / boardH;
+}
+
+export function boardSizes(boardW, boardH, feed = null) {
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(v)));
   const world = clamp(Math.min(boardW * 0.31, boardH * 0.6134), 300, 760);
-  let area = clamp(Math.min(boardH * 0.519, boardH - 37 - 16 - 12 - 200), 260, 760); // (head, padding, gap, the feed)
+  let area = feed == null
+    ? clamp(Math.min(boardH * 0.519, boardH - AREA_CHROME - 200), 260, 760) // (200: the feed)
+    : clamp(Math.min(boardH * (1 - feed) - AREA_CHROME, boardH - AREA_CHROME - FEED_LEAST), AREA_LEAST, 900);
   const pick = boardW >= 1564 ? clamp((boardW + 36) * 0.2366, 460, 800) + 12 : 0;    // the picked NM's column, a gap
   const room = boardW - world - 12 - pick - 16 - 360;                                       // a gap, the map's padding, the list
-  if (area > room) area = Math.max(240, room);
+  if (area > room) area = Math.min(area, Math.max(240, room)); // (never larger than asked)
   return { world, area };
 }
 
@@ -1732,21 +1800,74 @@ function fitRegionCards() {
   el.style.gridTemplateColumns = `repeat(${cols}, ${size + 14}px)`;
 }
 
-function fitNmBoard() {
+// the board's inner size, or null while the tab is hidden or the panels are one under another
+function boardRoom() {
   const board = $('.nm-board');
-  if (!board || board.closest('.view')?.hidden) return;
+  if (!board || board.closest('.view')?.hidden) return null;
   const cs = getComputedStyle(board);
   const w = board.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   const h = board.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-  if (w < 900) return; // (one column under another: the stylesheet's narrow layout)
-  const { world, area } = boardSizes(w, h);
+  return w < 900 ? null : { board, w, h }; // (narrower: the stylesheet's narrow layout)
+}
+
+function fitNmBoard() {
+  const room = boardRoom();
+  if (!room) return;
+  const { board, w, h } = room;
+  board.classList.toggle('nm-own-height', S.split != null);
+  const { world, area } = boardSizes(w, h, S.split);
   const view = board.closest('.view-nms');
   view.style.setProperty('--wm', `${world}px`);
   view.style.setProperty('--am', `${area}px`);
   fitRegionCards();
 }
 
+// (2.86.0) the bar between the area panel and the Up now list / NM log: drag it, or the arrow keys on it, to share the
+// height between them; a double click (or Enter) puts the usual size back. The share is kept, so it follows the window.
+function setupSplit() {
+  const bar = $('#nm-split');
+  // the area map as it is drawn now (the board may hold it narrower than asked)
+  const areaNow = () => $('#nm-map').offsetWidth - 16;
+  const sizeTo = (area) => {
+    const room = boardRoom();
+    if (!room) return;
+    S.split = feedShare(room.h, area);
+    fitNmBoard();
+  };
+  const reset = () => {
+    S.split = null;
+    store();
+    fitNmBoard();
+  };
+  let drag = null;
+  bar.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    drag = { y: e.clientY, area: areaNow() };
+    bar.setPointerCapture(e.pointerId);
+    bar.classList.add('dragging');
+  });
+  bar.addEventListener('pointermove', (e) => { if (drag && e.clientY !== drag.y) { drag.moved = true; sizeTo(drag.area + e.clientY - drag.y); } });
+  const end = () => {
+    if (drag?.moved) store(); // (a click alone changes nothing)
+    drag = null;
+    bar.classList.remove('dragging');
+  };
+  bar.addEventListener('pointerup', end);
+  bar.addEventListener('pointercancel', end);
+  bar.addEventListener('dblclick', reset);
+  bar.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') return reset();
+    const step = { ArrowUp: -24, ArrowDown: 24 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    sizeTo(areaNow() + step);
+    store();
+  });
+}
+
 export function setupNms() {
+  setupSplit();
   window.addEventListener('wm-lang', () => { if (S.cat) drawAll(); }); // (2.10.0) EN / JA: draw again
   new ResizeObserver(fitNmBoard).observe($('.nm-board'));
   new ResizeObserver(fitRegionCards).observe($('#nm-areas')); // (2.22.1) the region panel's room changes
@@ -1811,6 +1932,24 @@ export function setupNms() {
     store();
     drawAll();
   });
+  // (2.85.0) a column header sorts its table: click, or Enter / space on it (the focus stays on the header)
+  const sortBy = (root, table) => {
+    const act = async (e) => {
+      const th = e.target.closest('th[data-sort]');
+      if (!th || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      const key = th.dataset.sort;
+      S.sort[table] = nextSort(S.sort[table], key);
+      store();
+      await drawAll();
+      if (e.type === 'keydown') root.querySelector(`th[data-sort="${key}"]`)?.focus();
+    };
+    root.addEventListener('click', act);
+    root.addEventListener('keydown', act);
+  };
+  sortBy($('#nm-table'), 'area');
+  sortBy($('#nm-uplist'), 'up');
+  sortBy($('#nm-areas'), 'found');
   const pickRegion = (e) => {
     const g = e.target.closest('[data-region]');
     if (!g || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return;

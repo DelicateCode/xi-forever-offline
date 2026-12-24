@@ -37,9 +37,10 @@ PREFIX = "XIFO-logs-"
 
 
 def left_out(rel):
-    """Keep World Monitor caches and personal travel and combat history out of support reports."""
+    """Keep World Monitor caches and personal travel and combat history out of support reports, and (2026-12-23) its Live
+    Players settings: they hold this install's id, and whoever has it can post in the player's place."""
     parts = rel.lower().replace("\\", "/").split("/")
-    if len(parts) > 1 and parts[0] in ("atlas", "stats"):
+    if len(parts) > 1 and parts[0] in ("atlas", "stats", "online"):
         return True
     if any(p.startswith("world_monitor") for p in parts[:-1]):
         return True

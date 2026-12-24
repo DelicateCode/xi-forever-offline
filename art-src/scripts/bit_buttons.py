@@ -29,6 +29,7 @@ BUTTONS = {
     'stop':     ('STOP',     [('white', 'Dying_00'), ('knight', 'Down_00')], 'red'),
     'dualbox':  ('DUALBOX',  [('thief', 'Ready_00'), ('monk', 'Ready_00')], 'blue'),
     'dualbox_small': ('DUALBOX', [('thief', 'Ready_00'), ('monk', 'Ready_00')], 'blue'),
+    'start_world': ('START WORLD', [('knight', 'Default_00')], 'blue'),
     'squad':    ('SQUADS',   [('monk', 'Ready_00')], 'blue'),
     'config':   ('CONFIG',   [('black', 'SkillReady_00')], 'blue'),
     'tools':    ('TOOLS',    [('thief', 'SkillReady_00')], 'blue'),
@@ -310,6 +311,12 @@ def make_button(name, state='normal'):
     if cursor:
         draw_text(art, x, ty, '>', YELLOW, scale=scale)
         x += 6 * scale
+    if name == 'start_world':                              # two long words: a narrower space keeps them off the frame
+        first, second = label.split()
+        wide = text_size(first, scale=scale)[0] + 7 + text_size(second, scale=scale)[0]
+        x = (w - wide) // 2
+        draw_text(art, x, ty, first, colour, scale=scale, shadow=None if state == 'off' else INK)
+        x, label = x + text_size(first, scale=scale)[0] + 7, second
     draw_text(art, x, ty, label, colour, scale=scale, shadow=None if state == 'off' else INK)
     return to_screen(art, size)
 

@@ -30,6 +30,7 @@ BUTTONS = {
     'stop':     ('STOP',     ['behemoth'], 'aqua'),
     'dualbox':  ('DUALBOX',  ['hume-f', 'mini-mithra'], 'sky'),
     'dualbox_small': ('DUALBOX', ['hume-f', 'mini-mithra'], 'sky'),
+    'start_world': ('START WORLD', ['aldo'], 'leaf'),
     'hardcore': ('HARDCORE', ['behemoth'], 'aqua'),
     'squad':    ('SQUADS',   ['apu-red', 'apu', 'apu-blue'], 'leaf'),
     'config':   ('CONFIG',   ['hume-pres'], 'sky'),

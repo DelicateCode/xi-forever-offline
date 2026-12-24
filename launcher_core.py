@@ -1043,6 +1043,14 @@ RATE_FIELDS = [
     ("main.DYNAMIS_LOCKOUT",            "main.lua", "DYNAMIS_LOCKOUT",             "Dynamis 72-hour wait (1 = on)",          1, 0, 1, "int"),
     # (2026-11-26, Ziegh) off = the AH simulator stocks only the era's items (ah_sim.py reads it from rates.json)
     ("main.AH_OUT_OF_ERA",              "main.lua", "AH_OUT_OF_ERA",               "Out of era items on the auction house (1 = on)", 0, 0, 1, "int"),
+    # (2026-12-23, Redacted, Tetsu; Hurami: "we can do a big job") the bot players' side of the auction house
+    # (server: modules/custom/lua/bots_economy.lua; an older server skips them)
+    ("main.BOT_AH_SHOPPING",            "main.lua", "BOT_AH_SHOPPING",             "Bots shop at the auction house (1 = on)", 1, 0, 1, "int"),
+    ("main.BOT_AH_ONLY",                "main.lua", "BOT_AH_ONLY",                 "Bots buy only what is for sale (1 = on)", 0, 0, 1, "int"),
+    ("main.BOT_BUY_RATE",               "main.lua", "BOT_BUY_RATE",                "How much bots buy (1 = as before)",     1.0, 0.0, 5.0, "float"),
+    ("main.BOT_PAY_RATE",               "main.lua", "BOT_PAY_RATE",                "What bots will pay (1 = usual price)",  1.0, 0.5, 3.0, "float"),
+    ("main.BOT_LIST_RATE",              "main.lua", "BOT_LIST_RATE",               "How much bots list (1 = as before)",    1.0, 0.0, 5.0, "float"),
+    ("main.BOT_ASK_RATE",               "main.lua", "BOT_ASK_RATE",                "What bots ask (1 = usual price)",       1.0, 0.5, 3.0, "float"),
     ("main.FAME_RATE",                  "main.lua", "FAME_RATE",                   "Fame from quests (1 = retail)",         1.0, 0.1, 20.0, "float"),
     # (2026-12-04, Kusa7) modules/custom/late/assault_rate.lua: Assault points and promotion points; an older server skips it
     ("main.ASSAULT_POINT_RATE",         "main.lua", "ASSAULT_POINT_RATE",          "Assault points (1 = retail)",           1.0, 1.0, 10.0, "float"),

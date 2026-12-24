@@ -403,6 +403,12 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 #areas tr.in-place td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 /* (2.46.1) "v2.46.1 · by kenny-wong" beside the title, like the Character Editor's; the version links to the repo */
 .credit { color: var(--muted); font-size: 13px; white-space: nowrap; }
+/* (2.94.0) under the version, so that the top bar gets no wider */
+#upd-check { display: block; margin: 2px 0 0 -7px; padding: 1px 7px; border: 0; border-radius: 6px; background: rgba(255, 255, 255, .06); color: var(--muted); font: inherit; font-size: 12px; line-height: 17px; cursor: pointer; }
+#upd-check:hover { background: rgba(255, 255, 255, .14); color: var(--text); }
+#upd-check:disabled { cursor: progress; }
+#upd-check.ok { color: var(--on); }
+#upd-check.bad { color: var(--warn); }
 .version { color: var(--muted); font-variant-numeric: tabular-nums; text-decoration: none; }
 a.version:hover { color: var(--text, #e6e8ee); text-decoration: underline; }
 
@@ -549,7 +555,7 @@ p.warn { color: var(--warn); border-left: 3px solid var(--warn); padding-left: 8
 .top-chips { margin-left: auto; flex-wrap: nowrap; gap: 5px; font-size: 12px; }
 .top-chips .schip { padding: 2px 9px 2px 8px; gap: 5px; white-space: nowrap; }
 .top-chips + .live { margin-left: 0; }
-@media (max-width: 1700px) { .top-chips .schip .muted { display: none; } .brand .sub { display: none; } }
+@media (max-width: 2340px) { .top-chips .schip .muted { display: none; } .brand .sub { display: none; } }
 .top .tabs a, .brand h1 { white-space: nowrap; }
 @media (max-width: 1100px) { .top-chips { flex-wrap: wrap; margin-left: 0; } }
 /* the Server tab: every server program and the database */
@@ -794,6 +800,13 @@ p.warn { color: var(--warn); border-left: 3px solid var(--warn); padding-left: 8
 .nm-board.picking #nm-table th:nth-child(n+9), .nm-board.picking #nm-table td:nth-child(n+9) { display: none; }
 #nm-table td.ph { color: var(--muted); max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 .nm-log-panel { flex: 1 1 0; min-height: 200px; }
+/* (2.86.0) the bar in the gap above it: drag to share the height between the area panel and this list (nms.js) */
+.nm-split { flex: none; position: relative; height: 12px; margin: -12px 0; cursor: row-resize; touch-action: none; }
+.nm-split::after { content: ""; position: absolute; left: calc(50% - 32px); top: 4px; width: 64px; height: 4px; border-radius: 2px;
+  background: var(--line); transition: background .15s; }
+.nm-split:hover::after, .nm-split:focus-visible::after, .nm-split.dragging::after { background: var(--accent); }
+.nm-split:focus-visible { outline: none; }
+.nm-board.nm-own-height .nm-log-panel { min-height: 90px; } /* (a height of your own may be shorter than the usual least) */
 .nm-pick { position: relative; min-width: 0; min-height: 0; }
 .nm-pick[hidden] { display: none; }
 .nm-pick .nm-dname { padding-right: 30px; }
@@ -850,6 +863,9 @@ button.ev-nm:hover, button.ev-nm:focus-visible { color: var(--accent); text-deco
 .nm-history li.mine > span:first-of-type { color: var(--accent); }
 .nm-history li .iicon { width: 16px; height: 16px; vertical-align: -3px; margin-right: 4px; }
 .nm-history li.died > span:first-of-type, .s-died { color: #ff8fa6; } /* (2026-12-06) your deaths to the NM */
+/* (2.84.0) your job and level at a kill or death; dimmer when read from the travel history (no support job) */
+.nm-jobs { color: var(--text); background: var(--line); border-radius: 3px; padding: 0 4px; margin-left: 2px; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nm-jobs.guess { color: var(--muted); }
 .ev.fresh { animation: ev-fresh 2.4s ease-out; }
 @keyframes ev-fresh { from { background: rgba(217, 180, 90, .22); } to { background: transparent; } }
 /* the countdown to the next map update, in the world map's header */
@@ -960,7 +976,8 @@ svg .s-up, svg .s-soon, svg .s-ready, svg .s-wait, svg .s-none { fill: var(--c);
 svg .mark .dot, svg .dot { fill: var(--c); }
 .swatch.s-up, .swatch.s-soon, .swatch.s-ready, .swatch.s-wait, .swatch.s-none { background: var(--c); }
 
-#nm-table td.wrap { white-space: normal; min-width: 160px; color: var(--muted); }
+/* (2.85.1) one line an NM: a long rule is cut with "..." and shown in full on hover */
+#nm-table td.rule { color: var(--muted); max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
 #nm-table td.yours.changed { color: var(--text); }
 .nm-detail { padding: 10px 14px 14px; }
 .nm-dname { text-transform: none; letter-spacing: 0; color: var(--text); font-size: 15px; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
@@ -1088,6 +1105,7 @@ td.added { white-space: nowrap; }
   .nm-area-body { flex-direction: column; height: auto; }
   .nm-area-body .nm-map { width: auto; }
   .nm-list { border-left: 0; border-top: 1px solid var(--line); }
+  .nm-split { display: none; } /* (one under another: the page scrolls, there is nothing to share) */
   .nm-worldmap svg, .nm-mapbox { max-width: 560px; margin: 0 auto; }
   .nm-region .nm-cards { max-height: 420px; }
   .nm-list .nm-table-scroll, .nm-pick .nm-detail, .nm-log-panel .nm-log, .nm-log-panel .nm-uplist { max-height: 520px; }
@@ -1150,6 +1168,14 @@ td.added { white-space: nowrap; }
 .nm-mapbox svg .you-label, .am-box svg .you-label { font-size: 12px; font-weight: 800; text-anchor: middle; fill: #5a3d00; paint-order: stroke; stroke: rgba(255, 246, 214, .95); stroke-width: 3.5px; }
 @keyframes you-pulse { from { transform: scale(.6); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
 #nm-floors .you { margin-left: 5px; }
+/* (2.83.0) logged out: where you were last, the same gold dot without the pulse, a still dashed ring round it */
+.nm-mapbox svg .you-ring, .am-box svg .you-ring { fill: rgba(242, 201, 76, .25); stroke: #1b1608; stroke-width: 2; stroke-dasharray: 4 3; }
+.nm-thumb .you-dot.away { stroke-dasharray: 6 4; }
+.you.away { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.nm-you-btn.away { border-style: dashed; background: transparent; }
+.nm-you-btn.away .nm-you-dot { background: transparent; box-shadow: inset 0 0 0 2px #f2c94c; }
+.am-sw-you.away { background: transparent; box-shadow: inset 0 0 0 2px #f2c94c; }
+.w-away .w-you { animation: none; }
 
 .nm-you { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 .nm-you[hidden] { display: none; }
@@ -1352,5 +1378,125 @@ td.added { white-space: nowrap; }
 @media (max-width: 1100px) { .me-guide { width: 100vw; } .g-resize { display: none; } .g-two { grid-template-columns: 1fr; } }
 .g-link { color: #8fb6ff; text-decoration: none; border-radius: 3px; }
 .g-link:hover { background: rgba(143, 182, 255, .12); }
+/* a spot's map square: opens the World map there */
+.g-map { color: #8fb6ff; white-space: nowrap; border-radius: 3px; }
+.g-map:hover { background: rgba(143, 182, 255, .12); }
 .g-wiki-head a { color: #8fb6ff; text-decoration: none; border-radius: 3px; }
 .g-wiki-head a:hover { background: rgba(143, 182, 255, .12); }
+
+/* a quest guide's map square: the area map in a popup, the spot ringed */
+.map-pop { --mp: min(92vw, 100vh - 110px, 1100px); width: var(--mp); max-width: none; max-height: 100vh; margin: auto; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); overflow: hidden; box-shadow: 0 24px 64px rgba(0, 0, 0, .6); }
+.map-pop::backdrop { background: rgba(0, 0, 0, .65); }
+.mp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 12px; }
+.mp-head .btn { flex: none; white-space: nowrap; }
+.mp-title { margin: 0 auto 0 0; font-size: 15px; min-width: 0; overflow-wrap: anywhere; }
+.mp-zoom button { min-width: 30px; }
+.mp-map { position: relative; width: var(--mp); aspect-ratio: 1; overflow: hidden; background: #2a2418; touch-action: none; user-select: none; }
+.mp-map.zoomed { cursor: grab; }
+.mp-map.zoomed:active { cursor: grabbing; }
+.mp-frame { position: relative; width: 100%; height: 100%; transform-origin: 0 0; }
+.mp-map img { display: block; width: 100%; height: 100%; }
+.mp-map.failed img, .mp-map.failed .mp-pin { visibility: hidden; }
+.mp-none { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; color: #d8d2c4; }
+.mp-none[hidden] { display: none; }
+.mp-pin { position: absolute; width: 0; height: 0; pointer-events: none; transform: scale(var(--inv, 1)); }
+.mp-pin::before, .mp-pin::after { content: ""; position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; box-sizing: border-box; border: 3px solid #e11d48; border-radius: 50%; }
+.mp-pin::before { box-shadow: 0 0 0 1.5px #fff, inset 0 0 0 1.5px #fff; }
+.mp-pin::after { animation: mp-pulse 1.4s ease-out infinite; }
+.mp-pin b { position: absolute; left: 0; bottom: 16px; transform: translateX(-50%); white-space: nowrap; padding: 2px 8px; border-radius: 6px; background: #14110a; color: #fff; font: 700 12px/1.4 "Segoe UI", system-ui, sans-serif; }
+.mp-pin.below b { bottom: auto; top: 16px; }
+.mp-pin.left b { transform: translateX(-12px); }
+.mp-pin.right b { transform: translateX(calc(-100% + 12px)); }
+@keyframes mp-pulse { from { transform: scale(1); opacity: 1; } to { transform: scale(2.8); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .mp-pin::after { animation: none; opacity: 0; } }
+
+/* ---- (2.92.0) the popup about a new feature: whats-new.js ---- */
+.news-pop { width: min(1180px, 94vw); height: min(680px, 90vh); max-width: none; max-height: none; margin: auto; padding: 0; overflow: hidden; border: 1px solid var(--accent); border-radius: 14px; background: var(--panel); color: var(--text); box-shadow: 0 24px 64px rgba(0, 0, 0, .6); }
+.news-pop[open] { display: grid; grid-template-columns: minmax(0, 1fr) 380px; }
+.news-pop::backdrop { background: rgba(0, 0, 0, .65); }
+.news-map { min-height: 0; background: #1d2027; }
+.news-map iframe { display: block; width: 100%; height: 100%; border: 0; }
+.news-text { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 24px; font-size: 14px; line-height: 1.5; }
+.news-text p, .news-text ol { margin: 0; }
+.news-text h2 { font-size: 21px; line-height: 1.25; letter-spacing: 0; }
+.news-text h3 { margin: 4px 0 0; font-size: 14px; color: var(--text); text-transform: none; letter-spacing: 0; }
+.news-new { color: var(--accent); font-weight: 600; }
+.news-text ol { display: grid; gap: 8px; padding: 0; list-style: none; counter-reset: step; }
+.news-text li { position: relative; padding-left: 34px; min-height: 24px; counter-increment: step; }
+.news-text li::before { content: counter(step); position: absolute; left: 0; top: -1px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px; color: #1b1608; background: var(--accent); }
+.news-privacy { padding: 10px 12px; border-radius: 8px; background: var(--panel-2); font-size: 13px; }
+.news-acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: auto; padding-top: 6px; }
+.news-acts button { padding: 9px 18px; font-size: 14px; }
+.news-acts .news-go { border-color: var(--accent); background: var(--accent); color: #1b1608; font-weight: 600; }
+.news-acts .news-go:hover { background: #e9c876; color: #1b1608; }
+@media (max-width: 860px) {
+  .news-pop { height: 94vh; overflow: auto; }
+  .news-pop[open] { grid-template-columns: minmax(0, 1fr); grid-template-rows: 40vh auto; }
+  .news-text { overflow: visible; padding: 16px; }
+}
+
+/* (2.92.0) with eight tabs the top bar shrinks in steps, so that it never pushes the page sideways: the server chips
+   become dots (the name and state are in each one's title), the tabs move closer, their icons go, then two rows */
+@media (max-width: 2190px) { .top-chips .schip { font-size: 0; gap: 0; padding: 5px; } .top-chips .schip i { width: 9px; height: 9px; } }
+@media (max-width: 1935px) { .tabs a { padding: 7px 10px; gap: 6px; font-size: 14px; } .top { gap: 10px 12px; } }
+@media (max-width: 1770px) { .top .tabs .ticon { display: none; } }
+@media (max-width: 1585px) { .top { flex-wrap: wrap; } }
+@media (max-width: 640px) { .brand { flex-wrap: wrap; } }
+/* (2.94.0) sharing with other players, on or off: share-switch.js */
+.share-switch { display: inline-flex; align-items: center; gap: 8px; flex: none; padding: 4px 12px 4px 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2); color: var(--muted); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.share-switch[hidden] { display: none; }
+.share-switch:hover { background: #2a3142; }
+.share-switch:disabled { opacity: .6; cursor: progress; }
+.share-switch i { position: relative; flex: none; width: 30px; height: 17px; border-radius: 999px; background: #4a5268; transition: background .15s; }
+.share-switch i::after { content: ""; position: absolute; left: 2px; top: 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.share-switch[aria-checked="true"] i { background: currentColor; }
+.share-switch[aria-checked="true"] i::after { transform: translateX(13px); }
+.share-switch.on { color: var(--on); }
+.share-switch.wait { color: #8fb8e8; }
+.share-switch.warn { color: var(--warn); }
+/* the frames of the World map and Live Players fill the window on narrow ones too */
+@media (max-width: 1150px) { .view-map:not([hidden]) { flex: 1 0 calc(100vh - 160px); } }
+
+/* (2.96.0) the Maps page of My stats: the maps by region, and beside them who sells them */
+.mm-page { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; padding: 12px 18px 0; align-items: start; }
+.mm-page h2 { margin: 0; font-size: 14px; }
+.mm-page .panel-head { flex-wrap: wrap; }
+.mm-page .panel-head .seg { margin-left: 0; }
+.me-find-map { width: 300px; margin-left: auto; font: inherit; font-size: 12px; padding: 4px 8px; }
+.mm-sum { margin: 0; padding: 10px 14px 2px; }
+.mm-list { columns: 320px; column-gap: 22px; padding: 6px 14px 12px; }
+.mm-list .me-story { break-inside: auto; margin-bottom: 14px; }
+.mm-list summary, .mm-list h4 { break-inside: avoid; break-after: avoid; }
+.me-cards .mm-row { align-items: flex-start; padding: 4px 0; }
+.mm-row .me-tick { margin-top: 2px; }
+.mm-body { flex: 1; min-width: 0; }
+.mm-name { color: var(--text); }
+.mm-row.done .mm-name { color: var(--on); }
+.mm-covers { font-size: 11px; color: var(--muted); }
+.mm-how { list-style: none; margin: 1px 0 0; padding: 0; }
+.mm-how li { display: block; padding: 0; font-size: 12px; color: var(--muted); }
+.mm-how li + li::before { content: "or "; }
+.mm-how b { font-weight: 600; color: var(--text); }
+.mm-how a { color: #8fb6ff; }
+.mm-price { color: var(--accent); font-weight: 600; white-space: nowrap; }
+.mm-page .me-cards .me-ticks { max-height: none; overflow: visible; }
+.mm-shops { padding: 0 12px 12px; }
+.mm-shops h3 { margin: 14px 0 2px; }
+.mm-shops h3 .me-pg-n { text-transform: none; letter-spacing: 0; }
+.mm-shops p { margin: 0 0 4px; }
+.mm-sellers, .mm-stock { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+.mm-sellers li { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px solid rgba(42, 49, 66, .6); }
+.mm-sellers b { font-weight: 400; color: var(--muted); text-align: right; }
+.mm-stock { margin: 4px 0 0; padding: 4px 8px; border-radius: 6px; background: var(--panel-2); }
+.mm-stock li { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; }
+.mm-none { font-size: 12px; color: var(--muted); }
+@media (min-width: 1151px) and (min-height: 640px) {
+  .view-me > .mm-page:not([hidden]) { flex: 1 1 0; min-height: 0; align-items: stretch; grid-template-rows: minmax(0, 1fr); }
+  .mm-scroll, .mm-shops { flex: 1; min-height: 0; overflow: auto; }
+}
+@media (max-width: 1150px) { .mm-page { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) { .me-find-map { width: 100%; margin-left: 0; } }
+@media (max-width: 640px) {
+  .me-pages { overflow: auto hidden; }
+  .me-pages button { flex: none; padding: 7px 10px; white-space: nowrap; }
+}

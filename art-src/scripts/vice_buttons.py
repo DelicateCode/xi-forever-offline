@@ -33,6 +33,7 @@ BUTTONS = {
     'stop':     ('STOP',     [('dark-knight', (0.0, 0.0, 1.0, 0.95))], 'night'),
     'dualbox':  ('DUALBOX',  [('red-mage', (0.0, 0.0, 0.62, 0.5)), ('white-mage', (0.12, 0.0, 0.92, 0.45))], 'sunset'),
     'dualbox_small': ('DUALBOX', [('red-mage', (0.0, 0.0, 0.62, 0.5)), ('white-mage', (0.12, 0.0, 0.92, 0.45))], 'sunset'),
+    'start_world': ('START WORLD', [('character-races', (0.04, 0.02, 0.31, 0.30))], 'sunset'),
     'squad':    ('SQUADS',   [('job-art', (0.18, 0.0, 0.82, 0.42))], 'sunset'),
     'config':   ('CONFIG',   [('summoner', (0.38, 0.0, 0.84, 0.5))], 'sunset'),
     'tools':    ('TOOLS',    [('beastmaster', (0.0, 0.0, 0.8, 0.55))], 'sunset'),

@@ -72,7 +72,10 @@ OWN_CHOICES = ("bots", "bots_roster", "bots_online", "bots_growth", "bots_pass_l
                # (2026-12-14, CoronaCyrus ticket: an Iron character froze on every kill, his own one didn't) the profiles
                # were built with squad chat on, so PLAY HARDCORE switched the AI squad chat on over a player's "off",
                # and the local model took the graphics card's memory from the game
-               "squad_chat", "squad_chat_written")
+               "squad_chat", "squad_chat_written",
+               # (2026-12-23) how the world's bot players use the auction house
+               "main.BOT_AH_SHOPPING", "main.BOT_AH_ONLY", "main.BOT_BUY_RATE", "main.BOT_PAY_RATE", "main.BOT_LIST_RATE",
+               "main.BOT_ASK_RATE")
 # (2026-11-30, Discord Altair) rules of a mode that go with the CHARACTER, never the world: hardcore_profiles.lua carries them
 # per mode (custom/late/hardcore.lua xi.hardcore.squadScrolls), and the world keeps your own value, so a normal character
 # in a world a Hardcore character started is not given the Hardcore squad's "Spells from scrolls"
