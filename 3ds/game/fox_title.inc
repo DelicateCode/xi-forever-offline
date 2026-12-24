@@ -761,7 +761,7 @@ static void fox_link_code(void)
 	if (fox_run(FO_CLAIM)) {
 		fox_go(FO_TRIP);
 		if (!fox_keep(FOX_TRIP, fox.visit))
-			fox_say("Visit unsaved. Return before quitting.");
+			fox_say("Visit unsaved. Send home before quitting.");
 	}
 	fox_clear(fox_code, sizeof(fox_code));
 }
