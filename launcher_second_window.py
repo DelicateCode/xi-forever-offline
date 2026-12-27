@@ -73,10 +73,13 @@ def write(path, wanted, core):
         raise RuntimeError("The second window's boot file has no [ffxi.registry] section.")
     before = list(lines)
     pending = {core.GRAPHICS_KEYS[key][0]: int(wanted[key]) for key in KEYS}
+    # An older profile can repeat a setting. Keep both first- and last-value readers in sync.
+    selected = pending.copy()
     for i in range(start + 1, end):
         m = re.match(r"^(\s*)(\d{4})(\s*=\s*)(-?\d+)(.*)$", lines[i])
-        if m and m.group(2) in pending:
-            lines[i] = f"{m.group(1)}{m.group(2)}{m.group(3)}{pending.pop(m.group(2))}{m.group(5)}"
+        if m and m.group(2) in selected:
+            pending.pop(m.group(2), None)
+            lines[i] = f"{m.group(1)}{m.group(2)}{m.group(3)}{selected[m.group(2)]}{m.group(5)}"
     insert_at = end
     while insert_at > start + 1 and not lines[insert_at - 1].strip():
         insert_at -= 1                                 # blank lines before the next section stay where they were

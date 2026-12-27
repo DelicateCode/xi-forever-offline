@@ -6399,6 +6399,13 @@ class App(tk.Tk):
         if getattr(self, "app_paired_at_start", False):
             self.say("Joining the running world. To import queued app catches, crafting, market orders and cards, "
                      "have everyone log out, press STOP, wait for shutdown, then press PLAY.")
+        # PLAY can follow START WORLD by hours. Read the page on the UI thread before waking the worker.
+        if getattr(self, "graphics_tab", None) is not None:
+            self.graphics = self.graphics_tab.collect(at_play=True)
+            try:
+                core.save_graphics(HERE, self.graphics_tab.choices())
+            except OSError as problem:
+                self.say(f"Could not save the new graphics settings ({problem}).")
         self.autologin_slot, self.autologin_name = slot, name
         self.vanacore_card_slot = slot
         try:
@@ -6707,6 +6714,12 @@ class App(tk.Tk):
         except Exception as e:
             self.say(f"vana-client could not be started ({e}) - starting the game as usual.")
             return False
+        # vana-client runs before launch_ashita. GM and visit profiles were prepared separately.
+        if self.graphics_tab is not None and not getattr(self, "launch_boot", None) and self.boot_ini:
+            try:
+                core.apply_graphics(self.boot_ini, self.graphics, cfg.get("ffxi_client_dir"))
+            except (OSError, RuntimeError, UnicodeError) as problem:
+                self.say(f"Could not apply graphics settings ({problem}). Starting with the existing profile.")
         return vana.play(HERE, cfg, self.check, self.say, boot=boot)
 
     def vana_row(self, row):

@@ -405,10 +405,13 @@ def prepare(kit, ashita, boot, cfg=None, *, card_slot=None):
                       ("padguid000", "gamepad.guid")):
         value = reg.get(key, "")
         ffxi[name] = value if value not in ("", "-1") else None
-    if reg.get("0001", "-1") not in ("", "-1") and reg.get("0002", "-1") not in ("", "-1"):
-        ffxi["resolution.game"] = f"{reg['0001']}x{reg['0002']}"
-    if reg.get("0037", "-1") not in ("", "-1") and reg.get("0038", "-1") not in ("", "-1"):
-        ffxi["resolution.ui"] = f"{reg['0037']}x{reg['0038']}"
+    # Boot files can contain end-of-line comments. VanaCore accepts the same numeric modes.
+    display = {k: re.split(r"[;#]", reg.get(k, ""), 1)[0].strip() for k in ("0001", "0002", "0034", "0037", "0038")}
+    if display["0034"] in ("0", "1", "2", "3"):
+        ffxi["mode"] = display["0034"]
+    for name, w, h in (("resolution.game", "0001", "0002"), ("resolution.ui", "0037", "0038")):
+        if all(re.fullmatch(r"[1-9][0-9]*", display[key]) for key in (w, h)):
+            ffxi[name] = f"{display[w]}x{display[h]}"
     who = login(ini.get("ashita.boot", {}).get("command", ""))
     if not who.get("user") or not who.get("password"):
         raise RuntimeError(f"no login was found in the boot file {boot}")
@@ -421,6 +424,16 @@ def prepare(kit, ashita, boot, cfg=None, *, card_slot=None):
     }
     settings = os.path.join(vc, "vanacore.ini")
     have = read_sections(settings) if os.path.exists(settings) else {}
+    previous = have.get("ffxi", {})
+    overrides = have.get("ffxi.registry", {})
+    if (previous.get("registry.override", "").split(";")[0].strip() == "1"
+            and any(overrides.get(key, "") not in ("", "-1") for key in display)):
+        said.append("Your vanacore.ini registry.override gives raw display settings priority over the Graphics page.")
+    elif "lastsize" in have.get("window", {}) and "mode" in ffxi:
+        # A dragged window remembers its old size separately. Keep it for ordinary windowed restarts.
+        old_size = previous.get("resolution.game")
+        if ffxi["mode"] in ("0", "3") or (old_size and "resolution.game" in ffxi and old_size != ffxi["resolution.game"]):
+            values["window"] = {"lastsize": None}
     if "enabled" not in have.get("discord", {}):          # once: the player's own later choice in /vana stays
         values["discord"] = {"enabled": "0"}
     set_ini(settings, values)
