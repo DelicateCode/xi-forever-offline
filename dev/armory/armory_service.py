@@ -977,7 +977,8 @@ class Armory:
             # (2026-12-09, app 2.0) auction house buys and sells, taken in by the launcher with the game's rules
             market = clean_market_orders(body.get("market"))
             if market:
-                if (rec["card"].get("hardcore") or {}).get("mode") in (1, 2, 3, 6):
+                hc = rec["card"].get("hardcore") or {}
+                if hc.get("mode") in (1, 2, 3) or (hc.get("mode") == 6 and not hc.get("plus")):       # (2026-12-27, Hurami) open to Era+
                     return {"error": "A hardcore or Era character has no auction house."}
                 report["market"] = market
             q.append(report)

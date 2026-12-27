@@ -149,19 +149,38 @@ end
 -- (2026-12-10) `container`: 0 / nil = the inventory, else the Mog Satchel (5), Sack (6) or Case (7) - the bags the
 -- left list can show (Ashita numbers them as the game does)
 local function container_of(container)
-    container = tonumber(container) or 0
-    return (container == 5 or container == 6 or container == 7) and container or 0
+    if container == nil then
+        return 0
+    end
+
+    local c = tonumber(container)
+    return (c == 0 or c == 5 or c == 6 or c == 7) and c or nil
+end
+
+-- A selection can outlive the bag list during a change of zone or character.
+-- Use the server's MAX_CONTAINER_SIZE as an upper bound, including expanded bags.
+local function bag_size(inv, c)
+    local count = inv and c ~= nil and inv:GetContainerCountMax(c)
+    if type(count) ~= 'number' or not (count >= 1 and count <= 120) or count % 1 ~= 0 then
+        return 0
+    end
+
+    return count
+end
+
+local function valid_item_id(id)
+    return type(id) == 'number' and id > 0 and id < 65535 and id % 1 == 0
 end
 
 local inventory = {
     max = function(container)
-        return memory():GetInventory():GetContainerCountMax(container_of(container)) or 0
+        return bag_size(memory():GetInventory(), container_of(container))
     end,
     -- does the game show this character an open Mog Satchel, Sack or Case? (then the server is asked which it takes)
     open_bags = function()
         local inv = memory():GetInventory()
         for _, c in ipairs({ 5, 6, 7 }) do
-            if (inv:GetContainerCountMax(c) or 0) > 0 then
+            if bag_size(inv, c) > 0 then
                 return true
             end
         end
@@ -171,8 +190,13 @@ local inventory = {
     -- one inventory slot as the game client holds it. extra: the first 24 of the item's 28 extra bytes (the part the
     -- server keeps), or nil when this Ashita does not give them.
     get = function(slot, container)
-        local item = memory():GetInventory():GetContainerItem(container_of(container), slot)
-        if item == nil or (item.Id or 0) == 0 or item.Id == 65535 then
+        local inv, c = memory():GetInventory(), container_of(container)
+        if type(slot) ~= 'number' or slot % 1 ~= 0 or slot < 1 or slot > bag_size(inv, c) then
+            return nil
+        end
+
+        local item = inv:GetContainerItem(c, slot)
+        if item == nil or not valid_item_id(item.Id) then
             return nil
         end
 
@@ -186,7 +210,12 @@ local inventory = {
 }
 
 local function item_resource(id)
-    return AshitaCore:GetResourceManager():GetItemById(id)
+    if not valid_item_id(id) then
+        return nil
+    end
+
+    local resources = AshitaCore:GetResourceManager()
+    return resources and resources:GetItemById(id) or nil
 end
 
 -- (2026-12-21) "." is what the game's files hold for an item they do not describe (XI: Forever Offline's own items

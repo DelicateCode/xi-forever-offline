@@ -695,6 +695,38 @@ def module_tables(server_dir):
     return tables
 
 
+def custom_inventory_problem(cfg, log=print, run=subprocess.run):
+    """A missing definition makes an occupied slot look free. Only a confirmed conflict stops startup."""
+    import launcher_trove
+    if launcher_trove.restore_pending() is not None:
+        return None
+    known = {8110, 8111, 8112, 23033, 23867, 23868, 23869, 23875, 25723}
+
+    def query(statement):
+        rows = sql(cfg["mariadb_dir"], int(cfg.get("db_port", 3306)), cfg.get("db_user", DB_USER),
+                   cfg["db_pass"], statement, database=cfg.get("db_name", DB_NAME), run=run)
+        return {int(v) for v in rows.split()}
+
+    try:
+        # Check the indexed definitions first. Only scan inventory if some are unknown.
+        missing = known - query("SELECT itemid FROM item_basic WHERE itemid IN (%s)" %
+                                ",".join(map(str, sorted(known))))
+        if not missing:
+            return None
+        owned = missing & query("SELECT DISTINCT i.itemId FROM char_inventory i "
+                                "LEFT JOIN item_basic b ON b.itemid = i.itemId "
+                                "WHERE b.itemid IS NULL AND i.itemId IN (%s)" %
+                                ",".join(map(str, sorted(missing))))
+    except (OSError, RuntimeError, ValueError, KeyError) as problem:
+        log(f"Database: custom item check skipped ({problem}).")
+        return None
+    if owned:
+        return ("Some saved items have missing definitions (" + ", ".join(map(str, sorted(owned))) +
+                "). Starting could leave occupied slots looking empty. Back up the world and run "
+                "SYSTEM > Updates > Repair before playing again. Keep the saved inventory intact.")
+    return None
+
+
 def ensure_module_tables(cfg, server_dir, log=print, run=subprocess.run):
     """(2026-11-22, NRDTheGamer: the Squads page said "Table 'xiforever.squad_mate' doesn't exist") A setup whose
     database import was cut short after the game's own tables leaves the modules' tables out, and nothing put them in
@@ -937,6 +969,7 @@ OWN_ADDONS = ("Gambits", "autobox", "followme", "servermenu", "squadpanel", "sti
               "craftzilla", # (2026-12-03) Craftzilla in the game (/craftzilla): Biscuit crafts with what is in your bags: copied, not started (off by default; the Addons page turns it on)
               "discordpresence",  # (2026-12-10, Zadagast) Discord Rich Presence (/drp): copied, and switched on once (ONCE_ADDONS, below)
               "dlss5",      # (2026-12-14, Zadagast) DLSS 5's look in one window (/dlss5): copied; PLAY starts it while DLSS 5 is on (launcher_dlss5.sync_addon)
+              "Port",       # (2026-12-26, wildthing) the travel window (/port): copied; PLAY loads it while its switch is on (launcher_port.sync)
               "XITrove")    # (XITrove M3) copied, not started here: PLAY loads it while XITrove is on (see above)
 STOCK_ADDONS = ("distance", "fps", "move", "timestamp", "tparty", "checker", "drawdistance", "allmaps")
 STOCK_PLUGINS = ("minimap",)

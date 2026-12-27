@@ -35,7 +35,7 @@ class KitTest(unittest.TestCase):
             self.assertNotIn("standard", look, key)              # never what a PC wears without picking it
             self.assertTrue(os.path.isfile(os.path.join(PRESS, look["sound"])), key)
             self.assertIn(look["sound"], songs, key)
-            self.assertEqual(songs[look["sound"]], {"title": "Straight Outta Vana'diel", "by": "J-NULL × NOX"})
+            self.assertEqual(songs[look["sound"]], {"title": "Straight Outta Vana'diel", "by": "J-NULL × NØX"})
             banners = [n for n in names if n.lower().endswith(("__theme-" + key + ".jpg", "__theme-" + key + ".png"))]
             self.assertGreaterEqual(len(banners), 4, key)
             self.assertTrue(all(theme.is_colour(v) for v in look["colours"].values()), key)
@@ -52,7 +52,7 @@ class KitTest(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(PRESS, look["sound"])))
         with open(os.path.join(PRESS, "music.json"), encoding="utf-8-sig") as f:
             credit = json.load(f)["songs"][look["sound"]]
-        self.assertEqual(credit, {"title": "Chocobo Drift (Instrumental Remix)", "by": "J-NULL × NOX"})
+        self.assertEqual(credit, {"title": "Chocobo Drift (Instrumental Remix)", "by": "J-NULL × NØX"})
         banners = sorted(n for n in os.listdir(PRESS) if n.lower().endswith("__theme-vsr_remix.jpg"))
         self.assertEqual(len(banners), 6)
         self.assertTrue(banners[0].startswith("vsr_00_chocobo_drift"))      # its own song's cover first

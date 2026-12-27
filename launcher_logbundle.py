@@ -9,6 +9,8 @@ One button makes one zip a player can drop into Discord when a dev asks for thei
                                  left as it is: the running database has it open
   ashita\logs\...                Ashita's own logs of the last few game sessions (one .txt per session)
   ashita\crash\*.dmp             the newest crash dump anywhere in the Ashita folder, when there is one
+  vanacore\logs\...              VanaCore's own newest logs, for a player who runs the game through it (a login in them is
+                                 blanked). Never the rest of its folder: vanacore.ini holds the password
   about.txt                      when the bundle was made, the version, Windows, and what was cut short
 (2026-12-16, the user) no rates.json: the devs ask for it when they need it. Never config.json (the database password). The files go in as they are.
 The zip goes to <kit>\reports (the newest few are kept) and that folder opens with it selected.
@@ -31,6 +33,8 @@ ZIP_LIMIT = 9 * 1024 * 1024        # the whole zip (Discord's limit without Nitr
 ABOUT_ROOM = 64 * 1024             # kept free for about.txt and the zip's own directory
 DB_TAIL = 200 * 1024               # the database's own error log: its last 200 KB (about 30 starts)
 ASHITA_LOGS = 5                    # Ashita's session logs: the newest 5
+VANACORE_LOGS = 10                 # VanaCore's own logs: the newest 10
+VANACORE_TAIL = 10 * 1024 * 1024   # and no more than 10 MB of them, so the logs folder still fits
 DUMP_MAX = 64 * 1024 * 1024        # a crash dump bigger than this is only named in about.txt
 KEEP = 10                          # bundles kept in the reports folder
 PREFIX = "XIFO-logs-"
@@ -118,8 +122,31 @@ def version_of(kit):
         return "a self-built copy (no VERSION.txt)"
 
 
-def make_bundle(kit, server_dir, logs_dir=None, out_dir=None, now=None, ashita_dir=None, mariadb_dir=None):
-    """Makes the zip. Returns (path of the zip, [lines for about.txt])."""
+def game_starts(logs_dir):
+    """[(when, "VanaCore" or "Ashita" or "vana-client")], oldest first: which client each game start in launcher.log
+    went through. The setting alone does not say: a VanaCore that fails to start is followed by Ashita."""
+    try:
+        data, _cut = tail(os.path.join(logs_dir, "launcher.log"), FILE_TAIL)
+    except OSError:
+        return []
+    return re.findall(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)  .*?(?:[Ss]tarting the game through|Game is running in) (VanaCore|Ashita|vana-client)",
+                      data.decode("utf-8", "replace"), re.M)
+
+
+def vanacore_folder(kit, cfg, logs_dir=None):
+    """The VanaCore folder to take logs from, or None for an Ashita player. Also after switching back to Ashita, which is
+    what a player does after a crash: launcher.log still has the VanaCore start."""
+    import launcher_vanacore as vc
+    if not vc.installed(kit):
+        return None
+    starts = game_starts(logs_dir or os.path.join(kit, "logs"))
+    return vc.folder(kit) if vc.switched_on(cfg) or any(client == "VanaCore" for _when, client in starts) else None
+
+
+def make_bundle(kit, server_dir, logs_dir=None, out_dir=None, now=None, ashita_dir=None, mariadb_dir=None,
+                vanacore_dir=None):
+    """Makes the zip. Returns (path of the zip, [lines for about.txt]). vanacore_dir: see vanacore_folder; without it
+    the bundle is an Ashita player's."""
     logs_dir = logs_dir or os.path.join(kit, "logs")
     out_dir = out_dir or reports_dir(kit)
     now = time.localtime() if now is None else now
@@ -150,7 +177,13 @@ def make_bundle(kit, server_dir, logs_dir=None, out_dir=None, now=None, ashita_d
         server_notes = add_server_log(archive, add, server_dir)
         if crash:
             crash_notes.append(add_crash_file(archive, add, crash[0]))
+        client_notes = []
+        if vanacore_dir:
+            starts = game_starts(logs_dir)
+            client_notes = client_lines(kit, starts) + add_vanacore(archive, add, vanacore_dir)
         ashita_notes = add_ashita(archive, add, ashita_dir)
+        if vanacore_dir and starts and starts[-1][1] != "Ashita":
+            ashita_notes.append("ashita: NOT from the last game start, which did not go through Ashita")
 
         # the logs folder, newest first, without World Monitor's caches
         found, skipped = [], 0
@@ -179,7 +212,7 @@ def make_bundle(kit, server_dir, logs_dir=None, out_dir=None, now=None, ashita_d
                 log_notes.append(f"logs/{rel}: only its last {FILE_TAIL // (1024 * 1024)} MB")
         notes.append(f"logs folder: {count} file(s)"
                      + (f", {skipped} cache or private file(s) left out" if skipped else ""))
-        notes += log_notes + database_notes + server_notes + crash_notes + ashita_notes
+        notes += log_notes + database_notes + server_notes + crash_notes + client_notes + ashita_notes
         if full_up:
             notes.append(f"left out to keep the zip under {ZIP_LIMIT // (1024 * 1024)} MB: " + ", ".join(full_up))
 
@@ -238,6 +271,63 @@ def add_server_log(archive, add, server_dir):
         except OSError as e:
             notes.append(f"server log: map-server.old.log could not be read ({e.__class__.__name__})")
     return notes
+
+
+def client_lines(kit, starts):
+    """The lines of about.txt that say which client the last game starts went through."""
+    try:
+        import launcher_thirdparty
+        version = (launcher_thirdparty.load_state(kit).get("vanacore") or {}).get("version") or "unknown version"
+    except Exception:
+        version = "unknown version"
+    lines = [f"client: VanaCore is installed ({version} now; launcher.log has its updates)"]
+    if not starts:
+        return lines + ["client: no game start in launcher.log"]
+    lines.append(f"client: the last game start went through {starts[-1][1]}")
+    lines += [f"client: {when} {client}" for when, client in reversed(starts[-5:])]
+    return lines + ["client: logs/vanacore.log is the last VanaCore start only"]
+
+
+def blank_login(data):
+    """The log without a user name or password: VanaCore is given both, and its logs are not ours to trust with them."""
+    data = re.sub(rb"(?i)(--(?:user(?:name)?|pass(?:word)?)[ \t=]+)(\"[^\"\r\n]*\"|[^\s\"]+)", rb"\1***", data)
+    return re.sub(rb"(?i)(\bpassword\"?[ \t]*[=:][ \t]*)(\"[^\"\r\n]*\"|[^\s\",]+)", rb"\1***", data)
+
+
+def add_vanacore(archive, add, vanacore_dir):
+    """VanaCore's newest logs (VanaCore\\logs and the folders in it). Returns its lines for about.txt."""
+    folder = os.path.join(vanacore_dir, "logs")
+    found = []
+    for root, _dirs, files in os.walk(folder):
+        for n in files:
+            full = os.path.join(root, n)
+            if not n.lower().endswith((".log", ".txt")):
+                continue
+            try:
+                found.append((os.path.getmtime(full), full))
+            except OSError:
+                pass
+    if not found:
+        return ["vanacore: no logs in VanaCore\\logs yet"]
+    found.sort(reverse=True)
+    notes, count, room = [], 0, VANACORE_TAIL
+    for _when, full in found[:VANACORE_LOGS]:
+        rel = os.path.relpath(full, folder).replace(os.sep, "/")
+        if room <= 0:
+            break
+        try:
+            data, cut = tail(full, min(FILE_TAIL, room))
+        except OSError as e:
+            notes.append(f"vanacore/logs/{rel}: could not be read ({e.__class__.__name__})")
+            continue
+        if not add(archive, "vanacore/logs/" + rel, blank_login(data)):
+            continue
+        room -= len(data)
+        count += 1
+        if cut:
+            notes.append(f"vanacore/logs/{rel}: only its last {len(data) // 1024} KB")
+    newest = time.strftime("%Y-%m-%d %H:%M", time.localtime(found[0][0]))
+    return [f"vanacore: {count} of {len(found)} log(s), newest first (the newest from {newest})"] + notes
 
 
 def add_ashita(archive, add, ashita_dir):

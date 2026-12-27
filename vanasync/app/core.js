@@ -65,6 +65,9 @@ function windowSizesOf(raw) {
 // A later renumbering needs a higher CATALOG_VERSION and its own map here.
 export const CATALOG_VERSION = 2;
 const ALBUM_MOVED = { A005: "A004", A006: "A005", A007: "A006" };
+// (0.18.0) A007 names a new album now, Vana After Hours. That is safe for this move: only settings without the mark are
+// moved, and those were saved before 0.17.1, when the only A007 there ever was is the unreleased 0.17.0's Holiday
+// Specials. Settings with the mark keep A007 as it is (tests/afterhours0180.test.js).
 
 // Settings from before the renumbering, with their album ids as the final ones. The four places that name an album:
 // Radio's ticked albums, the albums Radio was already offered, the Playlist Mode album, and an album's shuffled order.
@@ -129,6 +132,7 @@ export function settings(raw = {}) {
     // Themes, everyone's setting so far) or "alt" (VanaSync Battle Themes (Alt)). Kept across restarts.
     // (0.13.0, J's Melodies of Forever Six Battle Profiles handoff) six sets: Vol. 1 ("main"), Vol. 2 ("alt", the
     // value kept from 0.10.0 so an existing pick stays the same music), Vol. 3, 4, 5 and Vol. XX
+    // (0.19.0) seven: "v6" is Vol. VI — The Linkshell Calls. Every earlier value means the music it always meant.
     battleSet: BATTLE_SETS.includes(raw.battleSet) ? raw.battleSet : "main",
     override: ARRANGEMENTS.includes(raw.override) ? raw.override : "auto",
     grace: number(raw.grace, 5, 0, 30), fade: number(raw.fade, 0.8, 0, 4),
@@ -506,24 +510,72 @@ export function remapReplaced(prefs, library) {
 export const BATTLE_MODES = ["Solo", "Party", "Alliance"];
 export function battleLabel(track) {
   if (!track || !BATTLE_MODES.includes(track.mode)) return "";
-  // (0.13.0) the volume the theme belongs to: "Vol. 1" for the defaults, "Vol. 2" ... "Vol. XX"
-  const role = BATTLE_SET_NAMES[BATTLE_SETS[track.variant || 0]]?.replace("Melodies of Forever Battle Themes ", "")
-    ?? "Alternative " + String(track.variant).padStart(2, "0");
-  return [track.mode, role, track.song || track.title].join(" — ") + (track.artist ? " — " + track.artist : "");
+  // (0.13.0) the volume the theme belongs to; (0.19.0) as J's titles have it: "Vol. I" for the defaults, "Vol. II"
+  // ... "Vol. VI — The Linkshell Calls", "Vol. XX"
+  const role = battleSetShort(battleSetOfVariant(track.variant)) || "Alternative " + String(track.variant).padStart(2, "0");
+  // (0.19.1) "Solo — Vol. I — J-NULL × NØX – Against the Odds": the size and the volume lead the line and stand for the
+  // collection, so its name is not repeated after the title
+  return [track.mode, role, musicLabel({ title: track.song || track.title, artist: track.artist })].join(" — ");
 }
 
-// (0.13.0, J's Melodies of Forever Six Battle Profiles handoff) the battle sets in menu order. A set's place in this
-// list is its tracks' variant in the catalog: Vol. 1 = variant 0 (the slots' own defaults), Vol. 2 = variant 1 (the
-// 0.10.0 "Alt" set), Vol. 3 = 2, Vol. 4 = 3, Vol. 5 = 4, Vol. XX = 5.
-export const BATTLE_SETS = ["main", "alt", "v3", "v4", "v5", "vxx"];
+// (0.13.0, J's Melodies of Forever Six Battle Profiles handoff) the battle sets in menu order.
+// (0.19.0, J and NØX's Vol. VI handoff, 26 Dec) Seven sets. The order of this list is the order of the menus and
+// nothing else: a set's tracks are found by its variant in BATTLE_SET_VARIANT. So Vol. VI — The Linkshell Calls
+// (key "v6", variant 6) sits between Vol. V and the special Vol. XX, while Vol. XX keeps its key ("vxx"), its variant
+// (5) and its catalog roles (they end in "vol6"), and every saved choice means the music it always meant.
+// Vol. I = variant 0 (the slots' own defaults), Vol. II = 1 (the 0.10.0 "Alt" set), III = 2, IV = 3, V = 4.
+export const BATTLE_SETS = ["main", "alt", "v3", "v4", "v5", "v6", "vxx"];
+export const BATTLE_SET_VARIANT = { main: 0, alt: 1, v3: 2, v4: 3, v5: 4, vxx: 5, v6: 6 };
+// (0.19.0, J's Title and Artist Consistency handoff, 25 Dec) the collections' approved names
+const BATTLE_COLLECTION = "Melodies of Forever: Battle Themes ";
 export const BATTLE_SET_NAMES = {
-  main: "Melodies of Forever Battle Themes Vol. 1", alt: "Melodies of Forever Battle Themes Vol. 2",
-  v3: "Melodies of Forever Battle Themes Vol. 3", v4: "Melodies of Forever Battle Themes Vol. 4",
-  v5: "Melodies of Forever Battle Themes Vol. 5", vxx: "Melodies of Forever Battle Themes Vol. XX" };
+  main: BATTLE_COLLECTION + "Vol. I", alt: BATTLE_COLLECTION + "Vol. II", v3: BATTLE_COLLECTION + "Vol. III",
+  v4: BATTLE_COLLECTION + "Vol. IV", v5: BATTLE_COLLECTION + "Vol. V",
+  v6: BATTLE_COLLECTION + "Vol. VI — The Linkshell Calls", vxx: BATTLE_COLLECTION + "Vol. XX" };
+// the set a catalog variant belongs to ("" for a variant no set has), a set's short name ("Vol. VI — The Linkshell
+// Calls"), and a variant's place in the menus (unknown variants after the sets, by number)
+export function battleSetOfVariant(variant) {
+  const wanted = Number.isInteger(variant) ? variant : 0;
+  return BATTLE_SETS.find(set => BATTLE_SET_VARIANT[set] === wanted) ?? "";
+}
+export function battleSetShort(set) {
+  return BATTLE_SET_NAMES[set]?.replace(BATTLE_COLLECTION, "") ?? "";
+}
+export function battleRank(variant) {
+  const at = BATTLE_SETS.indexOf(battleSetOfVariant(variant));
+  return at < 0 ? 100 + (Number.isInteger(variant) ? variant : 0) : at;
+}
+// (0.19.0, J's Vol. XX handoff, 25 Dec) a battle profile's bonus track (The First Experiment): "Bonus Track — Vol. XX
+// — The First Experiment (Origin Story) — J-NULL × NØX"; "" for anything else. The words Bonus Track are a badge
+// beside the title, never part of it. Such a track has no mode, so no set, default or reset can choose it: it plays
+// when the listener picks it, in the library or by assigning it to a slot.
+export function battleBonusLabel(track) {
+  if (!track || track.mode || track.bonus !== true || !Number.isInteger(track.volume)) return "";
+  const volume = battleSetShort(battleSetOfVariant(track.volume));
+  if (!volume) return "";
+  return ["Bonus Track", volume, musicLabel(track)].filter(Boolean).join(" — ");
+}
+// (0.19.0, J's Title and Artist Consistency handoff) The quiet line under what plays: an album song's album and
+// number ("VANA AFTER HOURS  ·  07 / 14"), and for a battle theme or a battle profile's bonus track its collection
+// ("Melodies of Forever: Battle Themes Vol. XX"), which is its album now. "" for anything else, as before.
+export function nowLine(id, library) {
+  const line = albumLine(id, library);
+  if (line) return line;
+  const track = library?.tracks?.[id];
+  if (!track || track.origin !== "bundled" || track.group !== "gameplay") return "";
+  return BATTLE_MODES.includes(track.mode) || battleBonusLabel(track) ? track.album || "" : "";
+}
+// (0.19.0) The album Windows Now Playing is told: a battle theme's (or a profile's bonus track's) own collection, and
+// for every other track the name of the set it is filed in, as before. "" for a track nobody knows.
+export function albumOf(id, library) {
+  const track = library?.tracks?.[id];
+  if (!track) return "";
+  return (track.group === "gameplay" ? nowLine(id, library) : "") || (library.sets ?? []).find(s => s.id === track.set)?.name || "";
+}
 // A set's theme for a group size: that mode's track of the set's variant, or "" when this install has none playable
 // for it. (0.10.0's altBattleTrack is the Vol. 2 case.)
 export function setBattleTrack(library, kind, set) {
-  const variant = BATTLE_SETS.indexOf(set);
+  const variant = Object.hasOwn(BATTLE_SET_VARIANT, set) && BATTLE_SETS.includes(set) ? BATTLE_SET_VARIANT[set] : -1;
   const mode = BATTLE_MODES.find(m => m.toLowerCase() === kind);
   if (!mode || variant < 0) return "";
   const found = Object.entries(library?.tracks ?? {}).filter(([id, t]) => t.mode === mode && t.variant === variant
@@ -553,6 +605,27 @@ export function battleTheme(prefs, kind, ctx = {}) {
 export function isRemoved(library, id) {
   const track = library?.tracks?.[id];
   return track?.removed === true || track?.unavailable === true;   // (0.5.0) or a launcher song the launcher no longer has
+}
+
+// (0.18.0, J and NØX's VANA AFTER HOURS handoff, 25 Dec) The themes of an activity slot, for that slot's menus: the
+// bundled default first (recommended), then the slot's other gameplay themes (catalog role "<slot>" or "<slot>-alt"),
+// then the album songs the catalog offers as an optional alternative ("alt": "<slot>"), by set and number. ids: the
+// playable ids the menu may offer. This only orders a menu: it assigns nothing and changes no default, trigger or
+// priority. A slot that is not an activity slot has no themes.
+export const THEME_SLOTS = ["fishing", "venture", "mount"];
+export function slotThemes(library, slot, ids, recommended = "") {
+  if (!THEME_SLOTS.includes(slot) || !Array.isArray(ids)) return [];
+  const tracks = library?.tracks ?? {};
+  const rank = id => {
+    const track = tracks[id];
+    if (!track || track.removed === true || track.unavailable === true) return -1;
+    if (id === recommended) return 0;
+    if (track.group === "gameplay" && (track.role === slot || track.role === slot + "-alt")) return 1;
+    return track.alt === slot ? 2 : -1;
+  };
+  return [...new Set(ids)].filter(id => rank(id) >= 0).sort((a, b) => rank(a) - rank(b)
+    || String(tracks[a].set ?? "").localeCompare(String(tracks[b].set ?? ""))
+    || (tracks[a].no || 0) - (tracks[b].no || 0) || a.localeCompare(b));
 }
 
 // (0.5.0, J's Launcher Collection handoff) a search over the library's titles, artists and albums: every word must match
@@ -610,8 +683,8 @@ export function releaseNoticeText(ids, library) {
   if (songs.length > 1 && albums.size === 1 && [...albums][0]) return songs.length + " new songs available — " + [...albums][0];
   if (songs.length > 1) return songs.length + " new songs are available in VanaSync.";
   const [, t] = songs[0];
-  return "New on VanaSync: " + (t.title || "a new song") + (t.artist ? " — " + t.artist : "")
-    + (t.album ? " (" + t.album + " · Available in Albums and Radio)" : "");
+  return "New on VanaSync: " + musicLabel({ title: t.title || "a new song", artist: t.artist }, t.album)
+    + (t.album ? " (Available in Albums and Radio)" : "");
 }
 
 export function radioPool(prefs, library) {
@@ -803,6 +876,18 @@ export function credit(id, library, catalog) {
   return { title: track?.title || (file ? trackTitle(file) : ""), artist: track?.artist || "" };
 }
 
+// (0.19.1, NØX's decision 1, 27 Dec) One line for a piece of music, everywhere one line is shown: "Artist – Title |
+// Album" (a true en dash). A part nobody wrote down is left out. Only the line: title, artist and album stay fields of
+// their own, and lists are sorted by the title, never by this text.
+export function musicLabel(info, album = "") {
+  if (!info?.title) return "";
+  return (info.artist ? info.artist + " – " : "") + info.title + (album ? " | " + album : "");
+}
+// a library track's line, with its own album or collection
+export function menuLabel(id, library, catalog) {
+  return musicLabel(credit(id, library, catalog), library?.tracks?.[id]?.album);
+}
+
 // (0.12.0, J's display standard) the quiet second line for an album song: "Straight Outta Vana'diel · 07 / 10"
 // (two-digit numbers; a bonus track says "Bonus"). "" for anything that is not a numbered song of a bundled album.
 export function albumLine(id, library) {
@@ -817,15 +902,15 @@ export function albumLine(id, library) {
   return set.name + "  ·  " + two(track.no) + " / " + two(size);
 }
 
-// The window title and the Now Playing text: "VanaSync — Title — Artist", the artist left out when unknown.
+// The window title and the Now Playing text: "VanaSync — Artist – Title | Album"; a part nobody knows is left out.
 export function windowTitle(playing, paused = false) {
   if (!playing?.title) return "VanaSync";
-  return (paused ? "Paused — " : "") + "VanaSync — " + playing.title + (playing.artist ? " — " + playing.artist : "");
+  return (paused ? "Paused — " : "") + "VanaSync — " + musicLabel(playing, playing.album);
 }
 
 export function nowPlayingText(playing, paused = false) {
   if (!playing?.title) return "";
-  return (paused ? "(Paused) " : "") + playing.title + (playing.artist ? " — " + playing.artist : "");
+  return (paused ? "(Paused) " : "") + musicLabel(playing, playing.album);
 }
 
 // (2026-11-29, J's Playback Clarity handoff) why this music plays, in a few words: what is playing and how it was

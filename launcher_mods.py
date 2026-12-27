@@ -843,7 +843,8 @@ def release_manifest(release, fetch, name=MANIFEST_NAME):
     return data if isinstance(data, dict) and not check_manifest(data) else None
 
 
-def find_release(repo, pattern, version, fetch, test_builds=False, mod_id=None, manifest_name=MANIFEST_NAME):
+def find_release(repo, pattern, version, fetch, test_builds=False, mod_id=None, manifest_name=MANIFEST_NAME,
+                 log=None):
     """The newest release of a mod's repo that supports this Forever version: (release, its mod.json), or (None, None).
     A release needs three downloads: the zip, mod.json and SHA256SUMS.txt."""
     import launcher_thirdparty as tp
@@ -851,13 +852,27 @@ def find_release(repo, pattern, version, fetch, test_builds=False, mod_id=None, 
     usable = [r for r in releases if not r.get("draft") and (test_builds or not r.get("prerelease"))]
     usable.sort(key=lambda r: version_key(r.get("tag_name")), reverse=True)
     wanted = _asset_re(pattern)
+    newest = None
     for release in usable:
         names = _assets(release)
         if SUMS not in names or not any(wanted.match(n or "") for n in names):
             continue
         manifest = release_manifest(release, fetch, manifest_name)
-        if manifest is not None and (mod_id is None or manifest["id"] == mod_id) and supports(manifest, version):
+        if manifest is None or (mod_id is not None and manifest["id"] != mod_id):
+            continue
+        if supports(manifest, version):
             return release, manifest
+        if newest is None:
+            newest = manifest
+    if log is not None:
+        if newest is None:
+            log(f"Mods: Could not verify a release for {mod_id or repo}. Check the connection, "
+                f"{manifest_name}, matching ZIP and {SUMS}.")
+        else:
+            versions = ", ".join(str(v) for v in (newest.get("supports") or [])) or "no versions"
+            log(f"Mods: No compatible release found for {mod_id or repo} on Forever {version}. "
+                f"The newest matching package ({newest.get('version', '?')}) lists {versions}. "
+                "Check the mod author's upgrade instructions before changing versions.")
     return None, None
 
 
@@ -875,7 +890,7 @@ def check_updates(kit, server_dir, fetch, version=None, log=print):
             continue
         try:
             release, manifest = find_release(source["github"], source.get("asset"), version, fetch,
-                                             mod_id=mod_id, manifest_name=source.get("manifest", MANIFEST_NAME))
+                                             mod_id=mod_id, manifest_name=source.get("manifest", MANIFEST_NAME), log=log)
         except Exception as problem:
             log(f"Mods: could not check {info['manifest'].get('name', mod_id)} for updates ({problem}).")
             continue
@@ -968,7 +983,7 @@ def download_catalog_mod(kit, cfg, item, fetch, log=print):
     repo = source["github"]
     version = forever_version(kit, cfg.get("server_dir"))
     release, manifest = find_release(repo, source.get("asset"), version, fetch,
-                                     mod_id=mod_id, manifest_name=source.get("manifest", MANIFEST_NAME))
+                                     mod_id=mod_id, manifest_name=source.get("manifest", MANIFEST_NAME), log=log)
     if release is None:
         raise RuntimeError(f"No release of {item['name']} for Forever {version or 'on this machine'} on {repo} "
                            f"has a matching manifest, ZIP and {SUMS}.")
@@ -1417,7 +1432,7 @@ def build_tab(parent, kit, app, colours, fonts):
     def check_now():
         def job():
             found = check_updates(kit, server_dir(), fetch(), log=say_safe)
-            say_safe("Mod updates: " + (", ".join(f"{m['name']} {m.get('version', '')}" for _r, m in found.values()) or "none"))
+            say_safe("Mod updates: " + (", ".join(f"{m['name']} {m.get('version', '')}" for _r, m in found.values()) or "none offered. See the check results above."))
         background(job)
 
     bottom = tk.Frame(page, bg=bg)

@@ -3,7 +3,7 @@
   "by": "JØ",
   "credit": "All of the launcher's music was made for XI: Forever Offline by JØ, our Head of Music.",
   "songs": {
-    "01_HELLO_FOREVER.mp3": {"title": "HELLO, FOREVER!", "by": "NOX"},
+    "01_HELLO_FOREVER.mp3": {"title": "HELLO, FOREVER!", "by": "NØX"},
     "playoffline_viewer.mp3": {"title": "PlayOffline Viewer (Instrumental)", "by": "JO (jnull)"},
     "default.mp3": "We Are Who We Choose",
     "beyond_the_veil.mp3": "Beyond the Veil",
@@ -12,12 +12,12 @@
     "no_signal_all_vibes.mp3": "No Signal, All Vibes",
     "tomorrow_exe.mp3": {
       "title": "TOMORROW.EXE",
-      "by": "JØ and Nox"
+      "by": "J-NULL × NØX"
     },
     "chronicle_roots.mp3": "Roots",
     "starlight_a_starlight_to_remember.mp3": {
       "title": "A Starlight to Remember",
-      "by": "J-NULL × NOX"
+      "by": "DISSØNANCE"
     },
     "windurst_theme.mp3": {
       "title": "Windurst Theme",
@@ -30,19 +30,19 @@
     "vows_from_this_day_together.mp3": "From This Day, Together",
     "plume_de_chocobo.mp3": {
       "title": "Plume de Chocobo (Les Ailes de l’Envol)",
-      "by": "JØ and Nox"
+      "by": "J-NULL × NØX"
     },
     "vsr_straight_outta_vanadiel.mp3": {
       "title": "Straight Outta Vana'diel",
-      "by": "J-NULL × NOX"
+      "by": "J-NULL × NØX"
     },
     "vsr_chocobo_drift_instrumental_remix.mp3": {
       "title": "Chocobo Drift (Instrumental Remix)",
-      "by": "J-NULL × NOX"
+      "by": "J-NULL × NØX"
     },
     "vsr_chocobo_drift_instrumental_remix__plays-1__everyone__until-2026-12-31.mp3": {
       "title": "Chocobo Drift (Instrumental Remix)",
-      "by": "J-NULL × NOX"
+      "by": "J-NULL × NØX"
     }
   }
 }

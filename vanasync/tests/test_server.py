@@ -10,7 +10,10 @@ from urllib.parse import quote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from server import (Catalog, GameBridge, cover_url, LAUNCHER_DIR, LauncherCollection, MAX_IMPORT, NEW_DAYS, PACK,
-                    Releases, launcher_id, load_shared, tags)
+                    Releases, launcher_id, load_shared, profile_cover_url, tags, track_cover_url)
+
+# (0.18.0) ROOTS (VANA AFTER HOURS), A007 14: the one track with a picture of its own
+ROOTS = "ee1fc0bc282b12c3ab856c543003e59b"
 
 # (2026-11-27) the smallest thing that is really an MP3: one MPEG-1 Layer III frame header (128 kbit/s, 44.1 kHz)
 MP3 = b"\xff\xfb\x90\x64" + bytes(412)
@@ -103,9 +106,21 @@ class CatalogTest(unittest.TestCase):
         # (0.9.0) Battle Themes 2 (Alternative 01 per mode) and Resonance of Vana'diel 01-06 + bonus: extras, no slot
         # (0.10.0) Resonance 07 and 08 too
         # (0.13.0) Melodies of Forever Vol. 3-5 and XX, Chains of Creation 02-08 and the Starlight song: extras, no slot
+        # (0.19.0) Vol. VI - The Linkshell Calls (3) and Vol. XX's bonus track (1): extras, no slot
         new0130 = [e for e in extra if re.match(r"(Melodies Vol |DISSONANCE 0[2-8] |Launcher Themes - )", e)]
-        self.assertEqual(len(new0130), 12 + 7 + 1)
+        self.assertEqual(len(new0130), 12 + 7 + 1 + 3 + 1)
+        self.assertEqual(sorted(e for e in new0130 if re.match(r"Melodies Vol (VI|XX - Bonus) ", e)),
+                         ["Melodies Vol VI - Alliance - When the Third Horn Sounds.mp3",
+                          "Melodies Vol VI - Party - Close the Chain.mp3", "Melodies Vol VI - Solo - One Blade Out.mp3",
+                          "Melodies Vol XX - Bonus - The First Experiment.mp3"])
         extra = [e for e in extra if e not in new0130]
+        # (0.19.0) The Dunes (A008), 01-06: extras, no slot
+        dunes = [e for e in extra if e.startswith("THE DUNES ")]
+        self.assertEqual(dunes, ["THE DUNES 01 - Party - Do you need it.mp3", "THE DUNES 02 - Back to Camp.mp3",
+                                 "THE DUNES 03 - No more MP - call14.mp3",
+                                 "THE DUNES 04 - Magicked Skull - Can I have it.mp3", "THE DUNES 05 - Raise - please.mp3",
+                                 "THE DUNES 06 - 300 TNL - Just for a short time is fine (Camp Take).mp3"])
+        extra = [e for e in extra if e not in dunes]
         # (0.14.0, 0.14.1) Gilded Empire by CANDESCENCE, 01-06 of 12: extras, no slot
         gilded = [e for e in extra if e.startswith("GILDED EMPIRE ")]
         self.assertEqual(gilded, ["GILDED EMPIRE 01 - East of Everything.mp3", "GILDED EMPIRE 02 - Silk and Gold.mp3",
@@ -115,6 +130,18 @@ class CatalogTest(unittest.TestCase):
                                   "GILDED EMPIRE 09 - A Different Tomorrow.mp3", "GILDED EMPIRE 10 - Divine Machinery.mp3",
                                   "GILDED EMPIRE 11 - The Last Wager.mp3", "GILDED EMPIRE 12 - Beyond the Gold.mp3"])
         extra = [e for e in extra if e not in gilded]
+        # (0.18.0) Vana After Hours (A007), 01-14: extras, no slot (none of them is a default)
+        hours = [e for e in extra if e.startswith("VANA AFTER HOURS ")]
+        self.assertEqual(hours, ["VANA AFTER HOURS 01 - Across the Distance.mp3",
+                                 "VANA AFTER HOURS 02 - Beyond the Next Hill.mp3",
+                                 "VANA AFTER HOURS 03 - Just One More Cast.mp3",
+                                 "VANA AFTER HOURS 04 - Plume de Chocobo.mp3", "VANA AFTER HOURS 05 - Dolph-In.mp3",
+                                 "VANA AFTER HOURS 06 - HELLO, FOREVER.mp3", "VANA AFTER HOURS 07 - LINK_HEART.mp3",
+                                 "VANA AFTER HOURS 08 - The Road We Walked Together.mp3",
+                                 "VANA AFTER HOURS 09 - Loaded Dice.mp3", "VANA AFTER HOURS 10 - A Different Tomorrow.mp3",
+                                 "VANA AFTER HOURS 11 - Beyond the Gold.mp3", "VANA AFTER HOURS 12 - EMPTY MIRROR.mp3",
+                                 "VANA AFTER HOURS 13 - EVERLIGHT.mp3", "VANA AFTER HOURS 14 - ROOTS.mp3"])
+        extra = [e for e in extra if e not in hours]
         nox = ["02_Good_Morning_World.mp3", "03 - LINK_HEART.mp3", "04 - The Road We Walked Together.mp3",
                "05 - CHASE THE WIND.mp3", "06 - CRYSTAL LINE.mp3",
                "07 - EMPTY MIRROR.mp3", "08 - EVERLIGHT.mp3"]       # (0.17.0) the last two: the LP is complete
@@ -169,10 +196,13 @@ class CatalogTest(unittest.TestCase):
             self.assertNotIn(source, cat.list())
             self.assertTrue(set(ids).issubset(cat.list()))
             self.assertTrue(set(ids).isdisjoint(slots.values()))
+            # (0.19.0, J's Title and Artist Consistency handoff) 03, 06 and 07 carry their Japanese titles
             self.assertEqual([(library[i]["no"], library[i]["title"]) for i in ids],
-                             [(1, "HELLO, FOREVER!"), (2, "おはよう、世界！ (Good Morning, World!)"), (3, "LINK//HEART"),
+                             [(1, "HELLO, FOREVER!"), (2, "おはよう、世界！ (Good Morning, World!)"),
+                              (3, "心をつないで (LINK//HEART)"),
                               (4, "君と歩いた道 (The Road We Walked Together)"), (5, "風を追いかけて (CHASE THE WIND!)"),
-                              (6, "CRYSTAL LINE"), (7, "EMPTY MIRROR"), (8, "灯火 (EVERLIGHT)")])
+                              (6, "クリスタルライン (CRYSTAL LINE)"), (7, "虚ろな鏡 (EMPTY MIRROR)"), (8, "灯火 (EVERLIGHT)")])
+            self.assertEqual({library[i]["artist"] for i in ids}, {"NØX"})
             # (0.17.0) every song shows the album's one cover; no song has a picture of its own
             self.assertEqual(lp["art"], "/art/A005/cover.webp")
             self.assertEqual([library[i]["art"] for i in ids], [lp["art"]] * 8)
@@ -181,10 +211,29 @@ class CatalogTest(unittest.TestCase):
         """(0.17.0, J's Collection Artwork handoff) gameplay sets, albums and the podcast alike."""
         shared, sets = load_shared()
         by = {s["id"]: s for s in sets}
-        for set_id in ("G001", "G002", "G003", "G004", "G005", "G006", "A001", "A002", "A003", "A004", "A005", "A006", "P001"):
+        for set_id in ("G001", "G002", "G003", "G004", "G005", "G006", "A001", "A002", "A003", "A004", "A005", "A006",
+                       "A007", "A008", "P001"):
             self.assertEqual(by[set_id]["art"], "/art/" + set_id + "/cover.webp")
-        for track in shared.values():
-            self.assertEqual(track["art"], by[track["set"]]["art"])
+        # (0.18.0) every track shows its set's cover, but for the one track with a picture of its own
+        # (0.19.0) and the tracks of the two battle profiles that have a cover of their own: Vol. XX (variant 5, its
+        # three themes and its bonus track) and Vol. VI - The Linkshell Calls (variant 6)
+        own = {track_id: track["art"] for track_id, track in shared.items() if track["art"] != by[track["set"]]["art"]}
+        # (a battle theme carries its "variant"; the bonus track, which has no mode, carries its "volume")
+        volume = lambda track: track.get("variant", track.get("volume"))
+        profiles = {track_id: "/art/G001/profile-%d.webp" % volume(track) for track_id, track in shared.items()
+                    if track["set"] == "G001" and volume(track) in (5, 6)}
+        self.assertEqual(sorted(profiles.values()), ["/art/G001/profile-5.webp"] * 4 + ["/art/G001/profile-6.webp"] * 3)
+        self.assertEqual(own, {ROOTS: "/art/A007/" + ROOTS + ".webp", **profiles})
+        # the bonus track is no battle theme: no mode, so no set, default or reset can choose it
+        bonus = shared["1142a2df610662628fafe558647c4f4e"]
+        self.assertEqual((bonus["set"], bonus["role"], bonus.get("mode"), bonus.get("variant"), bonus["volume"], bonus["bonus"]),
+                         ("G001", "battle-bonus", None, None, 5, True))
+        self.assertEqual(bonus["album"], "Melodies of Forever: Battle Themes Vol. XX")
+        self.assertEqual(profile_cover_url("G001", 5), "/art/G001/profile-5.webp")
+        for set_id, variant in (("G001", 0), ("G001", 4), ("G001", 7), ("G002", 5), ("A008", 5), ("G001", "5"),
+                                ("G001", True), ("G001", 5.0), ("G001", -5), ("G001", 100), ("../G001", 5), (None, 5),
+                                ("G001", None)):
+            self.assertEqual(profile_cover_url(set_id, variant), "", (set_id, variant))
         self.assertEqual(cover_url("L001"), "/art/L001/cover.webp")
         for bad in ("A999", "nox", "../A006", "A006/..", "", None, 6):
             self.assertEqual(cover_url(bad), "")
@@ -197,12 +246,96 @@ class CatalogTest(unittest.TestCase):
                          ("A006", "Holiday Specials", 1))
         self.assertEqual(shared[starlight]["art"], "/art/A006/cover.webp")
         self.assertEqual([(s["id"], s["name"]) for s in sets if s["group"] == "album"],
-                         [("A001", "Resonance of Vana'diel"), ("A002", "Straight Outta Vana'diel"),
-                          ("A003", "Chains of Creation"), ("A004", "Gilded Empire"),
-                          ("A005", "また、ヴァナ・ディールで。｜See You Again in Vana’diel"), ("A006", "Holiday Specials")])
+                         # (0.19.0, J's Title and Artist Consistency handoff) the names as J's approved list writes them
+                         [("A001", "RESONANCE OF VANA'DIEL"), ("A002", "Straight Outta Vana'diel"),
+                          ("A003", "CHAINS OF CREATION"), ("A004", "GILDED EMPIRE"),
+                          ("A005", "また、ヴァナ・ディールで。｜See You Again in Vana’diel"), ("A006", "Holiday Specials"),
+                          ("A007", "VANA AFTER HOURS"),        # (0.18.0) a new album after them, the next unused id
+                          ("A008", "The Dunes")])              # (0.19.0) and the next
         self.assertFalse(any("splitFrom" in s or s["name"] == "Launcher Themes" for s in sets))
-        self.assertEqual({t["set"] for t in shared.values() if t["title"].startswith(("East of Everything", "Beyond the Gold"))},
-                         {"A004"})
+        # (0.19.0) Vana After Hours' recording of Beyond the Gold has the same title now: the album tells them apart
+        self.assertEqual({t["set"] for t in shared.values() if t["title"] == "East of Everything"}, {"A004"})
+        self.assertEqual(sorted((t["set"], t["album"]) for t in shared.values() if t["title"] == "Beyond the Gold"),
+                         [("A004", "GILDED EMPIRE"), ("A007", "VANA AFTER HOURS")])
+
+    def test_a_track_shows_its_own_picture_only_when_its_own_file_is_there(self):
+        """(0.18.0, J and NØX's VANA AFTER HOURS handoff) found by the track's id, never by a title or a catalog key."""
+        import json
+        from unittest import mock
+        self.assertEqual(track_cover_url("A007", ROOTS), "/art/A007/" + ROOTS + ".webp")
+        for set_id, track_id in (("A006", ROOTS), ("L001", ROOTS), ("A007", "a" * 32), ("A007", ROOTS.upper()),
+                                 ("A007", ROOTS + "/.."), ("../A007", ROOTS), ("A007", "cover"), ("A007", ""),
+                                 ("A007", None), (None, ROOTS), ("A007", 14)):
+            self.assertEqual(track_cover_url(set_id, track_id), "", (set_id, track_id))
+        # a catalog that names a picture, or gives another song ROOTS' title, changes nothing: the file decides
+        catalog = Path(self.data.name) / "catalog.json"
+        catalog.write_text(json.dumps({"sets": [{"id": "A007", "group": "album", "name": "Any name", "tracks": [
+            {"no": 1, "id": "b" * 32, "title": "ROOTS (VANA AFTER HOURS)", "art": "/art/A007/" + ROOTS + ".webp"},
+            {"no": 2, "id": ROOTS, "title": "Another title", "art": "/art/A001/cover.webp"}]},
+            {"id": "A006", "group": "album", "name": "Other", "tracks": [{"no": 1, "id": "c" * 32, "title": "ROOTS"}]}]}),
+            encoding="utf-8")
+        with mock.patch("server.SHARED", catalog):
+            shared, sets = load_shared()
+        self.assertEqual(shared["b" * 32]["art"], "/art/A007/cover.webp")
+        self.assertEqual(shared[ROOTS]["art"], "/art/A007/" + ROOTS + ".webp")
+        self.assertEqual(shared["c" * 32]["art"], "/art/A006/cover.webp")
+        self.assertEqual([s["art"] for s in sets], ["/art/A007/cover.webp", "/art/A006/cover.webp"])
+
+    def test_vana_after_hours_is_one_album_of_fourteen_with_three_optional_game_sync_alternatives(self):
+        """(0.18.0) A007: the songs in J's order; 02, 03 and 04 are also offered for Ventures, Fishing and Mount Music."""
+        import json
+        from unittest import mock
+        shared, sets = load_shared()
+        album, = (s for s in sets if s["id"] == "A007")
+        self.assertEqual((album["name"], album["artist"], album["size"], album["planned"], album["group"]),
+                         ("VANA AFTER HOURS", "NØX", 14, [], "album"))
+        songs = sorted((t for t in shared.values() if t["set"] == "A007"), key=lambda t: t["no"])
+        self.assertEqual([t["no"] for t in songs], list(range(1, 15)))
+        # (0.19.0, J's Title and Artist Consistency handoff) the album is its own field, not part of a title
+        self.assertEqual([t["title"] for t in songs][::13], ["Across the Distance", "ROOTS"])
+        self.assertEqual([t["artist"] for t in songs], ["NØX"] * 13 + ["J-NULL × NØX"])
+        self.assertTrue(all(t["group"] == "album" and t["role"] == "listening" and t["album"] == "VANA AFTER HOURS"
+                            for t in songs))
+        self.assertEqual(sorted((t["set"], t["no"], t["alt"]) for t in shared.values() if "alt" in t),
+                         [("A007", 2, "venture"), ("A007", 3, "fishing"), ("A007", 4, "mount")])
+        # only an album song may be an alternative, and only for one of the three activity slots
+        catalog = Path(self.data.name) / "catalog.json"
+        catalog.write_text(json.dumps({"sets": [
+            {"id": "A001", "group": "album", "name": "Album", "tracks": [
+                {"no": 1, "id": "a" * 32, "title": "One", "alt": "mount"}, {"no": 2, "id": "b" * 32, "title": "Two", "alt": "solo"},
+                {"no": 3, "id": "c" * 32, "title": "Three", "alt": ["fishing"]}, {"no": 4, "id": "d" * 32, "title": "Four", "alt": "moghouse"}]},
+            {"id": "G002", "group": "gameplay", "name": "Fishing", "tracks": [
+                {"no": 1, "id": "e" * 32, "title": "Five", "role": "fishing", "alt": "fishing"}]}]}), encoding="utf-8")
+        with mock.patch("server.SHARED", catalog):
+            odd, _ = load_shared()
+        self.assertEqual({track_id[0]: track.get("alt") for track_id, track in odd.items()},
+                         {"a": "mount", "b": None, "c": None, "d": None, "e": None})
+
+    @unittest.skipUnless(PACK.is_dir(), "Needs kit media")
+    def test_vana_after_hours_is_seeded_once_and_no_default_changes(self):
+        """(0.18.0) the 14 files reach the library under their ids; the bundled defaults are the ones they were."""
+        shared, _ = load_shared()
+        ids = sorted((i for i, t in shared.items() if t["set"] == "A007"), key=lambda i: shared[i]["no"])
+        self.assertEqual(len(ids), 14)
+        for _ in range(2):          # a second start adds nothing
+            cat = Catalog(Path(self.data.name))
+            slots = cat.seed_battle_pack()
+            self.assertEqual((slots["fishing"], slots["venture"], slots["moghouse"], slots["mount"]),
+                             ("637919e33cab000692ebb548c65e41d2", "8996907e7d6ce42800f52a109524551c",
+                              "f98c00e87087de1a538dab2f68df7044", "a81fc81a119fc68167cbd5a902bdd059"))
+            self.assertTrue(set(ids).isdisjoint(slots.values()))
+            listed = cat.list()
+            self.assertTrue(set(ids) <= set(listed))
+            self.assertEqual(listed[ids[6]], "VANA AFTER HOURS 07 - LINK_HEART.mp3")
+            library = cat.library(shared)
+            self.assertEqual([(library[i]["no"], library[i]["origin"], library[i]["set"]) for i in ids],
+                             [(n, "bundled", "A007") for n in range(1, 15)])
+            self.assertEqual(library[ids[6]]["title"], "LINK//HEART")
+            self.assertEqual([library[i].get("alt") for i in ids[:5]], [None, "venture", "fishing", "mount", None])
+            # the album's cover for 01-13, ROOTS' own picture for 14
+            self.assertEqual([library[i]["art"] for i in ids],
+                             ["/art/A007/cover.webp"] * 13 + ["/art/A007/" + ROOTS + ".webp"])
+            self.assertEqual(sum(1 for t in library.values() if t.get("set") == "A007"), 14)
 
     def test_an_album_without_a_song_or_an_announced_title_is_not_listed(self):
         import json
@@ -272,13 +405,38 @@ class HTTPTest(unittest.TestCase):
     def test_packaged_art_only(self):
         self.assertIn("img-src 'self'", self.request("/")[1]["Content-Security-Policy"])
         # (0.17.0) the only pictures served: each set's cover.webp
-        for set_id in ("A001", "A004", "A005", "A006", "G001", "L001", "P001"):
+        for set_id in ("A001", "A004", "A005", "A006", "A007", "A008", "G001", "L001", "P001"):
             status, headers, payload = self.request("/art/" + set_id + "/cover.webp")
             self.assertEqual((status, headers["Content-Type"]), (200, "image/webp"))
             self.assertEqual(payload, (PACK.parent / "app/art" / set_id / "cover.webp").read_bytes())
-        for gone in ("/art/nox/Album_Cover.png", "/art/nox/05_CHASE_THE_WIND.png", "/art/A999/cover.webp", "/art/A007/cover.webp",
+        # (0.18.0) and the one picture of a single track, at its id: ROOTS (VANA AFTER HOURS)
+        roots = "/art/A007/" + ROOTS + ".webp"
+        status, headers, payload = self.request(roots)
+        self.assertEqual((status, headers["Content-Type"]), (200, "image/webp"))
+        self.assertEqual(payload, (PACK.parent / "app" / roots[1:]).read_bytes())
+        self.assertNotEqual(payload, (PACK.parent / "app/art/A007/cover.webp").read_bytes())
+        # (0.19.0) and the two battle profile covers, at their variant: Vol. XX (5) and Vol. VI (6)
+        for variant in (5, 6):
+            status, headers, payload = self.request("/art/G001/profile-%d.webp" % variant)
+            self.assertEqual((status, headers["Content-Type"]), (200, "image/webp"))
+            self.assertEqual(payload, (PACK.parent / "app/art/G001" / ("profile-%d.webp" % variant)).read_bytes())
+            self.assertNotEqual(payload, (PACK.parent / "app/art/G001/cover.webp").read_bytes())
+        for gone in ("/art/nox/Album_Cover.png", "/art/nox/05_CHASE_THE_WIND.png", "/art/A999/cover.webp", "/art/A009/cover.webp",
+                     # (0.19.0) a profile cover only where its own file is, under its one address
+                     "/art/G001/profile-0.webp", "/art/G001/profile-4.webp", "/art/G001/profile-7.webp",
+                     "/art/G001/profile-05.webp", "/art/G001/profile-5.png", "/art/G001/profile-5.webp/x",
+                     "/art/G001/profile-.webp", "/art/G001/profile-555.webp", "/art/G001/profile--5.webp",
+                     "/art/G002/profile-5.webp", "/art/A008/profile-5.webp", "/art/g001/profile-5.webp",
+                     "/art/G001/../G001/profile-5.webp", "/art/G001/profile-5", "/art/G001/Profile-5.webp",
+                     "/art/A008/cover_360.webp", "/art/A008/cover.png",
                      "/art/A006/cover.png", "/art/A006/../../server.py", "/art/nox/../../server.py",
-                     "/art/A006/cover.webp/x", "/art/a006/cover.webp"):
+                     "/art/A006/cover.webp/x", "/art/a006/cover.webp",
+                     # (0.18.0) a track picture only where its own file is: not under another set, another id, another
+                     # spelling or another kind of file, and never a way out of the art folder
+                     "/art/A006/" + ROOTS + ".webp", "/art/A007/" + "a" * 32 + ".webp", "/art/A007/" + ROOTS.upper() + ".webp",
+                     "/art/A007/" + ROOTS + ".png", "/art/A007/" + ROOTS + ".webp/x", "/art/A007/" + ROOTS,
+                     "/art/A007/" + ROOTS[:31] + ".webp", "/art/A007/../A007/" + ROOTS + ".webp",
+                     "/art/A007/..%2f..%2fserver.py", "/art/A007/14.webp", "/art/A007/roots.webp"):
             self.assertEqual(self.request(gone)[0], 404, gone)
 
     def upload(self, name, payload):
@@ -375,7 +533,7 @@ class SharedCatalogTest(unittest.TestCase):
         self.assertEqual(sorted(bundled), sorted(shared))
         # (0.17.1) the albums run A001 to A006: Launcher Themes is retired, Holiday Specials is A006
         self.assertEqual([s["id"] for s in sets], ["G001", "G002", "G003", "G004", "G005", "G006", "A001", "A002", "A003",
-                                                   "A004", "A005", "A006", "P001"])
+                                                   "A004", "A005", "A006", "A007", "A008", "P001"])    # (0.18.0) A007, (0.19.0) A008
         # gameplay sets hold gameplay tracks; (0.6.0) the VSR album (A002) holds listening music only
         # (0.12.0) a podcast series (P###) holds episodes only
         kinds = {"A": "album", "P": "podcast"}

@@ -30,13 +30,18 @@ test("NØX has one album and all eight tracks in numeric order, with no empty ro
   assert.equal(albumView(album, lib).progress, "8 of 8 tracks available");
   assert.deepEqual(queueOf({ active: "set:A005" }, lib), ids);
   assert.ok(albumLine(ids[2], lib).startsWith(album.name));
-  assert.equal(album.tracks[2].title, "LINK//HEART");
+  // (0.19.0, J's Title and Artist Consistency handoff, 25 Dec) 03, 06 and 07 carry their Japanese titles, and all
+  // eight are credited NØX; the older titles and NOX stay search aliases
+  assert.equal(album.tracks[2].title, "心をつないで (LINK//HEART)");
+  assert.ok(album.tracks[2].aliases.includes("LINK//HEART"));
   // (0.16.1) 04-06; it stays one album with one name; NOX and NØX are the same artist
   assert.deepEqual(album.tracks.map(t => t.no), [1, 2, 3, 4, 5, 6, 7, 8]);
   assert.deepEqual(album.tracks.slice(3).map(t => t.title),
-    ["君と歩いた道 (The Road We Walked Together)", "風を追いかけて (CHASE THE WIND!)", "CRYSTAL LINE",
-      "EMPTY MIRROR", "灯火 (EVERLIGHT)"]);       // (0.17.0) 07-08: the LP is complete
-  assert.deepEqual(album.tracks.map(t => t.artist), ["NOX", "NOX", "NOX", "NOX", "NØX", "NØX", "NØX", "NØX"]);
+    ["君と歩いた道 (The Road We Walked Together)", "風を追いかけて (CHASE THE WIND!)", "クリスタルライン (CRYSTAL LINE)",
+      "虚ろな鏡 (EMPTY MIRROR)", "灯火 (EVERLIGHT)"]);       // (0.17.0) 07-08: the LP is complete
+  assert.deepEqual(album.tracks.map(t => t.artist), Array(8).fill("NØX"));
+  assert.ok(album.tracks.every(t => t.aliases.includes("NOX")));
+  assert.ok(album.tracks[5].aliases.includes("CRYSTAL LINE") && album.tracks[6].aliases.includes("EMPTY MIRROR"));
   assert.deepEqual(album.planned, []);
   assert.equal(album.size, 8);
   assert.equal(album.artist, "NØX");
@@ -95,9 +100,10 @@ test("A Starlight to Remember is in Holiday Specials, once, with the id it alway
   const holiday = catalog.sets.find(s => s.id === "A006");
   assert.equal(holiday.group, "album");
   assert.equal(holiday.name, "Holiday Specials");
-  assert.deepEqual(holiday.tracks.map(t => [t.no, t.title, t.artist]), [[1, "A Starlight to Remember", "J-NULL × NOX"]]);
-  // (0.17.1) the old Launcher Themes album is retired: no set of that name, and no A007 left over
-  assert.equal(catalog.sets.some(s => s.name === "Launcher Themes" || s.id === "A007" || "splitFrom" in s), false);
+  assert.deepEqual(holiday.tracks.map(t => [t.no, t.title, t.artist]), [[1, "A Starlight to Remember", "DISSØNANCE"]]);
+  // (0.17.1) the old Launcher Themes album is retired: no set of that name. (0.18.0) A007 is a new album, Vana After Hours
+  assert.equal(catalog.sets.some(s => s.name === "Launcher Themes" || "splitFrom" in s), false);
+  assert.deepEqual(catalog.sets.filter(s => s.id === "A007").map(s => s.name), ["VANA AFTER HOURS"]);
   // the launcher's copy is still replaced by this record, so the song is listed once
   assert.equal(catalog.replacements.find(r => r.launcher === "starlight_a_starlight_to_remember").by, starlight);
 });

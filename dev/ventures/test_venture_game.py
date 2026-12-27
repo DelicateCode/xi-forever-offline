@@ -177,6 +177,29 @@ class Game(unittest.TestCase):
             A_.home_characters = homes
         self.assertEqual(names, ["Hurami"])
 
+    def test_era_plus_goes_on_ventures(self):
+        """(2026-12-27, Hurami) an Era+ character ([HC]Mode 6, [HC]Plus 1) sends its squad out like anyone."""
+        import sqlite3
+        db = sqlite3.connect(":memory:")
+        db.execute("CREATE TABLE chars(charid INTEGER, accid INTEGER, charname TEXT)")
+        db.execute("CREATE TABLE char_vars(charid INTEGER, varname TEXT, value INTEGER)")
+        db.executemany("INSERT INTO chars VALUES(?, ?, ?)", [(1, 1000, "Eraline"), (2, 1000, "Hurami")])
+        db.executemany("INSERT INTO char_vars VALUES(?, ?, ?)", [(1, "[HC]Mode", 6), (2, "[HC]Mode", 6), (2, "[HC]Plus", 1)])
+        db.commit()
+        conn = type("C", (), {"cursor": lambda s: db.cursor(), "close": lambda s: None, "rollback": lambda s: None})()
+        r = LV.Relay({"ashita_dir": self.ashita}, self.kit, log=self.logs.append, caller=self.caller,
+                     connector=lambda: conn, clock=self.clock)
+        self.assertTrue(r.handle("r1", ["Hurami", "start", "vgame0011", "0", CAMP, "2"]).get("ok"))
+        self.assertIn("error", r.handle("r2", ["Eraline", "start", "vgame0012", "0", CAMP, "2"]))
+        LV.build_roster = self._build
+        homes = LV.A.home_characters
+        LV.A.home_characters = lambda c: [(1, "Eraline"), (2, "Hurami")]
+        try:
+            names = [c["name"] for c in LV.build_roster(conn)["chars"]]
+        finally:
+            LV.A.home_characters = homes
+        self.assertEqual(names, ["Hurami"])
+
     def test_alone_start_to_finish(self):
         r = self.relay()
         self.step(r)

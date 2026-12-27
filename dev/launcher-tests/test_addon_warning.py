@@ -25,6 +25,19 @@ def check(name, ok):
         print("FAIL:", name)
 
 
+door = core.addon_warning("addon", "GateWay")
+check("Gateway flags the Delkfutt lift and recommends a reversible test",
+      door and "Delkfutt" in door and "off" in door and "restart" in door)
+check("a plugin or another addon is unaffected", core.addon_warning("plugin", "gateway") is None
+      and core.addon_warning("addon", "gateway2") is None)
+
+log_warning = core.addon_warning("addon", "SimpleLog")
+check("SimpleLog offers a reversible test for missing actions",
+      log_warning and all(word in log_warning for word in ("TP", "damage", "WS", "JA", "animation", "chat", "off", "restart")))
+check("SimpleLog matches the exact add-on name only, ignoring case",
+      core.addon_warning("addon", "simplelog") == log_warning and core.addon_warning("plugin", "SimpleLog") is None
+      and core.addon_warning("addon", "SimpleLogPlus") is None)
+
 w = core.addon_warning("addon", "chatfix")
 check("chatfix has a warning", bool(w))
 check("it says not to use it here, and what it does", w and "Do not use here" in w and "first letter" in w and "Squads menu" in w)

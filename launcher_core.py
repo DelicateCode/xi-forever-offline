@@ -485,6 +485,35 @@ def game_gave_up(loader_log):
             and not any(mark in row for row in said for mark in LOADER_TROUBLE))
 
 
+def ashita_start_error(ashita_dir, launched_at):
+    """Only diagnose the newest session written since we started Ashita. Never echo log contents."""
+    if not ashita_dir or launched_at is None:
+        return ""
+    try:
+        newest = None
+        with os.scandir(os.path.join(ashita_dir, "logs")) as entries:
+            for entry in entries:
+                if not re.fullmatch(r"\d{2}_\d{2}_\d{4} \d{2}\.\d{2}\.\d{2}\.txt", entry.name, re.I):
+                    continue
+                if not entry.is_file(follow_symlinks=False):
+                    continue
+                written = entry.stat().st_mtime
+                if written >= launched_at:
+                    newest = max(newest or (written, entry.path), (written, entry.path))
+        if newest is None:
+            return ""
+        with open(newest[1], "rb") as handle:
+            handle.seek(max(0, handle.seek(0, os.SEEK_END) - 65536))
+            tail = handle.read(65536).decode("utf-8", "replace")
+    except OSError:
+        return ""
+    if re.search(r"\|[ \t]*CRITICAL[ \t]*\|[ \t]*InstallAshita[ \t]*\|[ \t]*"
+                 r"Failed to install the hooks required for: DirectX[ \t\r]*$", tail, re.M):
+        return ("Ashita stopped during DirectX startup. Try a default graphics profile with optional graphics "
+                "add-ons and overlays off. If it still closes, use SYSTEM > Logs > Bundle logs after the next attempt.")
+    return ""
+
+
 def why_game_closed(seconds, loader_log, windows=True):
     """Lines for the launcher's log when the game closed soon after it started. Nothing on screen says why: the
     loader's window closes with it, and FINAL FANTASY XI itself gives up without a message. loader_log: xiloader's own
@@ -587,7 +616,7 @@ def list_plugins(ashita_dir):
 
 # ---------- what an addon or plugin is (for the Addons page) ----------
 OWN_ADDONS = {"gambits", "autobox", "followme", "servermenu", "squadpanel", "crystalboy", "tetramaster", "stinkshell", "autora", "vanasync",
-              "gambitsrevamped", "squadsrevamped", "hcicons", "squadexp", "weather", "squadtrade", "squadpass", "craftzilla", "xitrove",
+              "gambitsrevamped", "squadsrevamped", "hcicons", "squadexp", "weather", "squadtrade", "squadpass", "craftzilla", "xitrove", "port",
               "worldmonitor", "discordpresence", "dlss5"}
 PLUGIN_NOTES = {"addons": "Runs Lua addons (keep this on).", "thirdparty": "Lets third-party plugins load.",
                 "screenshot": "Screenshots without the interface.", "minimap": "A minimap on screen.",
@@ -600,7 +629,11 @@ PLUGIN_NOTES = {"addons": "Runs Lua addons (keep this on).", "thirdparty": "Lets
 # chatfix (Unleashable, PikaFox, Bigbadbill, Neet): it is for servers that send chat in the old layout and shifts every
 # chat line by one letter. This server sends the new layout, so the first letter of every line is cut off, and the lines
 # our Squads menu and Gambits read from the server no longer match.
-ADDON_WARNINGS = {"chatfix": "Do not use here. It is for servers with the old chat layout: on XI: Forever Offline it cuts the "
+ADDON_WARNINGS = {"gateway": "Forces doors open. This can interfere with the lift in Upper Delkfutt's Tower. "
+                             "If the floor disappears, turn Gateway off and restart the game before trying again.",
+                  "simplelog": "If TP or damage changes but WS or JA animations and chat disappear, turn SimpleLog off, "
+                               "restart the game and try the same action again.",
+                  "chatfix": "Do not use here. It is for servers with the old chat layout: on XI: Forever Offline it cuts the "
                              "first letter off every chat line, and the Squads menu and Gambits stop working."}
 
 
@@ -1201,6 +1234,9 @@ RATE_DEFAULTS.update({"xitrove": False})
 # (2026-12-03 evening) Level 3, squad bags for the whole world (squad-bags-levels-plan-2026-12-03.md): written to
 # main.XITROVE_SQUAD_BAGS only together with XITROVE_ENABLED (so the trove off = bags off, D1). Per PC like "xitrove".
 RATE_DEFAULTS.update({"xitrove_squad_bags": False})
+# (2026-12-26, wildthing) Port, the travel window (addons-src/Port, launcher_port.py): only whether the add-on loads with
+# the game on this PC, nothing for the server. Off unless the player switches it on; never in a shared profile.
+RATE_DEFAULTS.update({"port_window": False})
 XITROVE_CAPACITY = 1000          # stored stacks per account
 RATE_DEFAULTS.update({"crowds_chat": True, "crowds_chat_amount": "normal", "crowds_chat_ai": True})   # crowd chat (crowds_chat.lua)
 RATE_DEFAULTS.update({"crowds_field": True, "crowds_field_parties": 1})   # field parties (crowds_field.lua)
@@ -1588,7 +1624,7 @@ def load_rates(here):
             if field[0] in saved:
                 rates[field[0]] = clean_rate(field, saved[field[0]])
         _adopt_hand_edits(here, rates, saved)
-        for flag in ("all_crafts", "ah_sim", "era_exp", "conquest_sim", "xitrove", "xitrove_squad_bags"):
+        for flag in ("all_crafts", "ah_sim", "era_exp", "conquest_sim", "xitrove", "xitrove_squad_bags", "port_window"):
             if flag in saved:
                 rates[flag] = bool(saved[flag])
         if "ah_sim" not in saved:
@@ -1712,6 +1748,7 @@ PROFILE_DIR = "rate-profiles"
 PROFILE_SKIP = {"bots_head_start", "bots_head_start_done", "defaults_version", "training_dummies_explicit", FALLEN_RECALL_MERGED,   # (this PC's own one-time state)
                 "main.SQUAD_BODIES",                                                          # (2026-12-16: how this world's squadmates come is not a rate)
                 "main.SQUAD_ALLIANCES",                                                       # (2026-12-17: nor is whether it has alliances)
+                "port_window",                                                                # (an add-on on this PC)
                 "xitrove", "xitrove_ok", "xitrove_squad_bags"}                    # (XITrove is switched on per PC, never by a shared profile)
 
 
@@ -1803,6 +1840,7 @@ def apply_preset(rates, name):
                          ("squad_call_cooldown", 5), ("full_bags", True), ("modern_stacks", True), ("spell_scrolls", False), ("squad_keep_gear", False), ("training_dummies", False), ("training_dummies_explicit", False), ("bots_pass_loot", True), ("squad_all_gear", False),
                          ("xitrove", False),      # (a preset never switches XITrove on or off: it keeps what this PC has)
                          ("xitrove_squad_bags", False),
+                         ("port_window", False),  # (nor does it touch Port: also what this PC has)
                          ("short_quest_waits", True), ("gear_scaling_sync", False), ("defense_skillups_always", False), ("dyna_currency_ah", False), ("weddings", True), ("pankration", True), ("wotg_nms", False), ("events", "date"), ("event_harvest", True), ("event_starlight", True), ("event_egg_hunt", True), ("event_horro", True), ("event_doll", True), ("event_new_year", True)):
         out[key] = rates.get(key, default)
     out["crowds_per_zone"] = rates.get("crowds_per_zone", 15)
@@ -2259,7 +2297,7 @@ def clean_graphics(values):
     for gid, (_key, default, lo, hi) in GRAPHICS_KEYS.items():
         try:
             number = int(round(float(str(values.get(gid, default)).strip())))
-        except ValueError:
+        except (ValueError, OverflowError):
             number = default
         out[gid] = max(lo, min(hi, number))
     if out["window_mode"] not in WINDOW_MODES:
@@ -2268,9 +2306,9 @@ def clean_graphics(values):
 
 
 def graphics_choices(values):
-    """Two empty Screen boxes mean automatic in Borderless. Keep that choice across launches."""
+    """Two empty Screen boxes mean automatic in Fullscreen or Borderless. Keep that choice across launches."""
     out = clean_graphics(values)
-    if out["window_mode"] == 3 and all(not str(values.get(k, None)).strip() for k in ("screen_w", "screen_h")):
+    if out["window_mode"] in (0, 3) and all(not str(values.get(k, None)).strip() for k in ("screen_w", "screen_h")):
         out["screen_w"] = out["screen_h"] = ""
         if all(not str(values.get(k, None)).strip() for k in ("menu_w", "menu_h")):
             out["menu_w"] = out["menu_h"] = ""
@@ -2284,9 +2322,20 @@ def borderless_size(fallback):
             info = subprocess.run(["/usr/bin/xrandr", "--current"], timeout=0.75, capture_output=True,
                                   text=True, errors="replace", check=True).stdout
             # Borderless windows start at (0, 0). Avoid the combined width of an extended desktop.
-            output = re.search(r"^\S+ connected (?:primary )?(\d+)x(\d+)\+0\+0(?:\s|$)", info, re.MULTILINE)
-            if output:
-                return int(output[1]), int(output[2])
+            # Staggered displays can leave (0, 0) empty. Prefer the primary output
+            # in that case, then another active display before the combined Tk size.
+            fallback_output = None
+            for output in re.finditer(r"^\S+ connected (primary )?(\d+)x(\d+)([+-]\d+)([+-]\d+)(?:\s|$)",
+                                      info, re.MULTILINE):
+                size = int(output[2]), int(output[3])
+                if size[0] < 640 or size[1] < 480:
+                    continue
+                if int(output[4]) == 0 and int(output[5]) == 0:
+                    return size
+                if output[1] or fallback_output is None:
+                    fallback_output = size
+            if fallback_output:
+                return fallback_output
         except (OSError, subprocess.SubprocessError):
             pass
     return fallback

@@ -20,8 +20,9 @@ def attach(page, grid, row):
     card.grid(row=row, column=0, columnspan=2, sticky="new", pady=(10, 0))
     card.note("SYNC puts your characters on xiforever.com as character pages: looks, jobs, gear, crafts, squad. They show "
               "in the Armory and the Hall of Fame. Gil and your bags are never shown. The XIFO app (phone, PC or xiforever.com/app), "
-              "paired with PAIR APP, shows your characters and lets you fish on the go: what you catch arrives in the delivery box at your "
-              "next PLAY.", wrap=960)
+              "paired with PAIR APP, shows your characters. Queued catches, crafting, market orders and cards are imported "
+              "when the world starts. If it is running, have everyone log out, press STOP, wait for shutdown, then press PLAY. "
+              "SYNC NOW refreshes the pages.", wrap=960)
     auto = tk.BooleanVar(value=bool(data.get("sync")))
 
     def toggle():

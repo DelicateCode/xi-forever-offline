@@ -187,6 +187,25 @@ class StartTests(unittest.TestCase):
         self.assertEqual(core.loader_log_since(now + 60, self.dir), ("", ""))
         self.assertEqual(core.loader_log_since(now, os.path.join(self.dir, "missing")), ("", ""))
 
+    def test_directx_current_session(self):
+        folder = os.path.join(self.dir, "logs")
+        os.mkdir(folder)
+        name = os.path.join(folder, "12_27_2026 00.10.55.txt")
+        with open(name, "wb") as fh:
+            fh.write(b"\xff" * 66000 + b"\n00:10:55.349 | CRITICAL | InstallAshita | "
+                     b"Failed to install the hooks required for: DirectX\r\n")
+        stamp = os.path.getmtime(name)
+        self.assertIn("DirectX", core.ashita_start_error(self.dir, stamp))
+        self.assertNotIn("vc_redist", core.ashita_start_error(self.dir, stamp))
+        self.assertFalse(core.ashita_start_error(self.dir, stamp + 1))
+        self.assertFalse(core.ashita_start_error(None, stamp))
+        self.assertFalse(core.ashita_start_error(self.dir, None))
+        next_log = os.path.join(folder, "12_27_2026 00.12.00.txt")
+        with open(next_log, "w", encoding="utf-8") as fh:
+            fh.write("DEBUG | InstallAshita | Failed to install the hooks required for: DirectX\n")
+        os.utime(next_log, (stamp + 3, stamp + 3))
+        self.assertFalse(core.ashita_start_error(self.dir, stamp))
+
     def test_why_the_game_closed(self):
         # no log at all: the loader never ran (Leyna's crash inside the runtime)
         lines = core.why_game_closed(2.4, "")

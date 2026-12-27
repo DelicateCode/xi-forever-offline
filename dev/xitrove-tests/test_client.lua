@@ -343,7 +343,7 @@ local function server()
         elseif op == 'names' and sv.names ~= nil then
             -- (2026-12-21; a server with sv.names unset is an older one: err|badreq below)
             sv.namesAsked = (sv.namesAsked or 0) + 1
-            if sv.namesBroken then
+            if sv.namesBroken or sv.namesAsked == sv.failNamesAt then
                 line('err|server|-')
             else
                 for i = 4, #w do
@@ -3958,6 +3958,16 @@ do
     end
 
     check(sv.namesAsked == 3 and c.S.names[23032] == false, 'a failing answer: asked three times, then given up (' .. tostring(sv.namesAsked) .. ')')
+
+    -- A new id should still recover from a single lost reply, even after another exhausted its retries.
+    sv.names[23875] = { cat = 'armor', name = 'Forever Whistle' }
+    sv.namesBroken, sv.failNamesAt = false, 4
+    c.server_item(23875)
+    h.settle()
+    local whistle = c.server_item(23875)
+    check(whistle and whistle.name == 'Forever Whistle' and whistle.cat == 'armor', 'retry budget belongs to each item')
+    check(sv.namesAsked == 5 and c.S.names[23032] == false, 'do not restart an exhausted item')
+
 end
 
 print(string.format('client: %d checks, %d failures', checks, failures))

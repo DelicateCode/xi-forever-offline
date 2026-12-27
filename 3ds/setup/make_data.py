@@ -83,7 +83,11 @@ def read_game(tool, a):
     game = os.path.normpath(a.game)
     if not tool.ss.is_game(game):
         raise Failure(f"There is no FINAL FANTASY XI in {game} (FFXiMain.dll and the ROM folder).")
-    label = tool.ss.identify(game)
+    try:
+        label = tool.ss.identify(game)
+    except tool.ss.Failure as err:
+        raise Failure(f"{err} Check the game folder and use Characters > Set up my 3DS in the latest Windows launcher. "
+                      "If the version is still unknown, report the game and launcher versions.") from None
     note(f"{game}: game version {label}")
     if tool.ss.prepared(label, game):
         note("read already")
@@ -99,13 +103,21 @@ def build_client(tool, _a):
     emit(t="client", path=str(client))
 
 
+def usable_area(path):
+    # Minimum zone header read by the Hub app, as in 3ds/release/check_sd.py.
+    try:
+        return path.is_file() and not path.is_symlink() and path.stat().st_size >= 8 + 9 * 4 + 6 * 4
+    except OSError:
+        return False
+
+
 def areas(tool, a):
     windows = tool.dump_windows_default()
     if a.jobs:
         windows = max(1, min(windows, a.jobs))
     zones = Path(a.zones_out)
     zones.mkdir(parents=True, exist_ok=True)
-    if a.zones != "missing" and all((zones / f"z{z}.xz3").exists() for z in a.zones.split(",")):
+    if a.zones != "missing" and all(usable_area(zones / f"z{z}.xz3") for z in a.zones.split(",")):
         note("made already")
         return
     tool.run([sys.executable, "-u", tool.HERE / "zonedump3ds.py", "--game", os.path.normpath(a.game), "--client", a.client,
@@ -149,10 +161,14 @@ def part(name, source, **more):
         if value not in (None, "", 0):
             cmd += ["--" + key.replace("_", "-"), str(value)]
     found, error = {}, None
+    first = name == "areas" and more.get("zones") == str(FIRST_AREA)
+    unavailable = None
     child = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                              errors="replace", env=dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8"))
     for line in child.stdout:
         line = line.strip()
+        if first and unavailable is None:
+            unavailable = re.search(r"no control port on ([0-9]{1,5})\b", line, re.I)
         if not line:
             continue
         try:
@@ -168,7 +184,14 @@ def part(name, source, **more):
             emit(**event)
         else:
             found[event["t"]] = event
-    if child.wait() or error:
+    code = child.wait()
+    # A worker may retry successfully. Only surface the earlier control failure if
+    # the child failed or left no usable first area, including a silent exit.
+    if unavailable and (code or error or not usable_area(Path(more["zones_out"]) / f"z{FIRST_AREA}.xz3")):
+        raise Failure(f"The 3DS area maker could not reach the game client on local control port {unavailable[1]} "
+                      f"while testing zone {FIRST_AREA}. Conversion did not start. Check the client startup errors in "
+                      f"{Path(source) / 'build/3ds/setup.log'}, then retry Set up my 3DS.")
+    if code or error:
         raise Failure(error or f"{name} stopped ({child.returncode}).")
     return found
 
@@ -188,9 +211,9 @@ def whole(a):
     step(2)
     dump = {"game": a.game, "client": client, "zones_out": zones, "jobs": jobs}
     part("areas", game_tools, zones=str(FIRST_AREA), **dump)
-    if not (zones / f"z{FIRST_AREA}.xz3").is_file():
-        raise Failure("The game opened, but the first area could not be made from it. Nothing else was started. Please send "
-                      f"the log to the Discord: {game_tools / 'build/3ds/setup.log'}")
+    if not usable_area(zones / f"z{FIRST_AREA}.xz3"):
+        raise Failure(f"The first area could not be made or is incomplete (zone {FIRST_AREA}). Conversion did not start. "
+                      f"Check {game_tools / 'build/3ds/setup.log'} and retry Set up my 3DS.")
     step(3)
     part("convert", data_tools, game=a.game, label=label, jobs=jobs)
     step(4)

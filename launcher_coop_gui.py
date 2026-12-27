@@ -1460,7 +1460,9 @@ class CoopTab(tk.Frame):
     # ----- called by the launcher around PLAY -----
     def before_servers(self, say):
         """Just before the game servers start: point the world at the hosting address (or back). True = hosting."""
-        if not self.settings["enabled"]:
+        # Stop hosting defers the zone address reset until PLAY. Turning co-op off in
+        # the meantime must still let prepare_world check and retire that marker.
+        if not self.settings["enabled"] and not self.settings.get("zoneip_set") and not self.settings.get("zoneip_pending"):
             return False
         return co.prepare_world(self.cfg, self.kit, self.settings, log=say)
 

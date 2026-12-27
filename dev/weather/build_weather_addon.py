@@ -2,12 +2,16 @@
 
     python dev/weather/build_weather_addon.py [--app C:\\xifo-app]
 
-Reads   <app>/src/weather/data.ts    the zones' 2160-day weather tables (made from the server's sql/zone_weather.sql
-                                     by the app's scripts/make-weather-data.py)
+Reads   <app>/src/weather/data.ts    the weather pools the zones use (made from the server's data/weather.yaml by the
+                                     app's scripts/make-weather-data.py, which also explains how the server's weather
+                                     works since December 2026)
         <app>/src/weather/art.ts     the map's size, the inset and the station spots
         <app>/assets/weather/map.png, icons.png   (drawn 4x by the app's art/make_pixel_weather.py)
-Writes  addons-src/weather/tables.bin   every table, one after another: 2160 little-endian uint16 each
-        addons-src/weather/data.lua     the zones, the stations, sizes and the pictures' layout
+Writes  addons-src/weather/tables.bin   for each pool, one after another: the weather stream at its first roll (624
+                                     little-endian uint32 and a uint16 place in them), then each weather's weights
+                                     (days rows of times bytes)
+        addons-src/weather/data.lua     the pools (with where their parts are in tables.bin), the zones, the stations,
+                                     sizes and the pictures' layout
         addons-src/weather/assets/map.png, icons.png   on power-of-two canvases (Direct3D 8 takes them as they are),
                                      the see-through edges of the icons bled so no dark fringe shows when scaled
 For Biscuit, run node art/make_biscuit.cjs --kit PATH in xifo-app. Run it again when the app's weather data or art changes. Needs Pillow + numpy.
@@ -68,14 +72,24 @@ def main(argv):
     app = argv[argv.index("--app") + 1] if "--app" in argv else os.path.join(KIT, "..", "xifo-app")
     data_ts = open(os.path.join(app, "src", "weather", "data.ts"), encoding="utf-8").read()
     art_ts = open(os.path.join(app, "src", "weather", "art.ts"), encoding="utf-8").read()
-    tables = re.findall(r"^\s*'([A-Za-z0-9+/=]+)',\s*$", data_ts, re.M)
-    raw = b""
-    for t in tables:
-        b = base64.b64decode(t)
-        assert len(b) == CYCLE * 2, "a table is not 2160 days"
-        raw += b
-    zones = re.findall(r'\{ id: (\d+), name: "([^"]+)", area: "([^"]+)", town: (true|false), table: (\d+) \}', data_ts)
-    assert zones and tables, "no weather data in " + app
+    raw, pools = b"", []
+    for name, initial, days, times, total, mt, rest in re.findall(
+            r"^\s*\{ name: '([a-z0-9_]+)', initial: (\d+), days: (\d+), times: (\d+), sum: '([0-9a-f]+)', mt: '([A-Za-z0-9+/=]+)', "
+            r"weathers: \[(.*)\] \},\s*$", data_ts, re.M):
+        state = base64.b64decode(mt)
+        assert len(state) == 624 * 4 + 2, "a pool's stream is not 624 words and a place"
+        pool = {"name": name, "initial": int(initial), "days": int(days), "times": int(times), "sum": total, "mt": len(raw), "weathers": []}
+        raw += state
+        for wid, base, span, after, w in re.findall(r"\{ id: (\d+), dur: \[(\d+), (\d+)\], after: (\d+), w: '([A-Za-z0-9+/=]+)' \}", rest):
+            weights = base64.b64decode(w)
+            assert len(weights) == pool["days"] * pool["times"], "a weight table is not days x times"
+            pool["weathers"].append((int(wid), int(base), int(span), int(after), len(raw)))
+            raw += weights
+        assert pool["weathers"], "a pool without weathers"
+        pools.append(pool)
+    zones = re.findall(r'\{ id: (\d+), name: "([^"]+)", area: "([^"]+)", town: (true|false), pool: (\d+) \}', data_ts)
+    assert zones and pools, "no weather data in " + app
+    assert all(int(z[4]) < len(pools) for z in zones), "a zone names a pool that is not there"
     stations = re.findall(r"\{ key: '([a-z]+)', zone: (\d+), x: (\d+), y: (\d+) \}", art_ts)
     mw, mh = map(int, re.search(r"MAP_W = (\d+), MAP_H = (\d+)", art_ts).groups())
     icon = int(re.search(r"ICON = (\d+)", art_ts).group(1))
@@ -94,12 +108,21 @@ def main(argv):
 
     with open(os.path.join(OUT, "data.lua"), "w", encoding="utf-8", newline="\n") as f:
         f.write("-- Made by dev/weather/build_weather_addon.py from the XIFO app's weather data and art. Do not edit by hand.\n")
-        f.write("-- tables.bin: %d tables of %d days, little-endian uint16 (normal << 10 | common << 5 | rare).\n" % (len(tables), CYCLE))
+        f.write("-- tables.bin: for each of the %d pools the weather stream at its first roll (mt: where it starts; 624 little-endian\n" % len(pools))
+        f.write("-- uint32 and a uint16 place in them) and each weather's weights (w: where they start; days rows of times bytes).\n")
+        f.write("-- A weather: its id, how long it lasts (base + number % span, Vana'diel minutes), after (a bit for each weather it may\n")
+        f.write("-- follow). sum: a fingerprint of the pool's whole cycle from the app's data script, for the tests.\n")
         f.write("return {\n")
-        f.write("    cycle = %d, tables = %d,\n" % (CYCLE, len(tables)))
+        f.write("    cycle = %d, size = %d,\n" % (CYCLE, len(raw)))
+        f.write("    pools = {\n")
+        for pool in pools:
+            ws = ", ".join("{ id = %d, base = %d, span = %d, after = %d, w = %d }" % w for w in pool["weathers"])
+            f.write("        { name = '%s', initial = %d, days = %d, times = %d, sum = '%s', mt = %d, weathers = { %s } },\n"
+                    % (pool["name"], pool["initial"], pool["days"], pool["times"], pool["sum"], pool["mt"], ws))
+        f.write("    },\n")
         f.write("    zones = {\n")
         for zid, name, area, town, t in zones:
-            f.write("        { id = %s, name = %s, area = %s, town = %s, table = %s },\n" % (zid, lua_str(name), lua_str(area), town, t))
+            f.write("        { id = %s, name = %s, area = %s, town = %s, pool = %s },\n" % (zid, lua_str(name), lua_str(area), town, t))
         f.write("    },\n")
         f.write("    map = { w = %d, h = %d, up = %d, texW = %d, texH = %d },\n" % (mw, mh, up, m.width, m.height))
         f.write("    inset = { x0 = %s, y0 = %s, x1 = %s, y1 = %s },\n" % inset)
@@ -109,8 +132,8 @@ def main(argv):
         for k, z, x, y in stations:
             f.write("        { key = '%s', zone = %s, x = %s, y = %s },\n" % (k, z, x, y))
         f.write("    },\n}\n")
-    print("weather add-on: %d zones, %d tables, %d stations, map %dx%d on %dx%d" % (len(zones), len(tables), len(stations), src.width,
-                                                                                 src.height, m.width, m.height))
+    print("weather add-on: %d zones, %d pools (%d KB), %d stations, map %dx%d on %dx%d" % (len(zones), len(pools), len(raw) // 1024, len(stations),
+                                                                                       src.width, src.height, m.width, m.height))
 
 
 if __name__ == "__main__":

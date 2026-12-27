@@ -72,8 +72,9 @@ def write_atomic(path, text):
 
 
 # (0.17.0, J's Collection Artwork handoff, 23 Dec) one cover per set: app/art/<set id>/cover.webp. It is the set's
-# picture and the picture of every one of its tracks (lists, now playing, Windows Now Playing). No track has its own
-# picture: an "art" key in catalog.json is ignored. Only these bundled files are ever shown or given to the OS.
+# picture and the picture of every one of its tracks (lists, now playing, Windows Now Playing). An "art" key in
+# catalog.json is ignored. Only these bundled files are ever shown or given to the OS. (0.18.0: one track has a
+# picture of its own, see TRACK_COVER_PATH below.)
 SET_ID = re.compile(r"[GAPL]\d{3}")
 COVER_PATH = re.compile(r"/art/([GAPL]\d{3})/cover\.webp")
 
@@ -89,6 +90,49 @@ def cover_file(set_id):
 def cover_url(set_id):
     """The address of a set's cover in the player, "" when it has none."""
     return "/art/" + set_id + "/cover.webp" if cover_file(set_id) else ""
+
+
+# (0.18.0, J and NØX's VANA AFTER HOURS handoff, 25 Dec) One exception, found by track id: a track shows its own picture
+# while it plays when the file app/art/<set id>/<track id>.webp exists (ROOTS (VANA AFTER HOURS)). The set's lists and
+# its other tracks keep the set's cover. Nothing in catalog.json names the picture, so neither a title nor an "art" key
+# can ever choose one, and a track without the file falls back to its set's cover, then to no picture.
+TRACK_COVER_PATH = re.compile(r"/art/([GAPL]\d{3})/([a-f0-9]{32})\.webp")
+# (0.18.0) the Game Sync slots an album song may be an optional alternative for (catalog.json: "alt")
+ALT_SLOTS = ("fishing", "venture", "mount")
+# (0.19.0, J and NØX's Vol. XX and Vol. VI handoffs, 25 and 26 Dec) A battle profile's own cover: the file
+# app/art/<set id>/profile-<variant>.webp, shown for the tracks of a gameplay set that carry that variant (Vol. XX is
+# variant 5, Vol. VI — The Linkshell Calls is 6; Vol. XX's bonus track carries the variant too). A profile without the
+# file shows the set's cover, as before, so the set's own cover is never replaced. Found by the variant number only:
+# nothing in catalog.json names a picture, and a track's own picture (above) still comes first.
+PROFILE_COVER_PATH = re.compile(r"/art/([GAPL]\d{3})/profile-(0|[1-9]\d?)\.webp")
+
+
+def track_cover_file(set_id, track_id):
+    """The file of a track's own picture, or None (bad ids, no file, or not a plain file)."""
+    if (not isinstance(set_id, str) or not SET_ID.fullmatch(set_id)
+            or not isinstance(track_id, str) or not ID.fullmatch(track_id)):
+        return None
+    path = APP / "art" / set_id / (track_id + ".webp")
+    return path if path.is_file() and not path.is_symlink() else None
+
+
+def track_cover_url(set_id, track_id):
+    """The address of a track's own picture in the player, "" when it has none."""
+    return "/art/" + set_id + "/" + track_id + ".webp" if track_cover_file(set_id, track_id) else ""
+
+
+def profile_cover_file(set_id, variant):
+    """The cover file of one profile (variant) of a set, or None (bad values, no file, or not a plain file)."""
+    if (not isinstance(set_id, str) or not SET_ID.fullmatch(set_id) or isinstance(variant, bool)
+            or not isinstance(variant, int) or not 0 <= variant < 100):
+        return None
+    path = APP / "art" / set_id / ("profile-" + str(variant) + ".webp")
+    return path if path.is_file() and not path.is_symlink() else None
+
+
+def profile_cover_url(set_id, variant):
+    """The address of a profile's cover in the player, "" when it has none."""
+    return "/art/" + set_id + "/profile-" + str(variant) + ".webp" if profile_cover_file(set_id, variant) else ""
 
 
 def load_shared():
@@ -123,12 +167,26 @@ def load_shared():
             no = track.get("no")
             tracks[track["id"]] = {"set": entry["id"], "group": group, "no": no if isinstance(no, int) else 0,
                                    "title": clean_text(track.get("title")), "artist": clean_text(track.get("artist")),
-                                   # (2026-11-29) a gameplay set may name its soundtrack ("Melodies of Forever")
-                                   "album": sets[-1]["name"] if group in ("album", "podcast") else clean_text(entry.get("album")),
+                                   # (2026-11-29) a gameplay set may name its soundtrack ("Melodies of Forever");
+                                   # (0.19.0) a battle theme names its own collection ("profile": "Melodies of Forever:
+                                   # Battle Themes Vol. III"), J's approved album field for it
+                                   "album": sets[-1]["name"] if group in ("album", "podcast")
+                                   else clean_text(track.get("profile")) or clean_text(entry.get("album")),
                                    "role": clean_text(track.get("role")) or ("listening" if group == "album" else "episode"
                                                                               if group == "podcast" else "")}
-            if cover:
-                tracks[track["id"]]["art"] = cover
+            # (0.18.0) the track's own picture when it has one, else its set's cover
+            own = track_cover_url(entry["id"], track["id"])
+            # (0.19.0) between the two: the cover of the track's battle profile, when that profile has one
+            variant = track.get("variant")
+            volume = variant if group == "gameplay" and isinstance(variant, int) and not isinstance(variant, bool) \
+                and 0 <= variant < 100 else None
+            shared = profile_cover_url(entry["id"], volume) if volume is not None else ""
+            if own or shared or cover:
+                tracks[track["id"]]["art"] = own or shared or cover
+            # (0.18.0) an album song offered as an optional alternative for one Game Sync slot: the menus of that slot
+            # list it with the slot's own themes. It changes no default and no assignment.
+            if group == "album" and track.get("alt") in ALT_SLOTS:
+                tracks[track["id"]]["alt"] = track["alt"]
             # (0.9.0) a bonus track (sorted after the main tracks, never counted in the album's size); a battle theme's
             # mode, song and variant (0 = that mode's default, N = Alternative NN) for the assignment menus
             if track.get("bonus") is True:
@@ -141,6 +199,10 @@ def load_shared():
                 variant = track.get("variant")
                 tracks[track["id"]].update({"mode": clean_text(track.get("mode")), "song": clean_text(track.get("song")),
                                             "variant": variant if isinstance(variant, int) and 0 <= variant < 100 else 0})
+            elif volume is not None:
+                # (0.19.0) a track of a battle profile that is no battle theme (Vol. XX's bonus track): the lists say
+                # which volume it belongs to. Without a mode no battle set, default or reset can ever choose it.
+                tracks[track["id"]]["volume"] = volume
         if group == "album" and isinstance(entry.get("bonus"), int):
             sets[-1]["bonus"] = max(0, min(entry["bonus"], 10))
     # (0.17.0) an album with no song and no announced title is not listed (Launcher Themes while the only launcher
@@ -1007,7 +1069,7 @@ class GameBridge:
         settings = raw.get("settings") if isinstance(raw.get("settings"), dict) else {}
         hud = {"page": True, "mode": text("mode", 16), "label": text("label", 40), "paused": raw.get("paused") is True,
                "playing": raw.get("playing") is True, "started": raw.get("started") is True,
-               "title": text("title"), "artist": text("artist"), "source": text("source", 60),
+               "title": text("title"), "artist": text("artist"), "album": text("album"), "source": text("source", 60),
                "context": text("context", 12), "combat": raw.get("combat") is True,
                # (0.7.0) what really plays: Zone, Battle, Mount, Fishing, Venture, Radio or Playlist ("" when nothing)
                "play": text("play", 12),
@@ -1237,8 +1299,18 @@ class Handler(BaseHTTPRequestHandler):
             if media_type.startswith("image/") and not (APP / name).is_file():
                 return self.reply(404, {"error": "Artwork unavailable"})
             return self.reply(200, (APP / name).read_bytes(), media_type)
-        if match := COVER_PATH.fullmatch(path):       # (0.17.0) a set's cover, the only pictures the player serves
+        if match := COVER_PATH.fullmatch(path):       # (0.17.0) a set's cover
             cover = cover_file(match.group(1))
+            if cover is None:
+                return self.reply(404, {"error": "Artwork unavailable"})
+            return self.reply(200, cover.read_bytes(), "image/webp")
+        if match := TRACK_COVER_PATH.fullmatch(path):     # (0.18.0) a track's own picture
+            cover = track_cover_file(match.group(1), match.group(2))
+            if cover is None:
+                return self.reply(404, {"error": "Artwork unavailable"})
+            return self.reply(200, cover.read_bytes(), "image/webp")
+        if match := PROFILE_COVER_PATH.fullmatch(path):   # (0.19.0) a battle profile's cover; no other picture is served
+            cover = profile_cover_file(match.group(1), int(match.group(2)))
             if cover is None:
                 return self.reply(404, {"error": "Artwork unavailable"})
             return self.reply(200, cover.read_bytes(), "image/webp")

@@ -55,7 +55,7 @@ class NoteTest(unittest.TestCase):
         self.tick()
         self.assertIsNone(self.toast())                      # waiting for the music to settle
         self.tick(times=12)
-        self.assertEqual(self.toast(), ("Battle", "Battle Theme — J-NULL"))
+        self.assertEqual(self.toast(), ("Battle", "J-NULL – Battle Theme"))
 
     def test_zone_in_shows_the_settled_state_even_with_the_same_track(self):
         self.report(track=5, title="Playlist Song", play="Playlist", mode="playlist")
@@ -64,7 +64,19 @@ class NoteTest(unittest.TestCase):
         self.tick(in_world=False, times=30)                  # still zoning: no note yet
         self.assertIsNone(self.toast())
         self.tick(times=13)
-        self.assertEqual(self.toast(), ("Playlist", "Playlist Song — J-NULL"))
+        self.assertEqual(self.toast(), ("Playlist", "J-NULL – Playlist Song"))
+
+    def test_the_note_names_the_album_after_the_title(self):
+        """(0.19.1, NØX's decision 1) Artist – Title | Album; without "Show the artist" the title alone"""
+        for shown, text in ((True, "NØX – ROOTS | VANA AFTER HOURS"), (False, "ROOTS")):
+            self.setUp()
+            fields = dict(title="ROOTS", artist="NØX", album="VANA AFTER HOURS",
+                          set={"toast": True, "toastSeconds": 4, "artist": shown, "quietInCombat": True})
+            self.report(track=1, **fields)
+            self.tick()
+            self.report(track=2, **fields)
+            self.tick(times=13)
+            self.assertEqual(self.toast(), ("Zone", text))
 
     def test_rapid_changes_give_one_note_with_the_last_state(self):
         self.report(track=1)
@@ -74,7 +86,7 @@ class NoteTest(unittest.TestCase):
             self.tick(times=3)                               # 0.3 s apart: shorter than the settle time
             self.assertIsNone(self.toast())
         self.tick(times=12)
-        self.assertEqual(self.toast(), ("Zone", "C — J-NULL"))
+        self.assertEqual(self.toast(), ("Zone", "J-NULL – C"))
 
     def test_nothing_while_paused_or_loading_or_switched_off(self):
         self.report(track=1)

@@ -87,6 +87,9 @@ def open_window(parent, kit, ashita, boot_ini, look, say=None, running=None, cor
                          fg="white" if strong else FG, activebackground=PANEL, activeforeground=FG, **kw)
 
     label(win, "HD texture packs and music", font=(FONT, 14, "bold")).pack(fill="x", padx=14, pady=(12, 0))
+    label(win, "The launcher loads XIPivot maps and HD packs through Ashita. VanaCore does not inherit this list. "
+               "Packs can cover different files. For overlapping files, the first pack wins.",
+          fg=GOLD, wraplength=720, font=(FONT, 9)).pack(fill="x", padx=14, pady=(2, 0))
     label(win, "Experimental. Sharper textures made by players, loaded through XIPivot: your FINAL FANTASY XI folder is not "
                "changed, and a pack comes out again with one click. You download the pack from Nexus Mods (a free account "
                "there is enough); this window does the rest.", fg=DIM, wraplength=720, font=(FONT, 9)).pack(fill="x", padx=14, pady=(2, 8))

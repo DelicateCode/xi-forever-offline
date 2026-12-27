@@ -251,11 +251,11 @@ test("credits, window title and Now Playing text never make up an artist", () =>
   const catalog = { [A]: "two.mp3", [C]: "My Song (1).mp3", [FI]: "file only.mp3" };
   assert.deepEqual(credit(A, library, catalog), { title: "Two", artist: "JØ × NOX" });
   assert.deepEqual(credit(FI, { tracks: { [FI]: { title: "" } } }, catalog), { title: "file only", artist: "" });
-  assert.equal(windowTitle({ title: "Two", artist: "JØ × NOX" }), "VanaSync — Two — JØ × NOX");
+  assert.equal(windowTitle({ title: "Two", artist: "JØ × NOX" }), "VanaSync — JØ × NOX – Two");
   assert.equal(windowTitle({ title: "Mine", artist: "" }), "VanaSync — Mine");
   assert.equal(windowTitle({ title: "Mine", artist: "" }, true), "Paused — VanaSync — Mine");
   assert.equal(windowTitle(null), "VanaSync");
-  assert.equal(nowPlayingText({ title: "Two", artist: "JØ × NOX" }), "Two — JØ × NOX");
+  assert.equal(nowPlayingText({ title: "Two", artist: "JØ × NOX" }), "JØ × NOX – Two");
   assert.equal(nowPlayingText({ title: "Two", artist: "" }, true), "(Paused) Two");
   assert.equal(nowPlayingText(null), "");
   const prefs = settings({ playlists: [{ id: "pabc", name: "x", tracks: [] }] });

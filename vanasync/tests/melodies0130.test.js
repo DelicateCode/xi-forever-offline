@@ -1,4 +1,7 @@
 // (0.13.0) J's Melodies of Forever Six Battle Profiles, Chains of Creation Complete and Starlight Launcher handoffs (2026-12-14)
+// (0.19.0, J's handoffs of 25 and 26 Dec) Seven profiles: Vol. VI — The Linkshell Calls sits between Vol. V and Vol. XX
+// (its own tests are in dunes0190.test.js). The titles, credits and collection names are J's approved ones: "Name (Solo
+// Battle)", J-NULL × NØX, "Melodies of Forever: Battle Themes Vol. I"; Chains of Creation's titles are in capitals.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
@@ -20,18 +23,20 @@ const ORDER = [
   ["Unbroken Resolve", "Bound by Valor", "When Legends Collide"],
   ["Paradigm of Heroes", "Silver Horizon", "Beyond the Firmament"],
   ["Right on Cue", "In Perfect Sync", "The Final Gambit"],
+  ["One Blade Out", "Close the Chain", "When the Third Horn Sounds"],       // (0.19.0) Vol. VI — The Linkshell Calls
   ["The Second Experiment", "The Third Experiment", "The Fourth Experiment"],
 ];
 
-test("six profiles in order, each with Solo, Party and Alliance", () => {
-  assert.deepEqual(BATTLE_SETS, ["main", "alt", "v3", "v4", "v5", "vxx"]);
-  assert.equal(BATTLE_SET_NAMES.vxx, "Melodies of Forever Battle Themes Vol. XX");
+test("seven profiles in order (six until 0.19.0), each with Solo, Party and Alliance", () => {
+  assert.deepEqual(BATTLE_SETS, ["main", "alt", "v3", "v4", "v5", "v6", "vxx"]);
+  assert.equal(BATTLE_SET_NAMES.vxx, "Melodies of Forever: Battle Themes Vol. XX");
   BATTLE_SETS.forEach((set, i) => {
     ["solo", "party", "alliance"].forEach((kind, k) => {
       const prefs = settings({ mode: "Resonance", battleSet: set, slots });
       const id = battleTheme(prefs, kind, { library });
       const role = kind[0].toUpperCase() + kind.slice(1);
-      assert.equal(library.tracks[id].title, ORDER[i][k] + " (" + role + ")", set + " " + kind);
+      // Vol. VI's titles are the bare song names (J's Vol. VI handoff); the others read "Name (Solo Battle)"
+      assert.equal(library.tracks[id].title, set === "v6" ? ORDER[i][k] : ORDER[i][k] + " (" + role + " Battle)", set + " " + kind);
     });
     assert.deepEqual(altBattleGaps(library, set), [], set + " has every size");
   });
@@ -44,10 +49,13 @@ test("an earlier pick keeps its music; a set survives a restart; nonsense falls 
   assert.equal(setBattleTrack(library, "party", "alt"), g.find(t => t.song === "Crossing Blades").id);
 });
 
-test("titles: Name (Role), J-NULL × NOX, the older names stay findable, the label names the volume", () => {
+test("titles: Name (Role Battle), J-NULL × NØX, the older names stay findable, the label names the volume", () => {
   for (const t of g.filter(t => t.mode)) {
-    assert.match(t.title, / \((Solo|Party|Alliance)\)$/);
-    assert.equal(t.artist, "J-NULL × NOX");
+    if (t.variant === 6) assert.equal(t.title, t.song);                       // Vol. VI: the bare song name
+    else assert.equal(t.title, t.song + " (" + t.mode + " Battle)");
+    assert.equal(t.artist, "J-NULL × NØX");
+    // the 0.13.0 title and credit are still found by a search
+    if (t.variant !== 6) assert.ok(t.aliases.includes(t.song + " (" + t.mode + ")") && t.aliases.includes("J-NULL × NOX"), t.title);
   }
   const odds = g.find(t => t.song === "Against the Odds");
   assert.ok(odds.aliases.includes("Against the Odds (Solo Battle Theme)"));
@@ -58,8 +66,9 @@ test("titles: Name (Role), J-NULL × NOX, the older names stay findable, the lab
 
 test("Chains of Creation is complete: 8 of 8, DISSØNANCE, 06 is V3, nothing left Upcoming", () => {
   const a = sets.A003;
-  assert.deepEqual(a.tracks.map(t => [t.no, t.title]), [[1, "Faded Memories"], [2, "The Lost City"], [3, "Empty Salvation"],
-    [4, "Divine Error"], [5, "Three Paths"], [6, "The Last Verse"], [7, "Chains of Creation"], [8, "Silence"]]);
+  assert.deepEqual(a.tracks.map(t => [t.no, t.title]), [[1, "FADED MEMORIES"], [2, "THE LOST CITY"], [3, "EMPTY SALVATION"],
+    [4, "DIVINE ERROR"], [5, "THREE PATHS"], [6, "THE LAST VERSE"], [7, "CHAINS OF CREATION"], [8, "SILENCE"]]);
+  assert.equal(a.name, "CHAINS OF CREATION");
   assert.ok(a.tracks.every(t => t.artist === "DISSØNANCE" && t.aliases.includes("jnull")));
   assert.equal(a.tracks[5].version, "V3");
   assert.ok(!a.planned?.length);
@@ -70,7 +79,7 @@ test("Chains of Creation is complete: 8 of 8, DISSØNANCE, 06 is V3, nothing lef
 test("Starlight: one record in Holiday Specials, and it replaces the launcher's copy", () => {
   const a = sets.A006;
   assert.equal(Object.values(sets).some(s => s.name === "Launcher Themes"), false);
-  assert.equal(sets.A004.name, "Gilded Empire");
+  assert.equal(sets.A004.name, "GILDED EMPIRE");
   assert.equal(a.name, "Holiday Specials");
   assert.equal(a.tracks.length, 1);
   assert.equal(a.tracks[0].title, "A Starlight to Remember");

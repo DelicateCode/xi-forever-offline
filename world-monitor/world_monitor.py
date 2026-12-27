@@ -812,6 +812,33 @@ VERSION = "2.97.0"
 STARTED = time.time()       # when this copy of the program started (files changed after it are not running yet)
 
 HERE = paths.HERE           # this program and its page (the kit is paths.KIT: config.json, logs, the checklist)
+# (XI: Forever Offline kit, 2026-12-27) the World map's file of every monster drop, for item_sources on a server
+# whose drop tables are gone (see Database.drop_tables)
+DROPS_FILE = os.path.join(HERE, "atlas", "public", "game", "drops.json")
+_DROPS = {"key": None, "by_id": {}}
+
+
+def file_drops(item_id, path=None):
+    """(XI: Forever Offline kit, 2026-12-27) [(monster, zone id, chance in %)] of an item from the World map's
+    drops.json ({"items": {key: [en, ja, {"id": ...}]}, "drops": {key: [[zone, monster, chance in tenths of a percent],
+    ...]}}), read once and again when the file changes. A missing or broken file gives no drops."""
+    path = path or DROPS_FILE
+    try:
+        st = os.stat(path)
+        key = (path, st.st_mtime_ns, st.st_size)
+        if _DROPS["key"] != key:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            by_id = {}
+            for slug, row in (data.get("items") or {}).items():
+                iid = (row[2] or {}).get("id") if isinstance(row, list) and len(row) > 2 and isinstance(row[2], dict) else None
+                if isinstance(iid, int):
+                    by_id[iid] = [(str(r[1]), int(r[0]), float(r[2]) / 10.0) for r in (data.get("drops") or {}).get(slug) or []
+                                  if isinstance(r, list) and len(r) >= 3]
+            _DROPS["key"], _DROPS["by_id"] = key, by_id
+    except (OSError, ValueError, TypeError, IndexError, AttributeError):
+        _DROPS["key"], _DROPS["by_id"] = None, {}
+    return _DROPS["by_id"].get(int(item_id), [])
 PAGE_DIR = paths.PAGE_DIR
 DEFAULT_PORT = 8870
 BOT_ID_BASE = 16000000      # bot characters have ids from here (bots.cpp)
@@ -1167,6 +1194,7 @@ class Database:
         self.cache_at = 0
         self.zone_names = {}
         self.failed = None      # (time, error) of the last connect that failed: no new try for DB_RETRY_S
+        self.has_drop_tables = None     # (kit, 2026-12-27) (time, yes or no): see drop_tables
 
     def problem(self, error):
         return db_problem(self.cfg, error)
@@ -1286,19 +1314,37 @@ class Database:
         k = self.query("SELECT keyitems FROM chars WHERE charid = ?", (char_id,))
         return (int(g[0][0] or 0) if g else 0), (bytes(k[0][0] or b"") if k else b"")
 
+    def drop_tables(self):
+        """(XI: Forever Offline kit, 2026-12-27) Whether this server still keeps monster drops in the database (the
+        tables mob_droplist and mob_groups). Asked again every five minutes: a server update can take them away."""
+        now = time.time()
+        if self.has_drop_tables is None or now - self.has_drop_tables[0] > 300:
+            rows = self.query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() "
+                              "AND table_name IN ('mob_droplist', 'mob_groups')")
+            self.has_drop_tables = (now, bool(rows) and int(rows[0][0] or 0) == 2)
+        return self.has_drop_tables[1]
+
     def item_sources(self, item_id, zone_ok=None):
         """(2.73.0) How to get an item: {"drops": [{"mob", "zone", "rate" (%), "kind"}], "crafts": [{"craft", "level"}],
         "ah": {"count", "min"}} (the monsters that drop or let you steal it, the recipes that make it, the auction house
         now)."""
         out = {"drops": [], "crafts": [], "ah": {}}
         best = {}
-        for name, zone, rate, kind, group_rate in self.query(
-                "SELECT g.name, g.zoneid, d.itemRate, d.dropType, d.groupRate FROM mob_droplist d "
-                "JOIN mob_groups g ON g.dropid = d.dropId WHERE d.itemId = ? AND d.dropType IN (0, 1, 2, 4)", (item_id,)):
-            if zone_ok is not None and not zone_ok(int(zone)):
+        # (XI: Forever Offline kit, 2026-12-27) Phoenix moved the drop lists out of the database into the zone data
+        # (December 2026: the tables mob_droplist and mob_groups are gone), and this query then failed the whole
+        # guide of a quest that needs an item. Without the tables the drops come from the World map's own file.
+        if self.drop_tables():
+            rows = [(str(name), int(zone), guide_info.DROP_KINDS.get(int(kind), "drop"),
+                     (int(rate or 0) * (int(group_rate or 1000) if int(kind) == 1 else 1000)) / 10000.0)
+                    for name, zone, rate, kind, group_rate in self.query(
+                        "SELECT g.name, g.zoneid, d.itemRate, d.dropType, d.groupRate FROM mob_droplist d "
+                        "JOIN mob_groups g ON g.dropid = d.dropId WHERE d.itemId = ? AND d.dropType IN (0, 1, 2, 4)", (item_id,))]
+        else:
+            rows = [(name, zone, "drop", pct) for name, zone, pct in file_drops(item_id)]
+        for name, zone, kind, pct in rows:
+            if zone_ok is not None and not zone_ok(zone):
                 continue
-            pct = (int(rate or 0) * (int(group_rate or 1000) if int(kind) == 1 else 1000)) / 10000.0
-            key = (str(name), int(zone), guide_info.DROP_KINDS.get(int(kind), "drop"))
+            key = (name, zone, kind)
             best[key] = max(best.get(key, 0), pct)
         drops = sorted(best.items(), key=lambda kv: (kv[0][1] in guide_info.INSTANCED, -kv[1], kv[0][0]))
         out["drops"] = [{"mob": n.replace("_", " "), "zone": z, "kind": k, "rate": round(r, 1)} for (n, z, k), r in drops[:10]]

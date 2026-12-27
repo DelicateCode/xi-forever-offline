@@ -22,6 +22,40 @@
 !/3ds/setup/
 !/3ds/setup/*.py
 
+# (2026-12-23) Native Android app (XIFO Hub): the overlay on XI on Anything, its tests and release helpers.
+# No built files, no game files, no signing keys.
+!/android/
+/android/**
+!/android/game/
+!/android/release/
+!/android/game/**/
+!/android/release/**/
+!/android/game/**/*.py
+!/android/game/**/*.java
+!/android/game/**/*.c
+!/android/game/**/*.md
+!/android/game/res/**/*.png
+!/android/game/art/*.png
+!/android/release/**/*.py
+!/android/release/**/*.md
+!/android/README.md
+# XIFO Server by UnNamedKiller, as he sent it (My world on this phone: android/game/xifoserver.py). Source,
+# its pictures and its notices only: never his build tools, a signing key or a built app.
+!/android/server/
+!/android/server/**/
+!/android/server/**/*.java
+!/android/server/**/*.py
+!/android/server/**/*.sh
+!/android/server/**/*.lua
+!/android/server/**/*.xml
+!/android/server/**/*.txt
+!/android/server/**/*.md
+!/android/server/app/res/**/*.png
+!/android/server/app/res/**/*.jpg
+# (his own build script names his signing key's password, and the app's copy of the setup script is made at build time)
+/android/server/tools/
+/android/server/app/assets/xifo-phone-setup.sh
+
 # ---- project files ----
 !/.gitignore
 !/README.md
@@ -47,6 +81,9 @@
 !/launcher_plans_gui.py
 !/launcher_3ds.py
 !/launcher_3ds_gui.py
+# (2026-12-24) Hub characters on this PC: play a 3DS- or phone-made character from here, or move it home
+!/launcher_hubchar.py
+!/launcher_hubchar_gui.py
 # (2026-12-15) gear changes from the XIFO app's Me tab: the files it shares with the server (app_gear.lua)
 !/launcher_app_gear.py
 # (2026-12-18) Gambits in the XIFO app: the launcher's part (the game's is app_gambits.lua)
@@ -142,6 +179,7 @@
 !/worlds.json
 # (XITrove M3) the one place where the kit decides whether character or warehouse data may be replaced
 !/launcher_trove.py
+!/launcher_port.py
 # (2026-11-21) used by the launcher but never shipped before: item stacks (Egon's report), character transfer, patch notes page
 !/stack_mode.py
 !/dyna_ah.py
@@ -275,6 +313,7 @@
 !/addons-src/autologin/
 !/addons-src/squadtrade/
 !/addons-src/XITrove/
+!/addons-src/Port/
 # (2026-12-03) squad mates beside you stop holding you up (Kiko)
 !/addons-src/squadpass/
 !/addons-src/craftzilla/

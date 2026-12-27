@@ -204,10 +204,11 @@ def connect(cfg):
 
 def _all(conn, sql, params=()):
     cur = conn.cursor()
-    cur.execute(sql, params)
-    rows = cur.fetchall()
-    cur.close()
-    return rows
+    try:
+        cur.execute(sql, params)
+        return cur.fetchall()
+    finally:
+        cur.close()
 
 
 def _run(conn, sql, params=()):
@@ -606,25 +607,41 @@ def item_stats(conn, item_id, server_dir=""):
     if eq:
         level, jobs = int(eq[0][0]), int(eq[0][1])
         names = [JOBS[i] for i in range(len(JOBS)) if (jobs >> i) & 1]
-        job_text = "All jobs" if len(names) >= 15 else " ".join(names)
-        lines.append(f"Lv{level}  {job_text}".rstrip())
+        job_text = "All squad jobs" if len(names) == len(JOBS) else " ".join(names) or "No squad jobs"
+        lines.append(f"Lv{level}  Server jobs: {job_text}")
     wpn = _all(conn, "SELECT dmg, delay FROM item_weapon WHERE itemId = ?", (item_id,))
     if wpn and int(wpn[0][0]) > 0:
         lines.append(f"DMG:{int(wpn[0][0])}  Delay:{int(wpn[0][1])}")
     names = load_mod_names(server_dir)
-    stats = []
-    for mod_id, value in _all(conn, "SELECT modId, value FROM item_mods WHERE itemId = ? ORDER BY modId", (item_id,)):
+
+    def stat_label(mod_id, value):
         name = names.get(int(mod_id), f"mod {mod_id}")
         label = MOD_LABELS.get(name, name.replace("_", " ").title())
         value = int(value)
         if name in PERCENT_HUNDREDTHS:
-            stats.append(f"{label}{'+' if value >= 0 else ''}{value / 100:g}%")
-        elif name == "DEF":
-            stats.append(f"DEF:{value}")
-        else:
-            stats.append(f"{label}{'+' if value >= 0 else ''}{value}")
+            return f"{label}{'+' if value >= 0 else ''}{value / 100:g}%"
+        if name == "DEF":
+            return f"DEF:{value}"
+        return f"{label}{value:+d}"
+
+    rows = _all(conn, "SELECT modId, value FROM item_mods WHERE itemId = ? ORDER BY modId", (item_id,))
+    stats = [stat_label(mod_id, value) for mod_id, value in rows]
     if stats:
         lines.append(" ".join(stats))
+    # The squad scorer reads item_mods only. Display pet effects separately from wearer stats.
+    try:
+        pet_rows = _all(conn, "SELECT petType, modId, value FROM item_mods_pet "
+                              "WHERE itemId = ? ORDER BY petType, modId", (item_id,))
+    except Exception as exc:
+        if getattr(exc, "errno", None) != 1146 and "no such table: item_mods_pet" not in str(exc).lower():
+            raise
+        pet_rows = []  # Older schemas without the pet table.
+    pets = {}
+    for pet, mod_id, value in pet_rows:
+        pets.setdefault(int(pet), []).append(stat_label(mod_id, value))
+    for pet, effects in pets.items():
+        label = {0: "Pet", 1: "Avatar"}.get(pet, f"Pet type {pet}")
+        lines.append(f"{label} (outside auto-equip score): {' '.join(effects)}")
     return lines
 
 

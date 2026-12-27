@@ -366,6 +366,11 @@ def prepare(kit, ashita, boot, cfg=None, *, card_slot=None):
     boot_path = os.path.join(ashita, "config", "boot", boot)
     ini = read_sections(boot_path)
     said = []
+    # XIPivot is an Ashita PlayOnline plugin, separate from the minimap bridge.
+    pivot = ini.get("ashita.polplugins", {}).get("pivot", "").split()
+    if pivot and pivot[0].lower() in ("1", "true", "on", "yes"):
+        said.append("The launcher does not load Ashita's XIPivot packs in VanaCore. "
+                    "Switch to Ashita for annotated /map overlays and HD packs.")
     # xiloader: the one the launcher keeps up to date inside Ashita
     src, dst = os.path.join(ashita, "bootloader", "xiloader.exe"), os.path.join(vc, "bootloader", "xiloader.exe")
     if not os.path.exists(src):

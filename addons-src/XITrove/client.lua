@@ -249,7 +249,7 @@ function C.new(deps)
             names = {},           -- (2026-12-21) item id -> what the server calls an item the game's files do not name:
                                   -- { name, cat }; 'want' to be asked, 'asked' on its way, false: no answer to have
             namesOff = nil,       -- ...this server cannot name items (the code it answered): nothing more is asked
-            namesFails = 0,       -- ...answers that did not come: after three, what waits is given up
+            namesFails = {},      -- missed replies per item, with at most three attempts each
             status = { text = '', level = 'muted' },
             open = false, engaged = nil,
             stats = { sent = 0, answers = 0, spoiled = 0, timeouts = 0, refused = 0, ignored = 0 },
@@ -726,10 +726,11 @@ function C.new(deps)
         end
 
         local function lost()
-            S.namesFails = (S.namesFails or 0) + 1
             for _, id in ipairs(ids) do
                 if S.names[id] == 'asked' then
-                    S.names[id] = S.namesFails < 3 and 'want' or false
+                    local failed = (S.namesFails[id] or 0) + 1
+                    S.names[id] = failed < 3 and 'want' or false
+                    S.namesFails[id] = failed < 3 and failed or nil
                 end
             end
         end
@@ -741,6 +742,7 @@ function C.new(deps)
                 end
 
                 for _, id in ipairs(ids) do
+                    S.namesFails[id] = nil
                     if S.names[id] == 'asked' then
                         S.names[id] = false -- (not in the answer: nothing to wait for)
                     end

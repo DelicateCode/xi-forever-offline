@@ -1,21 +1,23 @@
 --[[
-weather 1.0  (XI: Forever Offline, 2026-11-28)
+weather 1.1  (XI: Forever Offline, 2026-11-28; 1.1 on 2026-12-27: the server's new weather, exact forecasts)
 
-Vana'diel's weather in a window, like the XIFO app's Weather page: a pixel TV map of Vana'diel with the likeliest
+Vana'diel's weather in a window, like the XIFO app's Weather page: a pixel TV map of Vana'diel with the
 weather at 22 places, Biscuit (a pitbull in a blazer, the add-on's own newscaster) pointing them out and reading the
 report, a news ticker, the weather where you stand (live, from the game), a 5-day forecast for 55 places and a
-Weather Hunt (where is Thunder likeliest in the next days).
+Weather Hunt (where does Thunder last longest in the next days).
 
   /weather              the window, open / shut          /weather show, /weather hide
   /weather button       a small Weather button on screen that opens and shuts the window, on / off (it stays
                         where you drag it, and stays on until you turn it off)
   /weather size N       how big the map is drawn: 1.5, 2 (default), 2.5 or 3
 
-The odds are the server's own: every zone's 2160-day weather pattern (sql/zone_weather.sql, in tables.bin) and the
-way the server rolls it every few minutes: 50% the day's usual weather, 35% the common one, 15% the rare one, and
-outside towns calm weather becomes fog from 2:00 to 7:00. Vana'diel time is worked out from the PC's clock, as the
-server (on the same PC) does. The weather where you are comes from the game itself (the zone-in and weather-change
-packets), so it is what you see, not a guess.
+The forecast is the server's own weather, worked out the same way (since December 2026 the server follows retail:
+src/map/weather in the server; the app's scripts/make-weather-data.py explains the steps). Nothing is rolled while
+you play: every group of zones has a fixed list of weather changes for a cycle of 2160 Vana'diel days, made from one
+stream of random numbers that is the same on every server. So the forecast is exact, and a percentage is the share of
+a day a weather takes. tables.bin holds each pool's weights and the stream at its first roll. The server's clock is
+the PC's clock. The weather where you are comes from the game itself (the zone-in and weather-change packets), so it
+is what you see even when a GM has set another weather by hand.
 
 The launcher copies this add-on into Ashita but does not start it: it is off until a player turns it on in
 OPTIONS > Addons (or types /addon load weather). Nothing is sent to the game server and nothing leaves the PC.
@@ -25,7 +27,7 @@ XIFO app (src/weather, assets/weather). The app's art/make_biscuit.cjs produces 
 
 addon.name    = 'weather';
 addon.author  = 'XI: Forever Offline';
-addon.version = '1.0';
+addon.version = '1.1';
 addon.desc    = "Vana'diel weather with Biscuit the newsdog: a pixel TV map, the live weather where you are, 5-day forecasts and a Weather Hunt.";
 addon.link    = 'https://xiforever.com';
 
@@ -80,6 +82,40 @@ local DAY_ELEMENT = { [0] = 0, 2, 1, 3, 4, 5, 6, 7 };
 local function elementOf(w) return w >= 4 and math.floor((w - 4) / 2) or -1; end
 local function isDouble(w) return w >= 4 and (w - 4) % 2 == 1; end
 
+-- (2026-12-27) the server's weather clock: its minute is 2.4f seconds (5033165/2097152 s), a little longer than the
+-- calendar's 2.4 s (by 2026 the two are about 13 Vana'diel minutes apart). Whole numbers that stay exact as doubles.
+local bit = require('bit');
+local band, bor, bxor, rshift, lshift = bit.band, bit.bor, bit.bxor, bit.rshift, bit.lshift;
+local CYCLE_MINUTES = CYCLE * 1440;
+local MINUTE_NUM, MINUTE_DEN = 5033165, 2097152;
+local MINUTE_MS = MINUTE_NUM * 1000;
+local DAY_MS = 3456000;         -- a Vana'diel day of the calendar, in Earth milliseconds
+
+-- whole weather minutes since the Vana'diel epoch at an Earth time (milliseconds since 1970); before the epoch: 0
+local function weatherMinute(ms)
+    local e = math.max(0, math.floor(ms) - BASE * 1000);
+    local sec = math.floor(e / 1000);
+    local part = e - sec * 1000;
+    local x = sec * MINUTE_DEN;
+    local q = math.floor(x / MINUTE_NUM);
+    local r = x - q * MINUTE_NUM;
+    if r < 0 then q = q - 1; r = r + MINUTE_NUM; elseif r >= MINUTE_NUM then q = q + 1; r = r - MINUTE_NUM; end
+    if r * 1000 + part * MINUTE_DEN >= MINUTE_MS then q = q + 1; end
+    return q;
+end
+
+-- the first Earth millisecond of a weather minute (the opposite of weatherMinute)
+local function weatherMinuteMs(minute)
+    local h = math.floor(minute / MINUTE_DEN);
+    local l = minute - h * MINUTE_DEN;
+    local y = l * MINUTE_NUM;
+    local yq = math.floor(y / MINUTE_DEN);
+    local yr = y - yq * MINUTE_DEN;
+    return BASE * 1000 + h * MINUTE_MS + yq * 1000 + math.ceil(yr * 1000 / MINUTE_DEN);
+end
+
+local function dayStartMs(dayNo) return BASE * 1000 + dayNo * DAY_MS; end
+
 local TABLES = nil;
 local function loadTables()
     if TABLES then return TABLES; end
@@ -87,48 +123,192 @@ local function loadTables()
     if not f then error('weather: tables.bin is missing', 0); end
     local data = f:read('*a');
     f:close();
-    if #data ~= D.tables * CYCLE * 2 then error('weather: tables.bin is not the right size', 0); end
+    if #data ~= D.size then error('weather: tables.bin is not the right size', 0); end
     TABLES = data;
     return TABLES;
 end
 
-local function entry(zone, dayNo)
-    local t = loadTables();
-    local d = dayNo % CYCLE;
-    local at = (zone.table * CYCLE + d) * 2 + 1;
-    local lo, hi = t:byte(at, at + 1);
-    return lo + hi * 256;
+-- a pool's changes over one cycle (the server's rollCycle and WeatherSchedule): { start = {minute, ...}, wx = {...} }
+local SCHEDULES = {};
+local function build(p)
+    local data = loadTables();
+    -- the stream of random numbers (mt19937) as it stands at this pool's first roll
+    local mt = {};
+    for i = 0, 623 do
+        local b0, b1, b2, b3 = data:byte(p.mt + i * 4 + 1, p.mt + i * 4 + 4);
+        mt[i] = bor(b0, lshift(b1, 8), lshift(b2, 16), lshift(b3, 24));
+    end
+    local lo, hi = data:byte(p.mt + 2497, p.mt + 2498);
+    local at = lo + hi * 256;
+    local function nextNumber()
+        if at >= 624 then
+            for k = 0, 623 do
+                local y = bor(band(mt[k], 0x80000000), band(mt[(k + 1) % 624], 0x7fffffff));
+                local v = bxor(mt[(k + 397) % 624], rshift(y, 1));
+                if band(y, 1) ~= 0 then v = bxor(v, 0x9908b0df); end
+                mt[k] = v;
+            end
+            at = 0;
+        end
+        local y = mt[at];
+        at = at + 1;
+        y = bxor(y, rshift(y, 11));
+        y = bxor(y, band(lshift(y, 7), 0x9d2c5680));
+        y = bxor(y, band(lshift(y, 15), 0xefc60000));
+        y = bxor(y, rshift(y, 18));
+        if y < 0 then y = y + 4294967296; end
+        return y;
+    end
+    local ws, n, T = p.weathers, #p.weathers, p.times;
+    local tables = {};
+    for i = 1, n do
+        local v = {};
+        for k = 0, p.days * T - 1 do v[k] = data:byte(ws[i].w + k + 1); end
+        tables[i] = v;
+    end
+    local rowSpan, colSpan = 360 / p.days, 1440 / T;
+    local weights = {};
+    -- the weather of a roll at this minute: the server's weightsAt and pickWeather
+    local function pick(minute, previous, number)
+        local day, time = math.floor(minute / 1440) % 360, minute % 1440;
+        local rl = math.floor(day / rowSpan);
+        local rr, rrShare = (rl + 1) % p.days, day % rowSpan;
+        local rlShare = rowSpan - rrShare;
+        local cl = math.floor(time / colSpan);
+        local cr, crShare = (cl + 1) % T, time % colSpan;
+        local clShare = colSpan - crShare;
+        local total = 0;
+        for i = 1, n do
+            local v = tables[i];
+            weights[i] = (v[rl * T + cl] * clShare + v[rl * T + cr] * crShare) * rlShare + (v[rr * T + cl] * clShare + v[rr * T + cr] * crShare) * rrShare;
+            total = total + weights[i];
+        end
+        local remaining = 0;
+        for i = 1, n do
+            -- too unlikely now (under 10/256), or may not follow the weather before it
+            if weights[i] * 256 < total * 10 or band(rshift(ws[i].after, previous), 1) == 0 then weights[i] = 0; end
+            remaining = remaining + weights[i];
+        end
+        local share = number % 100000;
+        local reached = 0;
+        for i = 1, n do
+            reached = reached + weights[i];
+            if share * remaining < reached * 100000 then return i; end
+        end
+        return n;
+    end
+    local start, wx, count = {}, {}, 0;
+    local cur = 1;
+    for i = 1, n do if ws[i].id == p.initial then cur = i; end end
+    local minute = 0;
+    while minute < CYCLE_MINUTES do
+        local forWeather, forDuration = nextNumber(), nextNumber();
+        nextNumber();                                       -- the fade's number
+        if minute > 0 then cur = pick(minute, ws[cur].id, forWeather); end
+        if count == 0 or wx[count] ~= ws[cur].id then       -- a repeat is no change
+            count = count + 1;
+            start[count], wx[count] = minute, ws[cur].id;
+        end
+        minute = minute + ws[cur].base + (forDuration % ws[cur].span);
+    end
+    if count > 1 then start[count], wx[count] = nil, nil; end   -- the last change of a cycle never shows
+    return { start = start, wx = wx };
 end
 
--- the day's three weathers, merged into odds, likeliest first: { { wx, pct }, ... }
-local function oddsFor(zone, dayNo)
-    local v = entry(zone, dayNo);
-    local add, order = {}, {};
-    local function put(w, p)
-        if add[w] == nil then add[w] = 0; order[#order + 1] = w; end
-        add[w] = add[w] + p;
+local function scheduleOf(zone)
+    local s = SCHEDULES[zone.pool];
+    if not s then
+        s = build(D.pools[zone.pool + 1]);
+        SCHEDULES[zone.pool] = s;
     end
-    put(math.floor(v / 1024), 50);
-    put(math.floor(v / 32) % 32, 35);
-    put(v % 32, 15);
+    return s;
+end
+
+-- the change in force at a minute of the cycle: its place in the schedule
+local function changeAt(s, minute)
+    local lo, hi = 1, #s.start + 1;
+    while lo < hi do
+        local mid = math.floor((lo + hi) / 2);
+        if s.start[mid] <= minute then lo = mid + 1; else hi = mid; end
+    end
+    return lo - 1;
+end
+
+-- the weather a zone has at an Earth time (milliseconds since 1970), as the server has it
+local function weatherAt(zone, ms)
+    local s = scheduleOf(zone);
+    return s.wx[changeAt(s, weatherMinute(ms) % CYCLE_MINUTES)];
+end
+
+-- the zone's next change after an Earth time: the weather it brings and the Earth time (ms) it starts
+local function nextChange(zone, ms)
+    local s = scheduleOf(zone);
+    local abs = weatherMinute(ms);
+    local minute = abs % CYCLE_MINUTES;
+    local i = changeAt(s, minute);
+    local last = i + 1 > #s.start;
+    local at = abs - minute + (last and CYCLE_MINUTES or s.start[i + 1]);
+    return s.wx[last and 1 or i + 1], weatherMinuteMs(at);
+end
+
+-- how many weather minutes each weather takes between two Earth times, as whole percentages that add up to 100,
+-- biggest first; a weather under half a percent is left out: { { wx, pct }, ... }
+local function sharesBetween(zone, fromMs, toMs)
+    local s = scheduleOf(zone);
+    local minutes, order, total = {}, {}, 0;
+    local a, b = weatherMinute(fromMs), weatherMinute(toMs);
+    while a < b do
+        local minute = a % CYCLE_MINUTES;
+        local i = changeAt(s, minute);
+        local untilMinute = s.start[i + 1] or CYCLE_MINUTES;
+        local len = math.min(b - a, untilMinute - minute);
+        local w = s.wx[i];
+        if minutes[w] == nil then minutes[w] = 0; order[#order + 1] = w; end
+        minutes[w] = minutes[w] + len;
+        total = total + len;
+        a = a + len;
+    end
+    if total == 0 then return {}; end
+    local rows, left = {}, 100;
+    for _, w in ipairs(order) do
+        local m = minutes[w];
+        local row = { wx = w, m = m, pct = math.floor(100 * m / total), rest = (100 * m) % total };
+        left = left - row.pct;
+        rows[#rows + 1] = row;
+    end
+    local byRest = {};
+    for i, row in ipairs(rows) do byRest[i] = row; end
+    table.sort(byRest, function(x, y)
+        if x.rest ~= y.rest then return x.rest > y.rest; end
+        if x.m ~= y.m then return x.m > y.m; end
+        return x.wx < y.wx;
+    end);
+    for _, row in ipairs(byRest) do
+        if left <= 0 then break; end
+        row.pct = row.pct + 1;
+        left = left - 1;
+    end
+    local kept = {};
+    for _, row in ipairs(rows) do if row.pct > 0 then kept[#kept + 1] = row; end end
+    table.sort(kept, function(x, y)
+        if x.pct ~= y.pct then return x.pct > y.pct; end
+        if x.m ~= y.m then return x.m > y.m; end
+        return x.wx < y.wx;
+    end);
     local out = {};
-    for _, w in ipairs(order) do out[#out + 1] = { wx = w, pct = add[w] }; end
-    table.sort(out, function(a, b) if a.pct ~= b.pct then return a.pct > b.pct; end return a.wx < b.wx; end);
+    for i, row in ipairs(kept) do out[i] = { wx = row.wx, pct = row.pct }; end
     return out;
 end
 
--- at an hour: outside towns, 2:00-7:00 turns calm weather (clear, sunshine, clouds, fog) into fog, as the server does
+-- the weathers a zone has on a Vana'diel day and how much of the day each takes (percent), the longest first
+local function oddsFor(zone, dayNo)
+    return sharesBetween(zone, dayStartMs(dayNo), dayStartMs(dayNo + 1));
+end
+
+-- the same for one hour of that day: one weather, or two when it changes within the hour
 local function oddsAt(zone, dayNo, hour)
-    local o = oddsFor(zone, dayNo);
-    if zone.town or hour < 2 or hour >= 7 then return o; end
-    local fog, rest = 0, {};
-    for _, c in ipairs(o) do
-        if c.wx < 4 then fog = fog + c.pct; else rest[#rest + 1] = c; end
-    end
-    if fog == 0 then return o; end
-    table.insert(rest, 1, { wx = 3, pct = fog });
-    table.sort(rest, function(a, b) if a.pct ~= b.pct then return a.pct > b.pct; end return a.wx < b.wx; end);
-    return rest;
+    local from = dayStartMs(dayNo) + hour * DAY_MS / 24;
+    return sharesBetween(zone, from, from + DAY_MS / 24);
 end
 
 local function hunt(el, fromDay, days, double)
@@ -294,18 +474,20 @@ local QUIPS = {
 local INTROS = { "Goood evening, Vana'diel! Biscuit here with your weather. Arf!", "It's Biscuit, live from the weather tower in Jeuno!",
                  "Woof! Time for the weather around Vana'diel. I'm Biscuit." };
 local OUTROS = { "And that's the weather. Safe travels, adventurers! Arf!", 'Biscuit, signing off. Belly rubs welcome.',
-                 'Remember: the odds are the odds. Even good boys get rained on.' };
+                 'Remember: the sky keeps its own calendar. Even good boys get rained on.' };
 local function pick(list, seed) return list[(math.abs(math.floor(seed)) % #list) + 1]; end
 
-local function report(z, dayNo, hour, seed)
-    local o = oddsAt(z, dayNo, hour);
+-- a line about one place today: the weather that takes most of the day, how much of it, a quip (a percentage is a
+-- share of the day: the server's weather follows a fixed calendar)
+local function report(z, dayNo, seed)
+    local o = oddsFor(z, dayNo);
     local top = o[1];
     local el = elementOf(top.wx);
-    local s = z.name .. ': ' .. NAMES[top.wx]:lower() .. ', ' .. (top.pct >= 100 and 'all day' or (tostring(top.pct) .. '% chance')) .. '.';
+    local s = z.name .. ': ' .. NAMES[top.wx]:lower() .. ', ' .. (top.pct >= 100 and 'all day' or (tostring(top.pct) .. '% of the day')) .. '.';
     if el < 0 then
         for _, c in ipairs(o) do
             if elementOf(c.wx) >= 0 then
-                return s .. ' But watch for ' .. NAMES[c.wx]:lower() .. ' (' .. tostring(c.pct) .. '%)! ' .. pick(QUIPS[elementOf(c.wx)], seed);
+                return s .. ' But watch for ' .. NAMES[c.wx]:lower() .. ' (' .. tostring(c.pct) .. '% of the day)! ' .. pick(QUIPS[elementOf(c.wx)], seed);
             end
         end
     end
@@ -313,24 +495,18 @@ local function report(z, dayNo, hour, seed)
 end
 
 -- (text goes to the draw list and the chat log as it is, never through a printf format, so a "%" is safe)
-local function morningFog(hour)
-    return hour >= 2 and hour < 7;
-end
-local tickerDay, tickerMorning, tickerLine;
-local function tickerText(dayNo, hour)
-    -- Refresh on a new day and at 02:00 and 07:00 instead of repeating
-    -- the eight hunt queries in both passes every frame.
-    local morning = morningFog(hour);
-    if tickerDay == dayNo and tickerMorning == morning then return tickerLine; end
+local tickerDay, tickerLine;
+local function tickerText(dayNo)
+    -- Refresh on a new day instead of repeating the eight hunt queries in both passes every frame.
+    if tickerDay == dayNo then return tickerLine; end
     local bits = { 'TODAY IS ' .. DAYS[dayNo % 8]:upper(), 'TOMORROW: ' .. DAYS[(dayNo + 1) % 8]:upper() };
     for el = 0, 7 do
         local h = hunt(el, dayNo, 1, false)[1];
-        if h then bits[#bits + 1] = NAMES[h.wx]:upper() .. ' ' .. h.pct .. '% IN ' .. h.zone.name:upper(); end
+        if h then bits[#bits + 1] = NAMES[h.wx]:upper() .. ' ' .. h.pct .. '% OF TODAY IN ' .. h.zone.name:upper(); end
     end
-    if morning then bits[#bits + 1] = 'MORNING FOG OUTSIDE TOWNS UNTIL 7:00'; end
-    bits[#bits + 1] = 'THE SERVER ROLLS THE WEATHER AGAIN EVERY FEW MINUTES';
+    bits[#bits + 1] = "VANA'DIEL'S WEATHER FOLLOWS A FIXED CALENDAR, SO THIS FORECAST IS EXACT";
     tickerLine = table.concat(bits, '   *   ') .. '   *   ';
-    tickerDay, tickerMorning = dayNo, morning;
+    tickerDay = dayNo;
     return tickerLine;
 end
 
@@ -538,9 +714,8 @@ local function broadcast(x, y, w, vc, beat)
             hereWx = W.live.wx;
             hereLine = 'Here in ' .. zoneName(hereZone) .. ': ' .. NAMES[hereWx] .. ' (live)';
         elseif z then
-            local o = oddsAt(z, vc.dayNo, vc.hour)[1];
-            hereWx = o.wx;
-            hereLine = 'Here in ' .. zoneName(hereZone) .. ': likeliest ' .. NAMES[o.wx]:lower() .. ' (' .. o.pct .. '%). Live weather shows at the next change.';
+            hereWx = weatherAt(z, now() * 1000);
+            hereLine = 'Here in ' .. zoneName(hereZone) .. ': ' .. NAMES[hereWx]:lower() .. ' by the calendar. Live weather shows at the next change.';
         else
             hereLine = 'Here in ' .. zoneName(hereZone) .. ': the live weather shows at the next change or zone.';
         end
@@ -597,7 +772,7 @@ local function broadcast(x, y, w, vc, beat)
                 W.cfg.zone = s.zone;
                 W.area = z.area;
                 saveSettings();
-                W.jump = { station = i, text = report(z, vc.dayNo, vc.hour, math.floor(now()) % 97), at = now() };
+                W.jump = { station = i, text = report(z, vc.dayNo, math.floor(now()) % 97), at = now() };
             end
         end
     end
@@ -655,7 +830,7 @@ local function broadcast(x, y, w, vc, beat)
     gfx.rect(x, y, x + w, y + th, gfx.col(C.yellow), 0);
     local tag = 'WEATHER NEWS';
     local tagw = gfx.width(tag, px(12), true) + px(12);
-    local tt = tickerText(vc.dayNo, vc.hour);
+    local tt = tickerText(vc.dayNo);
     local ttw = gfx.width(tt, px(12), true);
     local off = ttw > 0 and ((now() * px(40)) % ttw) or 0;
     gfx.clip(x + tagw, y, x + w, y + th);
@@ -697,8 +872,15 @@ local function forecast(x, y, w, vc, beat)
         gfx.text(x + w - gfx.width(p, px(13), true), ry, gfx.col(C.white), p, px(13), true);
         ry = ry + px(18);
     end
-    if not z.town and morningFog(vc.hour) then
-        gfx.text(x + px(54), ry, gfx.col(C.dim), 'Morning fog until 7:00 outside towns.', px(12));
+    do  -- (2026-12-27) the next change is known to the minute
+        local wx, ms = nextChange(z, now() * 1000);
+        local at = vanaClock(ms / 1000);
+        local line = 'No change in sight.';
+        if not (#o == 1 and wx == o[1].wx) then
+            line = string.format('%s from %02d:%02d', NAMES[wx], at.hour, at.minute)
+                .. (at.dayNo == vc.dayNo and '' or (at.dayNo == vc.dayNo + 1 and ' tomorrow' or (' on ' .. DAYS[at.dayNo % 8]))) .. '.';
+        end
+        gfx.text(x + px(54), ry, gfx.col(C.dim), line, px(12));
         ry = ry + px(16);
     end
     y = math.max(y + px(48), ry) + px(8);
@@ -733,7 +915,7 @@ end
 local function weatherHunt(x, y, w, vc, beat)
     local y0 = y;
     y = y + section(x, y, w, 'Weather hunt') + px(6);
-    local intro = "Elementals come out in their weather, and elemental magic gets a boost from it. Where is each element likeliest in the next 4 Vana'diel days?";
+    local intro = "Elementals come out in their weather, and elemental magic gets a boost from it. Where does each element's weather last longest in the next 4 Vana'diel days?";
     local lines, line = {}, '';
     for word in intro:gmatch('%S+') do
         local try = line == '' and word or (line .. ' ' .. word);
@@ -786,7 +968,7 @@ end
 
 local function footer(x, y, w)
     local y0 = y;
-    local text = "How the odds work: each place has a weather pattern that repeats every 2160 Vana'diel days. Every few minutes the server rolls the day's weather: 50% the usual, 35% the common one, 15% the rare one. One Vana'diel day is 57.6 minutes here on Earth.";
+    local text = "How the forecast works: as on retail, each place's weather follows a fixed pattern that repeats every 2160 Vana'diel days, so the forecast is exact. A percentage is the share of the day a weather takes. One Vana'diel day is 57.6 minutes here on Earth.";
     local lines, line = {}, '';
     for word in text:gmatch('%S+') do
         local try = line == '' and word or (line .. ' ' .. word);
@@ -856,7 +1038,7 @@ local function segments(vc)
     for n = 1, math.min(8, #order) do
         local s = D.stations[order[n]];
         local z = ZONE_BY_ID[s.zone];
-        if z then list[#list + 1] = { station = order[n], text = report(z, vc.dayNo, vc.hour, seed + n - 1) }; end
+        if z then list[#list + 1] = { station = order[n], text = report(z, vc.dayNo, seed + n - 1) }; end
     end
     list[#list + 1] = { text = pick(OUTROS, seed), outro = true };
     return list;
@@ -864,9 +1046,8 @@ end
 
 local function advance(vc)
     local t = now();
-    local fog = morningFog(vc.hour);
-    if W.segments == nil or W.segDay ~= vc.dayNo or W.segFog ~= fog then
-        W.jump, W.segFog = nil, fog;
+    if W.segments == nil or W.segDay ~= vc.dayNo then
+        W.jump = nil;
         W.segments, W.segDay, W.step, W.segAt = segments(vc), vc.dayNo, 1, t;
         W.segments[1].at = t;
     end
@@ -1054,7 +1235,7 @@ ashita.events.register('command', 'weather_command', function(e)
             if W.live.wx ~= nil and W.live.zone == z then line = line .. NAMES[W.live.wx] .. ' now (live)'; end
             if ZONE_BY_ID[z] then
                 local parts = {};
-                for _, c in ipairs(oddsAt(ZONE_BY_ID[z], vc.dayNo, vc.hour)) do parts[#parts + 1] = NAMES[c.wx] .. ' ' .. c.pct .. '%'; end
+                for _, c in ipairs(oddsFor(ZONE_BY_ID[z], vc.dayNo)) do parts[#parts + 1] = NAMES[c.wx] .. ' ' .. c.pct .. '%'; end
                 line = line .. (W.live.wx ~= nil and W.live.zone == z and '; ' or '') .. 'today ' .. table.concat(parts, ', ');
             elseif not (W.live.wx ~= nil and W.live.zone == z) then
                 line = line .. 'no forecast for this place.';
@@ -1062,7 +1243,7 @@ ashita.events.register('command', 'weather_command', function(e)
             say(line);
         end
     else
-        say("/weather (the window; also show, hide), /weather button [on|off], /weather size <1.5-3>, /weather here (today's odds where you are)");
+        say("/weather (the window; also show, hide), /weather button [on|off], /weather size <1.5-3>, /weather here (today's weather where you are)");
     end
 end);
 
@@ -1073,4 +1254,5 @@ end);
 
 -- (for the tests: the parts they look into)
 return { W = W, gfx = gfx, D = D, oddsFor = oddsFor, oddsAt = oddsAt, hunt = hunt, vanaClock = vanaClock, onPacket = onPacket,
-         report = report, render = render, entry = entry };
+         weatherAt = weatherAt, nextChange = nextChange, changesOf = scheduleOf, weatherMinute = weatherMinute, weatherMinuteMs = weatherMinuteMs,
+         report = report, render = render };

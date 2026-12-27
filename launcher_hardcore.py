@@ -149,7 +149,8 @@ ERA_PLUS_RULES = [ERA_PLUS_LABEL + ": Era rules at 2x experience, page experienc
                   "Home Point and Survival Guide teleports (Era has none)",
                   ERA_PARTIES, ERA_TRADES,
                   "Level cap 75, the 75 era's world",
-                  "Auction house open. No bazaars or delivery box", "Its own shield"]
+                  "Auction house open. No bazaars or delivery box",
+                  "Ventures, and the XIFO app's Market and Craftzilla, as for a regular character", "Its own shield"]
 
 # (2026-12-11, Hurami) settings added to the launcher after the mode profiles were built, so no profile names them and
 # a PLAY HARDCORE session kept the player's own value. Decided per mode; a key not listed for a mode stays the player's

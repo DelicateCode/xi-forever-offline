@@ -52,6 +52,22 @@ class CardSessions(unittest.TestCase):
         self.screen.picked_second(dict(slot=1, hc=6, name="Ada"))
         cards._launch_second.assert_called_once_with(self.app, 1, "Ada")
 
+    def test_opening_cutscene_rule_explains_era_override(self):
+        from launcher_settings import SETTINGS
+
+        key = "main.NEW_CHARACTER_CUTSCENE"
+        saved = {key: 0}
+        for plus in (False, True):
+            self.app.hardcore_mode = modes.hc.ERA
+            self.app.hardcore_perma = plus
+            self.app.say.reset_mock()
+            self.assertEqual(modes.before_play(self.app, saved)[key], 1)
+            self.assertTrue(any("opening cutscenes" in c.args[0] for c in self.app.say.call_args_list))
+            self.assertEqual(modes.before_play(self.app, saved)[key], 0)
+        entry = next(item for item in SETTINGS if item["key"] == key)
+        self.assertIn("Era and Era+", entry["note"])
+        self.assertEqual(saved, {key: 0})
+
     def test_regular_card_refused_in_running_era_session(self):
         self.play(self.era)
         self.screen.picked_second(dict(slot=1, hc=0, name="Ana"))

@@ -166,6 +166,40 @@ def crystalboy(kit, game, log=print):
     return ("Crystal Boy: game files updated (" + ", ".join(done) + ").") if done else None
 
 
+def hide_blank_recollections(kit, game, ashita, log=print):
+    """An older XIPivot table can replace installed Recollection names with dots."""
+    if not ashita or not game:
+        return None
+    icb = _kit_module(kit, "install_crystalboy_items")
+    expected = {it["id"]: it["name"] for it in icb.ITEMS if it["id"] in (8110, 8111, 8112)}
+
+    def labels(path):
+        try:
+            rs = icb.record_size(path)
+            if not 0 < rs <= 4096:
+                return {}
+            with open(path, "rb") as f:
+                data = f.read(rs * 4096)
+            return {i: icb.item_name(icb.read_record(data, rs, i)) for i in expected}
+        except (OSError, RuntimeError, ValueError):
+            return {}
+
+    if len(expected) != 3 or labels(os.path.join(game, icb.DAT_REL)) != expected:
+        return None
+
+    def conflicts(path):
+        if os.path.normcase(os.path.realpath(path)) != os.path.normcase(os.path.abspath(path)):
+            return False
+        names = labels(path)
+        return "." in names.values() and all(name in (".", expected[i]) for i, name in names.items())
+
+    hd = _kit_module(kit, "launcher_hd")
+    moved = hd.hide_files(ashita, [icb.DAT_REL], kit, log=log, only_if=conflicts)
+    if moved:
+        return f"Recollections: moved {moved} texture pack item table(s) with blank names to backups/hd-hidden."
+    return None
+
+
 # ----- 3. Experience bands and the Forever Ring -----
 def _byte_patch(kit, game, name, label, done_text, backup):
     """One client-patches json ([offset, era value, new value] bytes, optional "was" = an older patch's values)."""
@@ -1007,6 +1041,7 @@ def apply_all(kit, game, server, log=print, ashita=None):
              # an update that moved files to new places leaves the era files unread; the steps below patch the era ones
              ("Home Points", lambda: homepoints(kit, game, server, log)),
              ("Crystal Boy", lambda: crystalboy(kit, game, log)),
+             ("Recollection names", lambda: hide_blank_recollections(kit, game, ashita, log)),
              ("Experience bands", lambda: exp_bands(kit, game, log)),
              ("Forever Ring", lambda: forever_ring(kit, game, log)),
              ("Tutorial", lambda: tutorial_text(kit, game, log)),

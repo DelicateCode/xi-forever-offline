@@ -125,7 +125,7 @@ test("an album with no playable song is not offered yet", () => {
 
 test("release notice text: one song, several songs, nothing", () => {
   assert.equal(releaseNoticeText([id(1)], library),
-    "New on VanaSync: Faded Memories — J-NULL × NOX (Chains of Creation · Available in Albums and Radio)");
+    "New on VanaSync: J-NULL × NOX – Faded Memories | Chains of Creation (Available in Albums and Radio)");
   assert.equal(releaseNoticeText([id(1), id(2)], library), "2 new songs are available in VanaSync.");
   assert.equal(releaseNoticeText([id(3)], library), "", "a hidden song is not announced");
   assert.equal(releaseNoticeText(["f".repeat(32)], library), "");
@@ -141,15 +141,17 @@ test("catalog: the 29 locked titles in their albums and order", () => {
     .sort((a, b) => a[0] - b[0]).map(([, t]) => t);
   assert.deepEqual(titles(albums.A001), ["A World Unwritten", "The Weight of a Crown", "Roots", "Built, Not Born",
     "Against the Grain", "Wonder", "No Wrong Notes", "Somewhere to Belong", "The Space Between", "Common Ground", "Resonance"]);
-  assert.deepEqual(titles(albums.A002), ["Straight Outta Vana’diel", "Chocobo Drift", "No Gil, No Problem",
+  // (0.19.0, J's Title and Artist Consistency handoff, 25 Dec) the same 29 titles as J's approved list spells them:
+  // plain apostrophes in A002's 01 and 10, Chains of Creation in capitals; A001 and A002 are credited J-NULL × NØX
+  assert.deepEqual(titles(albums.A002), ["Straight Outta Vana'diel", "Chocobo Drift", "No Gil, No Problem",
     "Moogle Frequency", "Aggro Magnet", "Home Point Hijack", "Too Cool to Warp", "Linkshell After Dark",
-    "Ballista Bounce", "Don’t Touch That Dial"]);
-  assert.deepEqual(titles(albums.A003), ["Faded Memories", "The Lost City", "Empty Salvation", "Divine Error",
-    "Three Paths", "The Last Verse", "Chains of Creation", "Silence"]);
+    "Ballista Bounce", "Don't Touch That Dial"]);
+  assert.deepEqual(titles(albums.A003), ["FADED MEMORIES", "THE LOST CITY", "EMPTY SALVATION", "DIVINE ERROR",
+    "THREE PATHS", "THE LAST VERSE", "CHAINS OF CREATION", "SILENCE"]);
   // (0.13.0, J's Chains of Creation Complete handoff) the album artist of Chains of Creation is DISSØNANCE
   assert.equal(albums.A003.artist, "DISSØNANCE");
   for (const set of [albums.A001, albums.A002]) {
-    assert.equal(set.artist, "J-NULL × NOX");
+    assert.equal(set.artist, "J-NULL × NØX");
     assert.equal(titles(set).length, set.size);
   }
   assert.equal(albums.A003.project, "DISSØNANCE");

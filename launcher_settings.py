@@ -340,13 +340,20 @@ S("xitrove", "rules", "Comforts", SWITCH, "XITrove account storage (test)",
       "every PLAY; when a check fails it stays off for that session and the log says why. Off = nothing is deleted: "
       "stored items wait until it is on again.",
   note="Use it on ONE PC per character. With \"play on another PC\", switch it on only on the PC that keeps the items.")
+S("port_window", "rules", "Comforts", SWITCH, "Port travel window",
+  tip="A window with a map (/port) for the Home Points, Survival Guides, gate crystals and Runic Portals you have unlocked: "
+      "1,000 gil or conquest points a trip, free within a city. Its button sits with Squads, Gambits and Trove; Port's "
+      "Options can make it separate or hide it. Needs Fast travel. Off = Port is not loaded; your favorites are kept. "
+      "Counts from the next PLAY. (wildthing)")
 S("short_quest_waits", "rules", "Comforts", SWITCH, "Short quest waits",
   tip="Chocobo's Wounds 1 minute between feedings (era: a game day each), Forge Your Destiny 1 hour at the forge "
       "(era: three game days), Aht Urhgan missions about 1 minute between missions (era: a game day or Japanese "
       "midnight), relic weapons at Switchstix under an hour / 2 hours / 1 hour (era: Japanese midnight / 7 days / "
       "84 hours), ENM key items 1 hour (era: 5 days), the Requiem of Sin letter about 1 hour (era: the next conquest "
-      "tally). Off = the era waits.")
-S("main.NEW_CHARACTER_CUTSCENE", "rules", "Comforts", FLAG, "New-character cutscenes")
+      "tally). The Circle of Time ring is ready after 1 hour or at Japanese midnight, whichever comes first. "
+      "Changing this setting leaves a buried ring’s deadline in place. Off = the era waits.")
+S("main.NEW_CHARACTER_CUTSCENE", "rules", "Comforts", FLAG, "New-character cutscenes",
+  note="Era and Era+ always play opening cutscenes. This switch applies to normal PLAY.")
 # (2026-11-22, suggestions) out of era, so off by default
 S("main.CASKET_SHOW_CODE", "rules", "Comforts", FLAG, "Caskets tell you the code",
   tip="A locked treasure casket tells your party its two-digit combination when you touch it; enter it to open. "

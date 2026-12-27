@@ -15,12 +15,16 @@ test("Straight Outta Vana'diel is complete: ten songs in order, no Upcoming titl
   assert.equal(album.name, "Straight Outta Vana'diel");
   assert.equal(album.size, 10);
   assert.deepEqual(album.tracks.map(t => t.no), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-  assert.deepEqual(album.tracks.map(t => t.title), ["Straight Outta Vana’diel", "Chocobo Drift", "No Gil, No Problem",
+  // (0.19.0, J's Title and Artist Consistency handoff, 25 Dec) the approved titles spell 01 and 10 with a plain
+  // apostrophe and credit the album J-NULL × NØX; the older spellings and credit stay search aliases
+  assert.deepEqual(album.tracks.map(t => t.title), ["Straight Outta Vana'diel", "Chocobo Drift", "No Gil, No Problem",
     "Moogle Frequency", "Aggro Magnet", "Home Point Hijack", "Too Cool to Warp", "Linkshell After Dark",
-    "Ballista Bounce", "Don’t Touch That Dial"]);
-  assert.ok(album.tracks.every(t => t.artist === "J-NULL × NOX"));
+    "Ballista Bounce", "Don't Touch That Dial"]);
+  assert.ok(album.tracks.every(t => t.artist === "J-NULL × NØX" && t.aliases.includes("J-NULL × NOX")));
   assert.ok(!(album.planned ?? []).length);
-  assert.deepEqual(album.tracks[0].aliases, ["Straight Outta Jeuno", "VSR 01 — Straight Outta Jeuno"]);
+  assert.deepEqual(album.tracks[0].aliases, ["Straight Outta Jeuno", "VSR 01 — Straight Outta Jeuno", "Straight Outta Vana’diel",
+    "J-NULL × NOX"]);
+  assert.ok(album.tracks[9].aliases.includes("Don’t Touch That Dial"));
 });
 
 test("every song of the album is one bundled file, and the file is the one its id names", () => {

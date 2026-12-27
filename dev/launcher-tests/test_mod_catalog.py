@@ -64,6 +64,26 @@ class Catalog(unittest.TestCase):
     def download(self, **options):
         return mods.download_catalog_mod(self.kit, self.cfg, self.online, self.release(**options), log=lambda _: None)
 
+    def test_incompatible_reports_requested_and_advertised_versions(self):
+        folder = self.root / "mods" / "forest"
+        folder.mkdir(parents=True)
+        (folder / "mod.json").write_text(json.dumps(dict(self.manifest, version="1.0")))
+        notes = []
+        self.assertEqual(mods.check_updates(self.kit, "", self.release(), version="v0.6.1", log=notes.append), {})
+        self.assertTrue(any("v0.6.1" in s and "v9.*" in s and "2.0" in s for s in notes))
+        notes.clear()
+        found = mods.check_updates(self.kit, "", self.release(), version="v0.5.7", log=notes.append)
+        self.assertEqual(found["forest"][0]["tag_name"], "v2")
+        self.assertFalse(any("No compatible" in s for s in notes))
+        self.assertFalse((self.root / "downloads").exists())
+
+    def test_missing_assets_do_not_claim_incompatible_version(self):
+        notes = []
+        with self.assertRaises(RuntimeError):
+            mods.download_catalog_mod(self.kit, self.cfg, self.online, lambda url: b"[]", log=notes.append)
+        self.assertTrue(any("SHA256SUMS.txt" in s for s in notes))
+        self.assertFalse(any("No compatible" in s for s in notes))
+
     def test_browsing_does_not_register_download_or_activate(self):
         self.write_catalog(dict(self.online, enabled=True, install="install.py", modules=["forest"],
                                 presets={"Bad": {}}, show_rates=["main.TEST"]))

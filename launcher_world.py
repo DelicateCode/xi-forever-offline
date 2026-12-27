@@ -267,7 +267,14 @@ class World:
             for what in house_rules.apply(cfg):
                 self.say(f"House rule applied: {what}")
 
-        for what, chore in (("the login certificate", certificate), ("kit_paths.lua", kit_paths), ("the conquest simulator", conquest),
+        def old_files():
+            # (2026-12-27) as at PLAY. This start is the first with the new launcher: the update itself still ran on the
+            # old one, which does not know every file that has to go
+            import launcher_update
+            launcher_update.remove_stale(cfg["server_dir"], log=self.say)
+
+        for what, chore in (("files an older server version left behind", old_files),
+                            ("the login certificate", certificate), ("kit_paths.lua", kit_paths), ("the conquest simulator", conquest),
                             ("item stacks", stacks), ("equipment rows", equipment), ("the house rules", house)):
             try:
                 chore()
@@ -483,11 +490,20 @@ class World:
                          + ": make a new one, stop the world, and run 'launcher_world.py setup --tailscale-share LINK'.")
         self.database()
         self.keeper.at_start()                   # an update that is waiting goes in now (or one that failed comes out)
+        if self.cfg.get("mariadb_dir"):
+            import launcher_setup
+            problem = launcher_setup.custom_inventory_problem(self.cfg, log=self.say)
+            if problem:
+                raise WorldError(problem)
         self.chores()
         try:
             self.hosting = bool(co.prepare_world(self.cfg, self.kit, self.settings, log=self.say, is_local=self.is_local()))
         except Exception as e:
             self.hosting = False
+            if (self.settings.get("zoneip_set") or self.settings.get("zoneip_pending") or
+                    (self.settings.get("enabled") and self.settings.get("hosting") and self.settings.get("address"))):
+                raise WorldError("Cannot verify the hosting address and co-op configuration. "
+                                 "Check the server folder and co-op settings before restarting.") from e
             self.say(f"Co-op: could not set up hosting ({e}) - starting as a private world.")
         self.say("Applying the rules...")
         self.apply_rates()

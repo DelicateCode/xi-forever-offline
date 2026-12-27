@@ -6,6 +6,10 @@ from commit 80aa91197241e22d771d94b1404d01fec8e961ff under GNU GPL v3. See [LICE
 The kit includes the Python program, UI, tools, server add-on and all of atlas/public.
 The full source at the tag also includes tests, artwork, screenshots and Atlas build inputs.
 The kit keeps its !newyear help and adjusts the default command examples for Forever Offline.
+The kit also changes `world_monitor.py` in one place (27 December 2026): the quest guide's "how to get this item" asked the
+database for monster drops, and Phoenix moved the drop lists into the zone data in December 2026 (the tables mob_droplist
+and mob_groups are gone), which failed the guide of every quest that needs an item. On a server without those tables the
+kit's copy takes the drops from `atlas/public/game/drops.json`. Drop this change once upstream has its own.
 
 Both switches are off by default under OPTIONS > Addons. Enable the worldmonitor add-on for /wm,
 or select "Run the World monitor with the world" for the local page at http://127.0.0.1:8870/

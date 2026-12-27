@@ -35,6 +35,28 @@ class GmGraphics(unittest.TestCase):
         self.assertEqual(out["screen_h"], core.GRAPHICS_KEYS["screen_h"][3])
         self.assertEqual(gmg.stored({"gm_graphics": "nonsense"})["own"], False)
 
+    def test_gm_launch_uses_the_live_display_unless_own_size_is_selected(self):
+        import ast
+        from types import SimpleNamespace
+        source = os.path.join(KIT, "launcher_gui.pyw")
+        with open(source, encoding="utf-8") as f:
+            method = next(n for n in ast.walk(ast.parse(f.read())) if isinstance(n, ast.FunctionDef) and n.name == "gm_graphics")
+        ns = {"os": os, "core": core}
+        exec(compile(ast.Module(body=[method], type_ignores=[]), source, "exec"), ns)
+        page = SimpleNamespace(collect=lambda at_play=False: dict(PAGE, screen_w=1280, screen_h=800) if at_play else PAGE)
+        with tempfile.TemporaryDirectory() as root:
+            app = SimpleNamespace(ashita=root, graphics_tab=page, cfg={})
+            folder = os.path.join(root, "config", "boot")
+            os.makedirs(folder)
+            ini = os.path.join(folder, "gm.ini")
+            with open(ini, "w", encoding="utf-8") as f:
+                f.write("[ffxi.registry]\n0001 = 1920\n0002 = 1080\n")
+            ns["gm_graphics"](app, "gm.ini")
+            self.assertEqual(core.read_boot_graphics(ini)["screen_w"], 1280)
+            app.cfg = {"gm_graphics": {"own": True, "screen_w": 1024, "screen_h": 768}}
+            ns["gm_graphics"](app, "gm.ini")
+            self.assertEqual(core.read_boot_graphics(ini)["screen_w"], 1024)
+
     def test_written_into_a_boot_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             ini = os.path.join(tmp, "gm.ini")

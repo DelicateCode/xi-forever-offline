@@ -112,12 +112,26 @@ def content_hash(archive):
     return top, total.hexdigest()
 
 
+def check_cached_tool(kit, name, script):
+    """Reject a stale tool in a reused folder. Leave its files available for recovery."""
+    folder = source_dir(kit, name)
+    try:
+        with open(os.path.join(folder, "BUILD_ID"), encoding="ascii") as handle:
+            current = handle.read(128).strip() == SOURCES[name][0]
+    except (OSError, UnicodeError):
+        current = False
+    if not current or not os.path.isfile(os.path.join(folder, "tools", script)):
+        raise N3dsError(f"The cached 3DS tools in {os.path.basename(folder)} are incomplete or out of date. "
+                        "Move that folder out of 3ds-setup for backup, then press Set up my 3DS again.")
+
+
 def get_source(kit, name, on_event, download=None):
     """One of SOURCES, downloaded and checked before anything of it is unpacked. Returns its folder."""
     commit, size, wanted = SOURCES[name]
     folder = source_dir(kit, name)
     mark = os.path.join(folder, "BUILD_ID")      # the makers read it too; written last
     if os.path.isfile(mark):
+        check_cached_tool(kit, name, "setup_3ds.py")
         return folder
     if download is None:
         import launcher_game
@@ -219,10 +233,17 @@ def game_stamp(cfg):
     return [SOURCES["game"][0], SOURCES["data"][0], os.path.normcase(cfg["ffxi_client_dir"]), found.st_size, int(found.st_mtime)]
 
 
+def complete_conversion(result):
+    """The converter's final event must identify the game and contain at least one area."""
+    return (isinstance(result, dict) and isinstance(result.get("game"), str) and bool(result["game"].strip())
+            and type(result.get("areas")) is int and result["areas"] > 0)
+
+
 def made_for(kit):
     try:
         with open(os.path.join(home(kit), "made.json"), encoding="utf-8") as handle:
-            return json.load(handle).get("stamp")
+            result = json.load(handle)
+            return result.get("stamp") if complete_conversion(result) else None
     except (OSError, ValueError, AttributeError):
         return None
 
@@ -238,9 +259,22 @@ def make_data(kit, cfg, python, on_event, procs=None):
         raise N3dsError(f"The 3DS data needs about {PC_ROOM_GB} GB on this PC, and the launcher's drive has {free:.0f} GB free. "
                         "Make room there, then press Set up again.")
     tools = {name: get_source(kit, name, on_event) for name in SOURCES}
+    # A repair of a missing file can leave the stamp unchanged. Retire the old
+    # receipt before the converter can restore that file and then stop early.
+    try:
+        os.remove(os.path.join(home(kit), "made.json"))
+    except FileNotFoundError:
+        pass
+    except OSError as err:
+        raise N3dsError("Could not retire the old 3DS setup record. Check the 3ds-setup folder.") from err
     done = run_events(python + [os.path.join(kit, "3ds", "setup", "make_data.py"), "--game-tools", tools["game"],
                                 "--data-tools", tools["data"], "--game", cfg["ffxi_client_dir"], "--out", card_dir(kit)],
                       on_event, procs)
+    # Existing files can belong to an earlier game version. A clean process exit
+    # alone does not establish that this conversion finished.
+    if not complete_conversion(done):
+        raise N3dsError("The 3DS tools did not confirm the game version and area count. "
+                        "Check the setup log and press Set up again before copying to the card.")
     lost = missing_files(kit, card_dir(kit))
     if lost:
         raise N3dsError("The data is not whole: " + ", ".join(sorted(lost)) + ". Press Set up to make what is missing.")
@@ -294,7 +328,12 @@ def copy_data(kit, python, root, on_event, procs=None):
     if need > free:
         raise N3dsError(f"The SD card needs {gb(need):.1f} GB free and has {gb(free):.1f} GB. Make room or use a bigger card "
                         "(32 GB or more), then press Set up again.")
-    run_events(python + [os.path.join(source_dir(kit, "data"), "tools", "card3ds.py"), "send", card_dir(kit), "--to", root,
+    # A repeat copy can skip make_data entirely, even if the tools have since been moved.
+    folder = source_dir(kit, "data")
+    if not os.path.exists(folder):
+        get_source(kit, "data", on_event)
+    check_cached_tool(kit, "data", "card3ds.py")
+    run_events(python + [os.path.join(folder, "tools", "card3ds.py"), "send", card_dir(kit), "--to", root,
                          "--json"], on_event, procs)
 
 

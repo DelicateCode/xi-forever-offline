@@ -1,5 +1,5 @@
 {
- "_about": "VanaSync's shared catalog (2026-11-27, J's Radio handoff). Every bundled track belongs to one numbered set. group: gameplay (Battle Themes, activities, zone music: never in Radio) or album (artist and community albums: Radio may shuffle them). role says what a gameplay track is for. id: the first 32 hex digits of the file's sha256, as battle-pack.json seeds it. title/artist here are the approved credit and win over the file's own tags. New sets: add them here (and their files to battle-pack.json); the player lists them without any change to its code. (2026-11-29, J's Mount Music and catalog handoffs) Gameplay sets carry \"album\": \"Melodies of Forever\" and the credit \"J-NULL & NOX\"; titles read \"Title (where or when it plays)\". Mount Music: the default is the track the battle-pack manifest gives slot \"mount\" (Plume de Chocobo (Les Ailes de l'Envol), the authoritative final, id a81fc81a...); the original Plume de Chocobo stays as an alternative. The default is chosen by that id, never by which package came last. (0.6.0) A002 Straight Outta Vana'diel (VSR) is its own album: its track's file is read from the launcher's folder (battle-pack.json \"from\": \"launcher\"), so the kit holds the song once. (2026-12-02, J's Radio Commercials handoff) G006 VanaSync Radio — Station Promos: four short promos (role \"commercial\", credit J-NULL & NOX), played only by Radio's promo breaks; never in shuffle, playlists, assignments or song counts. File numbers name the clips, not their order. (0.8.0, J's Growing Album Library handoff, revision 3) an album may list \"planned\" titles (no, title) with no audio yet: the player shows them as Upcoming, never queues them; \"size\" is the album's locked track count; \"project\" names a project identity (DISSØNANCE). (0.12.0) a track may list \"aliases\": older or alternate titles the library's search also finds; they are never shown as the title. (0.12.0, J's Podcasts handoff) group \"podcast\" (set ids P###): a series whose tracks are episodes (role \"episode\"), played in order from the Podcasts section; never in Radio, promos, playlists or assignment menus. (0.12.0, J's Radio Commercials Vol. 2 handoff, 8 Dec) G006 holds eight promos: 5-8 (A Skill Issue, Identity Crisis, The Bastokan Economy, Offline, Together.) join the same rotation as 1-4. (0.17.0, J's Collection Artwork handoff, 23 Dec) Artwork: one cover per set, the file app/art/<set id>/cover.webp, shown for the set and for every one of its tracks (album lists, now playing, Windows Now Playing). A set without that file shows no picture. Tracks never carry their own picture: an \"art\" key in this file is ignored. (0.17.1, J's Final Album Numbering handoff, 24 Dec) The album ids run A001 to A006 without a gap: Launcher Themes (the old A004) is retired, Gilded Empire is A004 (was A005), the NØX LP is A005 (was A006) and Holiday Specials is A006 (was A007 in the unreleased 0.17.0). Track ids, files and replacements did not change. Three ids now name a different album than before, so the player moves saved settings over once (app/core.js: CATALOG_VERSION and finalAlbums). Never reuse or renumber an album id again without raising CATALOG_VERSION and adding its map there. \"version\" in this file is the catalog's revision: 4 is the first with the final ids.",
+ "_about": "VanaSync's shared catalog (2026-11-27, J's Radio handoff). Every bundled track belongs to one numbered set. group: gameplay (Battle Themes, activities, zone music: never in Radio) or album (artist and community albums: Radio may shuffle them). role says what a gameplay track is for. id: the first 32 hex digits of the file's sha256, as battle-pack.json seeds it. title/artist here are the approved credit and win over the file's own tags. New sets: add them here (and their files to battle-pack.json); the player lists them without any change to its code. (2026-11-29, J's Mount Music and catalog handoffs) Gameplay sets carry \"album\": \"Melodies of Forever\" and the credit \"J-NULL & NOX\"; titles read \"Title (where or when it plays)\". Mount Music: the default is the track the battle-pack manifest gives slot \"mount\" (Plume de Chocobo (Les Ailes de l'Envol), the authoritative final, id a81fc81a...); the original Plume de Chocobo stays as an alternative. The default is chosen by that id, never by which package came last. (0.6.0) A002 Straight Outta Vana'diel (VSR) is its own album: its track's file is read from the launcher's folder (battle-pack.json \"from\": \"launcher\"), so the kit holds the song once. (2026-12-02, J's Radio Commercials handoff) G006 VanaSync Radio — Station Promos: four short promos (role \"commercial\", credit J-NULL & NOX), played only by Radio's promo breaks; never in shuffle, playlists, assignments or song counts. File numbers name the clips, not their order. (0.8.0, J's Growing Album Library handoff, revision 3) an album may list \"planned\" titles (no, title) with no audio yet: the player shows them as Upcoming, never queues them; \"size\" is the album's locked track count; \"project\" names a project identity (DISSØNANCE). (0.12.0) a track may list \"aliases\": older or alternate titles the library's search also finds; they are never shown as the title. (0.12.0, J's Podcasts handoff) group \"podcast\" (set ids P###): a series whose tracks are episodes (role \"episode\"), played in order from the Podcasts section; never in Radio, promos, playlists or assignment menus. (0.12.0, J's Radio Commercials Vol. 2 handoff, 8 Dec) G006 holds eight promos: 5-8 (A Skill Issue, Identity Crisis, The Bastokan Economy, Offline, Together.) join the same rotation as 1-4. (0.17.0, J's Collection Artwork handoff, 23 Dec) Artwork: one cover per set, the file app/art/<set id>/cover.webp, shown for the set and for every one of its tracks (album lists, now playing, Windows Now Playing). A set without that file shows no picture. Tracks never carry their own picture: an \"art\" key in this file is ignored. (0.17.1, J's Final Album Numbering handoff, 24 Dec) The album ids run A001 to A006 without a gap: Launcher Themes (the old A004) is retired, Gilded Empire is A004 (was A005), the NØX LP is A005 (was A006) and Holiday Specials is A006 (was A007 in the unreleased 0.17.0). Track ids, files and replacements did not change. Three ids now name a different album than before, so the player moves saved settings over once (app/core.js: CATALOG_VERSION and finalAlbums). Never reuse or renumber an album id again without raising CATALOG_VERSION and adding its map there. \"version\" in this file is the catalog's revision: 4 is the first with the final ids. (0.18.0, J and NØX's VANA AFTER HOURS handoff, 25 Dec) A007 Vana After Hours, the next unused album id. Two additions. A track may carry \"alt\": \"fishing\", \"venture\" or \"mount\": the Game Sync slot it is an optional alternative for. The menus of that slot list it with the slot's own themes; it stays an ordinary album song (Radio, playlists, Playlist Mode) and is never a default. And one exception to the artwork rule, found by track id and never by a title or an \"art\" key: a track whose own picture exists as the file app/art/<set id>/<track id>.webp shows that picture while it plays (now playing, Windows Now Playing); lists and the set's other tracks keep the set's cover. Only ROOTS (VANA AFTER HOURS) has one. (0.19.0, J's Title and Artist Consistency handoff, 25 Dec) Titles, artists and album names follow J's approved list (the public titles): 82 bundled tracks matched it by their place in their album; ids, files, order and every saved choice are unchanged, and a title or credit that changed stays findable as an alias. Tracks on his preserve list (XP FARMING, A Starlight to Remember, Choose to Fight, the activity and Mog House themes) are as they were. A gameplay set's track may carry a variant without a mode (G001's bonus): it then shows that profile's cover and is never a battle theme. (0.19.1, NØX's editorial decisions, 27 Dec) The older duo spellings are gone: J-NULL & NOX and J-NULL × NOX are J-NULL × NØX (promos, activity, Mog House and mount themes, Choose to Fight, XP FARMING), and A Starlight to Remember is DISSØNANCE's. The older credits are search aliases; titles did not change. Dolph-In and Plume de Chocobo (Interlude) stay out of A001 until there is an approved master.",
  "version": 4,
  "sets": [
   {
@@ -11,229 +11,338 @@
     {
      "no": 1,
      "id": "78d5829eb5edc85aaea418f897e9e4bc",
-     "title": "Against the Odds (Solo)",
-     "artist": "J-NULL × NOX",
+     "title": "Against the Odds (Solo Battle)",
+     "artist": "J-NULL × NØX",
      "role": "battle-solo",
      "mode": "Solo",
      "song": "Against the Odds",
      "variant": 0,
      "aliases": [
-      "Against the Odds (Solo Battle Theme)"
+      "Against the Odds (Solo Battle Theme)",
+      "Against the Odds (Solo)",
+      "J-NULL × NOX"
      ],
-     "profile": "Melodies of Forever Battle Themes Vol. 1"
+     "profile": "Melodies of Forever: Battle Themes Vol. I"
     },
     {
      "no": 2,
      "id": "371d6059e3fd4ac4601d02feede4d9c2",
-     "title": "Beyond the Veil (Party)",
-     "artist": "J-NULL × NOX",
+     "title": "Beyond the Veil (Party Battle)",
+     "artist": "J-NULL × NØX",
      "role": "battle-party",
      "mode": "Party",
      "song": "Beyond the Veil",
      "variant": 0,
      "aliases": [
-      "Beyond the Veil (Party Battle Theme)"
+      "Beyond the Veil (Party Battle Theme)",
+      "Beyond the Veil (Party)",
+      "J-NULL × NOX"
      ],
-     "profile": "Melodies of Forever Battle Themes Vol. 1"
+     "profile": "Melodies of Forever: Battle Themes Vol. I"
     },
     {
      "no": 3,
      "id": "2b914a51e1d9fdf0cc804fe65ac950c7",
-     "title": "The March of Many (Alliance)",
-     "artist": "J-NULL × NOX",
+     "title": "The March of Many (Alliance Battle)",
+     "artist": "J-NULL × NØX",
      "role": "battle-alliance",
      "mode": "Alliance",
      "song": "The March of Many",
      "variant": 0,
      "aliases": [
-      "The March of Many (Alliance Battle Theme)"
+      "The March of Many (Alliance Battle Theme)",
+      "The March of Many (Alliance)",
+      "J-NULL × NOX"
      ],
-     "profile": "Melodies of Forever Battle Themes Vol. 1"
+     "profile": "Melodies of Forever: Battle Themes Vol. I"
     },
     {
      "no": 4,
      "id": "9c66b7937662c2ab3decdd756805756d",
      "title": "Choose to Fight (Special Battle Theme XIFO Exclusive)",
-     "artist": "J-NULL & NOX",
-     "role": "battle-special"
+     "artist": "J-NULL × NØX",
+     "role": "battle-special",
+     "aliases": [
+      "J-NULL & NOX"
+     ]
     },
     {
      "no": 5,
      "id": "27adee817a1e00eba5b248e5a1c6242b",
-     "title": "One Blade Drawn (Solo)",
-     "artist": "J-NULL × NOX",
+     "title": "One Blade Drawn (Solo Battle)",
+     "artist": "J-NULL × NØX",
      "role": "battle-solo-alt",
      "mode": "Solo",
      "song": "One Blade Drawn",
      "variant": 1,
      "aliases": [
-      "One Blade Drawn"
+      "One Blade Drawn",
+      "One Blade Drawn (Solo)",
+      "J-NULL × NOX"
      ],
-     "profile": "Melodies of Forever Battle Themes Vol. 2"
+     "profile": "Melodies of Forever: Battle Themes Vol. II"
     },
     {
      "no": 6,
      "id": "b6e9cf99832a513f32ff353a5d7e14a7",
-     "title": "Crossing Blades (Party)",
-     "artist": "J-NULL × NOX",
+     "title": "Crossing Blades (Party Battle)",
+     "artist": "J-NULL × NØX",
      "role": "battle-party-alt",
      "mode": "Party",
      "song": "Crossing Blades",
      "variant": 1,
      "aliases": [
-      "Crossing Blades"
+      "Crossing Blades",
+      "Crossing Blades (Party)",
+      "J-NULL × NOX"
      ],
-     "profile": "Melodies of Forever Battle Themes Vol. 2"
+     "profile": "Melodies of Forever: Battle Themes Vol. II"
     },
     {
      "no": 7,
      "id": "06f2995e3808ac30cbbc46757c9d9bec",
-     "title": "All Banners Rise (Alliance)",
-     "artist": "J-NULL × NOX",
+     "title": "All Banners Rise (Alliance Battle)",
+     "artist": "J-NULL × NØX",
      "role": "battle-alliance-alt",
      "mode": "Alliance",
      "song": "All Banners Rise",
      "variant": 1,
      "aliases": [
-      "All Banners Rise"
+      "All Banners Rise",
+      "All Banners Rise (Alliance)",
+      "J-NULL × NOX"
      ],
-     "profile": "Melodies of Forever Battle Themes Vol. 2"
+     "profile": "Melodies of Forever: Battle Themes Vol. II"
     },
     {
      "no": 8,
      "id": "a3697f7726a0919474469e73a9426d5e",
-     "title": "Unbroken Resolve (Solo)",
-     "artist": "J-NULL × NOX",
+     "title": "Unbroken Resolve (Solo Battle)",
+     "artist": "J-NULL × NØX",
      "role": "battle-solo-vol3",
      "mode": "Solo",
      "song": "Unbroken Resolve",
      "variant": 2,
-     "profile": "Melodies of Forever Battle Themes Vol. 3"
+     "profile": "Melodies of Forever: Battle Themes Vol. III",
+     "aliases": [
+      "Unbroken Resolve (Solo)",
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 9,
      "id": "a79ec70674c12e87d24499518b48975d",
-     "title": "Bound by Valor (Party)",
-     "artist": "J-NULL × NOX",
+     "title": "Bound by Valor (Party Battle)",
+     "artist": "J-NULL × NØX",
      "role": "battle-party-vol3",
      "mode": "Party",
      "song": "Bound by Valor",
      "variant": 2,
-     "profile": "Melodies of Forever Battle Themes Vol. 3"
+     "profile": "Melodies of Forever: Battle Themes Vol. III",
+     "aliases": [
+      "Bound by Valor (Party)",
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 10,
      "id": "6aa26e5855351065c078e6670451d907",
-     "title": "When Legends Collide (Alliance)",
-     "artist": "J-NULL × NOX",
+     "title": "When Legends Collide (Alliance Battle)",
+     "artist": "J-NULL × NØX",
      "role": "battle-alliance-vol3",
      "mode": "Alliance",
      "song": "When Legends Collide",
      "variant": 2,
-     "profile": "Melodies of Forever Battle Themes Vol. 3"
+     "profile": "Melodies of Forever: Battle Themes Vol. III",
+     "aliases": [
+      "When Legends Collide (Alliance)",
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 11,
      "id": "c94e4b1bd4dd711d8e9f0dba5a767e92",
-     "title": "Paradigm of Heroes (Solo)",
-     "artist": "J-NULL × NOX",
+     "title": "Paradigm of Heroes (Solo Battle)",
+     "artist": "J-NULL × NØX",
      "role": "battle-solo-vol4",
      "mode": "Solo",
      "song": "Paradigm of Heroes",
      "variant": 3,
-     "profile": "Melodies of Forever Battle Themes Vol. 4"
+     "profile": "Melodies of Forever: Battle Themes Vol. IV",
+     "aliases": [
+      "Paradigm of Heroes (Solo)",
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 12,
      "id": "b0116d1e6e030ea54c16dd37ebe1312c",
-     "title": "Silver Horizon (Party)",
-     "artist": "J-NULL × NOX",
+     "title": "Silver Horizon (Party Battle)",
+     "artist": "J-NULL × NØX",
      "role": "battle-party-vol4",
      "mode": "Party",
      "song": "Silver Horizon",
      "variant": 3,
-     "profile": "Melodies of Forever Battle Themes Vol. 4"
+     "profile": "Melodies of Forever: Battle Themes Vol. IV",
+     "aliases": [
+      "Silver Horizon (Party)",
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 13,
      "id": "945a76782a8cef38a3a4c6ddb9073d16",
-     "title": "Beyond the Firmament (Alliance)",
-     "artist": "J-NULL × NOX",
+     "title": "Beyond the Firmament (Alliance Battle)",
+     "artist": "J-NULL × NØX",
      "role": "battle-alliance-vol4",
      "mode": "Alliance",
      "song": "Beyond the Firmament",
      "variant": 3,
-     "profile": "Melodies of Forever Battle Themes Vol. 4"
+     "profile": "Melodies of Forever: Battle Themes Vol. IV",
+     "aliases": [
+      "Beyond the Firmament (Alliance)",
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 14,
      "id": "8814366efabd74286d13a6acd454d5aa",
-     "title": "Right on Cue (Solo)",
-     "artist": "J-NULL × NOX",
+     "title": "Right on Cue (Solo Battle)",
+     "artist": "J-NULL × NØX",
      "role": "battle-solo-vol5",
      "mode": "Solo",
      "song": "Right on Cue",
      "variant": 4,
-     "profile": "Melodies of Forever Battle Themes Vol. 5"
+     "profile": "Melodies of Forever: Battle Themes Vol. V",
+     "aliases": [
+      "Right on Cue (Solo)",
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 15,
      "id": "fd8bf63f04afcf0de1d227414d39930c",
-     "title": "In Perfect Sync (Party)",
-     "artist": "J-NULL × NOX",
+     "title": "In Perfect Sync (Party Battle)",
+     "artist": "J-NULL × NØX",
      "role": "battle-party-vol5",
      "mode": "Party",
      "song": "In Perfect Sync",
      "variant": 4,
-     "profile": "Melodies of Forever Battle Themes Vol. 5"
+     "profile": "Melodies of Forever: Battle Themes Vol. V",
+     "aliases": [
+      "In Perfect Sync (Party)",
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 16,
      "id": "70398fae1f1d0d8f1b8b028140676a57",
-     "title": "The Final Gambit (Alliance)",
-     "artist": "J-NULL × NOX",
+     "title": "The Final Gambit (Alliance Battle)",
+     "artist": "J-NULL × NØX",
      "role": "battle-alliance-vol5",
      "mode": "Alliance",
      "song": "The Final Gambit",
      "variant": 4,
-     "profile": "Melodies of Forever Battle Themes Vol. 5"
+     "profile": "Melodies of Forever: Battle Themes Vol. V",
+     "aliases": [
+      "The Final Gambit (Alliance)",
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 17,
      "id": "274a2e6c19d187180d1f90d1bcac8906",
-     "title": "The Second Experiment (Solo)",
-     "artist": "J-NULL × NOX",
+     "title": "The Second Experiment (Solo Battle)",
+     "artist": "J-NULL × NØX",
      "role": "battle-solo-vol6",
      "mode": "Solo",
      "song": "The Second Experiment",
      "variant": 5,
-     "profile": "Melodies of Forever Battle Themes Vol. XX"
+     "profile": "Melodies of Forever: Battle Themes Vol. XX",
+     "aliases": [
+      "The Second Experiment (Solo)",
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 18,
      "id": "10646fb0b84a20ff58bb82a69c3f74b2",
-     "title": "The Third Experiment (Party)",
-     "artist": "J-NULL × NOX",
+     "title": "The Third Experiment (Party Battle)",
+     "artist": "J-NULL × NØX",
      "role": "battle-party-vol6",
      "mode": "Party",
      "song": "The Third Experiment",
      "variant": 5,
-     "profile": "Melodies of Forever Battle Themes Vol. XX"
+     "profile": "Melodies of Forever: Battle Themes Vol. XX",
+     "aliases": [
+      "The Third Experiment (Party)",
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 19,
      "id": "725d73fa95b2a5cd9445c26376556032",
-     "title": "The Fourth Experiment (Alliance)",
-     "artist": "J-NULL × NOX",
+     "title": "The Fourth Experiment (Alliance Battle)",
+     "artist": "J-NULL × NØX",
      "role": "battle-alliance-vol6",
      "mode": "Alliance",
      "song": "The Fourth Experiment",
      "variant": 5,
-     "profile": "Melodies of Forever Battle Themes Vol. XX"
+     "profile": "Melodies of Forever: Battle Themes Vol. XX",
+     "aliases": [
+      "The Fourth Experiment (Alliance)",
+      "J-NULL × NOX"
+     ]
+    },
+    {
+     "no": 20,
+     "id": "1142a2df610662628fafe558647c4f4e",
+     "title": "The First Experiment (Origin Story)",
+     "artist": "J-NULL × NØX",
+     "role": "battle-bonus",
+     "bonus": true,
+     "variant": 5,
+     "aliases": [
+      "The First Experiment"
+     ],
+     "profile": "Melodies of Forever: Battle Themes Vol. XX"
+    },
+    {
+     "no": 21,
+     "id": "2c61edc3579de86bc1c2fac46c852337",
+     "title": "One Blade Out",
+     "artist": "J-NULL × NØX",
+     "role": "battle-solo-vi",
+     "mode": "Solo",
+     "song": "One Blade Out",
+     "variant": 6,
+     "profile": "Melodies of Forever: Battle Themes Vol. VI — The Linkshell Calls"
+    },
+    {
+     "no": 22,
+     "id": "0733747fb0dfcc5660e0e290df3248f2",
+     "title": "Close the Chain",
+     "artist": "J-NULL × NØX",
+     "role": "battle-party-vi",
+     "mode": "Party",
+     "song": "Close the Chain",
+     "variant": 6,
+     "profile": "Melodies of Forever: Battle Themes Vol. VI — The Linkshell Calls"
+    },
+    {
+     "no": 23,
+     "id": "a3c76d99ec204d8805fde04fe87ad068",
+     "title": "When the Third Horn Sounds",
+     "artist": "J-NULL × NØX",
+     "role": "battle-alliance-vi",
+     "mode": "Alliance",
+     "song": "When the Third Horn Sounds",
+     "variant": 6,
+     "profile": "Melodies of Forever: Battle Themes Vol. VI — The Linkshell Calls"
     }
    ],
    "album": "Melodies of Forever",
-   "about": "(0.9.0, J's Battle Theme Organization handoff) Battle themes by mode: Solo, Party, Alliance. variant 0 is VanaSync's designated default for that mode, variant N is 'Alternative NN' (Battle Themes 2 = 01). The assignment menus show 'Mode — Default/Alternative NN — Song — Artist'; which one plays is the player's own choice per slot, never changed by an update. (0.13.0, J's Melodies of Forever Six Battle Profiles handoff) six profiles: variant 0 = Vol. 1, 1 = Vol. 2 ... 5 = Vol. XX; titles 'Name (Role)', artist J-NULL × NOX; the older titles stay as search aliases."
+   "about": "(0.9.0, J's Battle Theme Organization handoff) Battle themes by mode: Solo, Party, Alliance. variant 0 is VanaSync's designated default for that mode, variant N is 'Alternative NN' (Battle Themes 2 = 01). The assignment menus show 'Mode — Default/Alternative NN — Song — Artist'; which one plays is the player's own choice per slot, never changed by an update. (0.13.0, J's Melodies of Forever Six Battle Profiles handoff) six profiles: variant 0 = Vol. 1, 1 = Vol. 2 ... 5 = Vol. XX; titles 'Name (Role)', artist J-NULL × NOX; the older titles stay as search aliases. (0.19.0, J and NØX's handoffs of 25 and 26 Dec) Seven profiles. The names follow J's approved titles: 'Melodies of Forever: Battle Themes Vol. I' to 'Vol. V', 'Vol. VI — The Linkshell Calls' and 'Vol. XX'; titles read 'Name (Solo Battle)', artist J-NULL × NØX, and every older title and credit stays a search alias. Vol. VI — The Linkshell Calls (21-23) is variant 6 with roles battle-<mode>-vi; its titles are the bare song names, as J asked. Variant 5 and the roles ending in vol6 stay Vol. XX's (The Experiments): a set's place in the menus is app/core.js BATTLE_SETS, not its variant, so VI is listed between V and XX. 20, The First Experiment (Origin Story), is Vol. XX's bonus track: no mode, so no battle set and no reset ever picks it; a listener may assign it to a battle slot by hand. A profile's own cover is the file app/art/G001/profile-<variant>.webp (5 and 6 have one), shown for that profile's tracks, the bonus included; the other profiles show G001's cover."
   },
   {
    "id": "G002",
@@ -245,8 +354,11 @@
      "no": 1,
      "id": "637919e33cab000692ebb548c65e41d2",
      "title": "Just One More Cast (Fishing Theme)",
-     "artist": "J-NULL & NOX",
-     "role": "fishing"
+     "artist": "J-NULL × NØX",
+     "role": "fishing",
+     "aliases": [
+      "J-NULL & NOX"
+     ]
     }
    ],
    "album": "Melodies of Forever"
@@ -261,8 +373,11 @@
      "no": 1,
      "id": "8996907e7d6ce42800f52a109524551c",
      "title": "Beyond the Next Hill (Venture Theme)",
-     "artist": "J-NULL & NOX",
-     "role": "venture"
+     "artist": "J-NULL × NØX",
+     "role": "venture",
+     "aliases": [
+      "J-NULL & NOX"
+     ]
     }
    ],
    "album": "Melodies of Forever"
@@ -277,8 +392,11 @@
      "no": 1,
      "id": "f98c00e87087de1a538dab2f68df7044",
      "title": "A Place to Call Home (Mog House Theme)",
-     "artist": "J-NULL & NOX",
-     "role": "zone-moghouse"
+     "artist": "J-NULL × NØX",
+     "role": "zone-moghouse",
+     "aliases": [
+      "J-NULL & NOX"
+     ]
     }
    ],
    "album": "Melodies of Forever"
@@ -294,21 +412,25 @@
      "no": 1,
      "id": "a81fc81a119fc68167cbd5a902bdd059",
      "title": "Plume de Chocobo (Les Ailes de l’Envol) (Mount Theme)",
-     "artist": "J-NULL & NOX",
+     "artist": "J-NULL × NØX",
      "role": "mount",
      "default": true,
      "aliases": [
       "Plume de Chocobo (Ailes du vol)",
       "JØ × NOX — Plume de Chocobo (Ailes du vol)",
-      "Plume de Chocobo (Les Ailes de l'Envol).mp3.mp3"
+      "Plume de Chocobo (Les Ailes de l'Envol).mp3.mp3",
+      "J-NULL & NOX"
      ]
     },
     {
      "no": 2,
      "id": "f6cd2a40ef24480b49617cb31cdc9cef",
      "title": "Plume de Chocobo (Mount Theme)",
-     "artist": "J-NULL & NOX",
-     "role": "mount-alt"
+     "artist": "J-NULL × NØX",
+     "role": "mount-alt",
+     "aliases": [
+      "J-NULL & NOX"
+     ]
     }
    ]
   },
@@ -318,144 +440,204 @@
    "section": "promo",
    "name": "VanaSync Radio — Station Promos",
    "album": "VanaSync Radio — Station Promos",
-   "artist": "J-NULL & NOX",
+   "artist": "J-NULL × NØX",
    "tracks": [
     {
      "no": 1,
      "id": "7018a3e69443833d7d4d323be14dc344",
      "title": "VanaSync Radio — You’re Tuned In (Commercial)",
-     "artist": "J-NULL & NOX",
-     "role": "commercial"
+     "artist": "J-NULL × NØX",
+     "role": "commercial",
+     "aliases": [
+      "J-NULL & NOX"
+     ]
     },
     {
      "no": 2,
      "id": "54f7972642ff2f8a700cabd659e6a9b9",
      "title": "VanaSync Radio — One More Song (Commercial)",
-     "artist": "J-NULL & NOX",
-     "role": "commercial"
+     "artist": "J-NULL × NØX",
+     "role": "commercial",
+     "aliases": [
+      "J-NULL & NOX"
+     ]
     },
     {
      "no": 3,
      "id": "c9698e48f7bf78ef8f6cb63e15c9d438",
      "title": "VanaSync Radio — Made by Adventurers (Commercial)",
-     "artist": "J-NULL & NOX",
-     "role": "commercial"
+     "artist": "J-NULL × NØX",
+     "role": "commercial",
+     "aliases": [
+      "J-NULL & NOX"
+     ]
     },
     {
      "no": 4,
      "id": "405b2d54e8bb280296731017390aadb7",
      "title": "VanaSync Radio — NOX Has the Next Track (Commercial)",
-     "artist": "J-NULL & NOX",
-     "role": "commercial"
+     "artist": "J-NULL × NØX",
+     "role": "commercial",
+     "aliases": [
+      "J-NULL & NOX"
+     ]
     },
     {
      "no": 5,
      "id": "731832b1ce4618b2292e8dbe06b823c6",
      "title": "VanaSync Radio — A Skill Issue (Commercial)",
-     "artist": "J-NULL & NOX",
-     "role": "commercial"
+     "artist": "J-NULL × NØX",
+     "role": "commercial",
+     "aliases": [
+      "J-NULL & NOX"
+     ]
     },
     {
      "no": 6,
      "id": "6cd14eab6913abdef7fdf212859a4862",
      "title": "VanaSync Radio — Identity Crisis (Commercial)",
-     "artist": "J-NULL & NOX",
-     "role": "commercial"
+     "artist": "J-NULL × NØX",
+     "role": "commercial",
+     "aliases": [
+      "J-NULL & NOX"
+     ]
     },
     {
      "no": 7,
      "id": "4b5cc36b4db93039b791180db39c84bf",
      "title": "VanaSync Radio — The Bastokan Economy (Commercial)",
-     "artist": "J-NULL & NOX",
-     "role": "commercial"
+     "artist": "J-NULL × NØX",
+     "role": "commercial",
+     "aliases": [
+      "J-NULL & NOX"
+     ]
     },
     {
      "no": 8,
      "id": "13039e243a8c1b334edc083bfe2859ba",
      "title": "VanaSync Radio — Offline, Together. (Commercial)",
-     "artist": "J-NULL & NOX",
-     "role": "commercial"
+     "artist": "J-NULL × NØX",
+     "role": "commercial",
+     "aliases": [
+      "J-NULL & NOX"
+     ]
     }
    ]
   },
   {
    "id": "A001",
    "group": "album",
-   "name": "Resonance of Vana'diel",
-   "artist": "J-NULL × NOX",
+   "name": "RESONANCE OF VANA'DIEL",
+   "artist": "J-NULL × NØX",
    "tracks": [
     {
      "no": 1,
      "id": "08956e3bb33d4af5fd4d0236f78c1e17",
      "title": "A World Unwritten",
-     "artist": "J-NULL × NOX"
+     "artist": "J-NULL × NØX",
+     "aliases": [
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 2,
      "id": "90eea983b5b6b3c81e45f8f3feaecbbe",
      "title": "The Weight of a Crown",
-     "artist": "J-NULL × NOX"
+     "artist": "J-NULL × NØX",
+     "aliases": [
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 3,
      "id": "a886a5ff25343d26d5e4e796f178e4bd",
      "title": "Roots",
-     "artist": "J-NULL × NOX"
+     "artist": "J-NULL × NØX",
+     "aliases": [
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 4,
      "id": "2b269486c1328a47e83306854a7ff6b8",
      "title": "Built, Not Born",
-     "artist": "J-NULL × NOX"
+     "artist": "J-NULL × NØX",
+     "aliases": [
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 5,
      "id": "d6f1012736fa06a0bb8f204895cb08c5",
      "title": "Against the Grain",
-     "artist": "J-NULL × NOX"
+     "artist": "J-NULL × NØX",
+     "aliases": [
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 6,
      "id": "0b39106d316bd6123a50c7a1ab24f145",
      "title": "Wonder",
-     "artist": "J-NULL × NOX"
+     "artist": "J-NULL × NØX",
+     "aliases": [
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 7,
      "id": "896acc942bdd10bcc1691a20fa00be33",
      "title": "No Wrong Notes",
-     "artist": "J-NULL × NOX"
+     "artist": "J-NULL × NØX",
+     "aliases": [
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 8,
      "id": "e0d96a3544715624f957c245a4affa47",
      "title": "Somewhere to Belong",
-     "artist": "J-NULL × NOX"
+     "artist": "J-NULL × NØX",
+     "aliases": [
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 9,
      "id": "6b8bd45b4a179140f20acfd831befc31",
      "title": "The Space Between",
-     "artist": "J-NULL × NOX"
+     "artist": "J-NULL × NØX",
+     "aliases": [
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 10,
      "id": "ca1d11bb977d26c7451608f5378ffc0f",
      "title": "Common Ground",
-     "artist": "J-NULL × NOX"
+     "artist": "J-NULL × NØX",
+     "aliases": [
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 11,
      "id": "3e5a50fbcdc43bf56f3f156e77cbc804",
      "title": "Resonance",
-     "artist": "J-NULL × NOX"
+     "artist": "J-NULL × NØX",
+     "aliases": [
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 12,
      "id": "95633ad87e248fb2128eb0aea21cd6bb",
      "title": "XP FARMING (Limit Break)",
-     "artist": "J-NULL × NOX",
-     "bonus": true
+     "artist": "J-NULL × NØX",
+     "bonus": true,
+     "aliases": [
+      "J-NULL × NOX"
+     ]
     }
    ],
    "size": 11,
@@ -478,72 +660,102 @@
    "id": "A002",
    "group": "album",
    "name": "Straight Outta Vana'diel",
-   "artist": "J-NULL × NOX",
+   "artist": "J-NULL × NØX",
    "about": "(0.6.0, J's VSR launcher release) VSR, VanaSync Radio: an independent album of ten planned tracks by J-NULL × NOX. Its own set: never part of Melodies of Forever (gameplay sets), Resonance of Vana'diel (A001) or any other album. Track 01 is the recording J sent as 'VSR 01 — Straight Outta Jeuno', retitled by him; one recording, no Jeuno entry. The same file is the launcher's VSR theme song (assets\\\\press\\\\vsr_straight_outta_vanadiel.mp3), which also shows in the Launcher Collection as 'Straight Outta Vana\\'diel (Launcher Version)'. Tracks 02-10: add them here with no:, nothing else changes. Track 02 'Chocobo Drift' (J, 30 Nov: 'under the Straight Outta Vana'diel album as track 2'), bundled in battle-pack. J's own 'Chocobo Drift (Instrumental Remix)' is the VSR Remix launcher theme's song and is not part of this album. (0.12.0, J's Complete Album handoff, 11 Dec) The album is complete: 03-10 are bundled in battle-pack (files 'VSR NN - Title.mp3', the package's MP3s unchanged; ids = the first 32 hex digits of TRACKS.csv's sha256). 01 and 02 were already here and are reused: the package's 01 (tagged 'Straight Outta Jeuno', sha 642e6c0e...) is the same audio as the launcher's file (only its tags differ), so the one record stays and the old title is kept as a search alias (\"aliases\"). No Upcoming titles are left.",
    "tracks": [
     {
      "no": 1,
      "id": "e3f3d0941f526aa4f133afc727cfa922",
-     "title": "Straight Outta Vana’diel",
-     "artist": "J-NULL × NOX",
+     "title": "Straight Outta Vana'diel",
+     "artist": "J-NULL × NØX",
      "aliases": [
       "Straight Outta Jeuno",
-      "VSR 01 — Straight Outta Jeuno"
+      "VSR 01 — Straight Outta Jeuno",
+      "Straight Outta Vana’diel",
+      "J-NULL × NOX"
      ]
     },
     {
      "no": 2,
      "id": "b91dacdbc75a9f1bad2a27d13496cd3f",
      "title": "Chocobo Drift",
-     "artist": "J-NULL × NOX"
+     "artist": "J-NULL × NØX",
+     "aliases": [
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 3,
      "id": "d10454e0e2f66709be062f0f9c1d3b29",
      "title": "No Gil, No Problem",
-     "artist": "J-NULL × NOX"
+     "artist": "J-NULL × NØX",
+     "aliases": [
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 4,
      "id": "fb45d47172ab876e610aa839d0f628ed",
      "title": "Moogle Frequency",
-     "artist": "J-NULL × NOX"
+     "artist": "J-NULL × NØX",
+     "aliases": [
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 5,
      "id": "349459b1f54437b3e0f546a90719754b",
      "title": "Aggro Magnet",
-     "artist": "J-NULL × NOX"
+     "artist": "J-NULL × NØX",
+     "aliases": [
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 6,
      "id": "4c93cd96b4d0baa71999a507eabd9223",
      "title": "Home Point Hijack",
-     "artist": "J-NULL × NOX"
+     "artist": "J-NULL × NØX",
+     "aliases": [
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 7,
      "id": "001cc7d9978f887fb7dee0e661c7ad97",
      "title": "Too Cool to Warp",
-     "artist": "J-NULL × NOX"
+     "artist": "J-NULL × NØX",
+     "aliases": [
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 8,
      "id": "6756633a8ac9a8fda508c239bc138051",
      "title": "Linkshell After Dark",
-     "artist": "J-NULL × NOX"
+     "artist": "J-NULL × NØX",
+     "aliases": [
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 9,
      "id": "a8130989cb4589d05919881431e6e69f",
      "title": "Ballista Bounce",
-     "artist": "J-NULL × NOX"
+     "artist": "J-NULL × NØX",
+     "aliases": [
+      "J-NULL × NOX"
+     ]
     },
     {
      "no": 10,
      "id": "b2928dd2e0b17496035607263da8b194",
-     "title": "Don’t Touch That Dial",
-     "artist": "J-NULL × NOX"
+     "title": "Don't Touch That Dial",
+     "artist": "J-NULL × NØX",
+     "aliases": [
+      "Don’t Touch That Dial",
+      "J-NULL × NOX"
+     ]
     }
    ],
    "size": 10
@@ -551,7 +763,7 @@
   {
    "id": "A003",
    "group": "album",
-   "name": "Chains of Creation",
+   "name": "CHAINS OF CREATION",
    "artist": "DISSØNANCE",
    "project": "DISSØNANCE",
    "size": 8,
@@ -560,7 +772,7 @@
     {
      "no": 1,
      "id": "ce91505732fbf4e4c694b5f4c819bf4a",
-     "title": "Faded Memories",
+     "title": "FADED MEMORIES",
      "artist": "DISSØNANCE",
      "aliases": [
       "jnull"
@@ -569,7 +781,7 @@
     {
      "no": 2,
      "id": "4f0939643d9fb0c260b532e9368d8a11",
-     "title": "The Lost City",
+     "title": "THE LOST CITY",
      "artist": "DISSØNANCE",
      "aliases": [
       "jnull"
@@ -578,7 +790,7 @@
     {
      "no": 3,
      "id": "13ad01fb1d0e715b38087a0e9c0082d2",
-     "title": "Empty Salvation",
+     "title": "EMPTY SALVATION",
      "artist": "DISSØNANCE",
      "aliases": [
       "jnull"
@@ -587,7 +799,7 @@
     {
      "no": 4,
      "id": "ea48d61fb8a15629c695c37bc0a01b97",
-     "title": "Divine Error",
+     "title": "DIVINE ERROR",
      "artist": "DISSØNANCE",
      "aliases": [
       "jnull"
@@ -596,7 +808,7 @@
     {
      "no": 5,
      "id": "06d015e5f0e58235469b6de7bae246a1",
-     "title": "Three Paths",
+     "title": "THREE PATHS",
      "artist": "DISSØNANCE",
      "aliases": [
       "jnull"
@@ -605,7 +817,7 @@
     {
      "no": 6,
      "id": "a31904785b4cc15c482a952a531f5cb9",
-     "title": "The Last Verse",
+     "title": "THE LAST VERSE",
      "artist": "DISSØNANCE",
      "aliases": [
       "jnull"
@@ -615,7 +827,7 @@
     {
      "no": 7,
      "id": "b353edb0e1785ea3fa37d93a0d9087dd",
-     "title": "Chains of Creation",
+     "title": "CHAINS OF CREATION",
      "artist": "DISSØNANCE",
      "aliases": [
       "jnull"
@@ -624,7 +836,7 @@
     {
      "no": 8,
      "id": "ff4de6d86ed973212cdcde11951107a2",
-     "title": "Silence",
+     "title": "SILENCE",
      "artist": "DISSØNANCE",
      "aliases": [
       "jnull"
@@ -635,12 +847,12 @@
   {
    "id": "A004",
    "group": "album",
-   "name": "Gilded Empire",
+   "name": "GILDED EMPIRE",
    "artist": "CANDESCENCE",
    "project": "CANDESCENCE",
    "size": 12,
    "planned": [],
-   "about": "(0.14.0-0.14.1, J's 01-04 and 01-06 handoffs, 17 Dec; 0.15.1, his final 01-12 handoff, 19 Dec: complete) Gilded Empire by CANDESCENCE, a Treasures of Aht Urhgan inspired album in four acts, all 12 released. Act I, The Promise: 01 East of Everything, 02 Silk & Gold, 03 Gilded Empire. Act II, The Fracture: 04 Strings Attached (Puppetmaster), 05 Borrowed Monsters (Blue Mage), 06 Loaded Dice (Corsair). Act III, The Reckoning: 07 Beneath the Gold, 08 The City Will Not Fall, 09 A Different Tomorrow. Act IV, The True Treasure: 10 Divine Machinery, 11 The Last Wager, 12 Beyond the Gold. The job subtitles are part of the titles. Artist and album artist CANDESCENCE (the files' tag says jnull, kept as a search alias). The player has no act headings yet: the acts are recorded here. (0.17.1) The album id is A004 (it was A005 until the renumbering).",
+   "about": "(0.14.0-0.14.1, J's 01-04 and 01-06 handoffs, 17 Dec; 0.15.1, his final 01-12 handoff, 19 Dec: complete) Gilded Empire by CANDESCENCE, a Treasures of Aht Urhgan inspired album in four acts, all 12 released. Act I, The Promise: 01 East of Everything, 02 Silk & Gold, 03 Gilded Empire. Act II, The Fracture: 04 Strings Attached (Puppetmaster), 05 Borrowed Monsters (Blue Mage), 06 Loaded Dice (Corsair). Act III, The Reckoning: 07 Beneath the Gold, 08 The City Will Not Fall, 09 A Different Tomorrow. Act IV, The True Treasure: 10 Divine Machinery, 11 The Last Wager, 12 Beyond the Gold. The job subtitles are part of the titles. Artist and album artist CANDESCENCE (the files' tag says jnull, kept as a search alias). The player has no act headings yet: the acts are recorded here. (0.17.1) The album id is A004 (it was A005 until the renumbering). (0.19.0, J's Title and Artist Consistency handoff, 25 Dec) 04-06 are titled without the job: Strings Attached, Borrowed Monsters, Loaded Dice. The older titles are search aliases.",
    "tracks": [
     {
      "no": 1,
@@ -672,28 +884,31 @@
     {
      "no": 4,
      "id": "4496bd9e2dd6e5d0ed8210e37ff5f835",
-     "title": "Strings Attached — Puppetmaster",
+     "title": "Strings Attached",
      "artist": "CANDESCENCE",
      "aliases": [
-      "jnull"
+      "jnull",
+      "Strings Attached — Puppetmaster"
      ]
     },
     {
      "no": 5,
      "id": "6c6d653cc754bd05f61802db893c4e7d",
-     "title": "Borrowed Monsters — Blue Mage",
+     "title": "Borrowed Monsters",
      "artist": "CANDESCENCE",
      "aliases": [
-      "jnull"
+      "jnull",
+      "Borrowed Monsters — Blue Mage"
      ]
     },
     {
      "no": 6,
      "id": "a7f1a83c57dbe52f1d33fdd0b4cc238f",
-     "title": "Loaded Dice — Corsair",
+     "title": "Loaded Dice",
      "artist": "CANDESCENCE",
      "aliases": [
-      "jnull"
+      "jnull",
+      "Loaded Dice — Corsair"
      ]
     },
     {
@@ -765,43 +980,48 @@
      "no": 1,
      "id": "2a387f0e825feff9fa43374e7c6fa514",
      "title": "HELLO, FOREVER!",
-     "artist": "NOX",
+     "artist": "NØX",
      "aliases": [
       "J-NULL",
       "jnull",
-      "THANK YOU VANA'DIEL!"
+      "THANK YOU VANA'DIEL!",
+      "NOX"
      ]
     },
     {
      "no": 2,
      "id": "c38a4ec23c0965419e338d2236a95521",
      "title": "おはよう、世界！ (Good Morning, World!)",
-     "artist": "NOX",
+     "artist": "NØX",
      "aliases": [
       "J-NULL",
-      "jnull"
+      "jnull",
+      "NOX"
      ]
     },
     {
      "no": 3,
      "id": "9167618fa4e4e8b21f7402c52dc4785d",
-     "title": "LINK//HEART",
-     "artist": "NOX",
+     "title": "心をつないで (LINK//HEART)",
+     "artist": "NØX",
      "aliases": [
       "J-NULL",
       "jnull",
-      "Link Heart"
+      "Link Heart",
+      "LINK//HEART",
+      "NOX"
      ]
     },
     {
      "no": 4,
      "id": "bc73b7568819cd4a5724d552c0a8d8ce",
      "title": "君と歩いた道 (The Road We Walked Together)",
-     "artist": "NOX",
+     "artist": "NØX",
      "aliases": [
       "J-NULL",
       "jnull",
-      "The Road We Walked Together"
+      "The Road We Walked Together",
+      "NOX"
      ]
     },
     {
@@ -819,25 +1039,27 @@
     {
      "no": 6,
      "id": "e7120f7cf29ab3810cfafacf41eaf9a3",
-     "title": "CRYSTAL LINE",
+     "title": "クリスタルライン (CRYSTAL LINE)",
      "artist": "NØX",
      "aliases": [
       "J-NULL",
       "jnull",
       "クリスタルライン",
-      "NOX"
+      "NOX",
+      "CRYSTAL LINE"
      ]
     },
     {
      "no": 7,
      "id": "c4d64554ffeec24a1e3c85af55a2532f",
-     "title": "EMPTY MIRROR",
+     "title": "虚ろな鏡 (EMPTY MIRROR)",
      "artist": "NØX",
      "aliases": [
       "J-NULL",
       "jnull",
       "虚ろな鏡",
-      "NOX"
+      "NOX",
+      "EMPTY MIRROR"
      ]
     },
     {
@@ -866,18 +1088,236 @@
    "id": "A006",
    "group": "album",
    "name": "Holiday Specials",
-   "artist": "J-NULL × NOX",
+   "artist": "DISSØNANCE",
    "about": "(0.17.0, J's Collection Artwork handoff, 23 Dec) seasonal launcher songs: Starlight Celebration now, other holidays later. A Starlight to Remember keeps its id, its file (battle-pack\\Launcher Themes - A Starlight to Remember.mp3) and its entry in replacements. The cover is A Starlight to Remember, Starlight Celebration Special. A new holiday song is added here. (0.17.1, J's Final Album Numbering handoff, 24 Dec) The album id is A006. The song's first home, Launcher Themes (the old A004), is retired: ordinary launcher songs are the Launcher Collection's (L001). A listener's Radio tick and Playlist Mode choice for the old Launcher Themes are moved to this album by the settings migration (app/core.js, CATALOG_VERSION).",
    "tracks": [
     {
      "no": 1,
      "id": "e50fabfc73c43daa5fd49030cb49f165",
      "title": "A Starlight to Remember",
-     "artist": "J-NULL × NOX",
+     "artist": "DISSØNANCE",
      "aliases": [
       "jnull",
-      "Starlight"
+      "Starlight",
+      "J-NULL × NOX",
+      "J-NULL × NØX"
      ]
+    }
+   ]
+  },
+  {
+   "id": "A007",
+   "group": "album",
+   "name": "VANA AFTER HOURS",
+   "artist": "NØX",
+   "size": 14,
+   "planned": [],
+   "about": "(0.18.0, J and NØX's VANA AFTER HOURS final album handoff, 25 Dec) Vana After Hours (artwork: VANA AFTER HOURS): 14 songs, complete. 01-13 by NØX, 14 ROOTS by JØ × NØX. Files: battle-pack\\VANA AFTER HOURS NN - Name.mp3, the handoff's MP3s unchanged; each id is the first 32 hex digits of the manifest's sha256. The files' own tags say jnull (kept as a search alias, with NOX); 14's tag reads 'JØ × NØX — Roots (VANA AFTER HOURS) [Duo Voice Edit]', kept as a search alias too. A new album: no earlier song, id or album is replaced, and the songs that share a name with an earlier recording are new recordings with ids of their own. A007 named Holiday Specials only in the unreleased 0.17.0; settings from then are moved to A006 before anything else reads them (app/core.js, finalAlbums), so no saved setting can mean the old A007. Three songs are also optional Game Sync alternatives (\"alt\"): 02 for Ventures, 03 for Fishing, 04 for Mount Music. The bundled defaults stay the defaults. ROOTS (14) shows its own picture while it plays (app/art/A007/ee1fc0bc282b12c3ab856c543003e59b.webp); every list and the other 13 songs show the album's cover. (0.19.0, J's Title and Artist Consistency handoff, 25 Dec) The titles no longer end in '(VANA AFTER HOURS)': the album is its own field. The older titles are search aliases, and the menus that mix albums name the album after the song. 13 is EVERLIGHT; ROOTS is credited J-NULL × NØX.",
+   "tracks": [
+    {
+     "no": 1,
+     "id": "4a21965dcf1ca239ad77fda25ee0e964",
+     "title": "Across the Distance",
+     "artist": "NØX",
+     "aliases": [
+      "jnull",
+      "NOX",
+      "Across the Distance (VANA AFTER HOURS)"
+     ]
+    },
+    {
+     "no": 2,
+     "id": "94a5cbc975a77dfde2a15f8d9230583b",
+     "title": "Beyond the Next Hill",
+     "artist": "NØX",
+     "alt": "venture",
+     "aliases": [
+      "jnull",
+      "NOX",
+      "Beyond the Next Hill (VANA AFTER HOURS)"
+     ]
+    },
+    {
+     "no": 3,
+     "id": "a6f8ad4b70a8d02188ab5bdf00df7d68",
+     "title": "Just One More Cast",
+     "artist": "NØX",
+     "alt": "fishing",
+     "aliases": [
+      "jnull",
+      "NOX",
+      "Just One More Cast (VANA AFTER HOURS)"
+     ]
+    },
+    {
+     "no": 4,
+     "id": "b4af954373a9a81048d13cb0d5d88f30",
+     "title": "Plume de Chocobo",
+     "artist": "NØX",
+     "alt": "mount",
+     "aliases": [
+      "jnull",
+      "NOX",
+      "Plume de Chocobo (VANA AFTER HOURS)"
+     ]
+    },
+    {
+     "no": 5,
+     "id": "a1c6be6c1e8b720c329f7fbf458e5dfa",
+     "title": "Dolph-In",
+     "artist": "NØX",
+     "aliases": [
+      "jnull",
+      "NOX",
+      "Dolph-In (VANA AFTER HOURS)"
+     ]
+    },
+    {
+     "no": 6,
+     "id": "9044990c521c8423cbde91f6bd154bc6",
+     "title": "HELLO, FOREVER!",
+     "artist": "NØX",
+     "aliases": [
+      "jnull",
+      "NOX",
+      "HELLO, FOREVER! (VANA AFTER HOURS)"
+     ]
+    },
+    {
+     "no": 7,
+     "id": "ceaa3fc96a9aad3f7b99913d3b962466",
+     "title": "LINK//HEART",
+     "artist": "NØX",
+     "aliases": [
+      "jnull",
+      "NOX",
+      "LINK//HEART (VANA AFTER HOURS)"
+     ]
+    },
+    {
+     "no": 8,
+     "id": "8b4cdeeef286fa93b1afa09bf6ee9e96",
+     "title": "君と歩いた道 (The Road We Walked Together)",
+     "artist": "NØX",
+     "aliases": [
+      "jnull",
+      "NOX",
+      "君と歩いた道 (The Road We Walked Together) (VANA AFTER HOURS)"
+     ]
+    },
+    {
+     "no": 9,
+     "id": "502a6075734ffb2a05b0c08958812702",
+     "title": "Loaded Dice",
+     "artist": "NØX",
+     "aliases": [
+      "jnull",
+      "NOX",
+      "Loaded Dice (VANA AFTER HOURS)"
+     ]
+    },
+    {
+     "no": 10,
+     "id": "9dc2bb19be0b35d7d1bd7f200412247b",
+     "title": "A Different Tomorrow",
+     "artist": "NØX",
+     "aliases": [
+      "jnull",
+      "NOX",
+      "A Different Tomorrow (VANA AFTER HOURS)"
+     ]
+    },
+    {
+     "no": 11,
+     "id": "4feac13299337b562038de54ba97f811",
+     "title": "Beyond the Gold",
+     "artist": "NØX",
+     "aliases": [
+      "jnull",
+      "NOX",
+      "Beyond the Gold (VANA AFTER HOURS)"
+     ]
+    },
+    {
+     "no": 12,
+     "id": "4245628ed3ddbdfe670c42cc2dc61e64",
+     "title": "EMPTY MIRROR",
+     "artist": "NØX",
+     "aliases": [
+      "jnull",
+      "NOX",
+      "EMPTY MIRROR (VANA AFTER HOURS)"
+     ]
+    },
+    {
+     "no": 13,
+     "id": "8d7c039b92a4ec98e78d50bd92cc908d",
+     "title": "EVERLIGHT",
+     "artist": "NØX",
+     "aliases": [
+      "jnull",
+      "NOX",
+      "灯火 (EVERLIGHT) (VANA AFTER HOURS)"
+     ]
+    },
+    {
+     "no": 14,
+     "id": "ee1fc0bc282b12c3ab856c543003e59b",
+     "title": "ROOTS",
+     "artist": "J-NULL × NØX",
+     "aliases": [
+      "jnull",
+      "NOX",
+      "JØ × NØX — Roots (VANA AFTER HOURS) [Duo Voice Edit]",
+      "ROOTS (VANA AFTER HOURS)",
+      "JØ × NØX"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "A008",
+   "group": "album",
+   "name": "The Dunes",
+   "artist": "J-NULL × NØX",
+   "size": 6,
+   "about": "(0.19.0, J and NØX's The Dunes handoff, 26 Dec) The Dunes: the six-song Valkurm Dunes album by the band The Dunes, credited J-NULL × NØX. Complete, in J's order; 06 is the Camp Take. Files: battle-pack\\THE DUNES NN - Name.mp3, the handoff's MP3s unchanged; each id is the first 32 hex digits of the manifest's sha256. The braces, the question marks and <call14> are part of the titles (the game's auto-translate look); the file names leave them out. One cover for the album and all six songs (app/art/A008/cover.webp, J's 1400 x 1400 WebP unchanged). A008 is the next unused album id.",
+   "tracks": [
+    {
+     "no": 1,
+     "id": "6d316b90f3f40ebd07b41d7d24f18d02",
+     "title": "{Party} {Do you need it?}",
+     "artist": "J-NULL × NØX"
+    },
+    {
+     "no": 2,
+     "id": "fbb28aeb7562ef03734a42838fd4c78b",
+     "title": "Back to {Camp}",
+     "artist": "J-NULL × NØX"
+    },
+    {
+     "no": 3,
+     "id": "98e8e0492ec3c488ba42eab403249726",
+     "title": "{No more MP!} <call14>",
+     "artist": "J-NULL × NØX"
+    },
+    {
+     "no": 4,
+     "id": "0c4cf770397420412be886c8865e339d",
+     "title": "{Magicked Skull} {Can I have it?}",
+     "artist": "J-NULL × NØX"
+    },
+    {
+     "no": 5,
+     "id": "92f0771382432e3234864646a1ad7b98",
+     "title": "{Raise} {please}",
+     "artist": "J-NULL × NØX"
+    },
+    {
+     "no": 6,
+     "id": "80dbb921fdea685c4632e40deebdfa07",
+     "title": "300 TNL {Just for a short time is fine.} (Camp Take)",
+     "artist": "J-NULL × NØX"
     }
    ]
   },

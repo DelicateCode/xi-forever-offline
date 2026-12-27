@@ -612,7 +612,7 @@ def write_out(kind: str, mate: str, text: str) -> None:
     with OUT_FILE.open("a", encoding="utf-8", newline="\n") as fh:
         for piece in pieces:
             fh.write(f"{kind}\t{clean_line(mate)}\t{piece}\n")
-    log(f"OUT {kind} {mate}: {text}")
+    log(f"OUT {kind} parts={len(pieces)}")
 
 
 def wait_for_slot(priority: bool = False) -> None:
@@ -1379,10 +1379,10 @@ def wiki_lookup(text: str) -> tuple[str, str] | None:
             plain = strip_wikitext(str(source))
             if title and plain:
                 found = (title, wiki_extract(plain, words, int(settings.get("max_chars", 1500))))
-                log(f"wiki: '{query}' -> {title} ({len(found[1])} characters)")
+                log(f"wiki: found a page ({len(found[1])} characters)")
                 break
     if found is None:
-        log(f"wiki: nothing found for '{key}'")
+        log("wiki: nothing found")
     WIKI_CACHE[key] = (time.time(), found)
     return found
 
@@ -1447,37 +1447,58 @@ def respond(
             content += "\n\n" + talekeeper.heard_block(heard)
         messages.append({"role": "user", "content": content})
 
+    written = bool(CONFIG.get("stub"))
+    roster = active_profiles()
+    actor = roster.index(mate_name) + 1 if mate_name in roster else 0
+    trace = f"reply actor={actor} active={len(roster)} private={int(private)}"
+    source = "written" if written else "generated"
+
+    def unusable(line: str, raw: str | None) -> str:
+        if not line:
+            return "unavailable" if raw is None else "empty"
+        if said_recently(mate_name, memory, line):
+            return "repeated"
+        # In AI mode a profile example is a voice sample. Short greetings can match by chance.
+        if not written and not event and len(line.split()) >= 4:
+            for example in profile.get("chat_examples") or []:
+                if normalise_line(line) == normalise_line(strip_reply(example, mate_name)):
+                    return "profile-copy"
+        return ""
+
     raw = call_ollama(messages)
     reply = strip_reply(raw, mate_name)
-    if reply and said_recently(mate_name, memory, reply):
-        # One bad line used to feed on itself: it was remembered as something the mate had said, and the model
-        # then copied it forever. Ask for a new line once, then fall back to a persona example.
-        log(f"{mate_name} repeated a line, asking again: {reply}")
+    reason = unusable(reply, raw)
+    if reason in ("repeated", "profile-copy") or (reason == "empty" and not written and not event):
+        # One content retry. Do not double the timeout when the provider is unavailable.
+        log(f"{trace} retry={reason}")
         retry = [dict(message) for message in messages]
-        retry[-1]["content"] += ("\n\nYou have already said that in this session. Say something new that answers "
-                                "them, and do not repeat yourself.")
-        candidate = strip_reply(call_ollama(retry), mate_name)
-        if candidate and not said_recently(mate_name, memory, candidate):
+        retry[-1]["content"] += ("\n\nAnswer in your own words with one new spoken line. "
+                                "Do not quote examples or use stage directions.")
+        retry_raw = call_ollama(retry)
+        candidate = strip_reply(retry_raw, mate_name)
+        reason = unusable(candidate, retry_raw)
+        if not reason:
             reply = candidate
-    if not reply or said_recently(mate_name, memory, reply):
+    if reason:
         fresh = fresh_example(profile, mate_name, memory)
         if fresh:
-            reply = fresh
-        elif not reply:
-            log(f"empty reply for {mate_name}")
+            reply, source = fresh, "example"
+        else:
+            log(f"{trace} source=none reason={reason}")
             return None
     # (2026-12-11, talekeeper) never a mission the leader has not reached, never talking to a mate who is not out
     problem = reply_problem(reply)
     if problem:
-        log(f"{mate_name}: {problem}, asking again: {reply}")
+        log(f"{trace} retry=story-or-presence")
         retry = [dict(message) for message in messages]
         retry[-1]["content"] += f"\n\nDo not do that: {problem}. Say something else."
         candidate = strip_reply(call_ollama(retry), mate_name)
-        if not candidate or reply_problem(candidate):
-            log(f"{mate_name}: dropped the line ({problem})")
+        if not candidate or reply_problem(candidate) or (not written and unusable(candidate, candidate)):
+            log(f"{trace} source=none reason=filtered")
             return None
         reply = candidate
-    LAST_REPLY[mate_name] = reply
+        source = "written" if written else "generated"
+        reason = ""
 
     if PAUSED:
         return None
@@ -1487,12 +1508,14 @@ def respond(
     # model a line about a moment (a fight callout, a greeting) can come back long after the moment: the mate had
     # rested meanwhile, or several waited and landed together. Such a line is dropped; answers to you are kept.
     if event and time.time() - started > STALE_EVENT_SECONDS:
-        log(f"{mate_name}: dropped a line that came {time.time() - started:.0f}s late ({event[:40]})")
+        log(f"{trace} dropped=late seconds={time.time() - started:.0f}")
         return None
     if event and mate_name not in active_profiles():
         log(f"{mate_name}: dropped a line, no longer in the party")
         return None
+    log(f"{trace} source={source} reason={reason or 'ok'}")
     write_out("TOLD" if private else "SAY", mate_name, reply)
+    LAST_REPLY[mate_name] = reply
     if event:
         if record_event:
             remember_event(event)
@@ -1625,7 +1648,7 @@ def handle_chat(speaker: str, text: str, from_bot: bool = False) -> None:
         named = [name for name in pool if re.search(rf"\b{re.escape(name.lower())}\b", lowered)]
         chance = float((CONFIG.get("world") or {}).get("botsay_chance", 0.3))
         responders = named[:1] or ([random.choice(pool)] if pool and random.random() < chance else [])
-        log(f"bot chat {speaker}: {text[:90]} -> {', '.join(responders) or 'nobody'}")
+        log(f"bot chat -> {', '.join(responders) or 'nobody'}")
         for name in responders:
             respond(name, speaker, text)
         return
@@ -1663,8 +1686,7 @@ def handle_chat(speaker: str, text: str, from_bot: bool = False) -> None:
 
     RECENT_LINES.append(f"{speaker}: {text}")
     responders = choose_responders(text)
-    # Log the line and who took it: without this, a quiet squad and a broken one look the same in the log.
-    log(f"chat {speaker}: {text[:90]} -> {', '.join(responders) or 'nobody'}")
+    log(f"chat -> {', '.join(responders) or 'nobody'}")
     heard: list[tuple[str, str]] = []
     for i, name in enumerate(responders):
         if i:   # (2026-12-11) a chain: the next mate a moment later, having heard the ones before
@@ -2211,7 +2233,7 @@ def maybe_idle() -> None:
         picked = choose_recall(name)
         if picked:
             kind, text = picked
-            log(f"recall {name} ({kind}): {text}")
+            log(f"recall {name} ({kind})")
             reply = respond(name, "narrator", "", event=recall_event(kind, text), recalling=True, focus=text)
             if reply:
                 NEXT_RECALL = time.time() + float(recall_cfg.get("min_seconds", 480))
@@ -2460,7 +2482,7 @@ def handle_line(line: str) -> None:
     elif kind == "ROSTER" and len(parts) >= 6:
         handle_roster(parts[1].strip(), parts[2].strip(), parts[3].strip(), parts[4].strip(), parts[5].strip())
     else:
-        log(f"unknown line: {line[:120]}")
+        log("unknown input line")
 
 
 def main() -> int:

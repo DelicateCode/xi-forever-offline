@@ -368,7 +368,8 @@ def elevate_and_exit():
     # Refused (No on Windows' prompt) or no prompt available: say so instead of closing without a word.
     text = ("XI: Forever Offline needs to run as administrator (it starts the game server and points PlayOnline at "
             "the game it uses), but Windows' permission prompt was refused or could not be shown "
-            f"(code {result}).\n\nStart it again and choose Yes, or right-click it and pick 'Run as administrator'.")
+            f"(code {result}).\n\nThe offline game did not start. If PlayOnline asks you to sign in, "
+            "close it without entering credentials. Restart XI: Forever Offline and accept the Windows prompt.")
     try:
         os.makedirs(LOGS, exist_ok=True)
         with open(os.path.join(LOGS, "launcher-error.log"), "w", encoding="utf-8") as f:
@@ -1832,6 +1833,7 @@ class RatesTab(tk.Frame):
         # (2026-12-03 evening) level 3, squad bags for the whole world: not released, so no box here; the new Rules page
         # shows it only where it may be shown (launcher_settings "xitrove_squad_bags", dev / preview)
         self.xitrove_squad_bags = tk.BooleanVar(value=bool(rates.get("xitrove_squad_bags", False)))
+        self.port_window = tk.BooleanVar(value=bool(rates.get("port_window", False)))   # (2026-12-26, wildthing) RULES > Comforts (launcher_pages shows it)
         self.ah_sim = tk.BooleanVar(value=rates.get("ah_sim", False))
         tk.Checkbutton(inner, text="Auction house simulator (stocks the auction house, buys what you list)", variable=self.ah_sim, bg=BG, fg=FG,
                        selectcolor=PANEL, activebackground=BG, activeforeground=FG).grid(row=R[1], column=0, columnspan=2, sticky="w", padx=6, pady=2)
@@ -2024,7 +2026,9 @@ class RatesTab(tk.Frame):
         self.gear_scaling_sync = tk.BooleanVar(value=rates.get("gear_scaling_sync", False))   # (2026-12-07, UnNamedKiller) RULES > Comforts (launcher_pages shows it)
         tk.Checkbutton(inner, text="Short quest waits: Chocobo's Wounds 1 minute between feedings (era: a game day each), "
                        "Forge Your Destiny 1 hour at the forge (era: three game days), Aht Urhgan missions about 1 minute "
-                       "between missions. Off = the era waits.",
+                       "between missions. The Circle of Time ring is ready after 1 hour or at Japanese midnight, "
+                       "whichever comes first. Changing this setting leaves a buried ring’s deadline in place. "
+                       "Off = the era waits.",
                        variable=self.short_quest_waits, bg=BG, fg=FG, selectcolor=PANEL, activebackground=BG, activeforeground=FG,
                        wraplength=520, justify="left").grid(row=R[23], column=0, columnspan=2, sticky="w", padx=6, pady=2)
         # (2026-11-18) seasonal events: by their dates (default), all year, or none (events_mode.lua)
@@ -2267,6 +2271,7 @@ class RatesTab(tk.Frame):
         rates["full_bags"] = bool(self.full_bags.get())
         rates["xitrove"] = bool(self.xitrove.get())
         rates["xitrove_squad_bags"] = bool(self.xitrove_squad_bags.get())
+        rates["port_window"] = bool(self.port_window.get())
         rates["modern_stacks"] = bool(self.modern_stacks.get())
         rates["spell_scrolls"] = bool(self.spell_scrolls.get())
         rates["squad_keep_gear"] = bool(self.squad_keep_gear.get())
@@ -2455,7 +2460,7 @@ class GraphicsTab(tk.Frame):
         self.preset = ttk.Combobox(top, values=list(core.GRAPHICS_PRESETS), state="readonly", width=24)
         self.preset.pack(side="left", padx=6)
         tk.Button(top, text="Fill in preset", command=self.fill_preset, bg=PANEL, fg=FG, relief="flat", padx=8).pack(side="left")
-        tk.Label(self, text="Borderless: clear both Screen boxes to follow the display at PLAY. Clear Menu too to match.", bg=BG, fg=DIM,
+        tk.Label(self, text="Fullscreen or Borderless: clear both Screen boxes for display size. Clear Menu too to match.", bg=BG, fg=DIM,
                  font=(UI_FONT, 9)).pack(anchor="w", padx=10)
 
         grid = tk.Frame(self, bg=BG)
@@ -4491,6 +4496,11 @@ class App(tk.Tk):
             except Exception as e:
                 self.coop_tab = None
                 print(f"The Co-op page could not be made: {e}")
+        try:                               # (2026-12-24) a Hub character's move to this PC that was cut short is finished or
+            import launcher_hubchar_gui    # taken back in the background (launcher_hubchar.py); nothing is asked of The Hub
+            launcher_hubchar_gui.at_start(self)      # unless such a move is written down on this PC
+        except Exception as e:
+            print(f"Hub characters: {e}")
 
         # Addons / Plugins tabs
         self.lists = []
@@ -5859,6 +5869,8 @@ class App(tk.Tk):
                 pass
             self.say("Failed - see the message.")
         finally:
+            # The worker may exit before either client consumes the GM override.
+            self.launch_boot = None
             self.cleanup()
             self.running = False
             self.world_only = self.world_waiting = False   # (a world-only start never carries over to the next PLAY)
@@ -6030,6 +6042,15 @@ class App(tk.Tk):
                 launcher_dlss5.sync_addon(HERE, cfg["ashita_dir"], cfg.get("ashita_boot", "phoenixsolo.ini"), log=self.say)
             except Exception as e:
                 self.say(f"Could not set up the /dlss5 window ({e}) - starting anyway.")
+            try:                              # (2026-12-26, wildthing) Port: with the game while its switch is on; an old FFXIPort moves across
+                import launcher_port
+                if launcher_port.sync(HERE, cfg["ashita_dir"], cfg.get("ashita_boot", "phoenixsolo.ini"),
+                                      self.rates.get("port_window"), log=self.say) and not self.rates.get("port_window"):
+                    self.rates["port_window"] = True          # (FFXIPort was in use: the switch says so from now on)
+                    self.rates_tab.port_window.set(True)
+                    core.save_rates(HERE, dict(self.rates, **getattr(self, "dlss5_kept", {})))
+            except Exception as e:
+                self.say(f"Could not set up Port ({e}) - starting anyway.")
             try:                              # era game files an FFXI update wrote over (Yumainai, Altair 2026-11-19)
                 for line in launcher_setup.check_era_dats(HERE, cfg.get("ffxi_client_dir", ""), log=self.say):
                     self.say(line)
@@ -6078,6 +6099,10 @@ class App(tk.Tk):
                     self.say("Database: the missing tables are in place.")
             except Exception as e:
                 self.say(f"Could not check the add-on tables ({e}) - starting anyway.")
+            if not dev:
+                problem = launcher_setup.custom_inventory_problem(cfg, log=self.say)
+                if problem:
+                    raise RuntimeError(problem)
         if dev:
             svc = cfg.get("mariadb_service", "MariaDB")
             if not core.ensure_service(svc):
@@ -6153,6 +6178,11 @@ class App(tk.Tk):
             try:
                 hosting = self.coop_tab.before_servers(self.say)
             except Exception as e:
+                settings = getattr(self.coop_tab, "settings", {})
+                if (settings.get("zoneip_set") or settings.get("zoneip_pending") or
+                        (settings.get("enabled") and settings.get("hosting") and settings.get("address"))):
+                    raise RuntimeError("Co-op could not verify the world's saved hosting address. "
+                                       "Check the co-op settings and try PLAY again before joining.") from e
                 self.say(f"Co-op: could not set up hosting ({e}) - starting as a private world.")
 
         try:                               # (2026-11-30, Billy, Kroked) files an older server version left behind
@@ -6366,6 +6396,9 @@ class App(tk.Tk):
         if IS_MAC:                                        # (the Mac's own client is made ready before the world starts)
             self.say("On a Mac, press STOP, then PLAY to go in.")
             return True
+        if getattr(self, "app_paired_at_start", False):
+            self.say("Joining the running world. To import queued app catches, crafting, market orders and cards, "
+                     "have everyone log out, press STOP, wait for shutdown, then press PLAY.")
         self.autologin_slot, self.autologin_name = slot, name
         self.vanacore_card_slot = slot
         try:
@@ -6407,6 +6440,14 @@ class App(tk.Tk):
         finally:
             self.visit_mode = False
             self.launch_boot = None
+            if visit.get("resident"):         # (2026-12-24) The Hub's one-time sign-in is not left lying in the boot folder
+                try:
+                    os.remove(os.path.join(self.ashita, "config", "boot", boot))
+                except OSError:
+                    pass
+        if visit.get("resident"):             # (2026-12-24) a Hub profile's own character (launcher_hubchar.py): it lives
+            self.say(f"{visit['name']} stays on {world}: that is where it lives.")      # there, nobody comes home
+            return
         # (2026-11-23, the user: "when you log out it takes your character back, I don't want you to have to press a
         #  button") the game closed: the character comes home by itself
         if getattr(self, "coop_tab", None) is not None and self.cfg.get("coop_auto_home", True):
@@ -6482,11 +6523,17 @@ class App(tk.Tk):
             vana = False
         def through_ashita():
             self.say("Starting the game through Ashita...")
+            launched_at = time.time()
             subprocess.Popen([cli, boot], cwd=self.ashita, stdout=alog,
                              stderr=subprocess.STDOUT, creationflags=core.NO_WINDOW)
             if not self.loader_started():
+                error = core.ashita_start_error(self.ashita, launched_at)
+                if error:
+                    raise RuntimeError(error)
                 raise RuntimeError("The game loader never started.\n\nAshita said:\n"
                                    + core.tail(os.path.join(LOGS, "ashita.log")))
+
+            return launched_at
 
         def play():
             self.say("Game is running in your friend's world." if getattr(self, "visit_mode", False)
@@ -6500,7 +6547,7 @@ class App(tk.Tk):
             return started
 
         if not vana:
-            through_ashita()
+            launched_at = through_ashita()
         began = play()
         if vana:                # Ashita's Sandbox is no answer to a VanaCore start that closed early
             seconds = time.time() - began
@@ -6512,13 +6559,13 @@ class App(tk.Tk):
                 self.say("The game closed %d seconds after starting through VanaCore - starting it through Ashita "
                          "instead. OPTIONS > Downloads > VanaCore switches back to Ashita for good." % int(seconds))
                 core.kill("VanaCore")
-                through_ashita()
-                self.explain_quick_close(play())
+                launched_at = through_ashita()
+                self.explain_quick_close(play(), launched_at=launched_at)
             elif seconds <= 75 and not self.stop_requested:
                 self.say("The game closed within about a minute of starting through VanaCore. logs\\vanacore.log and "
                          "VanaCore\\logs say why; OPTIONS > Downloads > VanaCore switches back to Ashita.")
         else:
-            self.explain_quick_close(began)
+            self.explain_quick_close(began, launched_at=launched_at)
 
     def loader_started(self, seconds=60):
         """Waits for the game loader (xiloader) to show up after a start; False when it never did."""
@@ -6762,7 +6809,7 @@ class App(tk.Tk):
         except Exception as e:
             self.say(f"Could not set the PlayOnline language ({e}).")
 
-    def explain_quick_close(self, began, appdata=None):
+    def explain_quick_close(self, began, appdata=None, launched_at=None):
         """(2026-11-22) A game that closes within a minute of starting says nothing about why: the loader's own log does.
         Its lines go into the launcher's log, and a copy of that log into the logs folder for a bug report."""
         seconds = time.time() - began
@@ -6770,6 +6817,13 @@ class App(tk.Tk):
             return
         try:
             import shutil
+            # A confirmed DirectX startup failure predates the loader's normal output.
+            # Ignore old loader logs here, including their automatic settings changes.
+            if launched_at is not None:
+                error = core.ashita_start_error(self.ashita, launched_at)
+                if error:
+                    self.say(error)
+                    return
             path, text = core.loader_log_since(began - 90, appdata)
             for line in core.why_game_closed(seconds, text, windows=linux is None):
                 self.say(line)
@@ -6979,13 +7033,27 @@ class App(tk.Tk):
         cli = os.path.join(self.ashita, "Ashita-cli.exe")
         self.fix_shot_dir(boot)
         log = open(os.path.join(LOGS, log_name), "wb")
+        try:
+            if linux is not None:
+                linux.start_game(HERE, self.cfg, self.ashita, boot, log)
+            else:
+                self.apply_game_lang(boot)
+                self.apply_revamped()
+                process = subprocess.Popen([cli, boot], cwd=self.ashita, stdout=log, stderr=subprocess.STDOUT,
+                                           creationflags=core.NO_WINDOW)
+        except Exception:
+            log.close()
+            raise
         self.logfiles.append(log)
-        if linux is not None:
-            linux.start_game(HERE, self.cfg, self.ashita, boot, log)
-            return
-        self.apply_game_lang(boot)
-        self.apply_revamped()
-        subprocess.Popen([cli, boot], cwd=self.ashita, stdout=log, stderr=subprocess.STDOUT, creationflags=core.NO_WINDOW)
+        if linux is None and log_name == "ashita-gm.log":
+            # The main window already owns a loader. Only inspect this CLI's exit.
+            def check_cli(left=15):
+                code = process.poll()
+                if code is None and left > 1:
+                    self.after(1000, lambda: check_cli(left - 1))
+                elif code and not getattr(self, "stop_requested", False):
+                    self.say(f"Ashita exited with code {code} while starting the GM game. Check logs/ashita-gm.log.")
+            self.after(1000, check_cli)
 
     def apply_gamepad(self):
         """The Controller tab's setup into the main boot file (launcher_gamepad.py). Nothing changes while it is off."""
@@ -7016,7 +7084,7 @@ class App(tk.Tk):
         day 'Set up GM account' made it, so a later change on the Graphics page never reached the GM game."""
         try:
             if self.graphics_tab is not None and self.ashita and boot:
-                values = self.graphics_tab.collect()
+                values = self.graphics_tab.collect(at_play=True)
                 try:                       # (2026-11-30, Stanjoly) the GM game's own window settings, when it has them
                     import launcher_gm_graphics
                     values = launcher_gm_graphics.merge(values, self.cfg)
@@ -7049,16 +7117,34 @@ class App(tk.Tk):
         except Exception:
             pass
         self.gm_graphics(boot)             # (2026-11-26, JØ) the same window size and quality as the main game
-        if self.running and core.is_running("xiloader"):
-            self.launch_extra(boot, "ashita-gm.log")
-            self.say("Starting the GM game next to your other window...")
-            return
         if self.running:
+            # (2026-12-24, Dragus: "it doesnt do anything when I click Start GM game ... Started my character, now I cant
+            # start GM again") the GM game opened beside another window only when that window was Ashita's (xiloader);
+            # with the game in vana-client, or the world left waiting by START WORLD, the button did nothing and said
+            # nothing. It opens beside either now, and into a waiting world; while the world is still starting it says so.
+            beside = core.is_running("xiloader") or core.is_running("vana-client")
+            if beside or getattr(self, "world_waiting", False):
+                try:
+                    self.launch_extra(boot, "ashita-gm.log")
+                except (OSError, RuntimeError) as error:
+                    self.say(f"Could not start the GM game ({error}).")
+                    messagebox.showinfo("Start GM game", "The GM game could not open. Check the Play log and "
+                                        "the GM boot file in Ashita, then try again.")
+                    return
+                self.say("Starting the GM game next to your other window..." if beside else "Starting the GM game in your waiting world...")
+            else:
+                self.say("Your world is still starting. Press Start GM game again when your game is open.")
             return
         self.fix_shot_dir(boot)
+        self.autologin_slot = None
         self.launch_boot = boot
-        self.select_tab(0)          # shows the Play page and highlights it in the top bar
-        self.start()
+        try:
+            self.select_tab(0)
+            self.start()
+        finally:
+            # A cancelled visit prompt, setup or update can return before creating a worker.
+            if not self.running:
+                self.launch_boot = None
 
     def run_stack_mode(self):
         # Rates tab, "Modern item stacks": stack_mode.py sets the stack size of the items on Phoenix's era list in the
@@ -7133,6 +7219,7 @@ class App(tk.Tk):
             self.say(f"Character pages / phone fishing skipped: {e}")
 
     def start_ventures(self):
+        self.app_paired_at_start = False
         # (2026-11-25) Ventures (launcher_ventures.py): squad mates sent off to level at a real camp, from the XIFO app
         # or (2026-11-26) from the game's own Ventures window. While the game runs, a relay keeps the game told who is
         # away, takes in what came home (exp and gil in game, items in the delivery box) and answers the window: for
@@ -7151,7 +7238,8 @@ class App(tk.Tk):
             except Exception as e:
                 self.say(f"Ventures: the held loot was not put away ({e}) - it waits for the next PLAY.")
             relay = launcher_ventures.Relay(self.cfg, HERE, log=lambda text: self.q.put(("log", text)))
-            if launcher_armory.load(HERE).get("paired"):
+            self.app_paired_at_start = bool(launcher_armory.load(HERE).get("paired"))
+            if self.app_paired_at_start:
                 try:
                     n = launcher_ventures.send_roster(self.cfg, HERE)
                     self.say(f"Ventures: {n} squad mate(s) ready in the XIFO app.")
@@ -7572,7 +7660,7 @@ class SetupWizard(tk.Tk):
               ("cadence", "Cadence: auto-attack and resting timers (loads switched off)", False),
               ("checkmate", "Checkmate: detailed monster check (loads switched off)", False),
               ("momentum", "Momentum: EXP and merit tracking (loads switched off)", False),
-              ("ffxiport", "FFXIPort: a teleport window, /port (loads switched off)", False), ("vanafish", "VanaFish: fishing bot, /vanafish (loads switched off)", False), ("vanacam", "VanaCam: camera presets and combat distance (loads switched off)", False), ("autobot", "AutoBot: for a second (dualbox) character", False))
+              ("vanafish", "VanaFish: fishing bot, /vanafish (loads switched off)", False), ("vanacam", "VanaCam: camera presets and combat distance (loads switched off)", False), ("autobot", "AutoBot: for a second (dualbox) character", False))
 
     def __init__(self, again=None):
         super().__init__()

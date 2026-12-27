@@ -2,8 +2,9 @@ import { SLOTS, KEYS, LISTEN, MOG_HOUSES, settings, CombatState, select, nextAlb
   newPlaylistId, radioPool, radioEligible, matchesSearch, Radio, credit, windowTitle, nowPlayingText, FISHING_HOLD, MOUNT_HOLD,
   playbackReason, isRemoved, activeQueue, hudSettings, SKINS, SKIN_NAMES, hudSkin, MODE_COLOURS, VSR_COLOURS,
   PROFILE_NAMES, profileTrack, Promos, promoPool, promoText, isCommercial, offerNewAlbums, albumView,
-  remapReplaced, battleLabel, BATTLE_MODES, battleTheme, altBattleGaps,
-  releaseNoticeText, albumLine, handsOver, isEpisode, podcastSets, podcastQueue, podcastAdvance } from "/core.js";
+  remapReplaced, battleLabel, BATTLE_MODES, battleTheme, altBattleGaps, battleRank, battleBonusLabel, menuLabel, musicLabel, nowLine, albumOf,
+  releaseNoticeText, handsOver, isEpisode, podcastSets, podcastQueue, podcastAdvance,
+  slotThemes } from "/core.js";
 import { MEDIA_MODES, MEDIA_COMMANDS, mediaPlan, planKey, MediaGate, RadioHistory, radioBack, markEpisode, resumeAt,
   volumeKey } from "/media.js";
 import { Mixer } from "/audio.js";
@@ -39,13 +40,13 @@ const HELP = {
   mog: "Play the Mog House theme inside every Mog House. Choose a different track, or the game's own music, for each house in Music library > Zone Music.",
   playlist: "Play an album or a playlist you saved on this PC.",
   interrupt: "On: battle music plays during combat, then your playlist resumes where it stopped. Off: your playlist keeps playing through battles. Requires a live game connection.",
-  promos: "Short VanaSync Radio station promos by J-NULL & NOX, only on Radio, never in Game Sync or a playlist. One plays between two songs once both limits are reached: the songs that played to the end and the minutes of Radio music you listened to (pauses and promos do not count). Never two in a row, never one right when Radio starts, and missed ones are not saved up. Next skips a promo.",
+  promos: "Short VanaSync Radio station promos by J-NULL × NØX, only on Radio, never in Game Sync or a playlist. One plays between two songs once both limits are reached: the songs that played to the end and the minutes of Radio music you listened to (pauses and promos do not count). Never two in a row, never one right when Radio starts, and missed ones are not saved up. Next skips a promo.",
   radioInterrupt: "Off (the usual): Radio keeps playing through battles. On: battle music plays during combat, then Radio resumes where it stopped.",
   radio: "Shuffle music from the artist albums you choose. Battle, fishing, venture and zone soundtracks stay in Game Sync.",
   import: "Add music from your PC for your own listening. MP3 only. It is copied into VanaSync on this PC and does not go to the shared catalog.",
   saved: "Keeps this playlist on this PC. It will not appear on other devices by itself.",
   restore: "Stops VanaSync's own music at once and gives the music back to the game. Start music returns to your choice.",
-  nowPlaying: "Writes \"Title — Artist\" to a text file whenever the music changes, for OBS or other streaming software (Text source > Read from file).",
+  nowPlaying: "Writes \"Artist – Title | Album\" to a text file whenever the music changes, for OBS or other streaming software (Text source > Read from file).",
   mine: "Songs you imported and marked as listening music. They stay on this PC.",
   removeTrack: "Takes the song out of VanaSync's lists, menus, Radio and playlists. Your own MP3 file is not deleted or changed. Restore brings it back with its credits and playlist places.",
   removed: "Songs you took out of the library. Restore brings one back where it was. Importing the same file again restores it too.",
@@ -604,8 +605,8 @@ function renderStatus() {
     enabled, emergency, profile: prefs.profile });
   if ($("reason-text").textContent !== reasonText) $("reason-text").textContent = reasonText;
   $("reason").hidden = !reasonText;
-  // (0.12.0) an album song's quiet second line: the album and "07 / 10"
-  const albumText = playing ? albumLine(selected.id, library) : "";
+  // (0.12.0) an album song's quiet second line: the album and "07 / 10"; (0.19.0) a battle theme's: its collection
+  const albumText = playing ? nowLine(selected.id, library) : "";
   if ($("now-album").textContent !== albumText) $("now-album").textContent = albumText;
   $("now-album").hidden = !albumText;
   const art = library.tracks[playing ? selected.id : paused ? lastPlayed.id : ""]?.art;
@@ -625,9 +626,11 @@ function renderStatus() {
   $("enable").textContent = emergency ? "Return to my music" : "Start music";
   $("back-to-game").hidden = prefs.listen === "game";
   // the one window title everything follows: what really plays now
-  const shown = playing ? windowTitle(playing) : paused ? windowTitle(paused, true) : "VanaSync";
+  const named = playing ? { ...playing, album: library.tracks[selected.id]?.album }
+    : paused ? { ...paused, album: library.tracks[lastPlayed.id]?.album } : null;
+  const shown = named ? windowTitle(named, !playing) : "VanaSync";
   if (document.title !== shown) document.title = shown;
-  writeNowPlaying(playing ? nowPlayingText(playing) : paused ? nowPlayingText(paused, true) : "");
+  writeNowPlaying(named ? nowPlayingText(named, !playing) : "");
   renderLook(phase, !!playing);
   renderProgress();
   renderConnection();
@@ -672,8 +675,8 @@ function mediaState() {
   let track = null;
   if (shown) {
     const info = credit(shown, library, catalog);
-    const set = library.sets.find(s => s.id === library.tracks[shown]?.set);
-    track = { title: info.title, artist: info.artist, album: set?.name || (listen === "radio" ? "VanaSync Radio" : ""),
+    // (0.19.0) a battle theme's album is its own collection (Battle Themes Vol. XX), not the set it is filed in
+    track = { title: info.title, artist: info.artist, album: albumOf(shown, library) || (listen === "radio" ? "VanaSync Radio" : ""),
       art: library.tracks[shown]?.art || "" };
   }
   return { enabled, emergency, listen, paused: isPaused() || !track, canNext, canPrevious,
@@ -921,8 +924,10 @@ function titleOf(id) {
 
 function trackOptions() {
   // (2026-12-02) station promos belong to Radio's promo breaks only: never in an assignment menu
-  return Object.keys(catalog).filter(id => !isCommercial(library.tracks[id]) && !isEpisode(library.tracks[id])).sort((a, b) => titleOf(a).localeCompare(titleOf(b)))
-    .map(id => option(titleOf(id) + (library.tracks[id]?.artist ? " — " + library.tracks[id].artist : ""), id));
+  // (0.19.0) an album song says which album it is from: two albums may hold a song of the same name
+  return Object.keys(catalog).filter(id => !isCommercial(library.tracks[id]) && !isEpisode(library.tracks[id])).sort((a, b) => titleOf(a).localeCompare(titleOf(b))
+    || menuLabel(a, library, catalog).localeCompare(menuLabel(b, library, catalog)))
+    .map(id => option(menuLabel(id, library, catalog), id));
 }
 
 // (0.9.0, J's Battle Theme Organization handoff) the three battle menus: Solo, Party, Alliance in that order, each mode's
@@ -933,7 +938,8 @@ function battleOptions() {
   const ids = Object.keys(catalog).filter(id => !isCommercial(library.tracks[id]) && !isEpisode(library.tracks[id]));
   const themes = ids.filter(id => battleLabel(library.tracks[id])).sort((a, b) => {
     const x = library.tracks[a], y = library.tracks[b];
-    return BATTLE_MODES.indexOf(x.mode) - BATTLE_MODES.indexOf(y.mode) || (x.variant || 0) - (y.variant || 0)
+    // (0.19.0) by the sets' place in the menus (Vol. VI before Vol. XX), not by their variant number
+    return BATTLE_MODES.indexOf(x.mode) - BATTLE_MODES.indexOf(y.mode) || battleRank(x.variant) - battleRank(y.variant)
       || titleOf(a).localeCompare(titleOf(b));
   });
   const group = (label, list) => {
@@ -942,19 +948,42 @@ function battleOptions() {
     g.append(...list);
     return g;
   };
+  // (0.19.0) a profile's bonus track is offered here, marked as one: picking it for a slot is the listener's own
+  // choice. No battle set, default or reset ever picks it.
   const otherBattle = ids.filter(id => !themes.includes(id) && library.tracks[id]?.set === "G001")
     .sort((a, b) => titleOf(a).localeCompare(titleOf(b)))
-    .map(id => option(titleOf(id) + (library.tracks[id]?.artist ? " — " + library.tracks[id].artist : ""), id));
+    .map(id => option(battleBonusLabel(library.tracks[id]) || menuLabel(id, library, catalog), id));
   const rest = new Set([...themes, ...ids.filter(id => library.tracks[id]?.set === "G001")]);
   return [group("Battle themes (Melodies of Forever)", [...themes.map(id => option(battleLabel(library.tracks[id]), id)),
     ...otherBattle]), group("Other music", trackOptions().filter(o => !rest.has(o.value)))];
+}
+
+// (0.18.0, J and NØX's VANA AFTER HOURS handoff) Fishing, Ventures and Mount Music: the slot's own themes first (the
+// bundled one, then its alternatives: Just One More Cast, Beyond the Next Hill and Plume de Chocobo each have a
+// VANA AFTER HOURS recording), then every other track, the way the battle menus are grouped. skip: a theme the menu
+// already shows by itself. null when the slot has no themes to group: the menu stays the plain list it was.
+const THEME_GROUPS = { fishing: "Fishing themes", venture: "Venture themes", mount: "Mount themes" };
+function themeGroups(slot, skip = "") {
+  if (!THEME_GROUPS[slot]) return null;
+  const themes = slotThemes(library, slot, Object.keys(catalog), defaults[slot] || "").filter(id => id !== skip);
+  if (!themes.length) return null;
+  const listed = new Set(themes);
+  const group = (label, list) => {
+    const g = document.createElement("optgroup");
+    g.label = label;
+    g.append(...list);
+    return g;
+  };
+  return [group(THEME_GROUPS[slot], themes.map(id => option(menuLabel(id, library, catalog), id))),
+    group("Other music", trackOptions().filter(o => !listed.has(o.value) && o.value !== skip))];
 }
 
 function renderAssignments() {
   for (const slot of SLOTS) {
     const field = $("slot-" + slot);
     const current = prefs.slots[slot];
-    const entries = [option("Unassigned", ""), ...(BATTLE_SLOTS.includes(slot) ? battleOptions() : trackOptions())];
+    const entries = [option("Unassigned", ""), ...(BATTLE_SLOTS.includes(slot) ? battleOptions()
+      : themeGroups(slot) ?? trackOptions())];
     if (current && !catalog[current]) entries.push(option(library.tracks[current]?.unavailable
       ? "No longer in the launcher (assignment kept)" : isRemoved(library, current)
       ? "Removed from your library (assignment kept)" : "Missing file (assignment kept)", current));
@@ -1025,7 +1054,7 @@ function renderPlaylist() {
     const name = document.createElement("span");
     const removed = isRemoved(library, id);
     const info = catalog[id] ? credit(id, library, catalog) : removed ? credit(id, library, {}) : null;
-    name.textContent = info ? info.title + (info.artist ? " — " + info.artist : "") : "Missing file";
+    name.textContent = info ? musicLabel(info, library.tracks[id]?.album) : "Missing file";
     if (removed) {
       name.className = "inactive";
       name.textContent += library.tracks[id]?.unavailable ? " (no longer in the launcher)" : " (removed from library)";
@@ -1303,7 +1332,7 @@ function renderLibrary() {
       const li = document.createElement("li");
       const track = library.tracks[id];
       const info = credit(id, library, catalog[id] ? catalog : {});
-      li.textContent = info.title + (info.artist ? " — " + info.artist : "");
+      li.textContent = musicLabel(info, track?.album);
       // (0.9.0, J's Resonance Album Release handoff) an artist album shows its own track numbers; the bonus says so
       if (track?.origin === "bundled" && track.group === "album" && track.no > 0) {
         li.value = track.no;
@@ -1311,6 +1340,15 @@ function renderLibrary() {
         if (track.bonus) li.textContent = "Bonus · " + li.textContent;
       }
       if (track?.mode && battleLabel(track)) li.textContent = battleLabel(track);
+      if (battleBonusLabel(track)) {
+        // (0.19.0) a battle profile's bonus track: its volume in the line, "Bonus Track" as a badge of its own
+        li.textContent = battleBonusLabel(track).replace(/^Bonus Track — /, "");
+        const badge = document.createElement("span");
+        badge.className = "tag";
+        badge.textContent = "Bonus Track";
+        badge.title = "Plays when you pick it: no battle set chooses it by itself";
+        li.prepend(badge, " ");
+      }
       if (track?.isNew) {
         // (0.8.0) new to this PC within the last week: a badge of its own, never part of the title or the file's tags
         const badge = document.createElement("span");
@@ -1333,7 +1371,9 @@ function renderLibrary() {
         }
       }
       // (0.12.0) an older title of the same recording is found too ("Straight Outta Jeuno")
-      li.dataset.search = li.textContent + (track?.aliases?.length ? " " + track.aliases.join(" ") : "");
+      // (0.19.0) and by its album or collection, which is its own field now and no longer part of a title
+      li.dataset.search = li.textContent + (track?.album ? " " + track.album : "")
+        + (track?.aliases?.length ? " " + track.aliases.join(" ") : "");
       return li;
     }));
     parts.push(ol);
@@ -1346,7 +1386,7 @@ function renderLibrary() {
     section(set.id + " · " + set.name, null, set.art);     // (0.17.0) every set shows its one cover
     // (0.9.0) battle themes in the same order as the battle menus: Solo, Party, Alliance, default before alternatives
     const rank = id => { const t = library.tracks[id]; const m = BATTLE_MODES.indexOf(t?.mode);
-      return m < 0 ? 1000 + (t?.no ?? 0) : m * 100 + (t.variant || 0); };
+      return m < 0 ? 1000 + (t?.no ?? 0) : m * 100 + battleRank(t.variant); };
     list(set.section === "battle" ? inSet(set).sort((a, b) => rank(a) - rank(b)) : inSet(set));
   }
   section("Zone Music", "mog");
@@ -1467,7 +1507,7 @@ function renderLibrary() {
       const li = document.createElement("li");
       const name = document.createElement("span");
       const info = credit(id, library, {});
-      name.textContent = (info.title || track.file || "Untitled") + (info.artist ? " — " + info.artist : "");
+      name.textContent = musicLabel({ title: info.title || track.file || "Untitled", artist: info.artist }, track.album);
       const back = document.createElement("button");
       back.type = "button";
       back.textContent = "Restore";
@@ -1947,6 +1987,7 @@ document.addEventListener("mouseout", event => {
 // ---------- Mount Music (2026-11-29, J's Mount Music handoff) ----------
 // One selector: the recommended theme (the bundled default), any other track in the library, or the game's own
 // mount music (an empty Mount Music slot). The choice is kept in this PC's settings like every other assignment.
+// (0.18.0) The other mount themes are listed straight after those two, before the rest of the library.
 function renderMountPick() {
   const field = $("mount-pick");
   if (!field) return;
@@ -1954,7 +1995,10 @@ function renderMountPick() {
   const entries = [];
   if (recommended) entries.push(option(titleOf(recommended) + " (recommended)", "default"));
   entries.push(option("The game's own mount music", "native"));
-  for (const entry of trackOptions()) if (entry.value !== recommended) entries.push(entry);
+  // (0.18.0) the other mount themes next (the original Plume de Chocobo and its VANA AFTER HOURS recording), then the rest
+  const groups = themeGroups("mount", recommended);
+  if (groups) entries.push(...groups);
+  else for (const entry of trackOptions()) if (entry.value !== recommended) entries.push(entry);
   const current = prefs.slots.mount;
   if (current && !catalog[current]) entries.push(option(keptChoice(current), current));
   field.replaceChildren(...entries);
@@ -2095,6 +2139,7 @@ async function reportHud() {
     : selected?.channel === "battle" ? "battle" : "exploration";
   const report = { mode: hudMode(), label: listenNames[prefs.listen], paused: !!paused || isPaused(),
     playing: !!playing, started: enabled && !emergency, title: shown?.title ?? "", artist: shown?.artist ?? "",
+    album: (shown && library.tracks[playing ? selected.id : lastPlayed.id]?.album) || "",
     source: playing ? hudSource(selected.id) : paused ? hudSource(lastPlayed.id) : "",
     context: hudContext(), combat: !!game.game.engaged, track: hudTrack,
     volume: Math.round((prefs.volume[channel] ?? 0) * 100), settings: prefs.hud,

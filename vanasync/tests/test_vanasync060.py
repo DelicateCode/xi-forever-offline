@@ -145,15 +145,17 @@ class CatalogTest(unittest.TestCase):
         vsr = [s for s in sets if s["id"] == "A002"]
         # (0.9.0) since 0.8.0 an album set also carries project/planned/size: compare the identity fields
         self.assertEqual([{k: s[k] for k in ("id", "group", "name", "section", "artist")} for s in vsr],
+                         # (0.19.0, J's Title and Artist Consistency handoff) credited J-NULL × NØX; 01 and 10 are
+                         # spelled with a plain apostrophe
                          [{"id": "A002", "group": "album", "name": "Straight Outta Vana'diel", "section": "",
-                           "artist": "J-NULL × NOX"}])
+                           "artist": "J-NULL × NØX"}])
         mine = {k: v for k, v in tracks.items() if v["set"] == "A002"}
         self.assertEqual(sorted((v["no"], v["title"], v["album"], v["artist"]) for v in mine.values()),
                          # (0.8.0) J's locked title for 01; (0.12.0, J's Complete Album handoff) all ten are released
-                         [(no, title, "Straight Outta Vana'diel", "J-NULL × NOX") for no, title in enumerate(
-                             ["Straight Outta Vana’diel", "Chocobo Drift", "No Gil, No Problem", "Moogle Frequency",
+                         [(no, title, "Straight Outta Vana'diel", "J-NULL × NØX") for no, title in enumerate(
+                             ["Straight Outta Vana'diel", "Chocobo Drift", "No Gil, No Problem", "Moogle Frequency",
                               "Aggro Magnet", "Home Point Hijack", "Too Cool to Warp", "Linkshell After Dark",
-                              "Ballista Bounce", "Don’t Touch That Dial"], 1)])
+                              "Ballista Bounce", "Don't Touch That Dial"], 1)])
         self.assertTrue(all(v["album"] != "Melodies of Forever" for v in mine.values()))
         manifest = json.loads((Path(server.__file__).with_name("battle-pack.json")).read_text(encoding="utf-8"))
         bundled = {e["sha256"][:32]: e for e in manifest["extras"]}

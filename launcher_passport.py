@@ -110,7 +110,8 @@ SUPPLY_VAR = re.compile(r"^(\[Sq[JM]\])(\d+)(:\d+)$")
 # (2026-12-01, Hasuko: "after visiting the hub my squad lost the food I unlocked") SQUAD_ variables whose number is NOT a
 # mate's: squad_meals.lua's unlocked foods (SQUAD_FOODU_<item id>, SQUAD_FOODX_<n>, SQUAD_FOODD_<item id>) and the saved
 # blue magic builds (SQUAD_BLUB_<n>_<k>). Read as mate settings they were dropped on every trip.
-NOT_MATE_VARS = ("SQUAD_FOODU_", "SQUAD_FOODX_", "SQUAD_FOODD_", "SQUAD_BLUB_")
+# V2 trades (custom/v2/items.lua) store SQUAD_ITEMU_<item id> on the owner, even if no mate is out.
+NOT_MATE_VARS = ("SQUAD_FOODU_", "SQUAD_FOODX_", "SQUAD_FOODD_", "SQUAD_BLUB_", "SQUAD_ITEMU_")
 GUEST_VAR = "COOP_GUEST"
 MAX_PASSPORT_BYTES = 64 * 1024 * 1024
 MAX_ROWS = 20000
@@ -983,8 +984,14 @@ def _put_back_kept(cur, charid, kept_items, kept_links, tables):
         return []
     used = {(int(r[0]), int(r[1])) for r in _all(cur, "SELECT location, slot FROM char_inventory WHERE charid = ?", (charid,))}
     sizes = {location: max(0, min(80, int(_cell(tables, "char_storage", column, 0) or 0))) for location, column in CONTAINERS}
+    # Restore every uncontested home slot first. Otherwise the first displaced
+    # pearl may occupy another pearl's slot, losing its equipped link on return.
+    def displaced(entry):
+        names, values = entry
+        return (int(values[names.index("location")]), int(values[names.index("slot")])) in used
+
     homeless = []
-    for cols, row in kept_items:
+    for cols, row in sorted(kept_items, key=displaced):
         location, slot = int(row[cols.index("location")]), int(row[cols.index("slot")])
         target = None
         if (location, slot) not in used:
@@ -1144,6 +1151,38 @@ def difference(before, after):
     return out
 
 
+def _keep_home_unlocks(passport, home, squad, strict):
+    """On the same visit only, keep permanent unlocks omitted by an older host.
+    A used stack or a removed outfit must never be recreated from the home snapshot."""
+    old = home.get("char_vars")
+    if old and "varname" in old["cols"] and "value" in old["cols"]:
+        cols = old["cols"]
+        key, value = cols.index("varname"), cols.index("value")
+        expiry = cols.index("expiry") if "expiry" in cols else None
+        rows = passport["tables"]["char_vars"]["rows"]
+        known = {r[key].lower(): i for i, r in enumerate(rows) if isinstance(r[key], str)}
+        for row in old["rows"]:
+            if (row[value] == 1 and (expiry is None or not row[expiry]) and
+                    isinstance(row[key], str) and re.fullmatch(r"SQUAD_ITEMU_[0-9]+", row[key])):
+                # V2 reads exactly 1 with no expiry. An older host's zero or temporary
+                # record must not replace an unlock already permanent at home.
+                index = known.get(row[key].lower())
+                if index is None:
+                    rows.append(row)
+                else:
+                    rows[index] = row
+        if len(rows) > (OPEN_ROWS.get("char_vars", MAX_ROWS) if strict else MAX_ROWS):
+            raise BadPassport("Keeping this character's unlocks would exceed the character variable limit.")
+    # The permanent collection is shared across all mates. Keep its item IDs,
+    # never quantities, worn slots, or the reserved spell rows (60000 and up).
+    if squad and squad["squad_unlock"]["cols"] == ["itemid"]:
+        rows = passport["squad"]["squad_unlock"]["rows"]
+        known = {r[0] for r in rows if isinstance(r[0], int)}
+        rows.extend(r for r in squad["squad_unlock"]["rows"] if 0 < r[0] < 60000 and r[0] not in known)
+        if len(rows) > (OPEN_ROWS.get("squad_unlock", MAX_ROWS) if strict else MAX_ROWS):
+            raise BadPassport("Keeping this character's gear would exceed the squad unlock limit.")
+
+
 def come_home(conn, data, backup_dir=None, strict=False):
     """A character returns: its rows are replaced by the passport's and it is unlocked. Returns a dict for the player
     (name, what changed, notes). The same passport twice is harmless; a passport of another visit is refused.
@@ -1190,6 +1229,8 @@ def come_home(conn, data, backup_dir=None, strict=False):
             with open(backup_path, "wb") as handle:
                 handle.write(pack(_make("backup", before_tables, name_row[0], world, {"world": world["id"], "charid": charid},
                                         "", 0, layout_signature(layout, squad), squad=before_squad)))
+        if took_squad:
+            _keep_home_unlocks(passport, before_tables, before_squad, strict)
         doubles = []
         mates = _put_squad(cur, squad, charid, passport.get("squad"), keep_ids=True, notes=doubles) if took_squad else None
         notes = _replace_rows(cur, layout, charid, passport["tables"], accid=int(away[0]), mates=mates, squad_home=not took_squad) + doubles

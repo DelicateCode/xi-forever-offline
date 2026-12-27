@@ -92,6 +92,56 @@ class TellTests(unittest.TestCase):
         self.assertEqual(lines, [["TOLD", "Kasumi", "Sometimes. Do not tell Gio."]])
         self.assertNotIn(b"\r", sc.OUT_FILE.read_bytes())
 
+    def test_ai_recovers_empty_and_profile_echo_without_stock_reply(self):
+        sc.CONFIG["stub"] = False
+        example = "The first watch is mine."
+        sc.PROFILES["Kasumi"]["chat_examples"] = [example]
+        for raw, cause, fresh in [("*nods*", "empty", "I will watch the bridge."),
+                                  (example, "profile-copy", "Wait by the gate.")]:
+            with self.subTest(cause=cause):
+                calls = []
+                answers = iter([raw, fresh])
+                def generate(messages):
+                    calls.append(messages)
+                    return next(answers)
+                sc.call_ollama = generate
+                sc.handle_line("TALK\tKasumi\tWhere should I stand?")
+                self.assertEqual(self.lines()[-1], ["TOLD", "Kasumi", fresh])
+                self.assertEqual(len(calls), 2)
+                self.assertIn("retry=" + cause, (sc.LOG_DIR / "sidecar.log").read_text(encoding="utf-8"))
+
+    def test_offline_fallback_is_identifiable_without_logging_chat(self):
+        sc.CONFIG["stub"] = False
+        calls = []
+        sc.call_ollama = lambda messages: calls.append(messages)
+        sc.handle_chat("Leader", "Kasumi, private-marker-932")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(self.lines()[-1], ["SAY", "Kasumi", "Aye."])
+        log = (sc.LOG_DIR / "sidecar.log").read_text(encoding="utf-8")
+        self.assertIn("source=example reason=unavailable", log)
+        self.assertIn("actor=1 active=2", log)
+        self.assertNotIn("private-marker", log)
+        self.assertNotIn("Aye.", log)
+
+    def test_dropped_line_does_not_replace_generated_reply(self):
+        sc.CONFIG["stub"] = False
+        self.reply = "Let us leave at sunrise."
+        sc.CONTEXT["party"] = ["Gio"]
+        self.assertIsNone(sc.respond("Kasumi", "narrator", "", event="A greeting", allow_crosstalk=False))
+        self.assertNotIn("Kasumi", sc.LAST_REPLY)
+        sc.CONTEXT["party"] = ["Kasumi", "Gio"]
+        sc.handle_line("TALK\tKasumi\tWhen do we leave?")
+        self.assertEqual(self.lines(), [["TOLD", "Kasumi", self.reply]])
+        self.assertEqual(sc.LAST_REPLY["Kasumi"], self.reply)
+
+    def test_written_mode_remains_explicit(self):
+        sc.CONFIG["stub"] = True
+        sc.handle_line("TALK\tKasumi\tprivate-marker-932")
+        log = (sc.LOG_DIR / "sidecar.log").read_text(encoding="utf-8")
+        self.assertIn("source=written", log)
+        self.assertNotIn("private-marker", log)
+        self.assertNotIn(self.lines()[0][-1], log)
+
     def test_nobody_chimes_in_on_a_tell(self):
         sc.handle_line("TALK\tKasumi\tdo you ever miss home?")
         self.assertFalse(sc.CROSSTALK_QUEUE, "a private answer starts no crosstalk")

@@ -88,7 +88,7 @@ def before_play(app, rates):
         if mode == hc.ERA:
             # (2026-12-18) perma is "the mode's second build": for Era, Era+ (launcher_hardcore.session_rates)
             app.say(f"PLAY {'ERA+' if perma else 'ERA'}: {hc.ERA_LABEL}{' at Era+ rates (2x experience, gil and skills)' if perma else ''}. "
-                    "This session uses them (your own rules on the RULES page are kept for PLAY).")
+                    "This session keeps opening cutscenes on. Your saved rules still apply to normal PLAY.")
         else:
             app.say(f"PLAY HARDCORE: this session uses the {what} rules (your own rules on the RULES page are kept for PLAY).")
         return hc.session_rates(HERE, rates, mode, perma)

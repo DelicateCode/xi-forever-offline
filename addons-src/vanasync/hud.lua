@@ -430,7 +430,11 @@ function H.noteTrack(now, inWorld)
     if not s.playing or s.paused or s.title == '' or not (s.set and s.set.toast) then return end
     if s.set.quietInCombat and s.combat then return end
     local text = s.title
-    if s.artist ~= '' and s.set.artist then text = text .. ' — ' .. s.artist end
+    -- (0.19.1, NØX's decision 1) "Artist – Title | Album"; "Show the artist" off leaves the title alone
+    if s.artist ~= '' and s.set.artist then
+        text = s.artist .. ' – ' .. text;
+        if s.album ~= nil and s.album ~= '' then text = text .. ' | ' .. s.album end
+    end
     H.toast = { text = text, mode = H.playName(s), untilAt = now + (tonumber(s.set.toastSeconds) or 4) }
 end
 

@@ -457,9 +457,21 @@ def fishing_rates(kit=HERE, key="map.FISHING_SKILL_MULTIPLIER"):
         for mode, rates in hc.profiles(kit).items():
             if key in rates:
                 out[int(mode)] = float(rates[key])
+        if key in hc.ERA_PLUS_RATES:             # (2026-12-27) Era+ has its own row, as on the server (hardcore.lua, 7)
+            out[ERA_PLUS_ROW] = float(hc.ERA_PLUS_RATES[key])
     except Exception:
         pass
     return out
+
+
+ERA_PLUS_ROW = 7
+
+
+def own_rate(rates, mode, plus=False):
+    """One character's value from fishing_rates(): its mode's, else the world's. plus: an Era+ character."""
+    if plus and ERA_PLUS_ROW in rates:
+        return float(rates[ERA_PLUS_ROW])
+    return float(rates.get(mode, rates.get(0, 1.0)))
 
 
 def craft_world(kit=HERE):
@@ -622,13 +634,14 @@ def build_card(conn, charid, world="", rates=None, tm_rates=None, craft=None, tr
                         "jeuno": fame_level((int(prof[3] or 0) + int(prof[4] or 0) + int(prof[5] or 0)) // 2),   # as the server (getFame: Jeuno)
                         "norg": fame_level(prof[6])}
     mode = int(hcv.get("[HC]Mode", 0) or 0)
+    plus = mode == 6 and int(hcv.get("[HC]Plus", 0) or 0) == 1      # Era+
     rates = rates or {0: 1.0}
-    card["fishing"]["rate"] = round(max(0.0, min(20.0, float(rates.get(mode, rates.get(0, 1.0))))), 2)
+    card["fishing"]["rate"] = round(max(0.0, min(20.0, own_rate(rates, mode, plus))), 2)
     # (2026-12-04) the fishing and crafting gear this character owns, anywhere (the app's gear slots on Fish and Craft)
     tools = tool_gear()
     card["tools"] = sorted({int(i) for i, q in inv if int(i) in tools and int(q or 0) > 0})[:60]
     tm_rates = tm_rates or {0: 1.0}
-    tetra["gilRate"] = round(max(0.0, min(10.0, float(tm_rates.get(mode, tm_rates.get(0, 1.0))))), 2)
+    tetra["gilRate"] = round(max(0.0, min(10.0, own_rate(tm_rates, mode, plus))), 2)
     card["tetra"] = tetra
     if craft:
         # (2026-12-03) Craftzilla: the materials in the carried and Mog House bags (never gil, never what is worn), the crafting key
@@ -642,12 +655,12 @@ def build_card(conn, charid, world="", rates=None, tm_rates=None, craft=None, tr
             if item != GIL and item in craft["items"]:
                 bags[item] = bags.get(item, 0) + int(qty)
         blob = bytes(keyitems or b"")
-        pick = lambda key: float(craft[key].get(mode, craft[key].get(0, 1.0)))
+        pick = lambda key: own_rate(craft[key], mode, plus)
         # Already limited to the recipe catalog. A large Trove can have 400 different items before even the first crystal.
         card["craft"] = {"bags": [[i, q] for i, q in sorted(bags.items())], "keys": [k for k in craft["keys"] if has_key_item(blob, k)],
                          "rate": round(pick("rate"), 3), "hq": round(pick("hq"), 3), "ahRate": round(pick("ahRate"), 3),
                          "cap": craft["cap"], "spec": craft["spec"], "modern": craft["modern"], "tags": list(craft["tags"]),
-                         "ah": bool(craft["ah"]) and mode not in (1, 2, 3, 6)}
+                         "ah": bool(craft["ah"]) and (plus or mode not in (1, 2, 3, 6))}   # (2026-12-27, Hurami) open to Era+
     # (2026-12-09, app 2.0) Market > My bags: every bag (gil left out), then XITrove when it is on: [item, count, name, worn]
     order = list(BAG_NAMES)
     per_bag = {}
@@ -672,7 +685,7 @@ def build_card(conn, charid, world="", rates=None, tm_rates=None, craft=None, tr
         card["hardcore"] = {"mode": int(hcv["[HC]Mode"]), "dead": bool(int(hcv.get("[HC]Dead", 0) or 0)),
                             "deaths": int(hcv.get("[HC]Deaths", 0) or 0), "resets": int(hcv.get("[HC]Resets", 0) or 0),
                             "start": int(hcv.get("[HC]Start", 0) or 0)}
-        if mode == 6 and int(hcv.get("[HC]Plus", 0) or 0) == 1:
+        if plus:
             card["hardcore"]["plus"] = True   # (2026-12-19) Era+ is Era with [HC]Plus = 1: the page and the app name it
     return card
 
@@ -1211,6 +1224,11 @@ def apply_reports(conn, reports, log=print, trove=False, news=None):
             if rep.get("market"):
                 import launcher_market as mk
                 hc = _one(cur, "SELECT value FROM char_vars WHERE charid = ? AND varname = '[HC]Mode'", (charid,))
+                hc_mode = int(hc[0] or 0) if hc else 0
+                if hc_mode == 6:                          # (2026-12-27, Hurami) Era+ may use the auction house from the app
+                    plus = _one(cur, "SELECT value FROM char_vars WHERE charid = ? AND varname = '[HC]Plus'", (charid,))
+                    if plus and int(plus[0] or 0) == 1:
+                        hc_mode = 0
                 names_here = {}
 
                 def _name(i):
@@ -1235,7 +1253,7 @@ def apply_reports(conn, reports, log=print, trove=False, news=None):
                     bought[0] += 1
                     return deliver(c, cid, n, stacks, "Auction House", trove=rep["id"] if trove else None, seq=f"m{bought[0]}.")
                 market_lines = mk.apply(cur, charid, name, rep["market"], _deliver,
-                                        _name, market_fees(), int(hc[0]) if hc else 0, trove=tv)
+                                        _name, market_fees(), hc_mode, trove=tv)
                 for line in market_lines:
                     log(f"{name}: {line}")
                     if news is not None:

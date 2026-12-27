@@ -73,12 +73,20 @@ test("the footer names this version (it said 0.6.0 until 0.10.0)", () => {
   assert.match(html, new RegExp("<footer>VanaSync · " + pkg.version.replace(/\\./g, "\\.") + " <span>"));
 });
 
-test("the Battle music menu offers the six Melodies of Forever sets, the game's own and none (0.13.0)", () => {
+// (0.19.0, J's handoffs of 25 and 26 Dec) seven sets, named as J's approved titles name them, under one heading:
+// Vol. VI — The Linkshell Calls between Vol. V and Vol. XX. Every value an older player saved is still here.
+test("the Battle music menu offers the seven Melodies of Forever sets, the game's own and none (0.13.0, 0.19.0)", () => {
   const html = readFileSync(new URL("../app/index.html", import.meta.url), "utf8");
   const menu = html.match(/<select id="mode"[^>]*>(.*?)<\/select>/)[1];
   assert.deepEqual([...menu.matchAll(/<option value="([^"]+)">([^<]+)</g)].map(m => m[1] + "=" + m[2]),
-    ["Resonance=Melodies of Forever Battle Themes Vol. 1", "Resonance:alt=Melodies of Forever Battle Themes Vol. 2",
-     "Resonance:v3=Melodies of Forever Battle Themes Vol. 3", "Resonance:v4=Melodies of Forever Battle Themes Vol. 4",
-     "Resonance:v5=Melodies of Forever Battle Themes Vol. 5", "Resonance:vxx=Melodies of Forever Battle Themes Vol. XX",
-     "Vanilla=The game’s own", "Off=None"]);
+    // (0.19.1, NØX's decision 7) the game's own music leads the list; only its place changed, not the default
+    ["Vanilla=The game’s own", "Resonance=Battle Themes Vol. I", "Resonance:alt=Battle Themes Vol. II",
+     "Resonance:v3=Battle Themes Vol. III", "Resonance:v4=Battle Themes Vol. IV",
+     "Resonance:v5=Battle Themes Vol. V", "Resonance:v6=Battle Themes Vol. VI — The Linkshell Calls",
+     "Resonance:vxx=Battle Themes Vol. XX", "Off=None"]);
+  // the seven sit in one group named for the soundtrack; the game's own and None are outside it
+  const group = menu.match(/<optgroup label="([^"]+)">(.*?)<\/optgroup>/);
+  assert.equal(group[1], "Melodies of Forever");
+  assert.equal([...group[2].matchAll(/<option /g)].length, 7);
+  assert.equal(/Vanilla|"Off"/.test(group[2]), false);
 });

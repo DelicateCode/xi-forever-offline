@@ -75,12 +75,32 @@ class Devices(unittest.TestCase):
         os.remove(core.graphics_devices_path(self.here))
         self.assertEqual(core.load_graphics(self.here)["screen_w"], "")
 
-    def test_manual_menu_and_partial_or_non_borderless_input(self):
+    def test_fullscreen_blanks_follow_display_without_changing_saved_choices(self):
+        fields = dict(core.GRAPHICS_DEFAULTS, window_mode=0, screen_w="", screen_h="", menu_w="", menu_h="")
+        core.save_graphics(self.here, fields)
+        ini = os.path.join(self.here, "fullscreen.ini")
+        with open(ini, "w", encoding="utf-8") as f:
+            f.write("[ffxi.registry]\n")
+        for size in ((1360, 768), (1280, 800), (1920, 1080)):
+            saved = core.load_graphics(self.here)
+            self.assertEqual((saved["screen_w"], saved["screen_h"]), ("", ""))
+            core.apply_graphics(ini, core.display_graphics(saved, size))
+            got = core.read_boot_graphics(ini)
+            self.assertEqual((got["screen_w"], got["screen_h"], got["menu_w"], got["menu_h"]), size * 2)
+            self.assertEqual(got["window_mode"], 0)
+        manual = dict(fields, menu_w=960, menu_h=600)
+        got = core.display_graphics(core.graphics_choices(manual), (1280, 800))
+        self.assertEqual((got["screen_w"], got["screen_h"], got["menu_w"], got["menu_h"]),
+                         (1280, 800, 960, 600))
+        for fixed in (dict(fields, screen_w=1024, screen_h=768), dict(fields, screen_w=1024)):
+            self.assertEqual(core.graphics_choices(fixed), core.clean_graphics(fixed))
+
+    def test_manual_menu_and_partial_or_windowed_input(self):
         fields = dict(window_mode=3, screen_w="", screen_h="", menu_w=1024, menu_h=640)
         resolved = core.display_graphics(core.graphics_choices(fields), (1280, 800))
         self.assertEqual((resolved["screen_w"], resolved["screen_h"], resolved["menu_w"], resolved["menu_h"]),
                          (1280, 800, 1024, 640))
-        for changes in ({"window_mode": 0}, {"window_mode": 1}, {"screen_w": 1280},
+        for changes in ({"window_mode": 1}, {"screen_w": 1280},
                         {"screen_w": 1360, "screen_h": 768}, {"screen_w": "bad"}):
             case = dict(fields, **changes)
             self.assertEqual(core.graphics_choices(case), core.clean_graphics(case))
@@ -103,6 +123,19 @@ class Devices(unittest.TestCase):
         with mock.patch.object(core, "IS_LINUX", False), mock.patch.object(core.subprocess, "run") as run:
             self.assertEqual(core.borderless_size(tk), tk)
             run.assert_not_called()
+
+    def test_offset_outputs_never_become_a_combined_fullscreen_resolution(self):
+        with mock.patch.object(core, "IS_LINUX", True), mock.patch.object(core.subprocess, "run") as run:
+            run.return_value.stdout = "eDP connected 1280x800+0+280\nDP connected primary 1920x1080+1280+0"
+            self.assertEqual(core.borderless_size((3200, 1080)), (1920, 1080))
+            run.return_value.stdout += "\nHDMI connected 1600x900+0+0"
+            self.assertEqual(core.borderless_size((3200, 1080)), (1600, 900))
+            run.return_value.stdout = "eDP connected 1280x800+0+280\nDP disconnected"
+            self.assertEqual(core.borderless_size((3200, 1080)), (1280, 800))
+
+    def test_out_of_range_numeric_text_does_not_abort_startup(self):
+        for value in ("1e9999", "inf", "-inf"):
+            self.assertEqual(core.clean_graphics({"screen_w": value})["screen_w"], core.GRAPHICS_DEFAULTS["screen_w"])
 
     def test_this_pc_has_a_name(self):
         core.device_id = self.real

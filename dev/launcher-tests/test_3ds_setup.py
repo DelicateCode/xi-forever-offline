@@ -30,7 +30,7 @@ def write(path, data=b"x"):
         handle.write(data)
 
 
-def fake_tools(folder, kind, fail_first=False):
+def fake_tools(folder, kind, fail_first=False, control=None):
     """A stand-in for one copy of the source: the names make_data.py uses, and what they would leave behind."""
     write(os.path.join(folder, "tools", "setup_3ds.py"), textwrap.dedent(f'''
         import os
@@ -67,6 +67,15 @@ def fake_tools(folder, kind, fail_first=False):
             if name == "zonedump3ds.py":
                 zones, out = cmd[cmd.index("--zones") + 1], Path(cmd[cmd.index("--out") + 1])
                 print("  [###...]  50%  zone 100")
+                control = {control!r}
+                if control and zones == "235":
+                    assert Path(cmd[cmd.index("--game") + 1], "FFXiMain.dll").is_file()
+                    print("window 1: the game did not start: no control port on 54310: is FFXI_CONTROL set?")
+                    if control == "error":
+                        raise Failure("stopped too often")
+                    if control == "short":
+                        (out / "z235.xz3").write_bytes(b"z" * 67)
+                        return
                 if {fail_first!r}:
                     return
                 for z in ("100", "235") if zones == "missing" else zones.split(","):
@@ -129,7 +138,7 @@ class Folders(unittest.TestCase):
         for name in n3ds.SOURCES:
             folder = n3ds.source_dir(self.kit, name)
             fake_tools(folder, name, **(more if name == "game" else {}))
-            write(os.path.join(folder, "BUILD_ID"), b"stand-in")
+            write(os.path.join(folder, "BUILD_ID"), (n3ds.SOURCES[name][0] + "\n").encode("ascii"))
 
     def make(self, *extra):
         cmd = [sys.executable, MAKE, "--game-tools", n3ds.source_dir(self.kit, "game"), "--data-tools", n3ds.source_dir(self.kit, "data"),
@@ -143,7 +152,7 @@ class MakeData(Folders):
         real = subprocess.run
         # the packages the real tools need are not needed by the stand-ins
         for name in ("capstone", "pefile", "PIL"):
-            write(os.path.join(self.tmp, "mods", name + ".py"))
+            write(os.path.join(self.tmp, "mods", name + ".py"), b"")
         self.enterContext(mock.patch.dict(os.environ, {"PYTHONPATH": os.path.join(self.tmp, "mods")}))
         self.assertIs(real, subprocess.run)
 
@@ -169,10 +178,25 @@ class MakeData(Folders):
             self.make()
         self.assertEqual(ran(n3ds.source_dir(self.kit, "data")), [])
 
+    def test_control_port_failure_stops_before_conversion_on_error_or_short_output(self):
+        target = os.path.join(self.tmp, "game with spaces")
+        os.rename(self.game, target)
+        self.game = target
+        for mode in ("error", "short"):
+            self.tools(control=mode)
+            with self.assertRaisesRegex(n3ds.N3dsError, "control port 54310.*zone 235.*setup.log"):
+                self.make()
+            self.assertEqual(ran(n3ds.source_dir(self.kit, "data")), [])
+        # The partial output must not bypass the next probe. A successful retry
+        # can have an earlier failure in the worker's output.
+        self.tools(control="recovered")
+        self.assertEqual(self.make()["areas"], 2)
+        self.assertEqual(ran(n3ds.source_dir(self.kit, "game")).count("zonedump3ds.py"), 4)
+
     def test_an_unknown_game_stops_at_once_with_its_reason(self):
         self.tools()
         write(os.path.join(self.game, "FFXiMain.dll"), b"january")
-        with self.assertRaisesRegex(n3ds.N3dsError, "not one XI on Anything knows"):
+        with self.assertRaisesRegex(n3ds.N3dsError, "not one XI on Anything knows.*Characters > Set up my 3DS"):
             self.make()
         self.assertEqual(ran(n3ds.source_dir(self.kit, "game")), [])
 
@@ -257,6 +281,85 @@ class SetUp(Folders):
         write(os.path.join(self.game, "FFXiMain.dll"), b"december and more")
         n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
         self.assertEqual(len(self.made), 2)
+
+    def test_stale_reader_stops_before_conversion_and_keeps_the_cache(self):
+        folder = n3ds.source_dir(self.kit, "game")
+        marker = os.path.join(folder, "BUILD_ID")
+        for old in (b"other-build", b"", bytes([255])):
+            write(marker, old)
+            with self.assertRaisesRegex(n3ds.N3dsError, "out of date"):
+                n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
+            with open(marker, "rb") as handle:
+                self.assertEqual(handle.read(), old)
+        self.assertEqual(self.made, [])
+        self.assertEqual(os.listdir(self.sd), [])
+
+    def test_repeat_copy_after_moving_tools_recovers_only_the_pinned_data_tool(self):
+        n3ds.set_up(self.kit, self.cfg, None, self.events.append)
+        folder = n3ds.source_dir(self.kit, "data")
+        backup = folder + "-backup"
+        shutil.move(folder, backup)
+
+        def recover(kit, name, on_event):
+            self.assertEqual((kit, name), (self.kit, "data"))
+            shutil.copytree(backup, folder)
+            return folder
+        with mock.patch.object(n3ds, "get_source", side_effect=recover) as fetch:
+            result = n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
+        fetch.assert_called_once()
+        self.assertEqual(result["missing"], [])
+        self.assertEqual(len(self.made), 1)
+        self.assertTrue(os.path.isfile(os.path.join(backup, "BUILD_ID")))
+
+    def test_repeat_copy_rechecks_tools_without_rebuilding_or_writing_the_card(self):
+        n3ds.set_up(self.kit, self.cfg, None, self.events.append)
+        folder = n3ds.source_dir(self.kit, "data")
+        os.remove(os.path.join(folder, "tools", "card3ds.py"))
+        with self.assertRaisesRegex(n3ds.N3dsError, "incomplete"):
+            n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
+        self.assertEqual(len(self.made), 1)
+        self.assertEqual(os.listdir(self.sd), [])
+
+    def test_old_files_do_not_stamp_a_new_version_after_a_silent_exit(self):
+        n3ds.set_up(self.kit, self.cfg, None, self.events.append)
+        write(os.path.join(self.game, "FFXiMain.dll"), b"newer game version")
+        for result in ({}, {"game": " ", "areas": 2}, {"game": "test", "areas": False},
+                       {"game": "test", "areas": 0}, {"game": "test", "areas": -1}):
+            with mock.patch.object(n3ds, "run_events", return_value=result):
+                with self.assertRaisesRegex(n3ds.N3dsError, "area count"):
+                    n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
+            self.assertIsNone(n3ds.made_for(self.kit))
+            self.assertFalse(n3ds.data_ready(self.kit, self.cfg))
+            self.assertEqual(os.listdir(self.sd), [])
+
+    def test_repair_without_a_done_event_cannot_reuse_the_old_receipt(self):
+        n3ds.set_up(self.kit, self.cfg, None, self.events.append)
+        target = os.path.join(n3ds.card_dir(self.kit), "3ds", "xinet", "gear.pak")
+        os.remove(target)
+        self.assertFalse(n3ds.data_ready(self.kit, self.cfg))
+
+        def incomplete(*args):
+            self.assertIsNone(n3ds.made_for(self.kit))
+            write(target, b"d" * SIZES["gear.pak"])
+            return {}
+
+        with mock.patch.object(n3ds, "run_events", side_effect=incomplete):
+            with self.assertRaisesRegex(n3ds.N3dsError, "area count"):
+                n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
+        self.assertEqual(n3ds.missing_files(self.kit, n3ds.card_dir(self.kit)), {})
+        self.assertFalse(n3ds.data_ready(self.kit, self.cfg))
+        self.assertEqual(os.listdir(self.sd), [])
+        n3ds.set_up(self.kit, self.cfg, None, self.events.append)
+        self.assertTrue(n3ds.data_ready(self.kit, self.cfg))
+
+    def test_incomplete_cached_receipt_cannot_skip_conversion(self):
+        n3ds.set_up(self.kit, self.cfg, None, self.events.append)
+        receipt = {"stamp": n3ds.game_stamp(self.cfg), "game": None, "areas": None}
+        write(os.path.join(n3ds.home(self.kit), "made.json"), json.dumps(receipt).encode("utf-8"))
+        self.assertFalse(n3ds.data_ready(self.kit, self.cfg))
+        n3ds.set_up(self.kit, self.cfg, None, self.events.append)
+        self.assertEqual(len(self.made), 2)
+        self.assertTrue(n3ds.data_ready(self.kit, self.cfg))
 
     def test_the_card_can_come_later(self):
         self.assertEqual(n3ds.set_up(self.kit, self.cfg, None, self.events.append), {"app": None, "missing": []})

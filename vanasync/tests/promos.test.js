@@ -138,7 +138,7 @@ test("the catalog: four promos, labelled Commercial, credited, in their own set,
   const hashes = new Set(pack.extras.map(e => e.sha256.slice(0, 32)));
   for (const track of set.tracks) {
     assert.match(track.title, /^VanaSync Radio — .+ \(Commercial\)$/);
-    assert.equal(track.artist, "J-NULL & NOX");
+    assert.equal(track.artist, "J-NULL × NØX");
     assert.equal(track.role, "commercial");
     assert.ok(hashes.has(track.id), track.title + " has its file in the pack");
   }

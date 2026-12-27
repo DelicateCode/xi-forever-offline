@@ -125,6 +125,20 @@ class HdPacks(unittest.TestCase):
         self.assertNotIn("3=Skipped", text)
         self.assertNotIn("\r", text)                                         # the file's own line ends are kept
 
+    def test_empty_overlay_header_at_end_of_file(self):
+        for nl in ("\n", "\r\n"):
+            with self.subTest(newline=repr(nl)):
+                with open(hd.ini_path(self.ashita), "w", newline="") as handle:
+                    handle.write("[settings]" + nl + "debug_log=false" + nl + "[overlays]")
+                hd.write_overlays(self.ashita, ["Annotated Maps"])
+                self.assertEqual(hd.read_overlays(self.ashita), ["Annotated Maps"])
+                hd.write_overlays(self.ashita, ["HD", "Annotated Maps"])
+                self.assertEqual(hd.read_overlays(self.ashita), ["HD", "Annotated Maps"])
+                with open(hd.ini_path(self.ashita), newline="") as handle:
+                    ini = handle.read()
+                self.assertEqual(ini.count("[overlays]"), 1)
+                self.assertIn("debug_log=false" + nl + "[overlays]" + nl, ini)
+
     def test_moved_kit_root_path_is_fixed(self):
         # (2026-11-23, Ryan) the kit moved: its old DATs folder in root_path is gone, so XIPivot loaded nothing
         with open(hd.ini_path(self.ashita), "w", newline="") as handle:

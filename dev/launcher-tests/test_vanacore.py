@@ -133,6 +133,22 @@ class CharacterCards(Base):
         self.assertEqual(sections["ffxi"]["autologin.character"], "3")
 
 
+class MapPacks(Base):
+    def test_pivot_notice_follows_the_boot_switch_without_loading_an_ashita_polplugin(self):
+        path = os.path.join(self.ashita, "config", "boot", "xiforever.ini")
+        for value, active in (("1", True), ("True", True), ("1 ; maps", True), ("0", False), ("false", False), ("", False)):
+            write(path, BOOT + "\n[Ashita.PolPlugins]\nPIVOT = " + value + "\n")
+            with patch.object(vc, "join_folders", return_value=(0, [])):
+                lines = vc.prepare(self.kit, self.ashita, "xiforever.ini", self.cfg)
+            warnings = [line for line in lines if "XIPivot" in line]
+            self.assertEqual(len(warnings), int(active))
+            if active:
+                self.assertIn("/map", warnings[0])
+                self.assertIn("Switch to Ashita", warnings[0])
+            self.assertIn("/plugin load minimap", self.boot_lines())
+            self.assertFalse(any("pivot" in cmd.lower() for cmd in self.boot_lines()))
+
+
 class Prepare(Base):
     def test_boot_txt_follows_the_ashita_script(self):
         said = vc.prepare(self.kit, self.ashita, "xiforever.ini", self.cfg)

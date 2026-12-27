@@ -1,5 +1,77 @@
 # Changelog
 
+## 0.19.1 — NØX's editorial decisions (2026-12-27)
+
+NØX answered the eight questions of the 0.19.0 report. 0.19.0 was never published, so players go from 0.18.0 to this.
+
+- **One line for a song, everywhere one line is shown: "Artist – Title | Album".** The Library, playlists, every menu,
+  the window's title, the Now Playing text file for streaming software and the in-game note. Battle themes keep their
+  size and volume in front ("Solo — Vol. I — J-NULL × NØX – Against the Odds"). Lists are still sorted by title.
+- **The older duo spellings are gone:** J-NULL & NOX and J-NULL × NOX are J-NULL × NØX (Choose to Fight, XP FARMING, the
+  fishing, venture, Mog House and mount themes, the station promos, the footer). A Starlight to Remember is credited
+  DISSØNANCE. The older credits still find the songs. The launcher's own song list follows.
+- **The game's own music is the first choice of the Battle music menu.** Only the row moved: every
+  saved choice, and what a new player starts with, are as they were.
+- Unchanged by decision: the NØX LP's two-language name, Resonance's track list, and how the Vol. XX bonus is picked.
+
+## 0.19.0 — The Dunes, Battle Themes Vol. VI, a bonus track for Vol. XX, J's approved titles (2026-12-26)
+
+J and NØX's four handoffs of 25 and 26 December: The Dunes; Melodies of Forever: Battle Themes Vol. VI — The Linkshell
+Calls; Vol. XX (titles, cover and a bonus track); Title and Artist Consistency. Report: `handoff/REPORT-0.19.0.md`.
+
+- **New album: The Dunes (A008), six songs, complete,** credited J-NULL × NØX. It is in the Library, in Playlist Mode
+  and in Radio like every album; Radio is offered it once, ticked, and unticking it stays. The braces, the question
+  marks and `<call14>` are part of its titles.
+- **A seventh battle set: Vol. VI — The Linkshell Calls** (One Blade Out, Close the Chain, When the Third Horn
+  Sounds). The Battle music menu lists it between Vol. V and Vol. XX. Nothing changes until you pick it.
+- **Vol. XX has a bonus track, The First Experiment (Origin Story).** No battle set, default or reset plays it. It
+  plays when you choose it: assign it to a battle slot under More settings > Track assignments, where it is listed
+  with the battle themes as "Bonus Track — Vol. XX — ...", or add it to a playlist of your own. A slot's own
+  assignment is what plays while Battle music is on Vol. I; another volume plays its own three themes, as before.
+- **Vol. XX and Vol. VI each show a cover of their own** while one of their tracks plays, in Now Playing and in
+  Windows Now Playing. The other volumes and the Battle Themes set show the cover they had.
+- **Titles, artists and album names follow J's approved list** (his YouTube titles). 70 songs read differently: a
+  battle theme is "Against the Odds (Solo Battle)" by J-NULL × NØX; the Vana After Hours songs no longer end in
+  "(VANA AFTER HOURS)"; J-NULL × NOX is spelled J-NULL × NØX; three songs of See You Again in Vana’diel carry their
+  Japanese titles; Gilded Empire 04-06 are called by their song titles alone. Four albums are written in capitals:
+  RESONANCE OF VANA'DIEL, CHAINS OF CREATION, GILDED EMPIRE, VANA AFTER HOURS. Every older title and credit is still
+  found by the Library's search, which now searches by album too.
+- **A battle theme names its volume as its album** ("Melodies of Forever: Battle Themes Vol. III"): under the title
+  in Now Playing, and in Windows Now Playing. The Battle music menu reads "Battle Themes Vol. I" to "Vol. VI — The
+  Linkshell Calls" and "Vol. XX" under the heading Melodies of Forever.
+- **Menus that mix albums say which album a song is from** ("HELLO, FOREVER! — NØX | VANA AFTER HOURS"): two albums
+  may now hold a song of the same name.
+- No song, file, id, order, default or saved setting is changed. Every saved Battle music choice means the music it
+  meant: Vol. XX keeps its key and its three themes.
+- For whoever changes the catalog later: a battle set's place in the menus is `BATTLE_SETS` in `app/core.js`, not its
+  variant number (Vol. VI is variant 6, Vol. XX stays 5). A battle theme may carry `"profile"`, the name of its
+  collection. A gameplay track with a variant and no mode is a profile's extra track: it shows that profile's cover
+  and no set ever chooses it. A profile's cover is the file `app/art/<set id>/profile-<variant>.webp`.
+- `tests/browser-check-0190.mjs` runs the real page in headless Chrome against the real host (48 checks).
+
+## 0.18.0 — Vana After Hours (2026-12-25)
+
+J and NØX's VANA AFTER HOURS final album handoff (25 Dec). Report: `handoff/REPORT-0.18.0.md`.
+
+- **New album: Vana After Hours (A007), 14 songs, complete.** 01-13 by NØX, 14 ROOTS by JØ × NØX. It is in the
+  Library, in Playlist Mode and in Radio like every album, and its songs are marked NEW on a PC that already has
+  VanaSync. Radio is offered the album once, ticked; unticking it stays.
+- **Three of its songs are also optional Game Sync themes:** Beyond the Next Hill (VANA AFTER HOURS) for Ventures,
+  Just One More Cast (VANA AFTER HOURS) for Fishing and Plume de Chocobo (VANA AFTER HOURS) for Mount Music. Nothing
+  changes until you pick one. The bundled themes stay the defaults, and what starts each of them, their order and
+  their timers are as they were.
+- **The menus where you pick a theme list that slot's themes first.** Mount Music (on the Game Sync panel) shows the
+  recommended theme, the game's own mount music, the other mount themes, then the rest of the library. Fishing,
+  Ventures and Mount Music under More settings > Track assignments start with a group of that slot's themes. Every
+  track those menus offered before is still offered, once.
+- **ROOTS shows its own picture while it plays,** in Now Playing and in Windows Now Playing, from the album and from
+  Radio. The Library, the album and the other 13 songs show the album's cover. The picture is found by the song's
+  id (`app/art/A007/<id>.webp`), never by its title.
+- No earlier album, song, file, default or saved setting is changed. A007 is the next unused album id.
+- For whoever changes the catalog later: a track may carry `"alt": "fishing"`, `"venture"` or `"mount"` (an optional
+  theme for that Game Sync slot), and a track with a file `app/art/<set id>/<track id>.webp` shows that picture
+  while it plays. Both are described in `catalog.json`.
+
 ## 0.17.1 — Albums A001 to A006, square Resonance cover (2026-12-24)
 
 J and NØX's response to the 0.17.0 report (revision 1.2: final album numbering). Report: `handoff/REPORT-0.17.1.md`.

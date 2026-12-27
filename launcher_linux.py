@@ -653,12 +653,12 @@ def prefix_state(kit):
 
 def wanted_state(kit, cfg):
     paths = game_paths(cfg, kit)
+    registry = hashlib.sha256(sandbox_registry_text(cfg.get("ashita_dir", "")).encode()).hexdigest()
     if IS_MAC:
         import launcher_macos
-        return {"paths": paths, "wine": launcher_macos.runtime_id(),
-                "registry": hashlib.sha256(sandbox_registry_text(cfg.get("ashita_dir", "")).encode()).hexdigest()}
+        return {"paths": paths, "wine": launcher_macos.runtime_id(), "registry": registry}
     return {"paths": paths, "proton": os.path.basename(installed_proton(kit, cfg.get("proton_version")) or ""),
-            "registry": len(sandbox_registry_text(cfg.get("ashita_dir", "")))}
+            "registry": registry}
 
 
 def prepare_prefix(kit, cfg, log=print, run=None, fetch=None):

@@ -688,8 +688,13 @@ STALE_SERVER_FILES = (
     "modules/era/lua/globals/homepoint.lua",
     "modules/custom/lua/crowds_chat_ai.lua",
     "sql/traits.sql",
+    # (2026-12-27) v0.5.8's pet and automaton data: Phoenix has it elsewhere now, and the map server stops at start on
+    # the old file ("mob_skill_lists.yaml is not valid"), as the folder is still one it reads
+    "modules/era/data/wotg/mob_skill_lists.yaml",
+    "modules/era/data/wotg/mob_skills.yaml",
 )
-# folders whose every .lua file the server loads: a .lua there that the release does not have is left from an older one
+# folders whose every .lua file the server loads (and whose data .yaml files it merges into its own): one there that the
+# release does not have is left from an older one
 LOADED_WHOLE = ("scripts/enum/", "scripts/commands/", "modules/era/", "modules/phoenix/")
 
 
@@ -742,10 +747,72 @@ def put_back_wrongly_removed(server, log=print):
     return back
 
 
+# SHA-256 of modules/custom/late/hardcore.lua (LF) in server tags v0.4.0 through v0.4.20.
+# These versions installed a Lua wrapper that refused Silver recruits before BotJoinParty ran.
+OLD_SILVER_GUARDS = {
+    "a36b88b87258bd4dded79dd554b7164666b8c66f908f5b8f97532b3c2d1703d9",
+    "dad057cb676bc8a118d308fc8c9359cd1ddf2f0c6ff93509acad91b37047f2d8",
+    "f5c4b2ac69d200e7de7626c0b47bd29ea198117449e3775051de4f0b5e04a560",
+    "e26c6a4057b14b603f2580948b749dcd886ded120092b948dc8810783e046089",
+    "78852de05ed1be5b39d486b2646377a1004bb4e9d151600147ae04cffaccd69b",
+    "59b3a09a2fff01b63bc46a472e0bacb097a5d1f076128e108f898d4894de4ca6",
+    "f78794ba367dae89e8e8e9e01345a3624fc8044d0f6ea455f652157204800e76",
+    "3d8b0b3cb06b9a1c2b1b990feaa2ca1a6b9ac5258742883dab78559dc56040f0",
+    "9ef017c5498ef29f52990ae4a3a80a3c5866f529acc515846462fafb373fcd1e",
+    "35440b0605959c854325721f1b69842f44e67c0f4eca25af7f2f55e31a73982e",
+}
+
+
+def _old_silver_guards(server, shipped, log):
+    """Only a second, unmodified release copy next to the current module can be moved automatically."""
+    root = os.path.join(server, "modules", "custom", "late")
+    if os.path.normcase(os.path.realpath(root)) != os.path.normcase(os.path.abspath(root)):
+        return
+    try:
+        with open(os.path.join(server, "modules", "init.txt"), encoding="utf-8", errors="replace") as f:
+            if not any(line.strip() == "custom/late" for line in f):
+                return
+        with open(os.path.join(root, "hardcore.lua"), "rb") as f:
+            current = f.read(512 * 1024)
+    except OSError:
+        return
+    module = b"Module:new('hardcore_modes')"
+    guard = rb"(?m)^[ \t]*guard\('BotJoinParty', 2\)"
+    if module not in current or b"--   guard('BotJoinParty', 2)" not in current or re.search(guard, current):
+        return
+    # LoadLuaModules visits every nested .lua except module_utils.lua, regardless of name.
+    # Restrict the scan to this loaded tree, including on Windows with directory junctions.
+    for folder, dirs, files in os.walk(root, followlinks=False):
+        dirs[:] = [d for d in dirs if os.path.normcase(os.path.realpath(os.path.join(folder, d)))
+                   == os.path.normcase(os.path.abspath(os.path.join(folder, d)))]
+        for name in files:
+            if not name.endswith(".lua") or name == "module_utils.lua":
+                continue
+            if folder == root and name.lower() == "hardcore.lua":
+                continue
+            path = os.path.join(folder, name)
+            rel = os.path.relpath(path, server).replace(os.sep, "/")
+            if os.path.normcase(rel) in shipped or os.path.islink(path) or not os.path.isfile(path):
+                continue
+            try:
+                with open(path, "rb") as f:
+                    text = f.read(512 * 1024 + 1)
+                if len(text) > 512 * 1024:
+                    continue
+                text = text.replace(b"\r\n", b"\n")
+            except OSError:
+                continue
+            if module in text and re.search(guard, text):
+                if hashlib.sha256(text).hexdigest() in OLD_SILVER_GUARDS:
+                    yield rel
+                else:
+                    log(f"Check {rel} for a second Hardcore module. It may block Silver recruits. File left in place.")
+
+
 def remove_stale(server, log=print, release_names=None):
     """Moves files an older server release left behind into server/backups/removed-files (nothing is deleted).
-    Always the known ones (STALE_SERVER_FILES); with release_names (the new release's files) also any .lua in a folder
-    the server loads whole that the release does not have. Returns the paths moved."""
+    Always the known ones (STALE_SERVER_FILES); with release_names (the new release's files) also any .lua or .yaml in a
+    folder the server loads whole that the release does not have. Returns the paths moved."""
     if not server or not os.path.isdir(os.path.join(server, "scripts")):
         return []
     stale = set(STALE_SERVER_FILES)
@@ -758,10 +825,11 @@ def remove_stale(server, log=print, release_names=None):
             for dirpath, dirs, files in os.walk(root):
                 dirs[:] = [d for d in dirs if d not in ("tests", "backups") and not d.startswith(".")]
                 for name in files:
-                    if name.endswith(".lua"):
+                    if name.endswith((".lua", ".yaml")):
                         rel = os.path.relpath(os.path.join(dirpath, name), server).replace(os.sep, "/")
                         if os.path.normcase(rel) not in release_names:
                             stale.add(rel)
+    stale.update(_old_silver_guards(server, release_names or set(), log))
     moved = []
     for rel in sorted(stale):
         path = os.path.join(server, *rel.split("/"))
@@ -770,8 +838,10 @@ def remove_stale(server, log=print, release_names=None):
         target = os.path.join(server, "backups", "removed-files", *rel.split("/"))
         try:
             os.makedirs(os.path.dirname(target), exist_ok=True)
-            if os.path.exists(target):
-                os.remove(target)
+            base, index = target, 0
+            while os.path.lexists(target):
+                index += 1
+                target = f"{base}.{index}"
             os.replace(path, target)
             moved.append(rel)
         except OSError as problem:
