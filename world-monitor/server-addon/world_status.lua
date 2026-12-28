@@ -30,7 +30,7 @@ local botIdBase  = 16000000 -- bot characters have ids from here (bots.cpp), rea
 local cityBit    = 1        -- zone_settings type CITY: the first bit of zone:getTypeMask()
 local oldModule  = 'modules/custom/lua/bots_status'
 
-local jobNames    = { 'WAR', 'MNK', 'WHM', 'BLM', 'RDM', 'THF', 'PLD', 'DRK', 'BST', 'BRD', 'RNG', 'SAM', 'NIN', 'DRG', 'SMN', 'BLU', 'COR', 'PUP' }
+local jobNames    = { 'WAR', 'MNK', 'WHM', 'BLM', 'RDM', 'THF', 'PLD', 'DRK', 'BST', 'BRD', 'RNG', 'SAM', 'NIN', 'DRG', 'SMN', 'BLU', 'COR', 'PUP', 'DNC', 'SCH', 'GEO', 'RUN' }
 local raceNames   = { 'Hume', 'Hume', 'Elvaan', 'Elvaan', 'Tarutaru', 'Tarutaru', 'Mithra', 'Galka' }
 local nationNames = { [0] = 'San d\'Oria', [1] = 'Bastok', [2] = 'Windurst' }
 local escapes     = { ['"'] = '\\"', ['\\'] = '\\\\', ['\b'] = '\\b', ['\f'] = '\\f', ['\n'] = '\\n', ['\r'] = '\\r', ['\t'] = '\\t' }

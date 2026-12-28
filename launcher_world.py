@@ -83,6 +83,7 @@ class World:
         self.rates = self.load_rates()
         self.log = log
         self.procs, self.logfiles, self.helpers = {}, [], {}
+        self.ps2_chat = None                     # StinkShell for the !ps2 menu (start_helpers)
         self.host, self.db_proc, self.lock = None, None, None
         self.hosting = False
         self.state, self.since, self.problem = "stopped", 0, ""
@@ -410,6 +411,13 @@ class World:
                 self.say("Bot chat through Google's Gemma started.")
             except Exception as e:
                 self.say(f"Bot chat helper did not start: {e}")
+        # (2026-12-27) StinkShell for the !ps2 menu, as the launcher window starts it for PLAY (launcher_gui.py): a thread
+        # of this program, nothing is sent before a player joins the public chat. The world runs without it too
+        try:
+            from dev.stinkshell.ps2 import ps2_stinkshell
+            self.ps2_chat = ps2_stinkshell.start_for_world(self.cfg["server_dir"], self.procs.get("xi_map"), log=self.say)
+        except Exception as e:
+            self.say(f"PS2 StinkShell did not start ({type(e).__name__}).")
 
     def open_door(self):
         """The co-op service visitors' launchers talk to."""
@@ -569,6 +577,12 @@ class World:
         for proc in self.helpers.values():
             core.kill_tree(proc)
         self.helpers.clear()
+        chat, self.ps2_chat = self.ps2_chat, None
+        if chat is not None:
+            try:
+                chat.stop()
+            except Exception:
+                pass
         if self.host is not None:
             self.host.stop()
             self.host = None

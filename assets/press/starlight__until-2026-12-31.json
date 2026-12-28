@@ -1,6 +1,7 @@
 {
   "name": "Starlight",
-  "about": "The Starlight Celebration through the date in this file's name. Six views of the three nations, a gift courier and a music box rotate on the Play page. Rebuild the pictures and starlight-ui with art-src/scripts/star_art.py. The theme song is \"A Starlight to Remember\" by J-NULL × NOX, also available in VanaSync under Launcher Themes.",
+  "about": "The Starlight Celebration through the date in this file's name. Six views of the three nations, a gift courier and a music box rotate on the Play page. Rebuild the pictures and starlight-ui with art-src/scripts/star_art.py. The theme song is \"A Starlight to Remember\" by J-NULL × NOX, also available in VanaSync under Launcher Themes. \"auto\": false (2026-12-27): it no longer turns itself on, so the new standard look (Valkurm Dunes) shows; it can be picked until its date.",
+  "auto": false,
   "colours": {
     "BG": "#0b142e",
     "PANEL": "#122347",

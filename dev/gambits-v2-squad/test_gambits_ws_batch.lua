@@ -97,7 +97,8 @@ GetSquad = function() return squad end
 local function run(line) srv.printed = {}; G.handle(srv, line); return srv.printed end
 local function F(line) return G.splitPlain(line, '|') end
 local o = run('hello 1')
-check(o[1] == 'GSQ|1|hello|12|32|120|64|live', 'hello: version 12 (capability words since 10) - ' .. tostring(o[1]))
+-- (2026-12-27) the hello line is the last one: the caps line (rune1, Gambits 0.4.71) comes before it
+check(o[#o] == 'GSQ|1|hello|12|32|120|64|live', 'hello: version 12 (capability words since 10) - ' .. tostring(o[#o]))
 for i, req in ipairs({ 'wsg', 'wss', 'wsa' }) do
     check(run(req .. ' ' .. (i + 1) .. ' 1')[1]:match('^GSQ|%d+|err|gone') ~= nil, req .. ': the Weapon Skills settings are gone (the answer says so)')
 end

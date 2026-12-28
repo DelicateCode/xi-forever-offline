@@ -8,8 +8,54 @@ import os
 import re
 
 RACES = ["Hume M", "Hume F", "Elvaan M", "Elvaan F", "Tarutaru M", "Tarutaru F", "Mithra", "Galka"]  # ids 1-8
-JOBS = ["WAR", "MNK", "WHM", "BLM", "RDM", "THF", "PLD", "DRK", "BST", "BRD", "RNG", "SAM", "NIN", "DRG", "SMN",
-        "BLU", "COR", "PUP"]  # ids 1-18 (16-18: the Aht Urhgan jobs, squad.lua v1.17)
+class _JobNames(list):
+    """The job names by id - 1. (2026-12-28) A mate can stand on an optional job (19-22) while this list holds 18 names:
+    the switch was turned on, or off again, after the launcher started. Asking for that job's name then answers with the
+    name instead of failing (the Squad tab showed an error and no mates); the list's length, and so every grid and
+    picker built from it, stays as it is."""
+
+    def __getitem__(self, index):
+        if isinstance(index, int) and len(self) <= index < 18 + len(OPTIONAL_NAMES):
+            return OPTIONAL_NAMES[index - 18]
+        return list.__getitem__(self, index)
+
+
+OPTIONAL_NAMES = ["DNC", "SCH", "GEO", "RUN"]
+JOBS = _JobNames(["WAR", "MNK", "WHM", "BLM", "RDM", "THF", "PLD", "DRK", "BST", "BRD", "RNG", "SAM", "NIN", "DRG", "SMN",
+                  "BLU", "COR", "PUP"])  # ids 1-18 (16-18: the Aht Urhgan jobs, squad.lua v1.17)
+
+
+# (2026-12-26, the owner: "so that it only shows with a switch") The optional jobs: Dancer 19 and Scholar 20 with RULES >
+# Content & quests > "Scholar and Dancer", Geomancer 21 and Rune Fencer 22 with "Geomancer and Rune Fencer". Read once,
+# when the launcher starts (the pages are built from JOBS): a switch changed in the launcher shows here from its next
+# start. A job's place in JOBS is its number, so with either switch on all four names are there; OPEN_OPTIONAL says
+# which of them this world really has, and only those can be chosen.
+OPTIONAL_JOBS = (("main.ENABLE_SCH_DNC", (19, 20)), ("main.ENABLE_GEO_RUN", (21, 22)))
+OPEN_OPTIONAL = set()
+
+
+def use_rates(rates):
+    """Opens the optional jobs the saved rules have switched on (a dict as in rates.json)."""
+    OPEN_OPTIONAL.clear()
+    for key, jobs in OPTIONAL_JOBS:
+        try:
+            on = int(float((rates or {}).get(key, 0) or 0)) != 0
+        except (TypeError, ValueError):
+            on = False
+        if on:
+            OPEN_OPTIONAL.update(jobs)
+    JOBS[18:] = OPTIONAL_NAMES if OPEN_OPTIONAL else []
+
+
+def _read_optional_jobs():
+    try:
+        import launcher_core as core
+        use_rates(core.load_rates(os.path.dirname(os.path.abspath(__file__))))
+    except Exception:
+        use_rates({})
+
+
+_read_optional_jobs()
 MAX_SLOTS = 18  # squad mates a character can keep (2026-12-11, Squadmates V2: 18, room for every recruit; 2026-11-29: 9, was 7; 2026-11-26: 7, was 6); the same number as MAX_SLOTS in the server's squad.lua
 MAX_LEVEL = 75
 
@@ -270,6 +316,20 @@ def merit_body_id(conn, charid, mate_id):
     return int(rows[0][0]) if len(rows) == 1 else None
 
 
+def merit_slots(conn, charid):
+    """Match active, unambiguous merit sheets to this owner's squad slots."""
+    if conn is None:
+        return {}
+    try:
+        rows = _all(conn, "SELECT MIN(b.body_charid), m.slot FROM squad_body b "
+                    "JOIN squad_mate m ON m.id = b.mate_id AND m.charid = b.owner_charid "
+                    "WHERE b.owner_charid = ? AND b.set_aside = 0 "
+                    "GROUP BY b.mate_id, m.slot HAVING COUNT(*) = 1", (charid,))
+        return {int(body): int(slot) for body, slot in rows}
+    except Exception:  # Older worlds can lack squad_body. Keep sheet order.
+        return {}
+
+
 def get_squad(conn, charid):
     mates = {}
     for r in _all(conn, "SELECT id, slot, name, race, face, mjob, sjob FROM squad_mate WHERE charid = ? ORDER BY slot", (charid,)):
@@ -343,7 +403,8 @@ def unlocked_jobs(conn, charid):
     """Job ids (1-15) this character may use: the starter jobs plus any advanced job they have unlocked."""
     rows = _all(conn, "SELECT unlocked FROM char_jobs WHERE charid = ?", (charid,))
     mask = int(rows[0][0]) if rows else 0
-    return STARTER_JOBS | {j for j in range(7, 19) if (mask >> j) & 1}
+    # (2026-12-26) and an optional job that is unlocked, while its switch is on
+    return STARTER_JOBS | {j for j in range(7, 19) if (mask >> j) & 1} | {j for j in OPEN_OPTIONAL if (mask >> j) & 1}
 
 
 def _require_unlocked(conn, charid, jobs, already=()):

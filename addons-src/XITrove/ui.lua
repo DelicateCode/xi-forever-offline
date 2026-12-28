@@ -1858,6 +1858,40 @@ local function sale_panel(h)
     end
 end
 
+-- One kind of item may take hundreds of listings. Count confirmed pieces, and leave enough room for Stop.
+local function batch_progress(b, waiting)
+    local progress
+    if b.ah then
+        local total = 0
+        for _, row in ipairs(b.slots) do
+            total = total + row.count
+        end
+
+        progress = string.format('Auction house: %d of %d pieces listed.', b.qty, total)
+    else
+        progress = string.format('%s all: %d of %d stacks...', b.take and 'Withdrawing' or 'Storing', b.stored, (b.done or 0) + #b.slots)
+    end
+
+    local color = waiting and c().secondary or c().gold
+    local width = math.max(s(70), math.ceil(text_size('Stop') + s(12)))
+    if text_size(progress) + s(12) + width <= avail() then
+        colored(color, progress)
+        if A.client.stop_batch then
+            same(s(12))
+        end
+    else
+        wrapped(color, progress)
+    end
+
+    if A.client.stop_batch then
+        if button(waiting and 'Stop##xt-batchstop-wait' or 'Stop##xt-batchstop', true, nil, width) then
+            A.client.stop_batch()
+        end
+
+        tip('Sends nothing more. The current request still finishes. Completed transfers stay in place.')
+    end
+end
+
 local function details(invEntries, troveEntries)
     local S = A.client.S
     local sel = S.sel
@@ -1874,7 +1908,7 @@ local function details(invEntries, troveEntries)
         colored(c().gold, p.op == 'merge' and 'Merging stacks'
             or (p.op == 'fill' and 'Moving the materials from the Trove tab to Craft')
             or (parts ~= nil and string.format('%s %d stacks (%d in all)', p.op == 'putm' and 'Storing' or 'Withdrawing', #parts, p.qty or 0))
-            or ((p.op == 'put' and 'Storing ' or (p.op == 'move' and 'Moving ' or 'Withdrawing ')) .. p.qty .. ' x ' .. name_of(p.itemId)))
+              or ((p.op == 'list' and 'Listing ' or p.op == 'put' and 'Storing ' or p.op == 'move' and 'Moving ' or 'Withdrawing ') .. p.qty .. ' x ' .. name_of(p.itemId)))
         if p.state == 'absent' and p.resendAt ~= nil then
             -- (0.6.1) the server never received it: the client sends the same request again by itself in a moment
             colored(c().muted, 'The server did not receive it; sending it again...')
@@ -1901,18 +1935,7 @@ local function details(invEntries, troveEntries)
         -- (0.6.1) Store all waits for this stack and then goes on: its progress and its Stop stay in reach
         local b = S.batch
         if b ~= nil and A.client.stop_batch then
-            if b.ah then
-                colored(c().secondary, string.format('The sale waits here: %d of %d items so far.', A.client.batch_items(b)))
-            else
-                colored(c().secondary, string.format('%s all waits here: %d of %d stacks so far.', b.take and 'Withdraw' or 'Store', b.stored, (b.done or 0) + #b.slots))
-            end
-
-            same(s(12))
-            if button('Stop##xt-batchstop-wait', true, nil, s(70)) then
-                A.client.stop_batch()
-            end
-
-            tip('Sends nothing more after this stack. The stack under way is still checked with the server.')
+            batch_progress(b, true)
         end
 
         return
@@ -1953,7 +1976,7 @@ local function details(invEntries, troveEntries)
         else
             icon(all.itemId, s(24))
             same()
-            colored(c().gold, string.format('Store all %d stacks of %s?', #all.slots, name_of(all.itemId)))
+            wrapped(c().gold, string.format('Store all %d stacks of %s?', #all.slots, name_of(all.itemId)))
         end
         wrapped(c().secondary, string.format('%d in all, from your %s into %s.', all.total, fromName, placeName))
         if button('Store all##xt-all-yes', A.client.blocked() == nil, primary(), s(96)) then
@@ -2002,22 +2025,7 @@ local function details(invEntries, troveEntries)
     end
 
     if S.batch ~= nil then
-        local b = S.batch
-        if b.ah then
-            colored(c().gold, string.format('Putting up on the auction house: %d of %d items...', A.client.batch_items(b)))
-        else
-            colored(c().gold, string.format('%s all: %d of %d stacks...', b.take and 'Withdrawing' or 'Storing', b.stored, #b.slots))
-        end
-
-        if A.client.stop_batch then
-            same(s(12))
-            if button('Stop##xt-batchstop', true, nil, s(70)) then
-                A.client.stop_batch()
-            end
-
-            tip('Sends nothing more. The stack under way finishes; what already went stays where it went.')
-        end
-
+        batch_progress(S.batch, false)
         return
     end
 

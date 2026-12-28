@@ -37,9 +37,10 @@ class MeritsDialog(tk.Toplevel):
         self.data, self.shown = {"complete": True, "recruits": []}, None
         self.recruit_id, self.group, self.timer = None, "hp", None
         mate = getattr(tab, "mate", None)
+        self.squad_tab = tab
+        self.card_id = mate["id"] if mate else None
         if mate:
-            # Zero means the card has no unique active body. Never substitute another recruit.
-            self.recruit_id = sq.merit_body_id(getattr(tab, "conn", None), owner_id, mate["id"]) or 0
+            self.recruit_id = 0  # Wait for a unique body. Never substitute a different mate.
         self.title("Recruits' merits" + (" - " + owner_name if owner_name else ""))
         self.configure(bg=theme["BG"])
         try:
@@ -108,8 +109,17 @@ class MeritsDialog(tk.Toplevel):
         if not data["complete"] and self.data["recruits"]:
             return                      # (caught half written: what is shown stays until the next look)
         key = repr(data)
+        if self.recruit_id == 0 and self.card_id:
+            # A changed job can be registered after the dialog opens. Once the
+            # user picks a recruit, never override their selection on a refresh.
+            self.recruit_id = sq.merit_body_id(getattr(self.squad_tab, "conn", None),
+                                               self.owner_id, self.card_id) or 0
+            force = force or bool(self.recruit_id)
         if key == self.shown and not force:
             return
+        conn = getattr(self.squad_tab, "conn", None) if getattr(self.squad_tab, "mates", None) else None
+        slots = sq.merit_slots(conn, self.owner_id)
+        data["recruits"].sort(key=lambda r: slots.get(r["id"], float("inf")))
         self.data, self.shown = data, key
         self.draw()
 

@@ -9,6 +9,7 @@ What a theme's .json may hold:
     "colours"   the launcher's palette: BG, PANEL, GOLD ... (the names at the top of launcher_widgets.py); names left out stay as usual
     "art"       its own buttons: {"folder": "vaporwave-ui"}, a folder in assets\\press whose pictures stand in for the ones in
                 assets\\ui, name for name (or a tint for the usual ones: {"ramp": [...], "mix": 0.7})
+    "auto"      false: a limited-time theme that does not turn itself on (any more); it can be picked until its date
     "sound"     its own opening theme: the name of a .mp3 / .wav in assets\\press
     "font"      its own lettering for the launcher's text: {"family": "Pixelify Sans", "files": ["fonts/PixelifySans-Regular.ttf",
                 "fonts/PixelifySans-Bold.ttf"]}, .ttf files in assets\\press (kept to this program, nothing is installed on the PC)
@@ -263,9 +264,10 @@ def standard_look(found=None):
 
 
 def event_look(found=None):
-    """The limited-time theme in date today (the first dated one), or None."""
+    """The limited-time theme in date today (the first dated one), or None. (2026-12-27) One whose .json says "auto": false does
+    not turn itself on any more: it is on the Theme page to pick until its date, and nothing else."""
     for look in (looks() if found is None else found):
-        if look["until"]:
+        if look["until"] and look.get("auto") is not False:
             return look
     return None
 

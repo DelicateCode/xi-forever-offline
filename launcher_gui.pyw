@@ -27,6 +27,12 @@ except Exception:  # the desktop's own boxes, as before
 
 try:
     import launcher_squad as sq
+    # (2026-12-26) the optional jobs this install has switched on, read with the launcher's own folder (in the exe that is
+    # not the module's folder) before any page is built from sq.JOBS
+    try:
+        sq.use_rates(core.load_rates(HERE))
+    except Exception:
+        pass
 except Exception:  # the Squad tab just won't appear
     sq = None
 
@@ -2571,7 +2577,9 @@ class GraphicsTab(tk.Frame):
         if choices["screen_w"] != "":
             return choices
         size = self.winfo_screenwidth(), self.winfo_screenheight()
-        return core.display_graphics(choices, core.borderless_size(size) if at_play else size)
+        if at_play:
+            size = core.borderless_size(size, fullscreen=choices["window_mode"] == 0)
+        return core.display_graphics(choices, size)
 
     def show(self, values):
         for gid, var in self.v.items():
@@ -3439,6 +3447,9 @@ class UpdatesTab(tk.Frame):
                     size = lu.size_text(i.get("size")) if i["newer"] else ""
                     self.lines.put(("line", f"{label}: you have {i['installed'] or '?'}, newest {i['newest'] or 'none published'}"
                                             + (" - update available" if i["newer"] else "") + (f" (download {size})" if size else "")))
+                coming = info["kit"].get("coming") or info["server"].get("coming")
+                if coming:                 # (2026-12-27) Linux: one half of it is up, the other is still being built
+                    self.lines.put(("line", f"{coming} is out, but its Linux files are still being built. Check again in about an hour."))
             if newer and silent:
                 self.offer_update()
         threading.Thread(target=work, daemon=True).start()
@@ -4818,7 +4829,8 @@ class App(tk.Tk):
             shown = "" if version in ("", "installed") else " " + version      # (2026-11-30) not "installed installed"
             text = ("installed" + shown) if installed else "not installed"
             if installed is None:
-                text = "Ollama unavailable. Model status unknown."
+                text = ("Installed locally. Ollama unavailable." if version
+                        else "Ollama unavailable. Model status unknown.")
             if item.get("required"):      # (2026-11-30, the user) the launcher needs it: always installed and kept current, no buttons
                 text = ("installed" + shown + "  -  always kept installed and up to date") if installed else \
                     "missing: the launcher installs it again when it starts"
@@ -4839,8 +4851,8 @@ class App(tk.Tk):
             label = "Open download page" if page_only else "Install" if not installed else \
                 {"newer": "Update", "current": "Reinstall"}.get(current, "Reinstall / update")
             if installed is None:
-                label = "Check / install"
-                item = dict(item, check_model_first=True)
+                label = "Check Ollama" if version else "Check / install"
+                item = dict(item, check_model_first=True, model_probe_only=bool(version))
             if not item.get("required"):
                 tk.Button(self.dl_rows, text=label, relief="flat", bg=PANEL if installed else ACCENT, fg=FG if installed else "white",
                           padx=10, command=lambda i=item: self.install_download(i)).grid(row=row * 2, column=2, sticky="w", pady=(6, 0))
@@ -5804,6 +5816,12 @@ class App(tk.Tk):
             core.save_rates(HERE, self.rates_tab.collect())
         except Exception:
             pass
+        # Keep a change made after PLAY or before closing without PLAY. Preserve empty automatic size fields.
+        try:
+            if getattr(self, "graphics_tab", None) is not None:
+                core.save_graphics(HERE, self.graphics_tab.choices())
+        except Exception:
+            pass
         # (2026-11-24, Dugahst: the draw distances were back at 0 after a restart) kept on quit too, not only at PLAY
         try:
             if getattr(self, "graphics_tab", None) is not None:
@@ -6296,6 +6314,14 @@ class App(tk.Tk):
         time.sleep(2)
         self.check()
         core.check_server_start(self.procs, LOGS)
+        # Local PLAY and START WORLD share this map. PLAY THERE returns above.
+        # This is independent of the PC add-on and never joins a player.
+        try:
+            from dev.stinkshell.ps2 import ps2_stinkshell
+            self.ps2_chat = ps2_stinkshell.start_for_world(
+                cfg["server_dir"], self.procs.get("xi_map"), log=lambda text: self.q.put(("log", text)))
+        except Exception as e:
+            self.q.put(("log", f"PS2 StinkShell unavailable ({type(e).__name__}). The world can still run."))
         if hosting:
             try:
                 self.coop_tab.after_servers(self.say)
@@ -6358,7 +6384,7 @@ class App(tk.Tk):
     def run_world_only(self):
         self.say("Another game client can log in at 127.0.0.1 with your game account "
                  f"({self.cfg.get('game_user', '')}).")
-        ready = "Your world is up. PLAY or your character's card goes in, STOP closes it."
+        ready = "The world is running without the game. PLAY or your character's card goes in, STOP closes it."
         self.world_game = False
         self.say(ready)
         self.world_waiting = True
@@ -6521,6 +6547,7 @@ class App(tk.Tk):
             import launcher_game as lg
             if lg.start_switch(HERE, cfg, run_elevated, is_running=lambda: core.is_running("xiloader")):
                 self.say("Pointed PlayOnline at XI: Forever Offline's copy of the game (put back when the game closes).")
+        self.check_pol()
         # (2026-12-17, redhairss) the VanaCore switch (launcher_vanacore.py): off or not installed, and this is False
         vana = self.start_vanacore(boot)
         if vana and not self.loader_started():
@@ -6529,15 +6556,17 @@ class App(tk.Tk):
             core.kill("VanaCore")
             vana = False
         def through_ashita():
+            core.check_offline_boot(self.ashita, boot)
             self.say("Starting the game through Ashita...")
             launched_at = time.time()
             subprocess.Popen([cli, boot], cwd=self.ashita, stdout=alog,
                              stderr=subprocess.STDOUT, creationflags=core.NO_WINDOW)
             if not self.loader_started():
-                error = core.ashita_start_error(self.ashita, launched_at)
+                error = core.ashita_start_error(self.ashita, launched_at, os.path.join(LOGS, "ashita.log"))
                 if error:
-                    raise RuntimeError(error)
-                raise RuntimeError("The game loader never started.\n\nAshita said:\n"
+                    raise RuntimeError(error + core.graphics_hint(HERE, error))
+                raise RuntimeError("The game loader never started. If PlayOnline opened, close it without signing in. "
+                                   "Check that the selected Ashita profile starts xiloader.exe.\n\nAshita said:\n"
                                    + core.tail(os.path.join(LOGS, "ashita.log")))
 
             return launched_at
@@ -6726,16 +6755,19 @@ class App(tk.Tk):
         """The Mods page's row for vana-client: its download from its own releases, and the game client switch."""
         import launcher_vana as vana
         installed, on = vana.installed(HERE), vana.switched_on(self.cfg)
+        step = getattr(self, "vana_install_step", "")
+        state = "disabled" if step else "normal"
         tk.Label(self.dl_rows, text="vana-client", bg=BG, fg=FG, font=(UI_FONT, 10, "bold"), anchor="w").grid(
             row=row * 2, column=0, sticky="w", pady=(6, 0))
-        tk.Label(self.dl_rows, text="installed" if installed else "not installed", bg=BG,
-                 fg=GREEN if installed else DIM, anchor="w").grid(row=row * 2, column=1, sticky="w", padx=10, pady=(6, 0))
+        self.vana_status_label = tk.Label(self.dl_rows, text=step or ("installed" if installed else "not installed"),
+                                          bg=BG, fg=FG if step else GREEN if installed else DIM, anchor="w")
+        self.vana_status_label.grid(row=row * 2, column=1, sticky="w", padx=10, pady=(6, 0))
         tk.Button(self.dl_rows, text="Reinstall / update" if installed else "Install", relief="flat",
-                  bg=PANEL if installed else ACCENT, fg=FG if installed else "white", padx=10,
+                  bg=PANEL if installed else ACCENT, fg=FG if installed else "white", padx=10, state=state,
                   command=self.install_vana).grid(row=row * 2, column=2, sticky="w", pady=(6, 0))
         if installed:
             tk.Button(self.dl_rows, text=("On - turn off" if on else "Off - turn on"), relief="flat", bg=PANEL,
-                      fg=GREEN if on else FG, padx=10, command=lambda v=not on: self.toggle_vana(v)).grid(
+                      fg=GREEN if on else FG, padx=10, state=state, command=lambda v=not on: self.toggle_vana(v)).grid(
                 row=row * 2 + 1, column=2, sticky="w")
         tk.Label(self.dl_rows, text="by the vana-client project and its vana-client-xifo fork - license: MIT - another "
                  "game client, in testing; runs XIFO's add-ons without Ashita", bg=BG, fg=DIM, font=(UI_FONT, 9),
@@ -6749,18 +6781,50 @@ class App(tk.Tk):
             messagebox.showinfo("vana-client", "Close the game first, then install.")
             return
         self.dl_busy = True
+        self.vana_install_step = "Checking for updates..."
+        events = queue.Queue()
 
         def work():
             try:
                 import launcher_vana as vana
-                vana.install(HERE, self.say)
+                version = vana.install(HERE, self.say, progress=lambda text: events.put(("stage", text)))
+                events.put(("done", f"vana-client {version} installed." if version else "vana-client installed."))
             except Exception as e:
-                self.say(f"vana-client was not installed: {e}")
-            finally:
-                self.dl_busy = False
-                self.after(0, self.show_downloads)
+                events.put(("error", f"vana-client was not installed: {e}"))
 
-        threading.Thread(target=work, daemon=True).start()
+        def pump():
+            # The Downloads page can be rebuilt during a check. Use its current row on the UI thread.
+            while True:
+                try:
+                    kind, text = events.get_nowait()
+                except queue.Empty:
+                    self.after(100, pump)
+                    return
+                if kind == "stage":
+                    self.vana_install_step = text
+                    label = getattr(self, "vana_status_label", None)
+                    if label is not None and label.winfo_exists():
+                        label.configure(text=text)
+                    continue
+                self.dl_busy = False
+                self.vana_install_step = ""
+                try:
+                    self.show_downloads()
+                except Exception as e:
+                    self.say(f"Could not refresh Downloads: {e}")
+                if kind == "error":
+                    self.say(text)
+                    messagebox.showerror("vana-client", text)
+                else:
+                    messagebox.showinfo("vana-client", text)
+                return
+
+        try:
+            self.show_downloads()
+            threading.Thread(target=work, daemon=True).start()
+        except Exception as e:
+            events.put(("error", f"vana-client could not start the download: {e}"))
+        self.after(100, pump)
 
     def toggle_vana(self, on):
         """config.json "game_client": "vana", or nothing (Ashita)."""
@@ -6822,6 +6886,23 @@ class App(tk.Tk):
         except Exception as e:
             self.say(f"Could not set the PlayOnline language ({e}).")
 
+    def check_pol(self):
+        """(2026-12-27, Dexee) A player's own installed game: a broken PlayOnline registration is named before the start.
+        PLAY goes on all the same. Not while Ashita's Sandbox answers the game's registry questions itself."""
+        self.pol_trouble = ""
+        try:
+            import launcher_game as lg
+            if not lg.windows_sandbox_wanted(HERE, self.cfg):
+                self.pol_trouble = lg.pol_trouble(self.cfg)
+        except Exception as e:
+            self.say(f"Could not check PlayOnline's settings in Windows ({e}).")
+        if self.pol_trouble:
+            self.say_pol_trouble()
+
+    def say_pol_trouble(self):
+        self.say(f"PlayOnline's settings in Windows look broken: {self.pol_trouble}. The game may close right after it "
+                 "starts. Installing PlayOnline again puts them right.")
+
     def explain_quick_close(self, began, appdata=None, launched_at=None):
         """(2026-11-22) A game that closes within a minute of starting says nothing about why: the loader's own log does.
         Its lines go into the launcher's log, and a copy of that log into the logs folder for a bug report."""
@@ -6833,12 +6914,15 @@ class App(tk.Tk):
             # A confirmed DirectX startup failure predates the loader's normal output.
             # Ignore old loader logs here, including their automatic settings changes.
             if launched_at is not None:
-                error = core.ashita_start_error(self.ashita, launched_at)
+                error = core.ashita_start_error(self.ashita, launched_at, os.path.join(LOGS, "ashita.log"))
                 if error:
-                    self.say(error)
+                    self.say(error + core.graphics_hint(HERE, error))
                     return
             path, text = core.loader_log_since(began - 90, appdata)
-            for line in core.why_game_closed(seconds, text, windows=linux is None):
+            if getattr(self, "pol_trouble", ""):
+                self.say_pol_trouble()
+            ran = bool(core.ashita_session_log(self.ashita, launched_at))
+            for line in core.why_game_closed(seconds, text, windows=linux is None, ashita_ran=ran):
                 self.say(line)
             if path:
                 shutil.copyfile(path, os.path.join(LOGS, "xiloader-last.log"))
@@ -6884,18 +6968,25 @@ class App(tk.Tk):
                 self.say(f"PlayOnline language: {lang}.")
         except Exception as e:
             self.say(f"Could not set the PlayOnline language ({e}).")
+        launched_at = time.time()
         self.game_proc = linux.start_game(HERE, cfg, self.ashita, boot, alog)
         start, limit = time.time(), cfg.get("game_start_seconds", 300)     # the first start can download Proton's runtime
         while not core.is_running("xiloader"):
             self.check()
             # Unlike umu, Wine can return from Ashita-cli before its child xiloader is visible.
-            if self.game_proc.poll() is not None and (not IS_MAC or time.time() - start > 15):
+            exited = self.game_proc.poll() is not None and (not IS_MAC or time.time() - start > 15)
+            timed_out = time.time() - start > limit
+            if exited or timed_out:
+                error = core.ashita_start_error(self.ashita, launched_at, os.path.join(LOGS, "ashita.log"))
+                if error:
+                    raise RuntimeError(error + core.graphics_hint(HERE, error))
+            if exited:
                 if IS_MAC:
                     raise RuntimeError("Ashita closed before xiloader started. See logs/ashita.log and logs/proton-setup.log.")
                 raise RuntimeError("The game closed before it started (Proton said it was done).\n\nAshita / Proton said:\n"
                                    + core.tail(os.path.join(LOGS, "ashita.log"))
                                    + "\n\nTurn on 'Write Proton logs' on SYSTEM > Linux and send logs/steam-*.log with the report.")
-            if time.time() - start > limit:
+            if timed_out:
                 raise RuntimeError(f"The game loader never started.\n\nAshita / {WINE_NAME} said:\n" + core.tail(os.path.join(LOGS, "ashita.log")))
             self.say_status(f"Starting the game... {int(time.time() - start)} seconds")
             time.sleep(1)
@@ -6911,7 +7002,7 @@ class App(tk.Tk):
             roaming = glob.glob(os.path.join(HERE, "prefix", "drive_c", "users", "*", "AppData", "Roaming"))
         except Exception:
             roaming = []
-        self.explain_quick_close(began, roaming[0] if roaming else None)
+        self.explain_quick_close(began, roaming[0] if roaming else None, launched_at=launched_at)
 
     def launch_plain(self):
         cfg = self.cfg
@@ -6978,7 +7069,12 @@ class App(tk.Tk):
         except Exception:
             pass
         self.ensure_second_account()
-        self.launch_extra(boot2, "ashita2.log")
+        try:
+            self.launch_extra(boot2, "ashita2.log")
+        except (OSError, RuntimeError) as error:
+            self.say(f"Could not start the second game window ({error}).")
+            messagebox.showinfo("Second character", str(error), parent=self)
+            return
         self.say("Starting the second character... (the first time it shows character creation)")
 
     def ensure_second_account(self):
@@ -7044,11 +7140,13 @@ class App(tk.Tk):
     def launch_extra(self, boot, log_name):
         """Opens one more game window with the given boot file, next to the one already running."""
         cli = os.path.join(self.ashita, "Ashita-cli.exe")
+        if linux is None:
+            core.check_offline_boot(self.ashita, boot)
         self.fix_shot_dir(boot)
         log = open(os.path.join(LOGS, log_name), "wb")
         try:
             if linux is not None:
-                linux.start_game(HERE, self.cfg, self.ashita, boot, log)
+                process = linux.start_game(HERE, self.cfg, self.ashita, boot, log)
             else:
                 self.apply_game_lang(boot)
                 self.apply_revamped()
@@ -7058,14 +7156,16 @@ class App(tk.Tk):
             log.close()
             raise
         self.logfiles.append(log)
-        if linux is None and log_name == "ashita-gm.log":
-            # The main window already owns a loader. Only inspect this CLI's exit.
+        if log_name == "ashita-gm.log":
+            # The main window may already own a loader. Only inspect this launch's child.
             def check_cli(left=15):
+                if self.stop_requested or not self.running or log.closed:
+                    return
                 code = process.poll()
                 if code is None and left > 1:
                     self.after(1000, lambda: check_cli(left - 1))
-                elif code and not getattr(self, "stop_requested", False):
-                    self.say(f"Ashita exited with code {code} while starting the GM game. Check logs/ashita-gm.log.")
+                elif code:
+                    self.gm_feedback(f"The GM launcher exited with code {code}. Check logs/ashita-gm.log.")
             self.after(1000, check_cli)
 
     def apply_gamepad(self):
@@ -7107,6 +7207,11 @@ class App(tk.Tk):
         except Exception:
             pass
 
+    def gm_feedback(self, text):
+        """Start GM and its timer run on the UI thread. The GM page has its own output box."""
+        self.say(text)
+        self.updates_tab.write(text)
+
     def start_gm(self):
         """Opens the game as the GM account (set up on the Settings page). With the servers off it starts them too, like PLAY."""
         if not self.cfg.get("ashita_boot_gm"):
@@ -7121,7 +7226,7 @@ class App(tk.Tk):
                 pass
         boot = self.cfg.get("ashita_boot_gm")
         path = os.path.join(self.ashita, "config", "boot", boot) if (self.ashita and boot) else ""
-        if not path or not os.path.exists(path):
+        if not path or not os.path.isfile(path):
             messagebox.showinfo("GM game", "The GM account is not set up yet.\n\nOn SYSTEM > GM and testing press 'Set up GM account' first.")
             return
         try:                                   # (2026-11-26, Animelaine) a character card's log in is not for the GM account
@@ -7140,13 +7245,13 @@ class App(tk.Tk):
                 try:
                     self.launch_extra(boot, "ashita-gm.log")
                 except (OSError, RuntimeError) as error:
-                    self.say(f"Could not start the GM game ({error}).")
+                    self.gm_feedback(f"Could not start the GM game ({error}).")
                     messagebox.showinfo("Start GM game", "The GM game could not open. Check the Play log and "
                                         "the GM boot file in Ashita, then try again.")
                     return
-                self.say("Starting the GM game next to your other window..." if beside else "Starting the GM game in your waiting world...")
+                self.gm_feedback("Starting the GM game next to your other window..." if beside else "Starting the GM game in your waiting world...")
             else:
-                self.say("Your world is still starting. Press Start GM game again when your game is open.")
+                self.gm_feedback("Your world is still starting. Press Start GM game again when your game is open.")
             return
         self.fix_shot_dir(boot)
         self.autologin_slot = None
@@ -7407,6 +7512,13 @@ class App(tk.Tk):
             self.say(f"Auction house simulator did not start: {e}")
 
     def cleanup(self):
+        ps2_chat = getattr(self, "ps2_chat", None)
+        if ps2_chat is not None:
+            self.ps2_chat = None
+            try:
+                ps2_chat.stop()
+            except Exception:
+                pass
         had_servers = bool(self.procs)
         if had_servers:                                              # (2026-11-25) the character cards learn new levels
             try:                                                     # and places while the database is still up

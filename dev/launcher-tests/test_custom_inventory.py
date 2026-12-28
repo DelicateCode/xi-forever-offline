@@ -21,8 +21,13 @@ class CustomInventory(unittest.TestCase):
         self.db = sqlite3.connect(":memory:")
         self.addCleanup(self.db.close)
         self.db.execute("CREATE TABLE item_basic (itemid INTEGER PRIMARY KEY)")
+        self.db.execute("CREATE TABLE item_equipment (itemId INTEGER PRIMARY KEY)")
+        self.wearables = (23867, 23868, 23869, 23875, 25723, 25725)
+        self.db.executemany("INSERT INTO item_equipment VALUES (?)", [(n,) for n in (*self.wearables, *range(23876, 23891))])
         self.db.execute("CREATE TABLE char_inventory (itemId INTEGER, location INTEGER, slot INTEGER)")
-        self.ids = (8110, 8111, 8112, 23033, 23867, 23868, 23869, 23875, 25723)
+        self.ids = tuple(it["id"] for it in items.ITEMS) + (
+            23030, 23031, 23032, 23033, 23867, 23868, 23869, 23875, *range(23876, 23891), 25723, 25725,
+        )
         self.calls = []
 
     def run_sql(self, cmd, **kw):
@@ -60,6 +65,97 @@ class CustomInventory(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)
         self.assertNotIn("char_inventory", self.calls[0])
 
+    def test_storage_only_missing_spire_or_other_custom_item(self):
+        # The original nine definitions can all be present while one newer
+        # or legacy item still occupies a saved slot the map cannot see.
+        for item in self.ids:
+            with self.subTest(item=item):
+                self.db.execute("DELETE FROM item_basic")
+                self.db.execute("DELETE FROM char_inventory")
+                self.db.executemany("INSERT INTO item_basic VALUES (?)", [(n,) for n in self.ids if n != item])
+                self.assertIsNone(self.check_inventory())
+                self.db.execute("INSERT INTO char_inventory VALUES (?, 2, 26)", (item,))
+                before = self.db.total_changes
+                self.assertIn(str(item), self.check_inventory() or "")
+                self.assertEqual(before, self.db.total_changes)
+                self.db.execute("INSERT INTO item_basic VALUES (?)", (item,))
+                self.assertIsNone(self.check_inventory())
+                self.assertEqual(self.db.execute("SELECT * FROM char_inventory").fetchall(), [(item, 2, 26)])
+
+    def test_pankration_switched_off_gets_its_ring_definitions_back(self):
+        # updates leave a switched off module's SQL out: an owned ring blocked PLAY, and Repair could not bring it back
+        rings = list(range(23876, 23891))
+        self.db.executemany("INSERT INTO item_basic VALUES (?)", [(n,) for n in self.ids if n not in rings])
+        self.db.execute("INSERT INTO char_inventory VALUES (23880, 0, 3)")
+        with tempfile.TemporaryDirectory() as server:
+            folder = Path(server) / "modules/pankration/sql"
+            folder.mkdir(parents=True)
+            sourced = []
+
+            def run(cmd, **kw):
+                query = cmd[cmd.index("-e") + 1]
+                if not query.startswith("SOURCE "):
+                    return self.run_sql(cmd, **kw)
+                self.assertIn("test_world", cmd)
+                sourced.append(query)
+                if fails:
+                    return SimpleNamespace(returncode=1, stderr="locked")
+                first, last = (23887, 23891) if "exp_rings" in query else (23876, 23887)
+                self.db.executemany("REPLACE INTO item_basic VALUES (?)", [(n,) for n in range(first, last)])
+                self.db.executemany("REPLACE INTO item_equipment VALUES (?)", [(n,) for n in range(first, last)])
+                return SimpleNamespace(returncode=0, stdout="")
+
+            cfg = dict(mariadb_dir="unused", db_pass="", db_name="test_world", server_dir=server)
+            check = lambda: setup.custom_inventory_problem(cfg, run=run, log=lambda *_: None)
+            with patch.dict(sys.modules, launcher_trove=SimpleNamespace(restore_pending=lambda: None)):
+                fails = False
+                self.assertIn("23880", check())                 # an older server without the module's files
+                self.assertEqual(sourced, [])
+                for name in ("pankration_rings.sql", "pankration_exp_rings.sql"):
+                    (folder / name).write_text("--")
+                fails = True
+                self.assertIn("23880", check())                 # still stops when the data cannot be put back
+                fails = False
+                sourced.clear()
+                self.assertIsNone(check())
+                self.assertEqual(len(sourced), 2)
+                self.assertIsNone(check())                      # and is not read in again
+                self.assertEqual(len(sourced), 2)
+                self.db.execute("DELETE FROM item_equipment WHERE itemId = 23880")
+                self.assertIsNone(check())
+                self.assertEqual(len(sourced), 4)
+                self.assertEqual(self.db.execute("SELECT count(*) FROM item_equipment WHERE itemId BETWEEN 23876 AND 23890").fetchone(), (15,))
+        self.assertEqual(self.db.execute("SELECT * FROM char_inventory").fetchall(), [(23880, 0, 3)])
+
+    def test_equipment_only_gap_is_detected_even_with_all_basic_names_present(self):
+        self.db.executemany("INSERT INTO item_basic VALUES (?)", [(n,) for n in self.ids])
+        self.db.execute("DELETE FROM item_equipment")
+        self.assertIsNone(self.check_inventory())
+        for n in range(23876, 23891):
+            self.db.execute("INSERT INTO char_inventory VALUES (?, 0, 5)", (n,))
+            before = self.db.total_changes
+            self.assertIn(str(n), self.check_inventory())
+            self.assertEqual(self.db.total_changes, before)
+            self.db.execute("DELETE FROM char_inventory")
+
+    def test_two_worn_custom_items_can_be_missing_even_with_all_basic_rows(self):
+        self.db.executemany("INSERT INTO item_basic VALUES (?)", [(n,) for n in self.ids])
+        for i in range(0, len(self.wearables), 2):
+            first, second = self.wearables[i:i+2]
+            self.db.execute("DELETE FROM char_inventory")
+            self.db.execute("DELETE FROM item_equipment WHERE itemId IN (?, ?)", (first, second))
+            self.assertIsNone(self.check_inventory())
+            self.db.executemany("INSERT INTO char_inventory VALUES (?, 0, ?)", [(first, 1), (second, 2)])
+            before = self.db.total_changes
+            with patch.object(setup, "restore_pankration_rings") as restore:
+                problem = self.check_inventory()
+                restore.assert_not_called()
+            self.assertIn(str(first), problem)
+            self.assertIn(str(second), problem)
+            self.assertEqual(self.db.total_changes, before)
+            self.db.executemany("INSERT INTO item_equipment VALUES (?)", [(first,), (second,)])
+            self.assertIsNone(self.check_inventory())
+
     def test_restore_pending_and_unavailable_database(self):
         self.assertIsNone(self.check_inventory(pending={}))
         self.assertEqual(self.calls, [])
@@ -76,11 +172,11 @@ class ItemNames(unittest.TestCase):
         self.pack = Path(hd.dats_dir(self.ashita)) / "EraDATs"
         self.backup = self.kit / "backups/hd-hidden/EraDATs" / items.DAT_REL
 
-    def make(self, root, placeholder=None):
+    def make(self, root, placeholder=None, item_id=8110):
         size = 128
         data = bytearray(size * 4096)
         for it in items.ITEMS:
-            name = placeholder if placeholder and it["id"] == 8110 else it["name"]
+            name = placeholder if placeholder and it["id"] == item_id else it["name"]
             offset = (it["id"] - items.FIRST_ID) * size
             record = bytearray(size)
             struct.pack_into("<III", record, 0x1C, 1, 12, 0)
@@ -118,6 +214,53 @@ class ItemNames(unittest.TestCase):
             self.assertFalse(self.check_names())
             self.assertTrue(pack.exists())
         pack.write_bytes(b"bad")
+        self.assertFalse(self.check_names())
+        self.assertTrue(pack.exists())
+
+    def test_only_spire_label_is_a_dot(self):
+        game = self.make(self.game)
+        original = game.read_bytes()
+        pack = self.make(self.pack, ".", item_id=8113)
+        before = pack.read_bytes()
+        self.assertTrue(self.check_names())
+        self.assertFalse(pack.exists())
+        self.assertEqual(self.backup.read_bytes(), before)
+        self.assertEqual(game.read_bytes(), original)
+        self.assertFalse(self.check_names())
+
+    def test_keep_pack_if_base_spire_label_is_missing(self):
+        self.make(self.game, ".", item_id=8113)
+        pack = self.make(self.pack, ".")
+        self.assertFalse(self.check_names())
+        self.assertTrue(pack.exists())
+
+    def test_keep_pack_with_intentional_spire_override_and_an_older_dot(self):
+        self.make(self.game)
+        pack = self.make(self.pack, "Custom Spire", item_id=8113)
+        before = bytearray(pack.read_bytes())
+        other = self.make(self.kit / "old", ".").read_bytes()
+        start = (8110 - items.FIRST_ID) * 128
+        before[start:start + 128] = other[start:start + 128]
+        pack.write_bytes(before)
+        self.assertFalse(self.check_names())
+        self.assertEqual(pack.read_bytes(), before)
+
+    def test_preserve_other_custom_item_names_in_the_same_table(self):
+        self.make(self.game)
+        for item in range(8100, 8110):
+            with self.subTest(item=item):
+                pack = self.make(self.pack, "Edited name", item_id=item)
+                data = bytearray(pack.read_bytes())
+                old = self.make(self.kit / "old", ".", item_id=8113).read_bytes()
+                start = (8113 - items.FIRST_ID) * 128
+                data[start:start + 128] = old[start:start + 128]
+                pack.write_bytes(data)
+                self.assertFalse(self.check_names())
+                self.assertEqual(pack.read_bytes(), data)
+
+    def test_older_blank_slots_alone_do_not_trigger_a_whole_table_move(self):
+        self.make(self.game)
+        pack = self.make(self.pack, ".", item_id=8101)
         self.assertFalse(self.check_names())
         self.assertTrue(pack.exists())
 

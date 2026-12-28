@@ -253,12 +253,40 @@ for i, kind in ipairs(SC.KINDS) do
     local rule = { on = true, target = 'TARGET', cond = 'HPP_LT', arg = '50', kind = kind, name = NAME[kind] }
     local c = SC.encode({ job = 'WAR', name = 'x', rules = { rule } })
     local b = c and SC.decode(c)
-    local format = i > 18 and 'GSF' or i > 17 and 'GS7' or i > 7 and 'GS6' or kind == 'burstcap' and 'GS2' or 'GS1'
+    local format = i > 22 and 'GSG' or i > 18 and 'GSF' or i > 17 and 'GS7' or i > 7 and 'GS6' or kind == 'burstcap' and 'GS2' or 'GS1'
     check(b ~= nil and c:sub(1, 3) == format and Ed.encode_rule(b.rules[1]) == Ed.encode_rule(rule), kind .. ' in ' .. format .. ' - ' .. tostring(c and c:sub(1, 3)))
 end
 for _, kind in ipairs(Ed.NEW_KINDS) do check(shared[kind], kind .. ' can be shared') end
-local none, newer = SC.decode((code or 'GSF'):gsub('^GSF', 'GSG'))
+local none, newer = SC.decode((code or 'GSG'):gsub('^GS.', 'GSH')) -- (2026-12-27: G = 16 is Rune to fit; H is the next)
 check(none == nil and tostring(type(newer) == 'table' and newer[1] or newer):find('newer', 1, true) ~= nil, 'the next format asks for an update - ' .. tostring(type(newer) == 'table' and newer[1] or newer))
+-- (2026-12-27) every row of every Stock set can be written as the rule list's line and as the full sentence. A value
+-- condition among the plain words of M.COND_SHORT stopped the whole rule list ("attempt to concatenate a table value").
+section('every Stock row has its line')
+do
+    local short = true
+    for id, words in pairs(Ed.COND_SHORT) do
+        if type(words) ~= 'string' then short = false io.write('  M.COND_SHORT.' .. tostring(id) .. ' is not plain words\n') end
+    end
+    check(short, 'M.COND_SHORT holds plain words only')
+    local rows, bad = 0, {}
+    local function walk(t, where, seen)
+        if type(t) ~= 'table' or seen[t] then return end
+        seen[t] = true
+        if type(t.kind) == 'string' and (t.cond ~= nil or t.conds ~= nil) then
+            rows = rows + 1
+            local ok1, a = pcall(Ed.rule_short, t, S.cat)
+            local ok2, b = pcall(Ed.rule_summary, t, S.cat)
+            if not (ok1 and ok2 and type(a) == 'string' and a ~= '' and type(b) == 'string' and b ~= '') then
+                bad[#bad + 1] = where .. ' ' .. tostring(t.cond) .. ' -> ' .. tostring(t.name or t.kind) .. ': ' .. tostring(not ok1 and a or b)
+            end
+            return
+        end
+        for _, v in pairs(t) do walk(v, where, seen) end
+    end
+    for job, t in pairs(Ed.STOCK_TEMPLATES) do walk(t, 'Stock ' .. job, {}) end
+    for job, t in pairs(Ed.ALLIANCE_TEMPLATES or {}) do walk(t, 'Alliance ' .. job, {}) end
+    check(rows > 200 and #bad == 0, rows .. ' Stock rows, each with a line and a sentence' .. (#bad > 0 and (' - ' .. table.concat(bad, ' | ')) or ''))
+end
 io.write(string.format('\npassed %d, failed %d\n', passed, failed))
 os.exit(failed == 0 and 0 or 1)
 end

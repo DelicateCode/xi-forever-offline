@@ -95,18 +95,91 @@ def _run(cmd):
     # stopped at PLAY ("NoneType object has no attribute lower"). Only plain names are looked for in the output.
     return subprocess.run(cmd, capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW)
 
+def _windows_pids(image_name, kernel=None):
+    """The ids of the running copies of ONE program ([] when it does not run), or None when Windows could not say.
+    (2026-12-27) Asked inside the launcher (Windows' Toolhelp snapshot): tasklist.exe, started every 2 seconds while the
+    game runs, kept showing up in Task Manager.
+    PRIVACY: the snapshot names every program on the PC. Only the ids of the one asked for leave this function. Never
+    return, save, log or send the other names."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class Entry(ctypes.Structure):      # PROCESSENTRY32W
+            _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                        ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                        ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                        ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD), ("szExeFile", wintypes.WCHAR * 260)]
+
+        if kernel is None:
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+            kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+            kernel.Process32FirstW.argtypes = kernel.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+            kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        snap = kernel.CreateToolhelp32Snapshot(0x2, 0)       # TH32CS_SNAPPROCESS
+        if not snap or snap == wintypes.HANDLE(-1).value:
+            return None
+        try:
+            wanted, pids = f"{image_name}.exe".lower(), []
+            entry = Entry()
+            entry.dwSize = ctypes.sizeof(Entry)
+            more = kernel.Process32FirstW(snap, ctypes.byref(entry))
+            if not more:
+                return None
+            while more:
+                if entry.szExeFile.lower() == wanted:
+                    pids.append(int(entry.th32ProcessID))
+                more = kernel.Process32NextW(snap, ctypes.byref(entry))
+            # a list that broke off early is no answer: "the game is closed" would stop the servers
+            return pids if ctypes.get_last_error() == 18 else None      # ERROR_NO_MORE_FILES: the whole list was read
+        finally:
+            kernel.CloseHandle(snap)
+    except Exception:
+        return None
+
+
+def _windows_stop(pids, kernel=None):
+    """Force-stops these programs, as taskkill /F does. False when one of them could not be stopped."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        if kernel is None:
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            kernel.OpenProcess.restype = wintypes.HANDLE
+            kernel.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+            kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+            kernel.WaitForSingleObject.restype = wintypes.DWORD
+            kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        stopped = True
+        for pid in pids:
+            handle = kernel.OpenProcess(0x1 | 0x100000, False, pid)      # PROCESS_TERMINATE | SYNCHRONIZE
+            if not handle:
+                stopped = stopped and ctypes.get_last_error() == 87      # ERROR_INVALID_PARAMETER: it has just closed
+                continue
+            try:
+                kernel.TerminateProcess(handle, 1)
+                stopped = kernel.WaitForSingleObject(handle, 3000) == 0 and stopped      # WAIT_OBJECT_0: it is gone
+            finally:
+                kernel.CloseHandle(handle)
+        return stopped
+    except Exception:
+        return False
+
+
 def is_running(image_name):
-    if not IS_WINDOWS:
-        import launcher_linux
-        return bool(launcher_linux.pids_named(image_name))
-    out = (_run(["tasklist", "/FI", f"IMAGENAME eq {image_name}.exe", "/NH"]).stdout or "").lower()
-    return f"{image_name.lower()}.exe" in out
+    return count_running(image_name) > 0
 
 def count_running(image_name):
     """How many copies of a program are running (two game windows = two xiloader)."""
     if not IS_WINDOWS:
         import launcher_linux
         return len(launcher_linux.pids_named(image_name))
+    pids = _windows_pids(image_name)
+    if pids is not None:
+        return len(pids)
+    # Windows gave no list: the old way
     out = (_run(["tasklist", "/FI", f"IMAGENAME eq {image_name}.exe", "/NH"]).stdout or "").lower()
     return out.count(f"{image_name.lower()}.exe")
 
@@ -115,7 +188,9 @@ def kill(image_name):
         import launcher_linux
         launcher_linux.stop_pids(launcher_linux.pids_named(image_name), grace=2.0)
         return
-    _run(["taskkill", "/F", "/IM", f"{image_name}.exe"])
+    pids = _windows_pids(image_name)
+    if pids is None or not _windows_stop(pids):      # no list, or one that would not stop: the old way
+        _run(["taskkill", "/F", "/IM", f"{image_name}.exe"])
 
 def kill_tree(proc):
     """Stops a process we started and everything it started. The packaged launcher runs its helpers (squad chat,
@@ -485,12 +560,39 @@ def game_gave_up(loader_log):
             and not any(mark in row for row in said for mark in LOADER_TROUBLE))
 
 
-def ashita_start_error(ashita_dir, launched_at):
-    """Only diagnose the newest session written since we started Ashita. Never echo log contents."""
-    if not ashita_dir or launched_at is None:
+def ashita_attach_error(cli_log, launched_at):
+    """(2026-12-27, Dexee) What Ashita's own starter (Ashita-cli) wrote to logs/ashita.log in this start: it could not
+    get into the game. That can happen before Ashita opens a session log of its own."""
+    if not cli_log or launched_at is None:
         return ""
     try:
-        newest = None
+        if os.path.getmtime(cli_log) < launched_at:
+            return ""
+        with open(cli_log, "rb") as handle:
+            said = handle.read(65536).decode("utf-8", "replace")
+    except OSError:
+        return ""
+    if re.search(r"^[ \t]*\[E\][ \t]*(?:Failed to install Ashita into the remote process|Injection failed)\b", said, re.M | re.I):
+        return ("Ashita could not attach itself to the game. Try a default graphics profile "
+                "with optional graphics add-ons and overlays off, and check that your antivirus did not block Ashita. "
+                "If it still happens, use SYSTEM > Logs > Bundle logs after the next attempt.")
+    return ""
+
+
+def ashita_start_error(ashita_dir, launched_at, cli_log=None):
+    """Only diagnose the newest session written since we started Ashita. Never echo log contents. cli_log: what
+    Ashita-cli wrote (ashita_attach_error), asked when the session log names no cause."""
+    if not ashita_dir or launched_at is None:
+        return ""
+    return ashita_session_error(ashita_dir, launched_at) or ashita_attach_error(cli_log, launched_at)
+
+
+def ashita_session_log(ashita_dir, launched_at):
+    """Ashita's newest session log (Ashita/logs/<date> <time>.txt) written since launched_at, or ''."""
+    if not ashita_dir or launched_at is None:
+        return ""
+    newest = None
+    try:
         with os.scandir(os.path.join(ashita_dir, "logs")) as entries:
             for entry in entries:
                 if not re.fullmatch(r"\d{2}_\d{2}_\d{4} \d{2}\.\d{2}\.\d{2}\.txt", entry.name, re.I):
@@ -500,9 +602,18 @@ def ashita_start_error(ashita_dir, launched_at):
                 written = entry.stat().st_mtime
                 if written >= launched_at:
                     newest = max(newest or (written, entry.path), (written, entry.path))
-        if newest is None:
-            return ""
-        with open(newest[1], "rb") as handle:
+    except OSError:
+        return ""
+    return newest[1] if newest else ""
+
+
+def ashita_session_error(ashita_dir, launched_at):
+    """ashita_start_error for Ashita's session log."""
+    path = ashita_session_log(ashita_dir, launched_at)
+    if not path:
+        return ""
+    try:
+        with open(path, "rb") as handle:
             handle.seek(max(0, handle.seek(0, os.SEEK_END) - 65536))
             tail = handle.read(65536).decode("utf-8", "replace")
     except OSError:
@@ -511,18 +622,31 @@ def ashita_start_error(ashita_dir, launched_at):
                  r"Failed to install the hooks required for: DirectX[ \t\r]*$", tail, re.M):
         return ("Ashita stopped during DirectX startup. Try a default graphics profile with optional graphics "
                 "add-ons and overlays off. If it still closes, use SYSTEM > Logs > Bundle logs after the next attempt.")
+    # A failed mode can be followed by a working one. Only use the last CreateDevice result.
+    for line in reversed(tail.splitlines()):
+        result = re.search(r"(?:^|\|)\s*newIDirect3D8::CreateDevice\s*\|\s*(.*)$", line, re.I)
+        if result:
+            if re.fullmatch(r"Device creation failed with error:\s*(?:0x)?8876086A\s*", result[1], re.I):
+                return ("DirectX could not create the display device (8876086A). In OPTIONS > Graphics try "
+                        "Borderless window with both Screen boxes empty, or enter the current display size. "
+                        "If it still closes, use SYSTEM > Logs > Bundle logs after the next attempt.")
+            break
     return ""
 
 
-def why_game_closed(seconds, loader_log, windows=True):
+def why_game_closed(seconds, loader_log, windows=True, ashita_ran=False):
     """Lines for the launcher's log when the game closed soon after it started. Nothing on screen says why: the
     loader's window closes with it, and FINAL FANTASY XI itself gives up without a message. loader_log: xiloader's own
-    log of this start ('' when it wrote none)."""
+    log of this start ('' when it wrote none). ashita_ran: Ashita wrote a session log in this start, so the loader did run
+    and its runtime is there (Dexee, 2026-12-27: players were sent to the Visual C++ download for nothing)."""
     lines = [f"The game closed {int(seconds)} seconds after it started."]
     rows = [row.strip() for row in loader_log.splitlines() if row.strip()]
     said = [re.sub(r"^\[[^\]]*\]\s*", "", row) for row in rows]
     trouble = [row for row in said if any(mark in row.lower() for mark in LOADER_TROUBLE)]
-    if not rows:
+    if not rows and ashita_ran:
+        lines.append("Ashita was running inside the game loader (xiloader), and it closed before the loader wrote its own log. "
+                     "If it keeps happening, use SYSTEM > Logs > Bundle logs and send the zip with your report.")
+    elif not rows:
         lines.append("The game loader (xiloader) wrote no log of this start, so it stopped before it could do anything."
                      + (" The usual cause is an old or missing Microsoft Visual C++ runtime (x86): install "
                         "https://aka.ms/vc14/vc_redist.x86.exe and press PLAY again. An antivirus that removed or "
@@ -581,6 +705,41 @@ def tail(path, lines=12):
 
 
 # ---------- Ashita ----------
+def check_offline_boot(ashita_dir, boot):
+    """Reject a missing or retail Ashita profile before starting it. Never report the login line."""
+    import ntpath
+
+    if not boot:
+        raise RuntimeError("No Ashita boot profile is selected. Check the offline profile in Ashita.")
+    path = os.path.join(ashita_dir, "config", "boot", boot)
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as handle:
+            in_boot = False
+            found = False
+            for line in handle:
+                key, _, value = line.strip().partition("=")
+                if key.startswith("["):
+                    in_boot = bool(re.match(r"^\[\s*ashita\.boot\s*\]", key, re.I))
+                elif in_boot and key.strip().lower() == "file":
+                    # Some custom loaders are called bootloader\pol.exe. Leave those alone.
+                    target = value.partition(";")[0].strip().strip('"').strip()
+                    if not target:
+                        break
+                    found = True
+                    parts = ntpath.normpath(target).lower().split("\\")
+                    viewer = len(parts) == 1 or parts[-2] == "playonlineviewer"
+                    if viewer and parts[-1] in ("pol.exe", "polboot.exe"):
+                        raise RuntimeError("The selected Ashita boot profile points to PlayOnline. Offline PLAY needs "
+                                           "xiloader.exe. Check the file setting under [ashita.boot] in the offline "
+                                           "profile. Do not sign in or share the profile, which contains your login.")
+            if not found:
+                raise RuntimeError("The Ashita profile has no boot target. Check the file setting under [ashita.boot] "
+                                   "in the offline profile. Do not share the profile, which contains your login.")
+    except OSError:
+        raise RuntimeError("The selected Ashita boot profile is missing or unreadable. Check the offline profile in "
+                           "Ashita's config/boot folder. Offline PLAY does not need a PlayOnline sign-in.") from None
+
+
 def sync_loader(cfg):
     """Keep a copy of the built xiloader inside Ashita's bootloader folder (where Ashita expects it)."""
     built = None
@@ -616,7 +775,7 @@ def list_plugins(ashita_dir):
 
 # ---------- what an addon or plugin is (for the Addons page) ----------
 OWN_ADDONS = {"gambits", "autobox", "followme", "servermenu", "squadpanel", "crystalboy", "tetramaster", "stinkshell", "autora", "vanasync",
-              "gambitsrevamped", "squadsrevamped", "hcicons", "squadexp", "weather", "squadtrade", "squadpass", "craftzilla", "xitrove", "port",
+              "gambitsrevamped", "squadsrevamped", "hcicons", "squadexp", "weather", "squadtrade", "squadpass", "craftzilla", "chocobo", "xitrove", "port",
               "worldmonitor", "discordpresence", "dlss5"}
 PLUGIN_NOTES = {"addons": "Runs Lua addons (keep this on).", "thirdparty": "Lets third-party plugins load.",
                 "screenshot": "Screenshots without the interface.", "minimap": "A minimap on screen.",
@@ -1095,6 +1254,8 @@ RATE_FIELDS = [
     ("main.NM_TIMED_RESPAWN",           "main.lua", "NM_TIMED_RESPAWN",            "Timed NM respawn wait (1 = retail)", 1.0, 0.05, 10.0, "float"),
     # (2026-12-06, P, Syfin, Jaymz) server: spawn_handler.cpp registerForRespawn
     ("main.MOB_RESPAWN_RATE",           "main.lua", "MOB_RESPAWN_RATE",            "Monster respawn wait (1 = the era)", 1.0, 0.1, 3.0,  "float"),
+    # (2026-12-27) server: modules/custom/lua/bounty_hunters.lua (!bountyhunters in game; the last change wins)
+    ("main.BOUNTY_HUNTERS",             "main.lua", "BOUNTY_HUNTERS",              "Goblin Bounty Hunters (1 = on)",        1,   0,   1,     "int"),
     ("main.TABS_RATE",                  "main.lua", "TABS_RATE",                   "Tabs from Fields of Valor",             1.0, 0.0, 100.0, "float"),
     ("main.SPARKS_RATE",                "main.lua", "SPARKS_RATE",                 "Sparks from Records of Eminence",       1.0, 0.0, 100.0, "float"),
     ("main.CASKET_DROP_RATE",           "main.lua", "CASKET_DROP_RATE",            "Treasure casket chance (0.1 = 10%)",    0.15, 0.0, 1.0,   "float"),
@@ -1145,6 +1306,10 @@ RATE_FIELDS = [
     ("main.TRADEABLE_DROPS",            "main.lua", "TRADEABLE_DROPS",             "Drops made Rare/Ex later come tradeable (1 = on)", 0, 0, 1, "int"),
     # (2026-12-21, wildthing; Hurami: "call it helm remedy under comforts") server: custom/late/helm_remedy.lua; an older server lacks the key
     ("main.HELM_REMEDY",                "main.lua", "HELM_REMEDY",                 "Gathering items as extra monster drops (1 = on)", 0, 0, 1, "int"),
+    # (2026-12-26, the owner: optional jobs) server: modules/custom/data/optional_jobs + squad_optional_jobs.lua; an older
+    # server lacks the keys
+    ("main.ENABLE_SCH_DNC",             "main.lua", "ENABLE_SCH_DNC",              "Scholar and Dancer (1 = on)",           0,   0,   1,     "int"),
+    ("main.ENABLE_GEO_RUN",             "main.lua", "ENABLE_GEO_RUN",              "Geomancer and Rune Fencer (1 = on)",    0,   0,   1,     "int"),
     # (2026-12-23, Kiko's idea; Hurami: AscensionXI's HELM, on by default) server: custom/late/helm_skills.lua; an older server lacks the keys
     ("main.HELM_SKILLS",                "main.lua", "HELM_SKILLS",                 "Gathering skills (1 = on)",             1,   0,   1,     "int"),
     ("main.HELM_SKILL_RATE",            "main.lua", "HELM_SKILL_RATE",             "Gathering skill-up speed",              1.0, 0.0, 20.0,  "float"),
@@ -1184,6 +1349,9 @@ RATE_FIELDS = [
     # (2026-12-14) the master switch of alliances, a test feature (server: squad.lua xi.squad.alliancesOn); off = the squad as
     # before them. An older server without the key ignores it
     ("main.SQUAD_ALLIANCES",            "main.lua", "SQUAD_ALLIANCES",             "Alliances (test): up to three parties (1 = on)", 0, 0, 1, "int"),
+    # (2026-12-27, Hurami: off by default) Ranyxia's Besieged (server: scripts/globals/siege.lua, xi.besieged.isOn); an older
+    # server without the key ignores it
+    ("main.BESIEGED",                   "main.lua", "BESIEGED",                    "Besieged: armies march on Al Zahbi (1 = on)", 0, 0, 1, "int"),
     ("main.MOUNTS",                     "main.lua", "MOUNTS",                      "Mounts: earned in classic content, ridden with /mount (1 = on)", 1, 0, 1, "int"),
     ("main.CHOCOBO_RAISING_PACE",       "main.lua", "CHOCOBO_RAISING_PACE",        "Chocobo raising pace (0 = the era: a real day, 1 = a Vana'diel week, 2 = a Vana'diel day)", 0, 0, 2, "int"),
     ("main.ZONE_AUTO_DISMOUNT",         "main.lua", "ZONE_AUTO_DISMOUNT",          "Get off a rented chocobo at town zone lines (1 = on)", 0, 0, 1, "int"),
@@ -1841,7 +2009,7 @@ def apply_preset(rates, name):
                          ("xitrove", False),      # (a preset never switches XITrove on or off: it keeps what this PC has)
                          ("xitrove_squad_bags", False),
                          ("port_window", False),  # (nor does it touch Port: also what this PC has)
-                         ("short_quest_waits", True), ("gear_scaling_sync", False), ("defense_skillups_always", False), ("dyna_currency_ah", False), ("weddings", True), ("pankration", True), ("wotg_nms", False), ("events", "date"), ("event_harvest", True), ("event_starlight", True), ("event_egg_hunt", True), ("event_horro", True), ("event_doll", True), ("event_new_year", True)):
+                         ("short_quest_waits", True), ("gear_scaling_sync", False), ("defense_skillups_always", False), ("dyna_currency_ah", False), ("weddings", True), ("pankration", True), ("main.BESIEGED", 0), ("wotg_nms", False), ("main.BOUNTY_HUNTERS", 1), ("events", "date"), ("event_harvest", True), ("event_starlight", True), ("event_egg_hunt", True), ("event_horro", True), ("event_doll", True), ("event_new_year", True)):
         out[key] = rates.get(key, default)
     out["crowds_per_zone"] = rates.get("crowds_per_zone", 15)
     if out["buff_range"] not in BUFF_RANGES:
@@ -1872,6 +2040,7 @@ LOGIN_OPTIONAL_KEYS = {"TREASURES_OF_AHT_URGHAN", "TREASURES_OF_AHT_URHGAN"}   #
 MAP_OPTIONAL_KEYS = {"TRUST_AOE_RANGE"}   # only in newer servers' settings/default/map.lua: skipped without a message when missing
 MAIN_OPTIONAL_KEYS = {"SQUAD_BODIES"}   # older servers may not have this key
 MAIN_OPTIONAL_KEYS |= {"ENABLE_WOTG_NMS"}   # (2026-12-20) only in servers with the WotG-era NMs switch
+MAIN_OPTIONAL_KEYS |= {"BOUNTY_HUNTERS"}   # (2026-12-27) only in servers whose bounty_hunters.lua reads the switch
 
 RATES_MARKER = "-- Generated by the XI: Forever Offline launcher (Rates tab) from settings/default/"
 OLD_RATES_MARKER = ("-- Generated by the FFXI Solo launcher (Rates tab) from settings/default/",
@@ -2315,7 +2484,7 @@ def graphics_choices(values):
     return out
 
 
-def borderless_size(fallback):
+def borderless_size(fallback, *, fullscreen=False):
     """Ask again at PLAY. A Linux launcher left open across docking can have an old Tk screen size."""
     if IS_LINUX:
         try:
@@ -2324,18 +2493,24 @@ def borderless_size(fallback):
             # Borderless windows start at (0, 0). Avoid the combined width of an extended desktop.
             # Staggered displays can leave (0, 0) empty. Prefer the primary output
             # in that case, then another active display before the combined Tk size.
-            fallback_output = None
-            for output in re.finditer(r"^\S+ connected (primary )?(\d+)x(\d+)([+-]\d+)([+-]\d+)(?:\s|$)",
+            fallback_output = origin = None
+            for output in re.finditer(r"^[ \t]*\S+[ \t]+connected[ \t]+(primary[ \t]+)?(\d+)x(\d+)([+-]\d+)([+-]\d+)(?:\s|$)",
                                       info, re.MULTILINE):
                 size = int(output[2]), int(output[3])
                 if size[0] < 640 or size[1] < 480:
                     continue
-                if int(output[4]) == 0 and int(output[5]) == 0:
+                # In exclusive fullscreen use the primary display. The origin may
+                # still belong to a much larger external panel after re-docking.
+                if fullscreen and output[1]:
                     return size
+                if int(output[4]) == 0 and int(output[5]) == 0:
+                    if not fullscreen:
+                        return size
+                    origin = size
                 if output[1] or fallback_output is None:
                     fallback_output = size
-            if fallback_output:
-                return fallback_output
+            if origin or fallback_output:
+                return origin or fallback_output
         except (OSError, subprocess.SubprocessError):
             pass
     return fallback
@@ -2368,6 +2543,17 @@ def _section_bounds(lines):
     return start, end
 
 
+def _registry_lines(lines):
+    """All live registry entries, even if a merged profile repeats the section."""
+    active = False
+    for index, line in enumerate(lines):
+        section = re.match(r"^\s*\[(.+?)\]", line)
+        if section:
+            active = section[1].strip().lower() == REGISTRY_SECTION
+        elif active:
+            yield index
+
+
 def read_boot_graphics(ini_path):
     """What the boot file currently says (values it does not mention, or marks -1, fall back to the defaults)."""
     values = dict(GRAPHICS_DEFAULTS)
@@ -2380,7 +2566,8 @@ def read_boot_graphics(ini_path):
     if start is None:
         return values
     found = {}
-    for line in lines[start + 1:end]:
+    for index in _registry_lines(lines):
+        line = lines[index]
         m = re.match(r"^\s*(\d{4})\s*=\s*(-?\d+)", line)
         if m:
             found[m.group(1)] = int(m.group(2))
@@ -2421,16 +2608,18 @@ def apply_graphics(ini_path, values, game_dir=None):
     pending = {key: values[gid] for gid, (key, _d, _lo, _hi) in GRAPHICS_KEYS.items()}
     # An older profile can repeat a setting. Keep both first- and last-value readers in sync.
     selected = pending.copy()
-    for i in range(start + 1, end):
+    if shot_dir:
+        pending["0042"] = shot_dir
+    for i in _registry_lines(lines):
         m = re.match(r"^(\s*)(\d{4})(\s*=\s*)(-?\d+)(.*)$", lines[i])
         if m and m.group(2) in selected:
-            pending.pop(m.group(2), None)
+            if i < end:
+                pending.pop(m.group(2), None)
             lines[i] = f"{m.group(1)}{m.group(2)}{m.group(3)}{selected[m.group(2)]}{m.group(5)}"
         elif shot_dir and re.match(r"^\s*0042\s*=", lines[i]):
             lines[i] = f"0042 = {shot_dir}"
-            shot_dir = None
-    if shot_dir:
-        pending["0042"] = shot_dir
+            if i < end:
+                pending.pop("0042", None)
     insert_at = end
     while insert_at > start + 1 and not lines[insert_at - 1].strip():
         insert_at -= 1   # keep blank lines before the next section where they were
@@ -2685,6 +2874,36 @@ def gfx_guess_sources():
 
 def _off(path):
     return path + ".off"
+
+
+def shaders_on(here):
+    """The names of dgVoodoo's and ReShade's DLLs the Shaders page put beside the game loader and that are switched on."""
+    state = gfx_load(here)
+    return [n for n in state["installed"]["files"]
+            if n in GFX_HOOK_DLLS and state["target"] and os.path.isfile(os.path.join(state["target"], n))]
+
+
+def dlss5_on(here):
+    """None while DLSS 5 is not installed, else whether its switch is on (launcher_dlss5.py's dlss5.json)."""
+    try:
+        with open(os.path.join(here, "dlss5.json"), encoding="utf-8") as handle:
+            state = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    return bool(state.get("enabled", True)) if isinstance(state, dict) and state else None
+
+
+def graphics_hint(here, error):
+    """(2026-12-27, Dexee) One more sentence for a start that failed at DirectX: the launcher's own graphics files that sit
+    beside the game loader, by page. They work for many players, so they are only named, never switched off."""
+    if "DirectX startup" not in error and "could not attach itself" not in error:
+        return ""
+    if dlss5_on(here) is not None:
+        return " DLSS 5 is installed here: if nothing else helps, try once without it (OPTIONS > DLSS 5, Remove)."
+    names = shaders_on(here)
+    if names:
+        return f" Shaders are on here ({', '.join(names)}): try once with them off (OPTIONS > Shaders)."
+    return ""
 
 
 def gfx_install(here, state, reset_settings=False):

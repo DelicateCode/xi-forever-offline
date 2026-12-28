@@ -197,7 +197,7 @@ function take(askId, text) {
 function status() {
   if (!link.ok) return say(`Can't reach xiforever.com (${link.why || 'no answer'}). Trying again...`, 'bad');
   if (link.launcher === null || link.launcher > 60) {
-    return say(`${char}: the launcher on your PC is not open (or not paired). You can look around; loading and saving need the game running.`, 'warn');
+    return say(`${char}: waiting for the world. Log in on The Hub or start your local world. Check pairing in Me.`, 'warn');
   }
   if (!link.inGame) return say(`${char} is not in game. You can look around; loading and saving need ${char} logged in.`, 'warn');
   say(asked > done ? `${char}: talking to your game...` : `${char}: connected to your game.`, 'ok');
@@ -409,7 +409,7 @@ async function start() {
   }
   if (me.error) return say(me.error, 'bad');
   const names = me.chars || [];
-  if (!names.length) return say('No characters yet: press SYNC NOW on the launcher\'s Characters page, then open Gambits again.', 'warn');
+  if (!names.length) return say('No characters yet. On The Hub, pair with !app. For a PC world, use SYNC NOW in Characters. Reopen Gambits.', 'warn');
   if (!names.includes(char)) {
     const inGame = (me.in_game || []).filter((n) => names.includes(n));
     char = inGame.length === 1 ? inGame[0] : (names.length === 1 ? names[0] : await pick(names, inGame));

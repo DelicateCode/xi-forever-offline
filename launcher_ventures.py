@@ -52,6 +52,10 @@ try:                                 # (2026-12-18) Gambits in the paired app: t
     import launcher_app_gambits as AGB
 except Exception:                    # (Ventures go on without it)
     AGB = None
+try:
+    import launcher_app_stable as stable
+except ImportError:                  # older kits do not include the stable relay
+    stable = None
 GAMBITS_EVERY = 10                   # seconds between two looks for a Gambits page that was opened in the app
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -411,9 +415,37 @@ def apply_jobs(conn, jobs, log=print):
             elif j.get("squadId") and int(j["squadId"]) != mate_id:
                 raise ValueError("The squad member in that slot changed.")
             job, sjob = int(j.get("job") or 1), int(j.get("sjob") or 0)
+            # The Hub makes a fresh 16-byte key per edit. Keep just the latest receipt
+            # per card, using the decimal suffix understood by passport remapping.
+            # A retry after a lost upload must never undo a later in-game plan load.
+            # Legacy char|slot keys are reused, so they cannot identify one edit.
+            if re.fullmatch(r"[0-9a-f]{32}", key):
+                prefix = f"SQUAD_VR_{mate_id}_"
+                receipt = prefix + str(int(key, 16))
+                cur = conn.cursor()
+                try:
+                    cur.execute("SELECT 1 FROM char_vars WHERE charid = ? AND varname = ?", (charid, receipt))
+                    if cur.fetchone() == (1,):
+                        done.append(key)
+                        continue
+                    cur.execute("DELETE FROM char_vars WHERE charid = ? AND SUBSTR(varname, 1, ?) = ?",
+                                (charid, len(prefix), prefix))
+                    cur.execute("INSERT INTO char_vars (charid, varname, value) VALUES (?, ?, 1)", (charid, receipt))
+                finally:
+                    cur.close()
             rolled = sq.random_jobs(conn, charid, mate_id)
             if rolled and (job not in rolled or (sjob and sjob not in rolled)):
                 raise ValueError(f"{name} can only be the jobs Fate gave them.")
+            # The active alliance plan restores its own jobs at login. Identify this exact
+            # pair on this card so the server can distinguish a deliberate app change.
+            # set_jobs validates and commits, so stage the marker in its transaction.
+            sjob = 0 if sjob == job else sjob
+            cur = conn.cursor()
+            try:
+                cur.execute("REPLACE INTO char_vars (charid, varname, value) VALUES (?, ?, ?)",
+                            (charid, f"SQUAD_VJOB_{mate_id}", job * 32 + sjob))
+            finally:
+                cur.close()
             sq.set_jobs(conn, charid, mate_id, job, sjob)
             conn.commit()
             log(f"Ventures app: {name} is now {sq.JOBS[job - 1]}" + (f"/{sq.JOBS[sjob - 1]}" if sjob else "") +
@@ -438,20 +470,22 @@ def apply_jobs(conn, jobs, log=print):
 def send_roster(cfg, kit=HERE):
     data = A.load(kit)
     conn = A.connect(cfg)
+    keys = []
     try:
         try:                                   # (2026-11-28) job changes made in the app since the last time
             look = A.call(data, "/armory/api/ventures/launcher")
             keys = apply_jobs(conn, look.get("jobs") or [], log=lambda m: None) if isinstance(look, dict) else []
-            if keys:
-                A.call(data, "/armory/api/ventures/applied", {"ids": [], "jobs": keys})
         except Exception:
             pass
         body = build_roster(conn)
     finally:
         conn.close()
     out = A.call(data, "/armory/api/ventures/roster", body)
-    if out.get("error"):
-        raise RuntimeError(out["error"])
+    if not isinstance(out, dict) or out.get("ok") is not True or out.get("error"):
+        why = out.get("error") if isinstance(out, dict) else None
+        raise RuntimeError(why or "The Hub did not confirm the Venture roster.")
+    if keys:
+        A.call(data, "/armory/api/ventures/applied", {"ids": [], "jobs": keys})
     return sum(len(c["mates"]) for c in body["chars"])
 
 
@@ -696,6 +730,8 @@ class Relay:
         self.gambits_relay = AGB.Relay(self.now) if AGB is not None else None      # (2026-12-18) Gambits in the app
         self.gambits_fast = AGB.Fast(self.gambits_relay, self.now) if AGB is not None else None
         self.gambits_down_until, self.gambits_at = 0, 0
+        self.stable_relay = stable.Relay(self.now) if stable is not None else None
+        self.stable_down_until = 0
         self.names, self.names_at = {}, -1e9
         try:
             st = self.state()
@@ -733,7 +769,7 @@ class Relay:
     def _roster_key(body):
         return json.dumps([[ch.get("name"), ch.get("mates")] for ch in (body or {}).get("chars") or []], sort_keys=True)
 
-    def refresh_rosters(self, force=False, hub=True):
+    def refresh_rosters(self, force=False, hub=True, *, jobs=False):
         """The squads: to this launcher's own planner (every minute, or now), and to the hub when an app is paired
         (every ten minutes; `force` brings that forward to once a minute, `hub=False` leaves the hub's turn alone)."""
         now = self.now()
@@ -755,7 +791,7 @@ class Relay:
             except Exception as e:
                 self.trouble(f"Phone cards: not updated ({e}).")
         if self.paired():
-            due = now - self.roster_at > ROSTER_EVERY or (force and hub and now - self.roster_at > 60)
+            due = jobs or now - self.roster_at > ROSTER_EVERY or (force and hub and now - self.roster_at > 60)
             # (2026-12-12, Jaymz: a venture's report said 32 > 37, the game made it 38) a venture started from the
             # phone is planned from the squads the hub last got. Exp earned since then was missing from the plan, so
             # the report showed too low a level (the exp itself was always given in full). Squads that changed now go
@@ -771,11 +807,13 @@ class Relay:
                 try:
                     body = body or self._roster()
                     out = self._hub("/armory/api/ventures/roster", body)
-                    if out is not None and not out.get("error"):
+                    if isinstance(out, dict) and out.get("ok") is True and not out.get("error"):
                         self.roster_at = now
                         self.hub_roster_key = self._roster_key(body)
+                        return True
                 except Exception as e:
                     self.trouble(f"Ventures: could not send the squads ({e}).")
+        return False
 
     # ---------------------------------------------------------------- the hub
     def _hub(self, path, body=None):
@@ -818,9 +856,11 @@ class Relay:
                     keys = apply_jobs(conn, out["jobs"], log=self.log or print)
                 finally:
                     conn.close()
-                if keys:
+                # Acknowledging removes the phone's pending pair. Publish the committed
+                # roster first, even inside the normal one-minute refresh interval.
+                if keys and self.refresh_rosters(force=True, jobs=True):
                     self._hub("/armory/api/ventures/applied", {"ids": [], "jobs": keys})
-                    self.refresh_rosters(force=True)
+                    self.hub_mark = None
             except Exception as e:
                 self.trouble(f"Ventures: could not change a mate's jobs ({e}).")
         mark = (sorted((a.get("id", ""), a["char"], a["slot"], a["end"]) for a in out.get("away") or []),
@@ -911,6 +951,7 @@ class Relay:
         self.recruit_merits()
         self.app_gear()
         self.app_gambits()
+        self.app_stable()
         self.publish()
 
     # ---------------------------------------------------------------- recruits' merits for the paired app
@@ -988,6 +1029,21 @@ class Relay:
             return None
         if out[2] or out[0]:
             self.gambits_fast.wake(self.cfg.get("server_dir", ""), self._hub, self.stop_flag)
+        return out
+
+    def app_stable(self):
+        """Send the game's stable and pass on care requests only while a phone is paired."""
+        if self.stable_relay is None or self.now() < self.stable_down_until or not self.paired():
+            return None
+        try:
+            out = self.stable_relay.once(self.cfg.get("server_dir"), self._hub)
+        except Exception as e:
+            self.trouble(f"Chocobo raising: {e}")
+            return None
+        if out is None and self.hub_ok:        # the Hub answered but has no stable yet
+            self.stable_down_until = self.now() + MERITS_RETRY
+        if out and out[0]:
+            self.log(f"Chocobo raising: {out[0]} care request(s) from the XIFO app passed on to the game.")
         return out
 
     def _settle_doubles(self, hub, local):
@@ -1274,6 +1330,8 @@ class Relay:
                     self.look()
                 elif self.gambits_relay is not None and self.now() - self.gambits_at >= GAMBITS_EVERY:
                     self.app_gambits()     # (2026-12-18) a Gambits page opened in the app is noticed within seconds
+                elif self.stable_relay is not None and self.stable_relay.due():
+                    self.app_stable()
             except Exception as e:
                 self.trouble(f"Ventures: {e}")
             self.stop_flag.wait(TICK)

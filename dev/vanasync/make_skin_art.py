@@ -143,6 +143,8 @@ def crystal_badge(kind):
     c = size / 2
     r = size * .42
     colour = {"battle": (255, 120, 90), "warning": CRIMSON, "pause": GREY}.get(kind, (81, 201, 255))
+    if kind == "boss":
+        colour = NAVY
     d.ellipse(P([(c - r, c - r), (c + r, c + r)]), fill=NAVY + (245,), outline=SILVER, width=int(size * .05 * S))
     draw_badge_glyph(d, kind, c, size * .25, colour, (244, 252, 255), size * .06)
     return rim(img, 2, alpha=140)
@@ -174,6 +176,14 @@ def draw_badge_glyph(d, kind, c, g, colour, light, w):
         d.ellipse(P([(c - g * .28, c - g * 1.25), (c + g * .28, c - g * .7)]), fill=colour)
         d.ellipse(P([(c - g * .4, c + g * .1), (c - g * .2, c + g * .3)]), fill=(20, 20, 20))
         d.ellipse(P([(c + g * .2, c + g * .1), (c + g * .4, c + g * .3)]), fill=(20, 20, 20))
+    elif kind == "boss":            # (0.8.0) a skull: the bone in the light colour, eyes and nose in the other
+        d.rounded_rectangle(P([(c - g * .55, c + g * .2), (c + g * .55, c + g)]), radius=int(g * .15 * S), fill=light)
+        d.ellipse(P([(c - g, c - g), (c + g, c + g * .65)]), fill=light)
+        for x in (-.45, .45):
+            d.ellipse(P([(c + g * (x - .28), c - g * .28), (c + g * (x + .28), c + g * .28)]), fill=colour)
+        d.polygon(P([(c, c + g * .25), (c + g * .17, c + g * .55), (c - g * .17, c + g * .55)]), fill=colour)
+        for x in (-.18, .18):
+            d.line(P([(c + g * x, c + g * .7), (c + g * x, c + g)]), fill=colour, width=max(1, W // 3))
     elif kind == "pause":
         for x in (-.45, .15):
             d.rectangle(P([(c + g * x, c - g * .8), (c + g * (x + .3), c + g * .8)]), fill=colour)
@@ -346,6 +356,16 @@ def nox_badge(kind, seed=31):
                                              seed + 4, texture=False))
         img.alpha_composite(graphite([(c - 18, c), (c - 28, c - 8), (c - 22, c + 6)], size, seed + 5, 1.4))
         img.alpha_composite(graphite([(c + 18, c), (c + 28, c - 8), (c + 22, c + 6)], size, seed + 6, 1.4))
+    elif kind == "boss":   # (0.8.0) a skull NOX drew
+        bone = [(14, 28), (17, 15), (31, 9), (46, 14), (51, 27), (46, 39), (42, 42), (42, 54), (23, 54), (22, 42), (17, 38)]
+        img.alpha_composite(crayon_layer(size, lambda d: d.polygon(P(bone), fill=255), PAPER, seed, texture=False))
+        img.alpha_composite(graphite(bone, size, seed + 1, 2.0, closed=True))
+        for i, x in enumerate((25, 40)):
+            img.alpha_composite(crayon_layer(size, lambda d, xx=x: d.ellipse(P([(xx - 5, 24), (xx + 5, 34)]), fill=255), GRAPHITE,
+                                             seed + 2 + i, texture=False))
+        img.alpha_composite(graphite([(32, 35), (30, 40), (34, 40)], size, seed + 4, 1.4))
+        for i, x in enumerate((29, 35)):
+            img.alpha_composite(graphite([(x, 46), (x, 54)], size, seed + 5 + i, 1.4))
     return rim(img, 2, PAPER, 190)
 
 
@@ -425,6 +445,9 @@ def vsr_badge(kind):
         elif kind == "warning":
             d.ellipse(P([(c - 18, c - 18), (c + 18, c + 18)]), fill=INK)
             draw_badge_glyph(d, "warning", c, 12, CRIMSON, STICKER, 3)
+        elif kind == "boss":
+            d.ellipse(P([(c - 18, c - 18), (c + 18, c + 18)]), fill=INK)
+            draw_badge_glyph(d, "boss", c, 13, INK, LIME, 4)
         else:
             d.ellipse(P([(c - 18, c - 18), (c + 18, c + 18)]), fill={"fishing": CYAN, "mount": LIME, "venture": ORANGE, "mog": (193, 138, 255)}[kind],
                       outline=INK, width=int(2 * S))
@@ -434,7 +457,7 @@ def vsr_badge(kind):
 
 # ------------------------------------------------------------------ everything
 ICONS = ["sync", "radio", "playlist", "manual", "dormant", "unknown", "glow"]
-BADGES = ["battle", "fishing", "mount", "venture", "mog", "pause", "warning"]
+BADGES = ["battle", "fishing", "mount", "venture", "mog", "pause", "warning", "boss"]
 
 
 def crystal_icon(kind):

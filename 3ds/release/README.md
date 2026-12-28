@@ -41,6 +41,8 @@ Use each project's existing release process. Include `.github/workflows/3ds-rele
 
 ### Repository variables
 
+**Optional project downloads.** `FOXI_3DS_DATA_PORT` is the public HTTPS port of a separate static 3DS data service at the configured Hub IP, using the same pinned public key. Unset or `0` keeps the offline tour and existing PC setup. Set it only for a tested service with a matching file list. It never changes the login port. Use a review build and real hardware before release. See [the data site instructions](DATA-SITE.md).
+
 Defaults support the public TEST builds. Use **Settings > Secrets and variables > Actions > Variables** for overrides. These client settings are public. Never supply private keys, player codes or passwords.
 
 | Variable | Scope and default |

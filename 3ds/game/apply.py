@@ -24,6 +24,7 @@ BLOBS = {
     LOBBY: "16ddc1ac5a4f5584e8cafb482c368c461abc76de",
 }
 ADD = ("fox_core.h", "fox_core.c", "fox_http.c", "fox_http.h",
+       "fox_data.c", "fox_data.h",
        "fox_title.inc", "fox_orders.inc", "fox_crystal.inc", "fox_gambits.inc",
        "fox_field.inc", "fox_window.inc", "fox_badges.h")
 
@@ -32,6 +33,9 @@ def config(env):
     """Only public release configuration goes into the binary."""
     host = str(ipaddress.IPv4Address(env["FOXI_3DS_HOST"]))
     port = int(env.get("FOXI_3DS_PORT") or 54100)
+    data_port = int(env.get("FOXI_3DS_DATA_PORT") or 0)
+    if not 0 <= data_port <= 65535:
+        raise ValueError("Use zero to disable data downloads or a valid HTTPS port")
     # Addresses the same Hub had before, so systems linked there still open.
     old = [str(ipaddress.IPv4Address(h)) for h in (env.get("FOXI_3DS_OLD_HOSTS") or "").split()]
     pin = env["FOXI_3DS_PIN"]
@@ -47,6 +51,7 @@ def config(env):
     if not re.fullmatch(r"30[0-9]{6}_[0-9]", version):
         raise ValueError("Invalid game data version")
     return (f'#pragma once\n#define FOX_HOST "{host}"\n#define FOX_PORT {port}\n'
+            f'#define FOX_DATA_PORT {data_port}\n'
             f'#define FOX_PIN "{pin}"\n#define FOX_VERSION "{tag}"\n'
             f'#define FOX_CLIENT "{version}"\n'
             '#define FOX_OLD_HOSTS' + "".join(f' , "{h}"' for h in old) + "\n")
@@ -244,6 +249,7 @@ def prepare(repo, env):
     build = replace(original[BUILD], "('platforms/3ds/zone_main.c',",
                     "('platforms/3ds/fox_core.c', net_flags),\n"
                     "                            ('platforms/3ds/fox_http.c', net_flags),\n"
+                    "                            ('platforms/3ds/fox_data.c', net_flags),\n"
                     "                            ('platforms/3ds/zone_main.c',")
     build = replace(build, "ARCH + ['-D__3DS__', '-ffunction-sections',",
                     "ARCH + ['-D__3DS__', '-fno-pie', '-ffunction-sections',")

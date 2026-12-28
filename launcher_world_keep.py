@@ -353,10 +353,9 @@ def _restore(cfg, kit, path, log, run, setup):
     try:
         with gzip.open(path, "rb") as source, open(plain, "wb") as out:
             shutil.copyfileobj(source, out, 1 << 20)
-        charset = "" if setup.IS_WINDOWS else " CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci"
         try:
             setup.sql(mdb, port, "root", setup.portable_keys(cfg)["root"],
-                      f"DROP DATABASE IF EXISTS `{name}`; CREATE DATABASE `{name}`{charset};", run=run)
+                      f"DROP DATABASE IF EXISTS `{name}`; CREATE DATABASE `{name}`{setup.DB_CHARSET};", run=run)
             setup.sql(mdb, port, cfg["db_user"], cfg["db_pass"],
                       "SET SESSION lock_wait_timeout=120; SET autocommit=0; SET unique_checks=0; SET foreign_key_checks=0; "
                       f"SOURCE {plain.replace(os.sep, '/')}; SET unique_checks=1; SET foreign_key_checks=1; COMMIT;",
@@ -429,7 +428,6 @@ def _erase_world(cfg, kit, server_dir, log, run, backup, setup, history=None, ru
                 raise KeepError("Your logins could not be saved, so nothing was erased" + (f": {said}" if said else "."))
             logins = kept_logins                       # (a world cut short before its accounts table: the saved ones)
         # 2. an empty database, then the server's own tables, as the first setup made them
-        charset = "" if setup.IS_WINDOWS else " CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci"
         # (2026-12-20, Discord "Server Crashing after World Reset") the launcher was closed while the tables were loading:
         # the world stayed half made and the next PLAY only said "Table 'xiforever.zone_settings' doesn't exist". A note
         # in backups\world says from here on that a start-over is under way and where the old world is; PLAY reads it,
@@ -440,7 +438,7 @@ def _erase_world(cfg, kit, server_dir, log, run, backup, setup, history=None, ru
             "copy": (earlier or {}).get("copy") or os.path.abspath(copy),
             "xitrove": bool((earlier or {}).get("xitrove")) if earlier else record is not None,
             "this_copy": os.path.abspath(copy), "accounts": [os.path.abspath(p) for p in logins], "token": token})
-        empty = f"DROP DATABASE IF EXISTS `{name}`; CREATE DATABASE `{name}`{charset};"
+        empty = f"DROP DATABASE IF EXISTS `{name}`; CREATE DATABASE `{name}`{setup.DB_CHARSET};"
         try:
             if record is not None:                     # (XITrove: the new world has history from its first moment: the
                 trove.start_over_begun(cfg, record, run=run, first=empty)   # record goes in with the same call)
@@ -591,9 +589,8 @@ def _load_xitrove_copy_in_place(cfg, kit, dump, log, run, setup):
     import launcher_trove as trove
     trove.read_manifest(dump)
     mdb, port, name = cfg["mariadb_dir"], int(cfg.get("db_port", 3306)), cfg["db_name"]
-    charset = "" if setup.IS_WINDOWS else " CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci"
     setup.sql(mdb, port, "root", setup.portable_keys(cfg)["root"],
-              f"DROP DATABASE IF EXISTS `{name}`; CREATE DATABASE `{name}`{charset};", run=run)
+              f"DROP DATABASE IF EXISTS `{name}`; CREATE DATABASE `{name}`{setup.DB_CHARSET};", run=run)
     setup.sql(mdb, port, cfg["db_user"], cfg["db_pass"],
               "SET SESSION lock_wait_timeout=120; SET autocommit=0; SET unique_checks=0; SET foreign_key_checks=0; "
               f"SOURCE {os.path.abspath(dump).replace(os.sep, '/')}; SET unique_checks=1; SET foreign_key_checks=1; COMMIT;",
@@ -829,6 +826,10 @@ def find_update(kit, cfg, fetch):
     info = lu.check(kit, cfg.get("server_dir"), False, fetch)
     skip = load_skip(kit)
     found = {"kit": None, "server": None, "waiting": []}
+    coming = info["kit"].get("coming") or info["server"].get("coming")
+    if coming and coming not in (skip.get("kit"), skip.get("server")):       # (one half is up, the other is still being built)
+        found["waiting"].append(coming)
+        return found
     for key, pattern, what in _patterns():
         item = info[key]
         if not item["newer"] or skip.get(key) == item["newest"]:

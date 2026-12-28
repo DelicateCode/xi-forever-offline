@@ -93,6 +93,24 @@ class BundleDownload(unittest.TestCase):
                 self.assertEqual(self.update(), 1)
                 self.assertEqual(self.ranges(), ["bytes=31-", None])
 
+    def test_segment_cannot_overrun_its_declared_end(self):
+        self.part.write_bytes(b"abc")
+        self.http.side_effect = [Response(b"defgh", content_range="bytes 3-4/8")]
+        with self.assertRaisesRegex(lg.DownloadInterrupted, "segment"):
+            lg.download_to("https://fixture.invalid", str(self.path), chunk=2, log=self.lines.append)
+        self.assertEqual(self.part.read_bytes(), b"abc")
+        self.assertFalse(self.path.exists())
+
+    def test_no_content_response_leaves_progress_intact(self):
+        self.part.write_bytes(b"abc")
+        response = Response(b"", 0)
+        response.status = 204
+        self.http.side_effect = [response]
+        with self.assertRaisesRegex(lg.DownloadInterrupted, "HTTP 204"):
+            lg.download_to("https://fixture.invalid", str(self.path), log=self.lines.append)
+        self.assertEqual(self.part.read_bytes(), b"abc")
+        self.assertFalse(self.path.exists())
+
     def test_ignored_range_replaces_the_prefix(self):
         self.part.write_bytes(self.body[:31])
         self.http.side_effect = [Response(self.body, self.size)]

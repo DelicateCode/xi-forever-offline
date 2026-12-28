@@ -29,6 +29,11 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(calls[0], ("POST", "me/repo/releases", True))
         self.assertIn("assets?name=XI.Forever.Offline.zip", calls[1][1])      # spaces become dots, like GitHub's own uploads
         self.assertEqual(calls[-1], ("PATCH", "me/repo/releases/7", False))
+        calls.clear()
+        held = lp.make_release("me/repo", "v1.0.0", "t", "n", True, files, "tok", log=lambda m: None, opener=opener, hold=True)
+        self.assertNotIn("PATCH", [c[0] for c in calls])                      # (2026-12-27) kept back until the other half is up
+        lp.make_public("me/repo", "v1.0.0", held, "tok", log=lambda m: None, opener=opener)
+        self.assertEqual(calls[-1], ("PATCH", "me/repo/releases/7", False))
 
     def test_release_uploads_each_files_sha256_json(self):
         # (2026-12-19) every file's SHA-256 goes up with each release, when package_*.py made it
@@ -38,13 +43,14 @@ class PublishTests(unittest.TestCase):
         for folder in (dist, os.path.join(dist, "kit")):
             open(os.path.join(folder, "files-sha256.json"), "w").write("{}")
         sent = {}
-        saved = lp.make_release, lp.prune_dist
-        lp.make_release = lambda repo, tag, title, notes, pre, files, token, log=None: sent.setdefault(repo, files)
+        saved = lp.make_release, lp.prune_dist, lp.make_public
+        lp.make_release = lambda repo, tag, title, notes, pre, files, token, log=None, hold=False: sent.setdefault(repo, files)
+        lp.make_public = lambda *a, **k: None
         lp.prune_dist = lambda *a, **k: None
         try:
             lp.publish(kit, kit, "v1.0.0", "n", False, log=lambda m: None, token="tok", steps=["release"])
         finally:
-            lp.make_release, lp.prune_dist = saved
+            lp.make_release, lp.prune_dist, lp.make_public = saved
         self.assertIn(os.path.join(dist, "files-sha256.json"), sent[lp.SERVER_REPO])
         self.assertIn(os.path.join(dist, "kit", "files-sha256.json"), sent[lp.KIT_REPO])
 

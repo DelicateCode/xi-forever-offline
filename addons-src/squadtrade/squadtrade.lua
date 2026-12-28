@@ -51,7 +51,8 @@ local function G(name) return rawget(_G, name); end
 local function has(name) return imgui ~= nil and type(imgui[name]) == 'function'; end
 
 -- ---------------------------------------------------------------- constants
-local JOBS = { 'WAR', 'MNK', 'WHM', 'BLM', 'RDM', 'THF', 'PLD', 'DRK', 'BST', 'BRD', 'RNG', 'SAM', 'NIN', 'DRG', 'SMN', 'BLU', 'COR', 'PUP' };
+local JOBS = { 'WAR', 'MNK', 'WHM', 'BLM', 'RDM', 'THF', 'PLD', 'DRK', 'BST', 'BRD', 'RNG', 'SAM', 'NIN', 'DRG', 'SMN', 'BLU', 'COR', 'PUP',
+               'DNC', 'SCH', 'GEO', 'RUN' };   -- (2026-12-26) the optional jobs: a mate on one of them is checked like any other
 local JOB_ID = {};
 for i, name in ipairs(JOBS) do JOB_ID[name] = i; end
 

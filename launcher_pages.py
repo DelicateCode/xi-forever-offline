@@ -712,10 +712,14 @@ class PlayPage:
         scale = self.quick_scale()
         if scale >= 0.99 or pictures.get("normal") is None:
             return pictures
+        import io
         from PIL import Image, ImageTk
         out = {}
-        for key, ending in (("normal", ""), ("hover", "_hover"), ("off", "_off")):
-            with Image.open(os.path.join(G.ASSETS, "ui", "start_world" + ending + ".png")) as im:
+        # Preserve the active theme's artwork when the compact layout scales START WORLD.
+        for key, picture in pictures.items():
+            picture = picture or pictures["normal"]
+            data = picture.tk.call(str(picture), "data", "-format", "png")
+            with Image.open(io.BytesIO(data)) as im:
                 size = (round(im.width * scale), round(im.height * scale))
                 out[key] = ImageTk.PhotoImage(im.convert("RGBA").resize(size, Image.LANCZOS))
         self.app._images.extend(out.values())
@@ -867,15 +871,21 @@ class PlayPage:
                 else:
                     app.stop_btn.pack_forget()
                     app.play_btn.pack(side="left", padx=(0, 18), before=self.dual_spot())
+            # START WORLD enables PLAY and STOP immediately. Leave space for
+            # Valkurm's short finale before restoring the recent character.
+            progress = app.progress
+            bursting = (waiting and isinstance(progress, w.SceneLoader)
+                        and getattr(progress.journey, "bomber", None) is not None
+                        and progress.done and progress.index < progress.ARRIVAL_END)
             try:
-                self.show_quick(busy, waiting)
+                self.show_quick(busy, waiting and not bursting)
                 if self.ticks % 7 == 0 and self.quick is not None:
                     self.refresh_recent()
             except Exception:
                 if not getattr(self, "quick_failed", False):
                     self.quick_failed = True
                     log_problem("The character card beside PLAY could not be drawn")
-            busy = busy and not waiting
+            busy = busy and (not waiting or bursting)
             try:
                 updating = self.show_progress(running, busy)
             except Exception:
@@ -1272,7 +1282,8 @@ class LogsPage(w.ScrollPage):
                 done["result"] = lb.make_bundle(G.HERE, app.cfg.get("server_dir", os.path.join(G.HERE, "server")),
                                                 logs_dir=G.LOGS, ashita_dir=app.cfg.get("ashita_dir"),
                                                 mariadb_dir=app.cfg.get("mariadb_dir"),
-                                                vanacore_dir=lb.vanacore_folder(G.HERE, app.cfg, G.LOGS))
+                                                vanacore_dir=lb.vanacore_folder(G.HERE, app.cfg, G.LOGS),
+                                                setup=lb.setup_lines(G.HERE, app.cfg))
             except Exception as e:
                 done["error"] = e
 
@@ -1466,13 +1477,14 @@ class CharactersPage(w.ScrollPage):
             messagebox.showwarning("Import", str(e), parent=self)
             return
         max_level = ci.server_max_level(self.app.cfg.get("server_dir"))
+        optional = ci.server_optional_jobs(self.app.cfg.get("server_dir"))   # (2026-12-26) the optional jobs this world has
         coop = self.coop
 
         def look():
             conn = coop.connect()
             try:
                 charid = ci.find_character(conn, name)
-                return charid, ci.plan(conn, snap, charid, max_level)
+                return charid, ci.plan(conn, snap, charid, max_level, optional)
             finally:
                 conn.close()
 

@@ -72,7 +72,7 @@ class Erase(unittest.TestCase):
         self.assertEqual(dump[-2:], ["xiforever", "accounts"])
         self.assertNotIn("--single-transaction", dump)
         text = [" ".join(map(str, c)) for c in self.calls[2:]]
-        self.assertIn("DROP DATABASE IF EXISTS `xiforever`; CREATE DATABASE", text[0])  # 2. empty, as root
+        self.assertIn("DROP DATABASE IF EXISTS `xiforever`; CREATE DATABASE `xiforever` CHARACTER SET utf8mb4", text[0])  # 2. empty, as root
         self.assertIn("-uroot", text[0])
         loads = [t for t in text if "SOURCE" in t and "/sql/" in t]
         self.assertEqual([os.path.basename(t.split("SOURCE ")[1].split(";")[0]) for t in loads],

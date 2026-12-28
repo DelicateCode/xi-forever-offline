@@ -916,7 +916,8 @@ function O.customWhy(c)
     if who ~= '' and who ~= 'all' and not who:match('^pt%d$') then
         local known = false;
         for _, role in ipairs((plan.rows and plan.rows.R.ROLES) or {}) do if role == who then known = true; end end
-        for _, j in ipairs(plan.JOBS or {}) do if j:lower() == who then known = true; end end
+        -- (2026-12-28) the jobs this world has (an optional job with its switch on is one), not the era's fixed 18
+        for _, j in ipairs((plan.jobsNow and plan.jobsNow()) or plan.JOBS or {}) do if j:lower() == who then known = true; end end
         if not known then
             local inPlan = false;
             for _, m in ipairs(plan.data.members.list or {}) do if lower(m.name) == who then inPlan = true; end end

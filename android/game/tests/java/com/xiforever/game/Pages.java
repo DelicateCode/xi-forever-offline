@@ -1057,7 +1057,7 @@ public final class Pages {
         ok(chosen("Add-ons: on"), "the one switch for all of them is on");
         for (String on : new String[] {"Gambits", "servermenu", "XITrove", "squadpass", "hcicons"})
             ok(line(on).startsWith("[" + on + " | ") && line(on).endsWith(" | On]"), on + " starts with the game: " + line(on));
-        for (String off : new String[] {"squadexp", "squadtrade", "squadpanel", "autobox", "autora", "weather", "craftzilla"})
+        for (String off : new String[] {"squadexp", "squadtrade", "squadpanel", "autobox", "autora", "weather", "craftzilla", "chocobo"})
             ok(line(off).endsWith(" | Off]"), off + " is there, switched off: " + line(off));
         ok(line("servermenu").contains("The XI: Forever Offline menu") && line("XITrove").contains("account-wide item storage"),
                 "each says what it is, in its own words");

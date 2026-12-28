@@ -160,7 +160,15 @@ local keys = {}
 for _, subj in ipairs(subjects) do keys[subj.key] = true end
 check(keys.LEVEL and keys.TIMER and keys.RANDOM and keys.MISSING and keys.WATCH and keys.FOUGHT, 'advanced and alliance conditions listed')
 check(keys.ROLL and greyed.ROLL and has(greyed.ROLL, 'only for COR') and has(greyed.ROLL, 'Mira is WHM25'), 'Phantom Roll for a WHM: listed, greyed: ' .. tostring(greyed.ROLL))
-check(keys.PET and greyed.PET and has(greyed.PET, 'BST, DRG, PUP, SMN'), 'Pet: greyed with the jobs')
+check(keys.PET and greyed.PET and has(greyed.PET, 'BST, DRG, PUP, SMN'), 'Pet: greyed with the jobs: ' .. tostring(greyed.PET))
+-- (0.4.71) a Geomancer's luopan is a pet too: the job is named only on a server that has it switched on (cap optjobs1)
+do
+    local cap = Ed.cap
+    Ed.cap = function(word) return word == 'optjobs1' or cap(word) end
+    local _, withGeo = Ed.plan_subjects(1, 'SELF', S.cat, nil)
+    Ed.cap = cap
+    check(withGeo.PET and has(withGeo.PET, 'BST, DRG, GEO, PUP, SMN'), 'Pet with Geomancer switched on: ' .. tostring(withGeo.PET))
+end
 check(greyed.HP == nil and greyed.ROLE == nil, 'HP and Party role about a member: not greyed')
 local _, gEnemy = Ed.plan_subjects(1, 'TARGET', S.cat, nil)
 check(gEnemy.ROLE and has(gEnemy.ROLE, 'monster has no party role'), 'Party role about the enemy: greyed, saying why')

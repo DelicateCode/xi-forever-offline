@@ -673,8 +673,8 @@ class WorldCrystal(tk.Canvas):
 class Journey:
     """The Home route. Startup selects the view. The clock only animates the ride within it.
 
-    See art-src/scripts/journey_art.py for the atlas layout. Only the selected
-    theme and a single shared sheet of courier poses are needed in memory.
+    See art-src/scripts/journey_art.py for the atlas layout. Valkurm can
+    replace the shared courier with its own runner and one-shot finale.
     """
     SIZE = (450, 150)
 
@@ -683,16 +683,25 @@ class Journey:
         from PIL import Image
         root = Path(folder) / "journey"
 
-        def sheet(name, size):
-            with Image.open(root / (name + ".png")) as image:
+        def sheet(name, size, directory=root):
+            with Image.open(directory / (name + ".png")) as image:
                 if image.size != size:
                     raise ValueError("Unexpected journey sheet size")
                 return image.convert("RGBA")
 
         atlas = sheet(Path(key).name, (896, 702))
-        courier = sheet("courier", (512, 480))
-        self.poses = [courier.crop((x, y, x+128, y+120)) for y in range(0, 480, 120)
-                      for x in range(0, 512, 128)][:13]
+        self.bomber = None
+        if key == "valkurm":
+            try:
+                self.bomber = sheet("valkurm-bomber", (1800, 1050), root.parent)
+            except (OSError, ValueError):
+                pass  # Older installs still have the shared courier.
+        if self.bomber is not None:
+            self.poses = [self.bomber.crop((x, 0, x+150, 150)) for x in range(0, 1200, 150)]
+        else:
+            courier = sheet("courier", (512, 480))
+            self.poses = [courier.crop((x, y, x+128, y+120)) for y in range(0, 480, 120)
+                          for x in range(0, 512, 128)][:13]
         self.sky = atlas.crop((0, 0, 896, 504)).convert("RGB")
         self.ground = atlas.crop((0, 504, 896, 552))
         self.border = atlas.crop((0, 552, 450, 702))
@@ -712,11 +721,15 @@ class Journey:
         from PIL import Image, ImageDraw
         stage = self.stage(percent)
         arrived = stage == 4
+        if arrived and self.bomber is not None:
+            tick = max(0, min(tick, 23))
         zone = min(3, stage)
         distance = min(24, max(0, percent - 25 * zone)) / 24
         # Ease the distant panorama into place as progress advances in whole
         # percentages. A long wait can never carry it into the next zone.
-        target = 446 * distance
+        # End Valkurm over open water so the fuse and orange burst stay clear
+        # of the dark headland on the right of the sunset photograph.
+        target = (303 if zone == 3 and self.bomber is not None else 446) * distance
         if not self.view or self.view[0] != zone or tick == 0 or arrived:
             offset = target
         else:
@@ -744,9 +757,19 @@ class Journey:
         stamp(self.ground, -road, 102)
         if road + 450 > self.ground.width:
             stamp(self.ground, self.ground.width-road, 102)
-        if zone == 3:
+        if self.bomber is not None and arrived:
+            # Same 24 ticks as the courier arrival. A long 99% wait never enters here.
+            row, col = divmod(tick, 4)
+            left, top = 450 * col, 150 * (row + 1)
+            stamp(self.bomber.crop((left, top, left+450, top+150)), 0, 0)
+            stamp(self.names[stage], 9, 8)
+            stamp(self.border, 0, 0)
+            return image
+        if zone == 3 and self.bomber is None:
             stamp(self.gates[int(arrived)], 345 + min(125, 446-x), 5)
         rider = 146 + round(1.25 * min(percent, 99))
+        if self.bomber is not None:
+            rider = 171 + min(percent, 99)  # keep the ears clear of the longest caption
         if arrived:
             rider += min(30, tick * 5)
         pen.ellipse((rider-35, 127, rider+32, 136), (21, 9, 44, 90))
@@ -756,7 +779,10 @@ class Journey:
                 age = (tick + i*3) % 15
                 left, top = rider - 29 - 5*age, 131 - (age*i % 17)
                 pen.rectangle((left, top, left+4, top+2), (255, 239, 204, 205 - 12*age))
-        stamp(self.poses[12 if arrived and tick >= 6 else tick % 12], rider-64, 14)
+        if self.bomber is not None:
+            stamp(self.poses[tick % len(self.poses)], rider-75, 0)
+        else:
+            stamp(self.poses[12 if arrived and tick >= 6 else tick % 12], rider-64, 14)
         if arrived:
             for i in range(12):
                 angle = i * math.pi / 6

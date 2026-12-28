@@ -130,6 +130,36 @@ class Requirements(unittest.TestCase):
                     "https://example.com/a/b.git"):
             self.assertFalse(tu.fork_allowed(url), url)
 
+    def test_a_file_changed_inside_a_submodule_does_not_stop_the_update(self):
+        # (2026-12-27) Besieged's Al_Zahbi.nav in navmeshes: "Server: could not save your edits ()."
+        hub, here = self.dirs[SERVER]
+        meshes = os.path.join(self.temp.name, "meshes")
+        os.makedirs(meshes)
+        git(meshes, "init", "-q", "-b", "main")
+        self.write(meshes, "Al_Zahbi.nav", "theirs")
+        git(hub, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", meshes, "navmeshes")
+        git(hub, "commit", "-q", "-m", "submodule")
+        git(here, "fetch", "-q", "xiforever", "main")
+        git(here, "reset", "-q", "--hard", "FETCH_HEAD")
+        git(here, "-c", "protocol.file.allow=always", "submodule", "--quiet", "update", "--init")
+        nav = os.path.join(here, "navmeshes", "Al_Zahbi.nav")
+        with open(nav, "w", encoding="utf-8") as handle:
+            handle.write("ours")
+        self.pull(SERVER, 2)
+        code, said = self.run_update()
+        self.assertEqual((code, self.has(SERVER, 2)), (0, True), said)
+        self.assertNotIn("saving your own edits", said)
+        with open(nav, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "ours")
+        # an edit of our own beside it is still saved as a commit first
+        with open(os.path.join(here, "base.txt"), "w", encoding="utf-8") as handle:
+            handle.write("edited")
+        self.pull(SERVER, 3)
+        code, said = self.run_update()
+        self.assertEqual((code, self.has(SERVER, 3)), (0, True), said)
+        self.assertIn("saving your own edits", said)
+        self.assertEqual(git(here, "show", "HEAD:base.txt"), "edited")
+
     def test_without_the_section_nothing_changes(self):
         self.pull(SERVER, 2, "It needs #77, says the text."), self.pull(LAUNCHER, 5, None)
         code, said = self.run_update()

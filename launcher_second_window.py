@@ -75,10 +75,11 @@ def write(path, wanted, core):
     pending = {core.GRAPHICS_KEYS[key][0]: int(wanted[key]) for key in KEYS}
     # An older profile can repeat a setting. Keep both first- and last-value readers in sync.
     selected = pending.copy()
-    for i in range(start + 1, end):
+    for i in core._registry_lines(lines):
         m = re.match(r"^(\s*)(\d{4})(\s*=\s*)(-?\d+)(.*)$", lines[i])
         if m and m.group(2) in selected:
-            pending.pop(m.group(2), None)
+            if i < end:
+                pending.pop(m.group(2), None)
             lines[i] = f"{m.group(1)}{m.group(2)}{m.group(3)}{selected[m.group(2)]}{m.group(5)}"
     insert_at = end
     while insert_at > start + 1 and not lines[insert_at - 1].strip():

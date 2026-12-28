@@ -238,8 +238,9 @@ def package(root, product, tag, repository, commit):
                   "Sign-up on The Hub is open for testing and needs Wi-Fi. Every mode can be made,\n"
                   "Hardcore too. This is a test build: start with a character you can afford to lose.\n"
                   "No offline world is included.\n\n"
-                  "To play, the SD card also needs data made from your own game. In the PC launcher,\n"
-                  "open Characters and press Set up my 3DS. It makes the data and copies everything.\n"
+                  "If X Wi-Fi setup appears on the tour, press X then A to get the 3DS data.\n"
+                  "Plug in the charger. B pauses. Hold Y at startup, then X and A to resume.\n"
+                  "For PC setup, open Characters and press Set up my 3DS to use your own game.\n"
                   "Keep the 3ds/xinet and 3ds/xizone folders. This ZIP contains no game data or server.\n\n")
     else:
         about += ("Try Weather and the field guide offline. Fishing and Ventures are practice only.\n"

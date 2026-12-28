@@ -854,22 +854,9 @@ def game_lang(cfg):
 
 
 def apply_boot_lang(boot_ini, lang):
-    """(2026-11-18, Sunie: an EU install on Linux) xiloader looks for the US PlayOnline unless told otherwise, and an EU
-    install has only polcoreeu.dll. Writes --lang into the boot file's command line and Ashita's [ashita.language]
-    playonline (1 JP, 2 US, 3 EU). US removes our --lang again. Other lines are left as they are."""
-    import re
-    with open(boot_ini, "r", encoding="utf-8-sig", newline="") as f:
-        text = f.read()
-    def command(m):
-        cmd = re.sub(r"\s*--lang\s+\S+", "", m.group(2))
-        if lang != "US":
-            cmd += f" --lang {lang}"
-        return m.group(1) + cmd
-    new = re.sub(r"(?m)^(command\s*=\s*)(.*?)\s*$", command, text, count=1)
-    new = re.sub(r"(?m)^(playonline\s*=\s*)\d+", lambda m: m.group(1) + {"JP": "1", "US": "2", "EU": "3"}[lang], new, count=1)
-    if new != text:
-        with open(boot_ini, "w", encoding="utf-8", newline="") as f:
-            f.write(new)
+    """Keep the Proton profile in sync with the viewer while retaining the Linux return value."""
+    import launcher_game
+    launcher_game.apply_boot_lang(os.fspath(boot_ini), lang)
     return lang
 
 

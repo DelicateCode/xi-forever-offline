@@ -6,8 +6,17 @@ return function(gfx, ART, ASSETS)
 
     local SCENE_W, SCENE_H = 240, 126;
     S.W, S.H = SCENE_W, SCENE_H;
-    local JOBS = { 'WAR', 'MNK', 'WHM', 'BLM', 'RDM', 'THF', 'PLD', 'DRK', 'BST', 'BRD', 'RNG', 'SAM', 'NIN', 'DRG', 'SMN', 'BLU', 'COR', 'PUP' };
+    -- (2026-12-28) the optional jobs (19-22) have their names; there are pictures for the era's 18 jobs only, so a mate on
+    -- one is drawn as the era job nearest to it (LOOKS_AS) and acts as that job does
+    local JOBS = { 'WAR', 'MNK', 'WHM', 'BLM', 'RDM', 'THF', 'PLD', 'DRK', 'BST', 'BRD', 'RNG', 'SAM', 'NIN', 'DRG', 'SMN', 'BLU', 'COR', 'PUP',
+        'DNC', 'SCH', 'GEO', 'RUN' };
+    local LOOKS_AS = { DNC = 'THF', SCH = 'BLM', GEO = 'BLM', RUN = 'PLD' };
+    local function drawnJob(id)
+        local job = JOBS[id or 1] or 'WAR';
+        return LOOKS_AS[job] or job;
+    end
     S.JOBS = JOBS;
+    S.LOOKS_AS = LOOKS_AS;
     local function set(list) local t = {}; for _, v in ipairs(list) do t[v] = true; end return t; end
     local CASTERS = set({ 'WHM', 'BLM', 'RDM', 'SMN', 'BRD', 'SCH', 'GEO' });
     local THRUST = set({ 'MNK', 'DRG', 'PUP', 'BST' });
@@ -121,7 +130,7 @@ return function(gfx, ART, ASSETS)
     function S.membersOf(mates, party)
         local out = {};
         for _, m in ipairs(mates or {}) do
-            out[#out + 1] = { kind = 'mate', race = m.race or 1, job = JOBS[m.job or 1] or 'WAR', face = m.face or 0, weapon = m.weapon or 0 };
+            out[#out + 1] = { kind = 'mate', race = m.race or 1, job = drawnJob(m.job), face = m.face or 0, weapon = m.weapon or 0 };
         end
         for i, p in ipairs(party or {}) do
             local h = 0;
@@ -167,7 +176,7 @@ return function(gfx, ART, ASSETS)
     function S.portrait(x, y, size, m)
         if gfx.dry then return; end
         local race = math.max(1, math.min(8, math.floor(m.race or 1)));
-        local job = JOBS[m.job] or 'WAR';
+        local job = drawnJob(m.job);
         local tex = gfx.tex(file('gm', job .. '_' .. race));
         if not tex then return; end
         local scale = size / 40 * GEN_SCALE * RACE_SIZE[race];

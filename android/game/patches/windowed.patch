@@ -1,0 +1,100 @@
+diff --git a/host/modern.c b/host/modern.c
+--- a/host/modern.c
++++ b/host/modern.c
+@@ -41,6 +41,7 @@
+  * are left alone.
+  */
+ #include <math.h>
++#include <errno.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -1829,6 +1830,10 @@
+ 	FILE *in = fopen(
+ 		g_settings_reg,
+ 		"rb"); /* bytes as they are: its line endings are kept (crlf) */
++	if (!in && errno != ENOENT) {
++		fprintf(stderr, "[modern] cannot read %s\n", g_settings_reg);
++		return;
++	}
+ 	FILE *out = fopen(tmp, "wb");
+ 	if (!out) {
+ 		if (in)
+@@ -1836,36 +1841,50 @@
+ 		fprintf(stderr, "[modern] cannot write %s\n", tmp);
+ 		return;
+ 	}
+-	int written[7] = { 0 }, crlf = 1, any = 0;
++	int written[7] = { 0 }, crlf = 1, any = 0, needs_eol = 0;
+ 	while (in && fgets(line, sizeof line, in)) {
+ 		size_t n = strlen(line);
+-		if (!any)
+-			crlf = n >= 2 && line[n - 2] == '\r', any = 1;
++		if (!any && n && line[n - 1] == '\n')
++			crlf = n >= 2 && line[n - 2] == '\r';
++		any = 1;
+ 		int k = -1;
+-		for (int i = 0; i < 7; ++i)
++		for (int i = 0; !needs_eol && i < 7; ++i)
+ 			if (line[0] == '"' && !strncmp(line + 1, NAMES[i], 4) &&
+ 			    line[5] == '"')
+ 				k = i;
+-		if (k < 0 || k == 2 || k == 3)
++		if (k < 0 || k == 2 || k == 3) {
+ 			fputs(line, out);
+-		else if (!written[k]) {
++			needs_eol = n && line[n - 1] != '\n';
++		} else if (!written[k]) {
+ 			fprintf(out, "\"%s\"=dword:%08x%s", NAMES[k],
+ 				(unsigned)v[k], crlf ? "\r\n" : "\n");
+ 			written[k] = 1;
+ 		}
+ 	}
+-	if (in)
+-		fclose(in);
+-	else
++	if (in) {
++		int failed = ferror(in);
++		if (fclose(in) || failed) {
++			fclose(out);
++			remove(tmp);
++			fprintf(stderr, "[modern] cannot read %s\n", g_settings_reg);
++			return;
++		}
++	}
++	if (!any)
+ 		fprintf(out,
+ 			"REGEDIT4\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\PlayOnlineUS\\SquareEnix\\FinalFantasyXI]\r\n");
++	/* A file can end in an unrelated value without a final newline. */
++	if (needs_eol)
++		fputs(crlf ? "\r\n" : "\n", out);
+ 	for (int i = 0; i < 7; ++i)
+ 		if (!written[i] && i != 2 && i != 3)
+ 			fprintf(out, "\"%s\"=dword:%08x%s", NAMES[i],
+ 				(unsigned)v[i], crlf ? "\r\n" : "\n");
+-	if (fclose(out) || !SDL_RenamePath(tmp, g_settings_reg))
++	int failed = ferror(out);
++	if (fclose(out) || failed || !SDL_RenamePath(tmp, g_settings_reg)) {
++		remove(tmp);
+ 		fprintf(stderr, "[modern] cannot replace %s\n", g_settings_reg);
+-	else
++	} else
+ 		fprintf(stderr,
+ 			"[modern] display from the next start: mode %d, %dx%d, menus %dx%d, background %d\n",
+ 			g_mode, g_win_w, g_win_h, g_menu_w, g_menu_h, g_bg);
+@@ -1963,10 +1982,13 @@
+ 	int v = dflt, found = 0;
+ 	FILE *f = g_settings_reg[0] ? fopen(g_settings_reg, "r") : NULL;
+ 	if (f) {
+-		while (fgets(line, sizeof line, f))
+-			if (!strncmp(line, want, strlen(want)))
++		int start = 1;
++		while (fgets(line, sizeof line, f)) {
++			if (start && !strncmp(line, want, strlen(want)))
+ 				v = (int)strtoul(line + strlen(want), NULL, 16),
+ 				found = 1;
++			start = strchr(line, '\n') != NULL;
++		}
+ 		fclose(f);
+ 	}
+ 	uint32_t r;

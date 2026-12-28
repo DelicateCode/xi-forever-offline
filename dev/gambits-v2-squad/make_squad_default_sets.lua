@@ -29,13 +29,15 @@ dofile(SERVER_ROOT .. '/scripts/enum/mod.codegen.lua')
 dofile(SERVER_ROOT .. '/scripts/enum/magic.lua')
 dofile(JA_ENUM)
 xi.msg = { channel = { SYSTEM_3 = 121 } }
-xi.settings = { main = { SQUAD_ALLIANCES = 1 } } -- (the generator writes and checks both built-in sets: alliances on)
+-- (optional jobs, 2026-12-26) and the Stock sets of Dancer, Scholar, Geomancer and Rune Fencer: both switches on
+xi.settings = { main = { SQUAD_ALLIANCES = 1, ENABLE_SCH_DNC = 1, ENABLE_GEO_RUN = 1 } } -- (the generator writes and checks both built-in sets: alliances on)
 -- (2026-12-15) the server's rule code asks the switch: with it off the alliance fields are refused, as in the release
 xi.squad = xi.squad or {}
 xi.squad.alliancesOn = function()
     return true
 end
 
+package.preload['modules/custom/lua/squad_optional_jobs'] = function() return dofile(LUA_DIR .. '/squad_optional_jobs.lua') end
 package.preload['modules/custom/lua/squad_rulesets'] = function() return dofile(LUA_DIR .. '/squad_rulesets.lua') end
 package.preload['modules/custom/lua/squad_ability_rules'] = function() return dofile(LUA_DIR .. '/squad_ability_rules.lua') end
 package.preload['modules/custom/lua/squad_ja_jobs_data'] = function() return dofile(LUA_DIR .. '/squad_ja_jobs_data.lua') end
@@ -89,7 +91,8 @@ local function lit(v)
     return '{ ' .. table.concat(parts, ', ') .. ' }'
 end
 
-local JOBS = { 'WAR', 'MNK', 'WHM', 'BLM', 'RDM', 'THF', 'PLD', 'DRK', 'BST', 'BRD', 'RNG', 'SAM', 'NIN', 'DRG', 'SMN', 'BLU', 'COR', 'PUP' }
+local JOBS = { 'WAR', 'MNK', 'WHM', 'BLM', 'RDM', 'THF', 'PLD', 'DRK', 'BST', 'BRD', 'RNG', 'SAM', 'NIN', 'DRG', 'SMN', 'BLU', 'COR', 'PUP',
+               'DNC', 'SCH', 'GEO', 'RUN' } -- (optional jobs, 2026-12-26)
 local out = {
     '-- GENERATED from the Gambits editor\'s Stock starters (kit: addons-src/Gambits/squad_editor.lua M.STOCK_TEMPLATES) by',
     '-- kit dev/gambits-v2-squad/make_squad_default_sets.lua. Do not edit by hand: change the starter and run the script.',

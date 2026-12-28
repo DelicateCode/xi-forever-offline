@@ -10,7 +10,7 @@ const NEED = ['scripts/globals/gambits.lua', 'scripts/enum/effect.codegen.lua', 
   'scripts/enum/spell.codegen.lua', 'scripts/enum/magic_spell.codegen.lua', 'scripts/enum/magic_spell_family.codegen.lua', 'scripts/enum/job_ability.codegen.lua',
   ...['squad_rulesets', 'squad_ability_rules', 'squad_ja_jobs_data', 'squad_rulesets_store', 'squad_spell_jobs_data', 'squad', 'squad_default_sets',
     'squad_gearsets', 'squad_item_rule', 'squad_jobs', 'squad_summoner', 'squad_ws_pref', 'squad_wsset', 'gambits_member', 'bots_pets', 'gambits_squad',
-    'app_gambits', 'squad_rulesets_data'].map((n) => `modules/custom/lua/${n}.lua`)];
+    'app_gambits', 'app_squad', 'squad_rulesets_data'].map((n) => `modules/custom/lua/${n}.lua`)];
 export function mountServer(lua) {
   for (const rel of NEED) if (fs.existsSync(SRV + rel)) lua.mountFile(rel, fs.readFileSync(SRV + rel));
 }

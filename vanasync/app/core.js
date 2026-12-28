@@ -127,6 +127,8 @@ export function settings(raw = {}) {
     }
   }
   return {
+    // (0.20.0) Boss Encounter Melodies: a part of its own, off unless switched on
+    bosses: bossSettings(raw.bosses),
     mode: ["Vanilla", "Resonance", "Off"].includes(raw.mode) ? raw.mode : "Vanilla",
     // (0.10.0, J's Alternate Battle Theme Selection handoff) which VanaSync battle set plays: "main" (VanaSync Battle
     // Themes, everyone's setting so far) or "alt" (VanaSync Battle Themes (Alt)). Kept across restarts.
@@ -280,12 +282,107 @@ export function arrangement(prefs, game) {
   return game.members > 1 ? "party" : "solo";
 }
 
+// ---------- (0.20.0, J-NULL and NØX's Boss Chronicles pilot v1.3) Boss Encounter Melodies ----------
+// Music for registered boss fights, off unless switched on. Off, or on and outside such a fight, nothing here changes
+// what plays. It only ever lays a choice over the ordinary one while the fight lasts: battle sets, slots, playlists and
+// Radio are never written to. The add-on (0.8.0, boss.lua) says which fight and which part it is; the player never
+// guesses it from a name, a target, an HP figure or the length of a song.
+// tracks: the approved VanaSync recording of each part, by its track id; an empty one leaves the game's own music on.
+// (To release one: add it to the catalog, put its id here.) (0.21.0) Boss Chronicles Vol. 01, album A009.
+export const BOSSES = [
+  { key: "shadow_lord", name: "Shadow Lord", place: "Throne Room · nation mission 5-2", zone: 165,
+    parts: ["Part I", "Part II"], tracks: ["a8fb0eb71cb8e3d150e5f6e3c315616b", "5f2fa97a978bb7917a386ba7e0e00bd6"] },
+  { key: "guivre", name: "Guivre", place: "Kuftal Tunnel", zone: 174, parts: ["The fight"], tracks: ["2b190d9a7646adcb2a7902a1fa92cf22"] }
+];
+export const BOSS_MODES = ["native", "vanasync", "custom"];
+export function bossByKey(key) {
+  return BOSSES.find(boss => boss.key === key) ?? null;
+}
+// { v, on, mode, set: { key: { mode, all, parts: [] } } }. mode "" follows the choice for every boss; all: the track for
+// the whole fight; a part: "" follows it, "native" the game's own music, else a track. Kept by boss key and track id.
+export function bossSettings(raw = {}) {
+  raw = raw && typeof raw === "object" ? raw : {};
+  const saved = raw.set && typeof raw.set === "object" ? raw.set : {};
+  const set = {};
+  for (const boss of BOSSES) {
+    const own = saved[boss.key] && typeof saved[boss.key] === "object" ? saved[boss.key] : {};
+    set[boss.key] = { mode: BOSS_MODES.includes(own.mode) ? own.mode : "", all: validId(own.all) ? own.all : "",
+      parts: boss.parts.map((_, i) => zoneChoice(Array.isArray(own.parts) ? own.parts[i] : "")) };
+  }
+  return { v: 1, on: raw.on === true, mode: raw.mode === "vanasync" ? "vanasync" : "native", set,
+    fanfare: fanfareSettings(raw.fanfare) };
+}
+
+// ---------- (0.21.0, J-NULL and NØX's Boss Chronicles Vol. 01, technical handoff v1.4) Boss Victory Fanfare ----------
+// One short cue for every registered boss, played once after its last form is really dead. Off unless chosen. source:
+// "off", "vanasync" (FAN-001, whole and once) or "custom" (id, from its place "from" for "length" seconds, or to its end
+// when that comes first). delay: seconds after the victory. FFXI's own level-up fanfare is not offered: neither the
+// player nor the add-on has a way to play a sound of the game's that is known to be safe.
+export const FANFARE = "73d37f318716d69c13e26110a5c93d6e";
+export const FANFARE_SOURCES = ["off", "vanasync", "custom"];
+export const FANFARE_WINDOW = 10;        // seconds after the victory in which it may still start; later it never comes
+export function fanfareSettings(raw = {}) {
+  raw = raw && typeof raw === "object" ? raw : {};
+  return { source: FANFARE_SOURCES.includes(raw.source) ? raw.source : "off", id: validId(raw.id) ? raw.id : "",
+    from: number(raw.from, 0, 0, 3600), length: number(raw.length, 6, 2, 15), delay: number(raw.delay, 2.5, 0, 5) };
+}
+// The victory whose fanfare is still to come or plays: null, or { key, ep, id, due, from, length, wait }. wait: seconds
+// until it may start. Ordinary combat, another fight and a zone change end it in CombatState; time ends it here.
+export function fanfareNow(prefs, state, now) {
+  const won = state.victory, want = prefs.bosses?.fanfare;
+  if (!won || prefs.bosses.on !== true || !want || want.source === "off") return null;
+  const id = want.source === "vanasync" ? FANFARE : want.id;
+  if (!id) return null;
+  const age = (now - won.at) / 1000;
+  if (!won.started && age > FANFARE_WINDOW) return null;
+  const custom = want.source === "custom";
+  return { key: won.key, ep: won.ep, id, due: won.started === true || age >= want.delay, wait: Math.max(0, want.delay - age),
+    from: custom ? want.from : 0, length: custom ? want.length : 0 };
+}
+// What a part of a boss fight plays: { id } or { id: "", why } for the game's own music.
+export function bossTrack(prefs, key, part) {
+  const boss = bossByKey(key);
+  const own = prefs.bosses?.set?.[key];
+  if (!boss || !own || !boss.parts[part - 1]) return { id: "", why: "" };
+  const mode = own.mode || prefs.bosses.mode;
+  if (mode === "vanasync") {
+    const id = boss.tracks[part - 1];
+    return id ? { id, why: "" } : { id: "", why: "soon" };
+  }
+  if (mode === "custom") {
+    const choice = own.parts[part - 1] || own.all;
+    return choice === "native" ? { id: "", why: "" } : choice ? { id: choice, why: "" } : { id: "", why: "unset" };
+  }
+  return { id: "", why: "" };
+}
+// The boss fight that counts now: null while the feature is off, outside a registered fight, or for a boss (or a part)
+// this player does not know. held: between two forms, after the cutscene began, the game keeps its music until the next
+// form really stands there.
+export function bossNow(prefs, state) {
+  const fight = state.game.boss;
+  if (prefs.bosses?.on !== true || !fight || !bossByKey(fight.key)?.parts[fight.phase - 1]) return null;
+  // (0.21.0) won, with a fanfare to come: the boss's own track makes way for it at once
+  const over = fight.state === "won" && state.beaten === fight.ep
+    && (prefs.bosses.fanfare.source === "vanasync" || (prefs.bosses.fanfare.source === "custom" && prefs.bosses.fanfare.id));
+  const track = state.held || over ? { id: "", why: "" } : bossTrack(prefs, fight.key, fight.phase);
+  return { key: fight.key, part: fight.phase, state: fight.state, ep: fight.ep, held: state.held === true, ...track };
+}
+export function bossLabel(key, part = 0) {
+  const boss = bossByKey(key);
+  if (!boss) return "";
+  return boss.name + (part && boss.parts.length > 1 ? " · " + boss.parts[part - 1] : "");
+}
+
 export class CombatState {
   game = { engaged: false, members: 1, alliance: false, zone: 1, cutscene: false,
     fishing: false, venture: false, mog: false, mount: false };
   endedAt = null;
   fishedAt = null;     // when the character was last seen fishing (casts have short gaps between them)
   rodeAt = null;       // (2026-11-29) when the character was last seen riding
+  held = false;        // (0.20.0) a boss fight between two forms, once its cutscene has begun
+  afterBoss = false;   // (0.20.0) the last fight was a registered boss's (its end is no reason for battle music)
+  victory = null;      // (0.21.0) { key, ep, at, started }: a registered boss just beaten, for its fanfare; once per fight
+  beaten = null;       // (0.21.0) that fight's number: its own track does not come back after the fanfare
   visit = 0;           // (0.6.0) counts zone changes: a zone visit (Hybrid's choices, the zone track's place)
 
   update(snapshot, now) {
@@ -295,6 +392,26 @@ export class CombatState {
     if (typeof snapshot.battle === "boolean") {
       const { battle, ...rest } = snapshot;
       snapshot = { ...rest, drawn: snapshot.engaged === true, engaged: battle };
+    }
+    // (0.20.0) the boss fight: a repeated or late report never takes a fight back to an earlier part
+    const before = this.game.boss ?? null;
+    let boss = snapshot.boss ?? null;
+    if (boss && before && boss.key === before.key && boss.ep === before.ep
+        && (boss.phase < before.phase || (boss.phase === before.phase && before.state === "won"))) boss = before;
+    // (0.21.0) beaten: seen going from a fight to won, in one and the same fight (never a report that starts with won)
+    if (boss?.state === "won" && before && before.state !== "won" && before.key === boss.key && before.ep === boss.ep) {
+      this.victory = { key: boss.key, ep: boss.ep, at: now, started: false };
+      this.beaten = boss.ep;
+    } else if (this.victory && ((snapshot.zone ?? this.game.zone) !== this.game.zone || (boss && boss.ep !== this.victory.ep)
+        || (!boss && snapshot.engaged))) this.victory = null;      // another place, another boss, an ordinary fight
+    if (!boss || boss.state !== "gap") this.held = false;
+    else if (snapshot.cutscene) this.held = true;
+    if (snapshot.engaged) this.afterBoss = false;
+    else if (before && !boss) this.afterBoss = true;
+    if (boss) snapshot = { ...snapshot, boss };
+    else if ("boss" in snapshot) {
+      const { boss: none, ...rest } = snapshot;
+      snapshot = rest;
     }
     if ((snapshot.zone ?? this.game.zone) !== this.game.zone) this.visit++;
     // (0.10.1, J's Game Sync Verification handoff) the player only passes a snapshot on when it changes, so "the last
@@ -310,6 +427,11 @@ export class CombatState {
     if (snapshot.engaged || snapshot.cutscene) this.rodeAt = null;
     if (snapshot.mount) this.rodeAt = now;
     this.game = { fishing: false, venture: false, mog: false, mount: false, ...snapshot };
+  }
+
+  // (0.21.0) the fanfare was heard, was cut short, or must not come any more
+  endVictory() {
+    this.victory = null;
   }
 
   // The activity the game shows now: "fishing" (also for FISHING_HOLD seconds after the last fishing state),
@@ -357,7 +479,11 @@ export function handsOver(prefs, game) {
 export function select(prefs, state, now, emergency = false, ctx = {}) {
   const listen = prefs.listen || (prefs.albumOn ? "playlist" : "game");
   const queue = ctx.queue ?? prefs.album;
-  const phase = state.phase(now, prefs.grace);
+  const boss = bossNow(prefs, state);      // (0.20.0) null unless Boss Encounter Melodies is on and this is such a fight
+  const fanfare = fanfareNow(prefs, state, now);      // (0.21.0) null unless a boss was just beaten and one is chosen
+  let phase = state.phase(now, prefs.grace);
+  // (0.20.0) after a boss's own music there is no ordinary battle theme for the seconds that follow the fight
+  if (phase === "grace" && prefs.bosses?.on === true && state.afterBoss) phase = "exploration";
   const battle = phase !== "exploration";
   const kind = arrangement(prefs, state.game);
   const nativeBattle = "native" + kind[0].toUpperCase() + kind.slice(1);
@@ -411,6 +537,16 @@ export function select(prefs, state, now, emergency = false, ctx = {}) {
       add("radio/empty", "", "radio", "custom", null, false);
       add(native, prefs.slots[native], battle ? "battle" : "exploration", "native");
     }
+  } else if (listen === "game" && fanfare?.due) {
+    // (0.21.0) the fanfare after a registered boss's last form fell, once, over whatever Game Sync would play
+    add("fanfare/" + fanfare.key + "/" + fanfare.ep, fanfare.id, "battle", "custom", null, false, fanfare.from);
+    add(native, prefs.slots[native], battle ? "battle" : "exploration", "native");
+  } else if (boss && (battle || listen === "game")) {
+    // (0.20.0) a registered boss fight, wherever battle music could play: Game Sync, from the moment the fight is known
+    // (nobody has to draw), or a list set to switch to battle music. One key for the whole fight: the same track for
+    // both parts plays on, another one changes once.
+    if (boss.id) add("boss/" + boss.key + "/" + boss.ep, boss.id, "battle", "custom");
+    if (prefs.mode !== "Off" || boss.id) add(native, prefs.slots[native], battle ? "battle" : "exploration", "native");
   } else if (battle || listen !== "game") {
     // a fight (Game Sync, or a playlist / Radio set to switch to battle music)
     if (prefs.mode !== "Off") {
@@ -432,7 +568,7 @@ export function select(prefs, state, now, emergency = false, ctx = {}) {
   const ambience = !emergency && !handsOver(prefs, state.game) && prefs.slots.ambience
     ? { key: "ambience", id: prefs.slots.ambience, channel: "ambience", loop: true, position: 0 }
     : null;
-  return { phase, kind, stack, ambience, listen };
+  return { phase, kind, stack, ambience, listen, ...(boss ? { boss } : {}) };
 }
 
 export function nextAlbum(prefs, step, automatic = false, queue = prefs.album) {
@@ -482,9 +618,14 @@ export function newPlaylistId(prefs, random = Math.random) {
 // Radio may only play listening music: tracks of an artist or community album (catalog group "album") and imports the
 // player marked as listening music ("mine"). Gameplay tracks (battle, fishing, ventures, zones) and imports nobody
 // classified never qualify, whatever playlist they are in.
-export function radioEligible(track) {
+// (0.21.0, J's Boss Chronicles Vol. 01 handoff) An album the catalog marks "radio": false (track.radio false) is listening
+// music too, but never Radio's, whatever the saved settings say: not offered, not listed, not shuffled in.
+function listeningTrack(track) {
   return !!track && track.role === "listening" && track.group !== "gameplay" && track.removed !== true
     && track.unavailable !== true;
+}
+export function radioEligible(track) {
+  return listeningTrack(track) && track.radio !== false;
 }
 
 // (0.4.0, J's Library handoff) an import taken out of the library (soft removal): it keeps its record and every
@@ -676,7 +817,7 @@ export function albumView(set, library) {
 
 // (0.8.0) the one-time release notice's text, or "" when there is nothing to say
 export function releaseNoticeText(ids, library) {
-  const songs = ids.map(id => [id, library?.tracks?.[id]]).filter(([, t]) => t && radioEligible(t));
+  const songs = ids.map(id => [id, library?.tracks?.[id]]).filter(([, t]) => t && listeningTrack(t));
   if (!songs.length) return "";
   // (0.9.0) a batch from one album says so: "7 new songs available — Resonance of Vana'diel"
   const albums = new Set(songs.map(([, t]) => t.album || ""));
@@ -684,7 +825,7 @@ export function releaseNoticeText(ids, library) {
   if (songs.length > 1) return songs.length + " new songs are available in VanaSync.";
   const [, t] = songs[0];
   return "New on VanaSync: " + musicLabel({ title: t.title || "a new song", artist: t.artist }, t.album)
-    + (t.album ? " (Available in Albums and Radio)" : "");
+    + (t.album ? radioEligible(t) ? " (Available in Albums and Radio)" : " (Available in Albums)" : "");
 }
 
 export function radioPool(prefs, library) {
@@ -926,7 +1067,7 @@ export function playbackReason(args) {
 }
 
 function reasonText({ listen, key = "", channel = "", live = false, paused = false, listName = "",
-  zoneName = "", enabled = true, emergency = false }) {
+  zoneName = "", bossText = "", enabled = true, emergency = false }) {
   if (!enabled) return "";
   if (emergency) return "The game's own music • You chose Game music only";
   if (paused && listen === "podcast") return "Podcasts • " + (listName || "Podcast") + " • Paused";
@@ -940,7 +1081,10 @@ function reasonText({ listen, key = "", channel = "", live = false, paused = fal
   if (channel === "album") return "Playlist • " + (listName || "Playlist") + " • Manual selection";
   if (channel === "radio") return "Radio • Manual selection";
   if (channel === "podcast") return "Podcasts • " + (listName || "Podcast") + " • Manual selection";
+  if (key.startsWith("fanfare/")) return "Boss Encounter Melodies • Victory fanfare";
+  if (key.startsWith("boss/")) return "Boss Encounter Melodies • " + (bossText || "Boss fight") + " • " + auto;
   if (channel === "battle") return "Battle Music • " + (listen === "game" ? auto : "Your playlist resumes after the fight");
+  if (bossText && listen === "game" && live) return "The game's own music • " + bossText + " • Boss Encounter Melodies";
   if (listen === "game") return live ? "The game's own music • Game Sync" : "Game Sync • Waiting for the game";
   return "";
 }

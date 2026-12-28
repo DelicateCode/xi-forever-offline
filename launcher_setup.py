@@ -589,11 +589,14 @@ def quote(value):
     return "'" + str(value).replace("\\", "\\\\").replace("'", "''") + "'"
 
 
+# (2026-12-27, Dexee) every new world: utf8mb4, on Windows too since now (Linux from the start). The server warns about
+# MariaDB's own default, latin1. A Windows world that is there already keeps what it has.
+DB_CHARSET = " CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci"
+
+
 def create_database(mariadb_dir, port, root_password, db_password, run=subprocess.run):
-    # Linux: utf8mb4 from the start (the server warns about latin1, MariaDB's own default; Windows installs unchanged)
-    charset = "" if IS_WINDOWS else " CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci"
     sql(mariadb_dir, port, "root", root_password,
-        f"CREATE DATABASE IF NOT EXISTS `{DB_NAME}`{charset}; "
+        f"CREATE DATABASE IF NOT EXISTS `{DB_NAME}`{DB_CHARSET}; "
         f"CREATE USER IF NOT EXISTS {quote(DB_USER)}@'localhost' IDENTIFIED BY {quote(db_password)}; "
         f"CREATE USER IF NOT EXISTS {quote(DB_USER)}@'127.0.0.1' IDENTIFIED BY {quote(db_password)}; "
         f"GRANT ALL PRIVILEGES ON `{DB_NAME}`.* TO {quote(DB_USER)}@'localhost'; "
@@ -695,12 +698,38 @@ def module_tables(server_dir):
     return tables
 
 
+PANKRATION_RINGS = frozenset(range(23876, 23891))      # Zandjarl's skill and experience rings
+
+
+def restore_pankration_rings(cfg, log=print, run=subprocess.run):
+    """(2026-12-27) A world with Pankration switched off leaves the module's SQL out of every update, so the rings a player
+    already owns lost their definitions; Repair leaves a switched off module out too. Their two files only REPLACE the
+    rings' own item rows, so they are read in again. Saved items are not touched. True when both were read in."""
+    folder = os.path.join(cfg.get("server_dir") or "", "modules", "pankration", "sql")
+    files = [os.path.join(folder, name) for name in ("pankration_rings.sql", "pankration_exp_rings.sql")]
+    if not all(os.path.isfile(path) for path in files):
+        return False
+    for path in files:
+        sql(cfg["mariadb_dir"], int(cfg.get("db_port", 3306)), cfg.get("db_user", DB_USER), cfg["db_pass"],
+            "SOURCE " + os.path.abspath(path).replace("\\", "/") + ";", database=cfg.get("db_name", DB_NAME), run=run)
+    log("Database: the Pankration rings' item data was missing and is back.")
+    return True
+
+
 def custom_inventory_problem(cfg, log=print, run=subprocess.run):
     """A missing definition makes an occupied slot look free. Only a confirmed conflict stops startup."""
     import launcher_trove
     if launcher_trove.restore_pending() is not None:
         return None
-    known = {8110, 8111, 8112, 23033, 23867, 23868, 23869, 23875, 25723}
+    # Keep legacy cartridges too. A saved item can occupy a slot even if
+    # it is no longer offered. Match the server's custom item_basic rows.
+    known = {
+        *range(8100, 8114),             # Crystal Boy and cartridges through Spire Recollection
+        23030, 23031, 23032, 23033,     # standalone weapons, Ferrywake and ForeverPole
+        23867, 23868, 23869, 23875,     # patch, jeans, gloves and whistle
+        *PANKRATION_RINGS,              # Pankration skill and experience rings
+        25723, 25725,                   # polo and beta shirt
+    }
 
     def query(statement):
         rows = sql(cfg["mariadb_dir"], int(cfg.get("db_port", 3306)), cfg.get("db_user", DB_USER),
@@ -709,13 +738,30 @@ def custom_inventory_problem(cfg, log=print, run=subprocess.run):
 
     try:
         # Check the indexed definitions first. Only scan inventory if some are unknown.
-        missing = known - query("SELECT itemid FROM item_basic WHERE itemid IN (%s)" %
-                                ",".join(map(str, sorted(known))))
+        # An interrupted import can leave the name present but the corresponding
+        # equipment row absent. Only rings have an automatic restore here.
+        # Report other owned wearables without touching the saved inventory.
+        wearables = PANKRATION_RINGS | {23867, 23868, 23869, 23875, 25723, 25725}
+
+        def exists_for(column):
+            return ("(b.itemid IS NOT NULL AND (b.itemid NOT IN (%s) OR EXISTS "
+                    "(SELECT 1 FROM item_equipment e WHERE e.itemId = %s)))" %
+                    (",".join(map(str, sorted(wearables))), column))
+
+        defined = ("SELECT b.itemid FROM item_basic b WHERE b.itemid IN (%s) AND " %
+                   ",".join(map(str, sorted(known)))) + exists_for("b.itemid")
+        missing = known - query(defined)
+        if missing & PANKRATION_RINGS:
+            try:
+                if restore_pankration_rings(cfg, log=log, run=run):
+                    missing = known - query(defined)
+            except (OSError, RuntimeError) as problem:
+                log(f"Database: the Pankration rings' item data could not be read in again ({problem}).")
         if not missing:
             return None
         owned = missing & query("SELECT DISTINCT i.itemId FROM char_inventory i "
                                 "LEFT JOIN item_basic b ON b.itemid = i.itemId "
-                                "WHERE b.itemid IS NULL AND i.itemId IN (%s)" %
+                                "WHERE NOT " + exists_for("i.itemId") + " AND i.itemId IN (%s)" %
                                 ",".join(map(str, sorted(missing))))
     except (OSError, RuntimeError, ValueError, KeyError) as problem:
         log(f"Database: custom item check skipped ({problem}).")
@@ -966,6 +1012,7 @@ OWN_ADDONS = ("Gambits", "autobox", "followme", "servermenu", "squadpanel", "sti
               "squadtrade", # (2026-11-29, UnNamedKiller) /sqtrade: give gear and spell scrolls to the squad from any bag: copied, not started (off by default)
               "squadpass",  # (2026-12-03, Kiko) squad mates beside you stop holding you up: copied, and switched on once (ONCE_ADDONS, below)
               "worldmonitor",  # (2026-12-04, the user) kenny-wong's World monitor in game (/wm): copied, not started (off by default)
+              "chocobo",    # Chocobo Raising with Biscuit (/chocobo), enabled from OPTIONS > Addons.
               "craftzilla", # (2026-12-03) Craftzilla in the game (/craftzilla): Biscuit crafts with what is in your bags: copied, not started (off by default; the Addons page turns it on)
               "discordpresence",  # (2026-12-10, Zadagast) Discord Rich Presence (/drp): copied, and switched on once (ONCE_ADDONS, below)
               "dlss5",      # (2026-12-14, Zadagast) DLSS 5's look in one window (/dlss5): copied; PLAY starts it while DLSS 5 is on (launcher_dlss5.sync_addon)

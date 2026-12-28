@@ -76,6 +76,43 @@ class VisitorItems(unittest.TestCase):
     def variables(self, who):
         return dict(self.db.execute("SELECT varname,value FROM char_vars WHERE charid=?", (who,)))
 
+    def test_delayed_or_crossed_return_cannot_replace_inventory(self):
+        self.arrive()
+        data = self.return_file()
+        before = list(self.db.iterdump())
+        for expected in ((2, "trip", 2), (1, "other", 2), (1, "trip", 1), (1, "trip", True)):
+            with self.assertRaisesRegex(pp.PassportError, "different visit"):
+                pp.come_home(self.db, data, expected_visit=expected)
+            self.assertEqual(list(self.db.iterdump()), before)
+        with self.assertRaisesRegex(pp.PassportError, "different visit"):
+            pp.come_home(self.db, self.return_file("checkpoint"), expected_visit=(1, "trip", 2))
+        self.assertFalse(pp.come_home(self.db, data, expected_visit=(1, "trip", 2))["already"])
+        self.assertTrue(pp.come_home(self.db, data, expected_visit=(1, "trip", 2))["already"])
+        self.db.execute("UPDATE coop_away SET generation=3")
+        self.db.commit()
+        with self.assertRaisesRegex(pp.PassportError, "already came home"):
+            pp.come_home(self.db, data, expected_visit=(1, "trip", 2))
+
+    def test_return_file_older_than_trade_checkpoint_is_refused(self):
+        self.arrive()
+        self.db.execute("UPDATE coop_away SET generation=3")
+        self.db.commit()
+        before = list(self.db.iterdump())
+        with self.assertRaisesRegex(pp.PassportError, "predates"):
+            pp.come_home(self.db, self.return_file())
+        self.assertEqual(list(self.db.iterdump()), before)
+
+    def test_orphan_equipment_or_job_never_silently_drops(self):
+        self.arrive()
+        before = list(self.db.iterdump())
+        for table in ("squad_equip", "squad_job"):
+            original = pp.unpack(self.return_file())
+            block = original["squad"][table]
+            block["rows"][0][block["cols"].index("squad_id")] = 9876
+            with self.assertRaisesRegex(pp.PassportError, "matching mate"):
+                pp.come_home(self.db, pp.pack(original))
+            self.assertEqual(list(self.db.iterdump()), before)
+
     def test_entry_preserves_own_item_unlock_and_renumbers_only_mates(self):
         self.arrive()
         self.assertEqual(self.variables(2), {"SQUAD_ITEMU_4112":1, "SQUAD_AI_12":21, "[SqM]12:4148":3})
@@ -163,6 +200,62 @@ class VisitorItems(unittest.TestCase):
         items = self.db.execute("SELECT slot,itemId,quantity FROM char_inventory WHERE charid=1 ORDER BY slot").fetchall()
         self.assertEqual(items, [(1, 4151, 5), (2, 515, 1), (3, 514, 1)])
         self.assertEqual(self.db.execute("SELECT * FROM char_equip").fetchall(), [(1, 16, 2, 0)])
+
+    def test_occupied_worn_link_slot_moves_equipment_to_the_same_bag(self):
+        self.db.execute("CREATE TABLE char_equip(charid INTEGER, equipslotid INTEGER, slotid INTEGER, containerid INTEGER)")
+        worn = [(["equipslotid", "slotid", "containerid"], [16, 1, 0])]
+        kept = [(["location", "slot", "itemId", "quantity"], [0, 1, 515, 1])]
+        storage = {"char_storage": {"cols": ["inventory"], "rows": [[2]]}}
+        self.assertEqual(pp._put_back_kept(self.cur, 1, kept, worn, storage), [])
+        self.assertEqual(self.db.execute("SELECT * FROM char_equip").fetchall(), [(1, 16, 2, 0)])
+        self.assertEqual(self.db.execute("SELECT slot,itemId FROM char_inventory ORDER BY slot").fetchall(),
+                         [(1, 4151), (2, 515)])
+
+    def test_two_displaced_pearls_one_inventory_slot_keeps_the_worn_one(self):
+        self.db.execute("CREATE TABLE char_equip(charid INTEGER, equipslotid INTEGER, slotid INTEGER, containerid INTEGER)")
+        self.db.execute("INSERT INTO char_inventory VALUES (1, 0, 2, 4112, 1)")
+        cols = ["location", "slot", "itemId", "quantity"]
+        worn = [(["equipslotid", "slotid", "containerid"], [16, 2, 0])]
+        storage = {"char_storage": {"cols": ["inventory", "safe"], "rows": [[3, 1]]}}
+        self.assertEqual(pp._put_back_kept(self.cur, 1, [(cols, [0, 1, 514, 1]), (cols, [0, 2, 515, 1])],
+                                           worn, storage), [])
+        self.assertEqual(self.db.execute("SELECT * FROM char_equip").fetchall(), [(1, 16, 3, 0)])
+        self.assertEqual(self.db.execute("SELECT location,slot,itemId FROM char_inventory ORDER BY location,slot").fetchall(),
+                         [(0, 1, 4151), (0, 2, 4112), (0, 3, 515), (1, 1, 514)])
+
+    def test_backup_name_collision_never_overwrites_the_first_return(self):
+        import tempfile
+        self.arrive()
+        with tempfile.TemporaryDirectory() as folder, patch.object(pp.time, "strftime", return_value="same"):
+            prior = Path(folder) / "home-Testhero-same.zip"
+            prior.write_bytes(b"earlier backup")
+            result = pp.come_home(self.db, self.return_file(), backup_dir=folder)
+            self.assertEqual(prior.read_bytes(), b"earlier backup")
+            self.assertEqual(pp.unpack(Path(result["backup"]).read_bytes())["kind"], "backup")
+
+    def test_spare_storage_never_equips_a_pearl_over_a_gift(self):
+        self.db.execute("CREATE TABLE char_equip(charid INTEGER, equipslotid INTEGER, slotid INTEGER, containerid INTEGER)")
+        worn = [(["equipslotid", "slotid", "containerid"], [16, 1, 0])]
+        kept = [(["location", "slot", "itemId", "quantity"], [0, 1, 515, 1])]
+        storage = {"char_storage": {"cols": ["inventory", "safe"], "rows": [[1, 1]]}}
+        self.assertEqual(pp._put_back_kept(self.cur, 1, kept, worn, storage), [])
+        self.assertFalse(self.db.execute("SELECT * FROM char_equip").fetchall())
+        self.assertEqual(self.db.execute("SELECT location,itemId FROM char_inventory ORDER BY location").fetchall(),
+                         [(0, 4151), (1, 515)])
+
+    def test_no_free_storage_preserves_the_backup_and_warns_on_return(self):
+        import tempfile
+        self.arrive()
+        self.db.executescript("""
+            INSERT INTO char_inventory VALUES (1, 0, 2, 515, 1);
+            INSERT INTO char_inventory VALUES (2, 0, 2, 4112, 1);
+        """)
+        with tempfile.TemporaryDirectory() as folder:
+            result = pp.come_home(self.db, self.return_file(), backup_dir=folder)
+            backup = pp.unpack(Path(result["backup"]).read_bytes())["tables"]["char_inventory"]["rows"]
+            self.assertIn([0, 2, 515, 1], backup)
+            self.assertIn("backup", " ".join(result["notes"]).lower())
+            self.assertEqual(self.db.execute("SELECT itemId FROM char_inventory WHERE charid=1 AND slot=2").fetchone(), (4112,))
 
     def test_legacy_merge_does_not_bypass_row_caps(self):
         self.arrive()

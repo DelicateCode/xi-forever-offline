@@ -242,14 +242,20 @@ def unpack(archive, into):
                 shutil.copyfileobj(src, dst)
 
 
-def install(kit, say, fetch=_get, computer=None):
+def install(kit, say, fetch=_get, computer=None, progress=None):
     """Downloads the latest release, checks it, and puts it in the kit's folder. The client it replaces is kept as
     previous/. Settings and saved data stay; each shipped mod's files are replaced."""
     version, name, url, digest = latest(fetch, computer)
     say(f"vana-client: downloading {name}...")
+    if progress:
+        progress("Downloading...")
     data = fetch(url)
+    if progress:
+        progress("Verifying...")
     if hashlib.sha256(data).hexdigest() != digest:
         raise RuntimeError("the download does not match the release's checksum: not installed")
+    if progress:
+        progress("Installing...")
     home = folder(kit)
     os.makedirs(home, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=home) as staging:

@@ -1,0 +1,3 @@
+﻿Track Number,Artist,Title,Album,Audio Filename,Cover Filename (optional),Track Artwork Filename (optional),Language (optional),Version (optional),Credits (optional),Description (optional),Radio rotation permission (yes/no),Requested category (Radio + Playlists/Battle Solo/Battle Party/Battle Alliance/Mount),Reference link (optional)
+01,Your Artist Name,Your Song Title,Your Release Name,01 - Song Title.mp3,cover.png,,Instrumental,,Additional credits if applicable,,yes,Radio + Playlists,
+02,Your Artist Name,Second Song,Your Release Name,02 - Song Title.mp3,cover.png,optional-track-art/02.png,EN,,Additional credits if applicable,,no,Battle Party,

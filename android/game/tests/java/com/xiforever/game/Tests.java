@@ -747,7 +747,7 @@ public final class Tests {
         }
         same(Arrays.asList("Gambits", "servermenu", "XITrove", "squadpass", "hcicons"), starting,
                 "the add-ons that start with the game, in the order they load");
-        same(Arrays.asList("squadexp", "squadtrade", "squadpanel", "autobox", "autora", "weather", "craftzilla"), waiting,
+        same(Arrays.asList("squadexp", "squadtrade", "squadpanel", "autobox", "autora", "weather", "craftzilla", "chocobo"), waiting,
                 "the add-ons that are there, switched off");
         ok(files >= 80, "their files: " + files);
         // a list that is not in order is not used
@@ -831,7 +831,7 @@ public final class Tests {
         ok(kept.get(0).startsWith("# Config > Addons:"), "the file starts as the game writes it");
         same(Arrays.asList("Gambits = on", "servermenu = on", "XITrove = on", "squadpass = on", "hcicons = on",
                 "squadexp = off", "squadtrade = off", "squadpanel = off", "autobox = off", "autora = off", "weather = off",
-                "craftzilla = off", "blucheck = off", "chatfix = off", "distance = off", "fps = off", "tParty = off"),
+                "craftzilla = off", "chocobo = off", "blucheck = off", "chatfix = off", "distance = off", "fps = off", "tParty = off"),
                 kept.subList(1, kept.size()), "the app's own in the order they load, then Ashita's, all off");
         same("addon_scale=2\n", text(modern), "add-on windows start at a size for a phone");
         // a second time nothing is written again
@@ -922,9 +922,9 @@ public final class Tests {
             order.add(i.name);
         }
         same(Arrays.asList("Gambits", "servermenu", "XITrove", "squadpass", "hcicons", "squadexp", "squadtrade", "squadpanel",
-                "autobox", "autora", "weather", "craftzilla", "blucheck", "chatfix", "distance", "fps", "mine", "tParty"), order,
+                "autobox", "autora", "weather", "craftzilla", "chocobo", "blucheck", "chatfix", "distance", "fps", "mine", "tParty"), order,
                 "the app's own first, then the rest by name");
-        for (int i = 0; i < 12; i++) {
+        for (int i = 0; i < packs.size(); i++) {
             same(Addons.OWN, all.get(i).origin, order.get(i) + " is XI: Forever Offline's");
             ok(!all.get(i).version.isEmpty() && all.get(i).about.length() > 20 && all.get(i).warning == null,
                     order.get(i) + " says what it is: " + all.get(i).version + ", " + all.get(i).about);

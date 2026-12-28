@@ -22,12 +22,14 @@ back by themselves and the dated ones are simply skipped, so nothing has to be r
 
 Themes work the same way (launcher_theme.py). A theme is a .json in here with a "colours" table:
     vaporwave__until-2026-12-02.json   a limited-time theme: it turns itself on when it arrives and is gone the day after its date
+                                       (with "auto": false in it, it does not turn itself on and can only be picked)
     8bit.json                          (no date in the name) a theme that is always there to pick; never on unless a player picks it
-    plume.json                         an undated theme with "standard": true: what every PC wears when nothing is picked on the
-                                       Theme page, ahead of any limited-time theme (only one theme should say it; Plume de
+    valkurm.json                       an undated theme with "standard": true: what every PC wears when nothing is picked on the
+                                       Theme page (only one theme should say it; Valkurm Dunes from 2026-12-27, Plume de
                                        Chocobo from 2026-11-29, Vows of Vana'diel from 2026-11-27, Windurst from 2026-11-25,
                                        Chronicle from 2026-11-24, Aero before that). The launcher's own look is then called
-                                       "Classic" there and stays pickable. art-src\scripts\chocobo_buttons.py and
+                                       "Classic" there and stays pickable. Valkurm's pictures are cut from real
+                                       screenshots by art-src\scripts\valkurm.ps1 (credits: valkurm-credits.txt). For Plume, art-src\scripts\chocobo_buttons.py and
                                        chocobo_banners.py draw its pictures (plume-ui, plume_*__theme-plume.jpg; the banners frame
                                        official art and mount pictures from art-src); its button
                                        labels come from chron_buttons.BUTTONS, so a new button needs no line of its own there.

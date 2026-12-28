@@ -63,7 +63,8 @@ end
 -- (2026-12-16, Ryusajin's suggestion) gear for a job, a level and a slot. The game's own item data: Jobs has bit n set
 -- for job n (WAR = 1), Slots bit n for equipment slot n (as squadtrade and squad.lua number them), Level is the level
 -- the item needs. Only weapons and armor have them; while any of these filters is set, nothing else is shown.
-V.JOBS = { 'WAR', 'MNK', 'WHM', 'BLM', 'RDM', 'THF', 'PLD', 'DRK', 'BST', 'BRD', 'RNG', 'SAM', 'NIN', 'DRG', 'SMN', 'BLU', 'COR', 'PUP' }
+V.JOBS = { 'WAR', 'MNK', 'WHM', 'BLM', 'RDM', 'THF', 'PLD', 'DRK', 'BST', 'BRD', 'RNG', 'SAM', 'NIN', 'DRG', 'SMN', 'BLU', 'COR', 'PUP',
+           'DNC', 'SCH', 'GEO', 'RUN' } -- (2026-12-26) the optional jobs, for a world that has them switched on
 
 V.JOB_ID = {}
 for i, name in ipairs(V.JOBS) do

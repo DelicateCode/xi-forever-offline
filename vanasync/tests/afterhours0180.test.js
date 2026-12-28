@@ -70,6 +70,7 @@ function library() {
     tracks[t.id] = { set: s.id, group: group(s), no: t.no, title: t.title, artist: t.artist, origin: "bundled",
       album: group(s) === "gameplay" ? s.album || "" : s.name, art: own(s, t) || cover(s),
       role: t.role || (group(s) === "album" ? "listening" : group(s) === "podcast" ? "episode" : "") };
+    if (s.radio === false) tracks[t.id].radio = false;        // (0.21.0) as server.py says it
     if (group(s) === "album" && THEME_SLOTS.includes(t.alt)) tracks[t.id].alt = t.alt;
   }
   return { tracks, sets: catalog.sets.map(s => ({ id: s.id, group: group(s), name: s.name, size: s.size || 0,
@@ -86,7 +87,7 @@ test("one album, A007 Vana After Hours: 14 songs in J's order, with his titles a
   assert.deepEqual(ids, SHA.map(s => s.slice(0, 32)));                       // the id is the audio, as for every bundled song
   // the next unused id then: the albums before it are where they were ((0.19.0) and The Dunes, A008, follows it)
   assert.deepEqual(catalog.sets.filter(s => s.group === "album").map(s => s.id),
-    ["A001", "A002", "A003", "A004", "A005", "A006", "A007", "A008"]);
+    ["A001", "A002", "A003", "A004", "A005", "A006", "A007", "A008", "A009"]);     // (0.21.0) Boss Chronicles Vol. 01
   // a display title is never a file name: // stays //, the Japanese titles stay, ROOTS carries no credit in its title
   assert.equal(album.tracks[6].title.includes("__"), false);
   assert.equal(album.tracks[13].title.includes("NØX"), false);
@@ -109,7 +110,7 @@ test("each song is one bundled file with the handoff's bytes, registered once, a
   // no second record of a song anywhere: every id once in the whole catalog, and these 14 only in this album
   const every = catalog.sets.flatMap(s => s.tracks.map(t => [t.id, s.id]));
   assert.equal(new Set(every.map(([id]) => id)).size, every.length);
-  assert.equal(every.length, 108);                    // (0.19.0: 98 then, plus The Dunes 6, Vol. VI 3, Vol. XX's bonus 1)
+  assert.equal(every.length, 112);                    // (0.21.0: Boss Chronicles 4) (0.19.0: 98 then, plus The Dunes 6, Vol. VI 3, Vol. XX's bonus 1)
   assert.deepEqual([...new Set(every.filter(([id]) => ids.includes(id)).map(([, set]) => set))], ["A007"]);
   // the bundled defaults are the ones they were
   const slots = Object.fromEntries(pack.extras.filter(e => e.slot).map(e => [e.slot, e.sha256.slice(0, 32)]));

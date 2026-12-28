@@ -47,6 +47,7 @@ jobs:
           FOXI_3DS_PIN: ${{ vars.FOXI_3DS_PIN }}
           FOXI_3DS_OLD_HOSTS: ${{ vars.FOXI_3DS_OLD_HOSTS }}
           FOXI_3DS_PORT: ${{ vars.FOXI_3DS_PORT || '54100' }}
+          FOXI_3DS_DATA_PORT: ${{ vars.FOXI_3DS_DATA_PORT || '0' }}
           FOXI_3DS_CLIENT: ${{ vars.FOXI_3DS_CLIENT || '30261204_0' }}
         run: |
           # Public TEST endpoint. A custom destination needs its own matching pin.
@@ -64,11 +65,14 @@ jobs:
           export CC=clang
           python3 3ds/game/tests/test_client.py xi3ds
           python3 3ds/game/tests/run_fox_http.py
+          python3 -B 3ds/game/tests/test_data.py
           python3 3ds/game/tests/test_title.py xi3ds
           python3 3ds/game/tests/test_gambits.py xi3ds
           python3 3ds/game/tests/test_panel.py xi3ds
           "$CC" -std=c11 -Wall -Wextra -Werror 3ds/game/tests/field.c -o /tmp/fox-field
           /tmp/fox-field
+          "$CC" -std=c11 -Wall -Wextra -Werror -DFOX_DATA_PORT=443 3ds/game/tests/field.c -o /tmp/fox-field-data
+          /tmp/fox-field-data
       - name: Cross-compile with devkitARM
         env:
           SDK: ${{ vars.FOXI_3DS_SDK || 'devkitpro/devkitarm@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5' }}

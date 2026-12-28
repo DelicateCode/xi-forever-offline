@@ -1,6 +1,10 @@
-/* Preflight controls tour. Only the libctru BGR8 buffers and SD metadata
- * are needed. No packs, audio, render context or network are opened here.
+/* Preflight controls tour. The tour itself only needs the libctru BGR8
+ * buffers and SD metadata. Only a confirmed install opens the network.
  * The small bitmap alphabet is shared with the XIFO companion. */
+#if FOX_DATA_PORT
+#include "fox_data.h"
+#endif
+
 static const u8 *field_letter(char c) {
     static const u8 letters[][5]={
         {126,9,9,9,126},{127,73,73,73,54},{62,65,65,65,34},{127,65,65,34,28},
@@ -261,7 +265,7 @@ static void field_tower(struct field_screen s, int x, int y, int w, int h, int t
 	}
 }
 
-static void field_skyline(struct field_screen s, int tick)
+static void field_skyline(struct field_screen s, int tick, const char *label)
 {
 	static const struct field_peak far[] = {
 		{0,55},{19,69},{30,66},{58,76},{70,72},{86,79},{137,68},{166,77},
@@ -399,8 +403,8 @@ static void field_skyline(struct field_screen s, int tick)
 	field_glint(s,241,55,3);
 	field_box(s,15,59,170,11,0x211e45);
 	field_box(s,13,61,174,7,0x211e45);
-	field_type(s,19,62,"CONTROLS TOUR   /   OFFLINE",1,0x100f35);
-	field_type(s,19,61,"CONTROLS TOUR   /   OFFLINE",1,0xffdb8a);
+	field_type(s,19,62,label,1,0x100f35);
+	field_type(s,19,61,label,1,0xffdb8a);
 }
 
 /* Each command shares its 15-pixel stamp with the in-game Hub menu.
@@ -436,11 +440,11 @@ static void field_badge(struct field_screen s, int x, int y, int id, int on)
 				}
 }
 
-static void field_top(struct field_screen s, int tab, const int *check, int ready, int tick)
+static void field_panel(struct field_screen s, int tick, const char *label)
 {
-	const u32 gold = 0xffd887, snow = 0xe1f0ff;
+	const u32 gold = 0xffd887;
 	field_box(s, 0, 96, 400, 144, 0x08152f);
-	field_skyline(s,tick);
+	field_skyline(s,tick,label);
 	for (int j=2; j<117; ++j) {
 		u32 c=j<35 ? field_mix(0x354e91,0x152756,j*7) :
 			field_mix(0x182d61,0x081432,(j-35)*3);
@@ -452,6 +456,12 @@ static void field_top(struct field_screen s, int tab, const int *check, int read
 	field_stone(s,17,125,3,gold,0xa9743f);
 	field_stone(s,383,125,3,gold,0xa9743f);
 	field_glint(s,38+tick%322,92,3);
+}
+
+static void field_top(struct field_screen s, int tab, const int *check, int ready, int tick)
+{
+	const u32 gold = 0xffd887, snow = 0xe1f0ff;
+	field_panel(s, tick, "CONTROLS TOUR   /   OFFLINE");
 	if (tab == 5) {
 		field_type(s, 25, 104, ready ? "SD files found" : "SD setup needed", 2, 0x07132c);
 		field_type(s, 24, 103, ready ? "SD files found" : "SD setup needed", 2, gold);
@@ -485,15 +495,21 @@ static void field_top(struct field_screen s, int tab, const int *check, int read
 			field_type(s, 25, 137+23*k, field_guide[tab].how[k], 1, snow);
 		}
 	}
+#if FOX_DATA_PORT
+	field_type(s, 17, 217, ready ? "A starts the game. X checks for game data over Wi-Fi." :
+		"Press X to download or resume the 3DS game data.", 1, gold);
+	field_type(s, 17, 229, ready ? "Hold Y at boot to return to this menu." :
+		"Complete setup before playing. Exit before removing the SD.", 1, snow);
+#else
 	field_type(s, 17, 217, ready ? "Startup file sizes checked. Press A to start the game." :
 		"Build the packs from your own install and copy them to SD.", 1, gold);
 	field_type(s, 17, 229, ready ? "Hold Y at boot to revisit the controls tour." :
 		"Exit before changing the SD card, then restart the game.", 1, snow);
+#endif
 }
 
-static void field_bottom(struct field_screen s, int tab, int ready, int tick)
+static void field_backdrop(struct field_screen s)
 {
-	const u32 gold = 0xffd887, snow = 0xe1f0ff;
 	for (int j=0; j<240; ++j) {
 		u32 c = j<26 ? field_mix(0x2c407c,0x0c173e,j*10) :
 			field_mix(0x080f2a,0x1e2654,abs(j-119)*2);
@@ -506,6 +522,13 @@ static void field_bottom(struct field_screen s, int tab, int ready, int tick)
 	}
 	field_box(s,10,26,300,1,0x796447);
 	field_stone(s,16,14,9,0xb3f5ff,0x409fef);
+	field_box(s, 10, 213, 300, 1, 0x34537b);
+}
+
+static void field_bottom(struct field_screen s, int tab, int ready, int tick)
+{
+	const u32 gold = 0xffd887, snow = 0xe1f0ff;
+	field_backdrop(s);
 	field_type(s, 29, 8, "Controls tour", 2, 0x040c21);
 	field_type(s, 28, 7, "Controls tour", 2, gold);
 	field_type(s, 218, 12, "Touch or D-pad", 1, snow);
@@ -556,14 +579,17 @@ static void field_bottom(struct field_screen s, int tab, int ready, int tick)
 		field_box(s,x+39,y+28,96,1,on ? 0xb4976b : 0x4c6297);
 		field_type(s, x+39, y+33, field_guide[i].note, 1, 0xcde3ff);
 	}
-	field_box(s, 10, 213, 300, 1, 0x34537b);
+#if FOX_DATA_PORT
+	field_type(s, 11, 222, ready ? "A Start game    X Wi-Fi setup" : "X  Wi-Fi setup", 1, gold);
+#else
 	field_type(s, 11, 222, ready ? "A  Start game" : "Tour only / No connection", 1, gold);
+#endif
 	field_type(s, 219, 222, "B / START  Exit", 1, snow);
 }
 
-static int fox_field(void)
+static int field_check(int *check)
 {
-	int check[5], ready = 1, tab = 5, tick = 0;
+	int ready = 1;
 	for (int i = 0; i < 5; i++) {
 		struct stat st;
 		char path[64];
@@ -575,6 +601,220 @@ static int fox_field(void)
 		if (check[i] != 1)
 			ready = 0;
 	}
+#if FOX_DATA_PORT
+	/* An interrupted update may have all five startup files, even at
+	 * their expected sizes. Do not start with a partially updated set. */
+	if (fox_data_pending())
+		ready = 0;
+#endif
+	return ready;
+}
+
+#if FOX_DATA_PORT
+enum field_step { FIELD_CONFIRM, FIELD_BUSY, FIELD_STOPPING, FIELD_PAUSED, FIELD_ERROR, FIELD_DONE };
+struct field_meter {
+	char phase[24];
+	unsigned long long done, total;
+};
+struct field_job {
+	LightLock lock;
+	struct field_meter meter;
+	int stop;
+	/* Read by the tour only after the worker has joined. */
+	int installed;
+	char error[47]; /* One line on the lower screen. */
+};
+
+static int field_progress(void *ctx, const char *phase, unsigned long long done,
+                          unsigned long long total)
+{
+	struct field_job *job = ctx;
+	LightLock_Lock(&job->lock);
+	int keep = !job->stop;
+	if (keep) {
+		snprintf(job->meter.phase, sizeof(job->meter.phase), "%s", phase);
+		job->meter.done = done;
+		job->meter.total = total;
+	}
+	LightLock_Unlock(&job->lock);
+	return keep;
+}
+
+static void field_stop(struct field_job *job)
+{
+	LightLock_Lock(&job->lock);
+	job->stop = 1;
+	LightLock_Unlock(&job->lock);
+}
+
+/* net_ready also opens compress.dat, which might not exist yet. Release
+ * both services before the game can acquire them for its own session. */
+static void field_worker(void *ctx)
+{
+	struct field_job *job = ctx;
+	if (!field_progress(ctx, "Starting Wi-Fi", 0, 0))
+		return;
+	if (R_FAILED(psInit())) {
+		snprintf(job->error, sizeof(job->error), "Cannot start secure network services.");
+		return;
+	}
+	u32 *soc = memalign(0x1000, 0x100000);
+	if (!soc || R_FAILED(socInit(soc, 0x100000))) {
+		snprintf(job->error, sizeof(job->error), "Cannot start sockets. Restart and try again.");
+	} else {
+		if (field_progress(ctx, "Connecting", 0, 0))
+			job->installed = fox_data_install(field_progress, ctx, job->error, sizeof(job->error));
+		/* SOC owns the buffer until it has released the mapping. */
+		if (R_FAILED(socExit()))
+			soc = NULL;
+	}
+	free(soc);
+	psExit();
+}
+
+static void field_status(enum field_step step, struct field_job *job, int tick)
+{
+	struct field_screen top = { gfxGetFramebuffer(GFX_TOP, GFX_LEFT, NULL, NULL), 400 };
+	struct field_screen low = { gfxGetFramebuffer(GFX_BOTTOM, GFX_LEFT, NULL, NULL), 320 };
+	const u32 gold = 0xffd887, snow = 0xe1f0ff, mint = 0x81f1d6;
+	const char *heading[] = { "Get game data", "Updating game data", "Stopping safely",
+		"Download paused", "Setup incomplete", "Game data ready" };
+	const char *action[] = { "A  Download / resume", "B  Stop download", "Please wait...",
+		"A  Resume", "A  Retry", "A  Start game" };
+	int active = step == FIELD_BUSY || step == FIELD_STOPPING;
+	field_panel(top, tick, "WI-FI SETUP   /   GAME DATA");
+	field_type(top, 24, 103, heading[step], 2, gold);
+	field_type(top, 289, 109, "3DS / WI-FI", 1, snow);
+	field_type(top, 24, 139, "3DS game files only. Music and profiles stay unchanged.", 1, snow);
+	field_type(top, 24, 162, "XI Forever Offline skips matching files and checks", 1, snow);
+	field_type(top, 24, 178, "each download before replacing a file on your SD card.", 1, snow);
+	field_type(top, 17, 220, active ? "Keep the system open, plugged in and connected to Wi-Fi." :
+		"Hold Y at boot and press X to revisit Wi-Fi setup.", 1, gold);
+
+	field_backdrop(low);
+	field_type(low, 28, 7, "Wi-Fi setup", 2, gold);
+	field_type(low, 227, 12, "SDMC / 3DS", 1, snow);
+	field_box(low, 10, 41, 300, 98, 0x101f49);
+	field_trim(low, 10, 41, 300, 98, 0);
+	if (active) {
+		char bytes[64], pct[8];
+		struct field_meter meter;
+		LightLock_Lock(&job->lock);
+		meter = job->meter;
+		LightLock_Unlock(&job->lock);
+		field_type(low, 23, 56, meter.phase, 2, snow);
+		field_box(low, 23, 84, 274, 13, 0x050d21);
+		if (meter.total) {
+			int percent = meter.done >= meter.total ? 100 :
+				(int)(100.0 * (double)meter.done / (double)meter.total);
+			snprintf(pct, sizeof(pct), "%d%%", percent);
+			const unsigned long long mib = 1024 * 1024;
+			if (meter.total >= mib)
+				snprintf(bytes, sizeof(bytes), "%llu.%llu / %llu.%llu MiB",
+					meter.done / mib, meter.done % mib * 10 / mib,
+					meter.total / mib, meter.total % mib * 10 / mib);
+			else
+				snprintf(bytes, sizeof(bytes), "%llu / %llu bytes", meter.done, meter.total);
+			field_type(low, 247, 56, pct, 2, mint);
+			field_box(low, 25, 86, 270 * percent / 100, 9, mint);
+			field_type(low, 23, 111, bytes, 1, snow);
+		} else {
+			field_box(low, 25 + abs(116 - (tick * 8) % 232), 86, 38, 9, mint);
+			field_type(low, 23, 111, "Waiting for progress...", 1, snow);
+		}
+	} else {
+		const char *status = step == FIELD_CONFIRM ? "Ready to connect" :
+			step == FIELD_ERROR ? "Check setup" : step == FIELD_PAUSED ? "Stopped" : "SD check passed";
+		const char *note = step == FIELD_CONFIRM ? "Connect to Wi-Fi and plug in the charger." :
+			step == FIELD_ERROR ? job->error : step == FIELD_PAUSED ? "Resume now or return later with X." :
+			"Your game data is ready to use.";
+		field_type(low, 23, 64, status, 2, step == FIELD_ERROR ? 0xffa1a0 : mint);
+		field_type(low, 23, 104, note, 1, snow);
+	}
+	field_box(low, 10, 152, 300, 48, 0x203969);
+	field_trim(low, 10, 152, 300, 48, 1);
+	field_type(low, 25, 169, action[step], 2, gold);
+	field_type(low, 11, 222, active ? "Wait for a safe stop before removing power." :
+		"B  Back to tour                   START  Exit", 1, snow);
+	gfxFlushBuffers();
+	gfxSwapBuffers();
+}
+
+/* 1 starts the game, 0 exits, -1 returns to the tour. The worker owns
+ * the SD card until joined, including after B, START or APT shutdown. */
+static int field_download(int *check, int *ready)
+{
+	struct field_job job = {0};
+	Thread worker = NULL;
+	enum field_step step = FIELD_CONFIRM;
+	int exiting = 0, tick = 1;
+	/* Always show confirmation before accepting a fresh A press. */
+	field_status(FIELD_CONFIRM, &job, 0);
+	gspWaitForVBlank();
+	while (aptMainLoop()) {
+		hidScanInput();
+		u32 keys = hidKeysDown();
+		if (worker) {
+			if (keys & (KEY_B | KEY_START)) {
+				if (keys & KEY_START)
+					exiting = 1;
+				field_stop(&job);
+				step = FIELD_STOPPING;
+			}
+			/* A kernel timeout can be informational, not a negative Result.
+			 * Only a zero result establishes that the worker has exited. */
+			if (threadJoin(worker, 0) == 0) {
+				threadFree(worker);
+				worker = NULL;
+				if (exiting)
+					return 0;
+				*ready = field_check(check);
+				if (job.installed && *ready) {
+					step = FIELD_DONE;
+				} else if (!job.installed && step == FIELD_STOPPING) {
+					step = FIELD_PAUSED;
+				} else {
+					step = FIELD_ERROR;
+					if (!job.error[0] || job.installed)
+						snprintf(job.error, sizeof(job.error), "Setup incomplete. Check SD and Wi-Fi.");
+				}
+				tick = 0;
+			}
+		} else if (keys & KEY_START) {
+			return 0;
+		} else if (keys & KEY_B) {
+			return -1;
+		} else if (keys & KEY_A) {
+			if (step == FIELD_DONE)
+				return 1;
+			s32 priority = 0x30;
+			memset(&job, 0, sizeof(job));
+			LightLock_Init(&job.lock);
+			snprintf(job.meter.phase, sizeof(job.meter.phase), "Starting Wi-Fi");
+			svcGetThreadPriority(&priority, CUR_THREAD_HANDLE);
+			worker = threadCreate(field_worker, &job, 96 * 1024,
+			                      priority < 0x3f ? priority + 1 : priority, -2, false);
+			step = worker ? FIELD_BUSY : FIELD_ERROR;
+			if (!worker)
+				snprintf(job.error, sizeof(job.error), "Cannot start download. Restart and try again.");
+		}
+		if (keys || tick % 6 == 0)
+			field_status(step, &job, tick / 6);
+		gspWaitForVBlank();
+		tick = (tick + 1) % 2784;
+	}
+	if (worker) {
+		field_stop(&job);
+		threadJoin(worker, U64_MAX);
+		threadFree(worker);
+	}
+	return 0;
+}
+#endif
+
+static int fox_field(void)
+{
+	int check[5], ready = field_check(check), tab = 5, tick = 0;
 	hidScanInput();
 	if (ready && !(hidKeysHeld() & KEY_Y))
 		return 1;
@@ -583,6 +823,16 @@ static int fox_field(void)
 		u32 keys = hidKeysDown();
 		if (keys & (KEY_START | KEY_B))
 			return 0;
+#if FOX_DATA_PORT
+		if (keys & KEY_X) {
+			int result = field_download(check, &ready);
+			if (result >= 0)
+				return result;
+			tab = 5;
+			tick = 0;
+			keys = 0;
+		}
+#endif
 		if (ready && (keys & KEY_A))
 			return 1;
 		if (keys & (KEY_DLEFT | KEY_DRIGHT))

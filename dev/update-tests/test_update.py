@@ -69,6 +69,33 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(up.newest_release(up.KIT_REPO, False, fetch)["tag_name"], "v0.4.9")
         self.assertEqual(up.newest_release(up.KIT_REPO, False, fetch, r"^nothing$")["tag_name"], "v0.4.9")
 
+    @unittest.skipIf(up.IS_WINDOWS or up.IS_MAC, "the wait is for the Linux builds")
+    def test_linux_waits_for_both_halves(self):
+        """(2026-12-27, The Hub at v0.5.9) the launcher's Linux files are up, the server's still being built."""
+        import datetime
+        ago = lambda hours: (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        kit, server = "xi-forever-offline-{}-linux-x64.tar.gz", "xi-forever-offline-server-{}-linux-x64.tar.gz"
+
+        def ask(server_files, hours, kit_has="v0.5.7", server_has="v0.5.7"):
+            pages = {up.KIT_REPO: [("v0.5.9", hours, [kit.format("v0.5.9")]), ("v0.5.8", 90, [kit.format("v0.5.8")])],
+                     up.SERVER_REPO: [("v0.5.9", hours, server_files), ("v0.5.8", 90, [server.format("v0.5.8")])]}
+
+            def fetch(url, timeout=60):
+                repo = next(r for r in sorted(pages, key=len, reverse=True) if "/" + r + "/" in url)
+                return json.dumps([{"tag_name": tag, "published_at": ago(h), "assets": [{"name": n, "browser_download_url": n} for n in names]}
+                                   for tag, h, names in pages[repo]]).encode()
+            for folder, have in ((self.kit, kit_has), (self.server, server_has)):
+                os.makedirs(folder, exist_ok=True)
+                with open(os.path.join(folder, "VERSION.txt"), "w") as f:
+                    f.write("XI: Forever Offline " + have + "\n")
+            info = up.check(self.kit, self.server, False, fetch)
+            return [(info[k]["newest"], info[k]["newer"], info[k]["coming"]) for k in ("kit", "server")]
+        self.server = os.path.join(self.tmp, "srv")
+        self.assertEqual(ask([], 1), [("v0.5.8", True, "v0.5.9")] * 2)                            # both to the last whole version
+        self.assertEqual(ask([], 1, "v0.5.8", "v0.5.8"), [("v0.5.8", False, "v0.5.9")] * 2)       # nothing yet
+        self.assertEqual(ask([server.format("v0.5.9")], 1, "v0.5.8", "v0.5.8"), [("v0.5.9", True, None)] * 2)
+        self.assertEqual(ask([], 9, "v0.5.8", "v0.5.8"), [("v0.5.9", True, None), ("v0.5.8", False, None)])   # that build failed
+
     def test_kit_update_keeps_personal_files_and_checks_sum(self):
         for name, data in (("config.json", "mine"), ("launcher_core.py", "old"), ("rates.json", "my rates")):
             open(os.path.join(self.kit, name), "w").write(data)

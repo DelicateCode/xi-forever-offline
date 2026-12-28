@@ -139,6 +139,70 @@ class HdPacks(unittest.TestCase):
                 self.assertEqual(ini.count("[overlays]"), 1)
                 self.assertIn("debug_log=false" + nl + "[overlays]" + nl, ini)
 
+    def test_existing_duplicate_map_header_does_not_survive_an_explicit_selection(self):
+        for nl in ("\n", "\r\n"):
+            with self.subTest(newline=repr(nl)):
+                # The old writer appended a second section after a final header with no newline.
+                with open(hd.ini_path(self.ashita), "w", newline="") as handle:
+                    handle.write(nl.join(["[settings]", "debug_log=true", "[overlays]", "", "[overlays]",
+                                          "0=OldMap", "; player's note", "[cache]", "size=512"]))
+                self.assertEqual(hd.read_overlays(self.ashita), [])
+                hd.set_on(self.ashita, "Annotated Maps", True)
+                saved = self.ini()
+                self.assertEqual(saved.splitlines().count("[overlays]"), 1)
+                self.assertIn(nl.join(["[cache]", "size=512"]), saved)
+                self.assertIn("; player's note", saved)
+                self.assertNotIn("0=OldMap", saved.splitlines())
+                self.assertEqual(hd.read_overlays(self.ashita), ["Annotated Maps"])
+                hd.set_on(self.ashita, "Annotated Maps", False)
+                self.assertEqual(hd.read_overlays(self.ashita), [])
+
+    def test_overlay_rewrite_keeps_active_order_and_does_not_reenable_a_shadowed_map(self):
+        with open(hd.ini_path(self.ashita), "w") as handle:
+            handle.write("[overlays]\n0=Mine\n1=Theirs\n[cache]\nsize=512\n[overlays]\n0=Hidden")
+        hd.move(self.ashita, "Theirs", True)
+        self.assertEqual(self.ini().splitlines().count("[overlays]"), 1)
+        self.assertEqual(hd.read_overlays(self.ashita), ["Theirs", "Mine"])
+        self.assertNotIn("0=Hidden", self.ini().splitlines())
+        before = self.ini()
+        hd.write_overlays(self.ashita, ["Theirs", "Mine"])
+        self.assertEqual(self.ini(), before)
+
+    def test_mixed_case_and_indented_overlays_are_a_single_list(self):
+        for nl in ("\n", "\r\n"):
+            with self.subTest(nl=repr(nl)):
+                with open(hd.ini_path(self.ashita), "w", newline="") as f:
+                    f.write(nl.join(["[settings]", "debug_log=true", "  [Overlays]", "0=Maps",
+                                    "  [cache]", "1=keep-me", "[OVERLAYS]", "0=Hidden", "  [other]", "2=keep-me"]))
+                self.assertEqual(hd.read_overlays(self.ashita), ["Maps"])
+                hd.set_on(self.ashita, "Icons", True)
+                self.assertEqual(hd.read_overlays(self.ashita), ["Maps", "Icons"])
+                saved = self.ini()
+                self.assertNotIn("0=Hidden", saved.splitlines())
+                self.assertIn("  [cache]" + nl + "1=keep-me", saved)
+                self.assertIn("  [other]" + nl + "2=keep-me", saved)
+                hd.write_overlays(self.ashita, ["Maps", "Icons"])
+                self.assertEqual(self.ini(), saved)
+
+    def test_indented_cache_does_not_supply_or_lose_map_entries(self):
+        with open(hd.ini_path(self.ashita), "w") as f:
+            f.write("[overlays]\n0=Maps\n  [cache]\n1=unrelated\n")
+        self.assertEqual(hd.read_overlays(self.ashita), ["Maps"])
+        hd.write_overlays(self.ashita, ["New"])
+        self.assertIn("1=unrelated", self.ini())
+
+    def test_failed_overlay_save_preserves_the_previous_list(self):
+        from unittest.mock import patch
+        hd.write_overlays(self.ashita, ["Maps"])
+        old = self.ini()
+        folder = os.path.dirname(hd.ini_path(self.ashita))
+        before = sorted(os.listdir(folder))
+        with patch.object(hd.os, "replace", side_effect=PermissionError("busy")):
+            with self.assertRaises(PermissionError):
+                hd.write_overlays(self.ashita, ["Icons"])
+        self.assertEqual(self.ini(), old)
+        self.assertEqual(sorted(os.listdir(folder)), before)
+
     def test_moved_kit_root_path_is_fixed(self):
         # (2026-11-23, Ryan) the kit moved: its old DATs folder in root_path is gone, so XIPivot loaded nothing
         with open(hd.ini_path(self.ashita), "w", newline="") as handle:
@@ -151,6 +215,23 @@ class HdPacks(unittest.TestCase):
         with open(hd.ini_path(self.ashita), "w", newline="") as handle:
             handle.write("[settings]\nroot_path=Q:\\my\\mods\n")       # a folder the player chose: never touched
         self.assertFalse(hd.fix_root(self.ashita))
+
+    def test_moved_map_root_keeps_comments_and_ignores_foreign_settings(self):
+        foreign = '[plugin]\r\nroot_path=Q:\\old\\polplugins\\DATs\r\n'
+        old = foreign + '[SETTINGS]\r\n root_path = "Q:\\Missing Files\\polplugins\\DATs" ; old kit\r\n[overlays]\r\n0=Remapster\r\n'
+        with open(hd.ini_path(self.ashita), "w", newline="") as handle:
+            handle.write(old)
+        self.assertTrue(hd.fix_root(self.ashita))
+        self.assertEqual(self.ini(), old.replace("Q:\\Missing Files\\polplugins\\DATs", hd.dats_dir(self.ashita)))
+        self.assertFalse(hd.fix_root(self.ashita))
+        self.assertEqual(hd.read_overlays(self.ashita), ["Remapster"])
+
+    def test_custom_map_root_with_similar_suffix_is_preserved(self):
+        old = "[settings]\nroot_path=Q:\\custompolplugins\\DATs\n"
+        with open(hd.ini_path(self.ashita), "w", newline="") as handle:
+            handle.write(old)
+        self.assertFalse(hd.fix_root(self.ashita))
+        self.assertEqual(self.ini(), old)
 
     def test_no_sample_no_ini_gets_a_plain_one(self):
         os.remove(os.path.join(self.ashita, "config", "pivot", "pivot.sample.ini"))
@@ -193,6 +274,23 @@ class HdPacks(unittest.TestCase):
         done = hd.install(z, self.ashita, self.kit, log=self.said.append)
         self.assertEqual(done[0]["name"], "NextHD-Package")
         self.assertTrue(os.path.exists(self.dats("NextHD-Package", "ROM9", "3", "4.DAT")))
+
+    def test_selected_remapster_maps_win_over_an_existing_hd_pack(self):
+        hd.write_overlays(self.ashita, ["Icons", "NextHD"])
+        self.assertEqual(hd.set_on(self.ashita, "Remapster", True), ["Remapster", "Icons", "NextHD"])
+        hd.move(self.ashita, "Remapster", False)
+        self.assertEqual(hd.set_on(self.ashita, "remapster", True), ["Icons", "Remapster", "NextHD"])
+        self.assertEqual(hd.set_on(self.ashita, "Remapster", False), ["Icons", "NextHD"])
+
+    def test_map_set_must_match_complete_path_segments(self):
+        z = make_zip(os.path.join(self.tmp, "maps.zip"), {"maps/dats/1024/ROM/1/1.DAT": b"map",
+                     "maps/olddats/1024/ROM/1/1.DAT": b"stale", "maps/dats/2048/ROM/1/1.DAT": b"large"})
+        done = hd.install(z, self.ashita, self.kit, log=self.said.append, name="Remapster", only="dats/1024",
+                          switch_on=False)
+        self.assertEqual([p["name"] for p in done], ["Remapster"])
+        with open(self.dats("Remapster", "ROM", "1", "1.DAT"), "rb") as f:
+            self.assertEqual(f.read(), b"map")
+        self.assertEqual(hd.read_overlays(self.ashita), [])
 
     def test_second_pack_goes_after_the_first_and_again_changes_nothing(self):
         a = make_zip(os.path.join(self.tmp, "A.zip"), {"PackA/ROM/1/1.DAT": b"a"})

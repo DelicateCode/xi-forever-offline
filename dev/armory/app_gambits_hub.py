@@ -12,8 +12,8 @@ back the same way. The hub decides nothing about Rule Sets and keeps nothing: it
   the launcher (its key):   POST /armory/api/gambits/relay  {"answers": [[ask id, char, text], ...], "taken": ask id}
                             -> {"ok", "asks": [[ask id, char, line], ...], "active": a page is open now}
 
-An ask id is the time in milliseconds and only grows. A line is passed on only when it is one the Gambits window sends
-("gsq ..." or "squad ruleset / reapply ..."); the game checks again. Answers reach only the page that asked (its "sid").
+An ask id is the time in milliseconds and only grows. Only Gambits editor lines and the paired squad form are accepted.
+The game checks again. Answers reach only the page that asked (its "sid").
 """
 import re
 import threading
@@ -27,6 +27,11 @@ ASK_LIFE = 90               # seconds an ask waits for the launcher
 SESSION_LIFE = 600          # seconds a page is remembered after it last asked
 ACTIVE_FOR = 25             # seconds after a page's last talk the launcher keeps looking often
 OK_LINE = re.compile(r"^(gsq \S.*|squad (ruleset|reapply)( .*)?)$")
+MATE_TARGET = r"(?:[1-9]|1[0-8]) [1-9][0-9]{0,9}"
+MATE_LINE = re.compile(r"squadmates (?:list|new [A-Za-z]{3,15} [A-Z]{3}|"
+                       rf"job {MATE_TARGET} [A-Z]{{3}}|sub {MATE_TARGET} (?:[A-Z]{{3}}|none)|"
+                       rf"rename {MATE_TARGET} [A-Za-z]{{3,15}})")
+EDIT_LIFE = 15
 SID = re.compile(r"^[A-Za-z0-9]{6,32}$")
 
 
@@ -49,7 +54,7 @@ class AppGambits:
 
     def _sweep(self, st):
         t = self.now()
-        st["asks"] = [a for a in st["asks"] if t - a["at"] < ASK_LIFE]
+        st["asks"] = [a for a in st["asks"] if t - a["at"] < a.get("life", ASK_LIFE)]
         for sid in [s for s, v in st["sessions"].items() if t - v["at"] > SESSION_LIFE]:
             del st["sessions"][sid]
         live = set(st["sessions"])
@@ -76,19 +81,38 @@ class AppGambits:
                     oldest = min(st["sessions"], key=lambda s: st["sessions"][s]["at"])
                     del st["sessions"][oldest]
                 sess = st["sessions"][sid] = {"char": char, "at": t, "n": 0, "answers": []}
+            if sess.get("squad") and sess["char"] != char:
+                return {"error": "Refresh the selected character's squad."}
             sess["at"], sess["char"] = t, char
             st["talk_at"] = t
             refused = []
             for raw in lines[:200]:
                 line = _text(raw, MAX_LINE + 1).lstrip("!")
-                if len(line) > MAX_LINE or not OK_LINE.match(line):
+                mate = bool(line == raw and MATE_LINE.fullmatch(line))
+                if len(line) > MAX_LINE or not (OK_LINE.fullmatch(line) or mate):
+                    refused.append(line[:40])
+                    continue
+                # One fresh page id per squad request. An edit cannot be
+                # retransmitted from the same screen or queued while offline.
+                if sess.get("squad") or (mate and (len(lines) != 1 or sess["n"])):
                     refused.append(line[:40])
                     continue
                 if len(st["asks"]) >= MAX_WAITING:
                     refused.append(line[:40])
                     continue
+                edit = mate and line != "squadmates list"
+                if edit and (st["who_at"] is None or not 0 <= t - st["who_at"] < EDIT_LIFE
+                             or char not in st["in_game"]):
+                    return {"error": "Log in as this character, then refresh your live squad."}
+                if edit and t - st.get("last_edit", -1) < 1:
+                    return {"error": "Wait a second, then refresh the live squad."}
+                if edit:
+                    st["last_edit"] = t
+                if mate:
+                    sess["squad"] = True
                 st["last_id"] = max(st["last_id"] + 1, int(t * 1000))
-                st["asks"].append({"id": st["last_id"], "char": char, "line": line, "at": t, "sid": sid})
+                st["asks"].append({"id": st["last_id"], "char": char, "line": line, "at": t, "sid": sid,
+                                   "life": EDIT_LIFE if edit else ASK_LIFE})
                 st["ids"][st["last_id"]] = sid
             answers = [[n, text] for n, text in sess["answers"] if n > after]
             return {
@@ -138,7 +162,7 @@ class AppGambits:
                         st["who_at"] = t
                     continue
                 sess = st["sessions"].get(st["ids"].get(ask_id))
-                if sess is None:
+                if sess is None or (sess.get("squad") and row[1] != sess["char"]):
                     continue
                 sess["n"] += 1
                 sess["answers"].append((sess["n"], f"{ask_id}\t{text}"))

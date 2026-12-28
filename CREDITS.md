@@ -16,6 +16,7 @@ Tetra Master, its cards, characters and the Quad Mist music come from FINAL FANT
 PlayOnline Tetra Master game, (c) SQUARE ENIX CO., LTD. They are used in tribute, as above.
 
 ## Server
+- Ranyxia contributed Besieged for solo and small-group worlds, including prisoner rescues, the region map and the three Astral Candescence battles.
 - [Phoenix](https://github.com/phoenixffxi/Phoenix), with its xiloader and Era-DATs: the 75-era server this project is built on (GPL v3).
 - [LandSandBoat](https://github.com/LandSandBoat/server): the FFXI server emulator Phoenix is based on (GPL v3).
 - [AirSkyBoat](https://github.com/AirSkyBoat/AirSkyBoat): the Starlight Celebration's Smilebringer activities (presents, greetings, Goblin Merrymakers, Boot Camp, token and vendor moogles) and the Goblin routes and Jeuno decorations, ported into modules/custom/lua/starlight_smilebringers.lua (GPL v3).
@@ -92,6 +93,8 @@ All of the launcher's music was made for XI: Forever Offline by **JØ (jnull)**,
 - "From This Day, Together": the Vows of Vana'diel theme's song (`assets/press/vows_from_this_day_together.mp3`).
 - "Plume de Chocobo (Les Ailes de l'Envol)": the Plume de Chocobo theme's song (`assets/press/plume_de_chocobo.mp3`) and
   VanaSync's mount theme, by **J-NULL × NØX**.
+- "{Raise} {please} (Launcher Instrumental)": the Valkurm Dunes theme's song (`assets/press/valkurm_raise_please.mp3`),
+  by **J-NULL × NØX**. The song itself is on their album *The Dunes* in VanaSync.
 - "Straight Outta Vana'diel" by **J-NULL × NØX**: track 01 of the VSR (VanaSync Radio) album, the song of the three VSR
   launcher themes offered while the vanasync add-on is on and in VanaSync (`assets/press/vsr_straight_outta_vanadiel.mp3`).
 - "Chocobo Drift" by **J-NULL × NØX**: track 02 of the VSR album, in VanaSync.

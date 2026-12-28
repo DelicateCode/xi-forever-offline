@@ -43,9 +43,10 @@ TNL = [500, 750, 1000, 1250, 1500, 1750, 2000, 2200, 2400, 2600, 2800, 3000, 320
 CRYSTAL = {"fire": 4096, "ice": 4097, "wind": 4098, "earth": 4099, "thunder": 4100, "lightning": 4100, "water": 4101,
            "light": 4102, "dark": 4103}
 BEASTMEN_SEAL, KINDREDS_SEAL = 1126, 1127
+# (2026-12-28) the optional jobs (19-22): a mate on one counted as a Warrior, and so as the party's tank
 JOBS = ["WAR", "MNK", "WHM", "BLM", "RDM", "THF", "PLD", "DRK", "BST", "BRD", "RNG", "SAM", "NIN", "DRG", "SMN", "BLU",
-        "COR", "PUP"]
-TANKS, HEALERS = {"PLD", "NIN", "WAR"}, {"WHM", "RDM"}
+        "COR", "PUP", "DNC", "SCH", "GEO", "RUN"]
+TANKS, HEALERS = {"PLD", "NIN", "WAR", "RUN"}, {"WHM", "RDM", "SCH"}
 DD = ["THF", "BLM", "SAM", "DRG", "RNG", "MNK", "DRK", "BLU", "COR", "BRD"]
 SKILLCHAINS = ["Fragmentation", "Distortion", "Fusion", "Gravitation", "Scission", "Liquefaction", "Detonation",
                "Impaction", "Reverberation", "Induration", "Compression", "Transfixion", "Light", "Darkness"]
@@ -150,7 +151,7 @@ def _party(rng, mates, bots, solo):
     """The party: the mates, then bot players of the world (or made-up adventurers) to six, a tank and healer first."""
     if solo:
         return []
-    have = [JOBS[m["job"] - 1] if 1 <= m["job"] <= 18 else "WAR" for m in mates]
+    have = [JOBS[m["job"] - 1] if 1 <= m["job"] <= len(JOBS) else "WAR" for m in mates]
     need = []
     if not TANKS & set(have):
         need.append(rng.choice(["PLD", "NIN", "PLD"]))
@@ -399,7 +400,7 @@ def story(plan, until=None):
              f"Bags packed, {who} left for {first['title']}" + (f" and made camp at {first['spot']}." if first.get("spot") else ".")]
     lines.append(rng.choice(open_))
     if plan["party"]:
-        p = [{"name": m["name"], "job": JOBS[m["job"] - 1] if 1 <= m["job"] <= 18 else "WAR"} for m in mates] + plan["party"]
+        p = [{"name": m["name"], "job": JOBS[m["job"] - 1] if 1 <= m["job"] <= len(JOBS) else "WAR"} for m in mates] + plan["party"]
         tank = next((x for x in p if x["job"] in TANKS), None)
         heal = next((x for x in p if x["job"] in HEALERS and x is not tank), None)
         bits = []

@@ -670,8 +670,9 @@
       "source": {
         "type": "github_release",
         "repo": "NaturalGhast/xif-char-editor",
-        "tag": "v2.0.1",
-        "asset": "^XIForeverCharEditor-[0-9.]+\\.zip$"
+        "tag": "v2.0.12",
+        "asset": "^XIForeverCharEditor-2\\.0\\.12\\.zip$",
+        "sha256": "f87c53b0300ba49859d9661053b369dc5f548cf9a5fcf4a8ac55ac0913a64c03"
       },
       "files": [
         [

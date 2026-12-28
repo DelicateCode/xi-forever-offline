@@ -150,7 +150,8 @@ ERA_PLUS_RULES = [ERA_PLUS_LABEL + ": Era rules at 2x experience, page experienc
                   ERA_PARTIES, ERA_TRADES,
                   "Level cap 75, the 75 era's world",
                   "Auction house open. No bazaars or delivery box",
-                  "Ventures, and the XIFO app's Market and Craftzilla, as for a regular character", "Its own shield"]
+                  "Ventures, and the XIFO app's Market and Craftzilla, as for a regular character",
+                  "Scholar, Dancer, Geomancer and Rune Fencer, when you switch them on (RULES > Optional jobs)", "Its own shield"]
 
 # (2026-12-11, Hurami) settings added to the launcher after the mode profiles were built, so no profile names them and
 # a PLAY HARDCORE session kept the player's own value. Decided per mode; a key not listed for a mode stays the player's
@@ -176,9 +177,15 @@ SESSION_EXTRAS = {
     4: {"main.AF_UPGRADE_MIDNIGHT": 1, "main.PORTER_MOOGLES": 1},
     "perma": {"main.AF_UPGRADE_MIDNIGHT": 1, "main.PORTER_MOOGLES": 1},
     # Era keeps the Jeuno outpost warper off. Bots lot on drops like players, independent of direct trades.
+    # (2026-12-27, Hurami: "include randomized and hardcore modes (if switched on in the launcher) but keep it off for
+    # era and era +") the optional jobs: off for Era (the era's 18 jobs); in Iron, Steel, Silver and Randomized the key is
+    # not listed, so the player's own switch holds. Later the same day, Hurami: "lets make sure era + characters can play
+    # the new sch dnc run and geo additions, as well", so Era+ follows the player's switch too (ERA_PLUS_OWN)
     ERA: {"main.AF_UPGRADE_MIDNIGHT": 0, "dyna_currency_ah": False, "main.JEUNO_OP_WARP": 0,
-          "bots_pass_loot": False},
+          "bots_pass_loot": False, "main.ENABLE_SCH_DNC": 0, "main.ENABLE_GEO_RUN": 0},
 }
+# the keys of SESSION_EXTRAS[ERA] that are the player's own choice in an Era+ session
+ERA_PLUS_OWN = ("main.ENABLE_SCH_DNC", "main.ENABLE_GEO_RUN")
 
 RULES = {
     1: ["Rates locked to the Iron profile (1x experience), in every world", "No auction house, bazaars or deliveries from other characters", HARDCORE_TRADES,
@@ -192,7 +199,7 @@ RULES = {
         "Knocked out: the character is gone for good (deleted after 7 days)", STEEL_SILVER_PARTIES,
         "3 cosmetic rewards every 10 levels", "Can step down to Iron", "Your own Mijin Gakure is not a knock-out"],
     4: ["Rates locked to the Randomized profile (2.5x experience, 3x with permadeath), in every world", "You pick only the name: race, face, size and nation are rolled",
-        "One random job to start, another at 18, 33 and 65 (of the 18 era jobs); only those can be played",
+        "One random job to start, another at 18, 33 and 65 (of the 18 era jobs, and the optional jobs you switched on); only those can be played",
         "You can trade with Era and Era+ characters too", "Job quests still unlock jobs for your squad mates",
         "Drops, chests, caskets and battlefield crates are random but fit",
         "Its own auction house (stock rotates, prices swing 20% more). Party rules still depend on the other player",
@@ -326,7 +333,8 @@ def session_rates(kit, rates, mode, perma=False):
     for key, value in SESSION_EXTRAS["all"].items():
         out[key] = value
     for key, value in SESSION_EXTRAS.get("perma" if (mode == 4 and perma) else mode, {}).items():
-        out[key] = value
+        if not (mode == ERA and perma and key in ERA_PLUS_OWN):
+            out[key] = value
     if mode in HARDCORE:
         out["ah_sim"] = False                 # nobody here may use the auction house anyway (Randomized may: it keeps it;
         #                                       2026-12-18, the user: Era and Era+ may too, so theirs is your own switch)
@@ -384,9 +392,13 @@ def world_lua(kit, is_open=False, world_name="", session=0):
             f"world = {_lua_string(world_name)} }}\n")
 
 
-def pending_lua(kit):
+def pending_lua(kit, *, normal_session=False):
     entries = [e for e in settings(kit)["pending"] if isinstance(e, dict) and NAME_RE.match(str(e.get("name", "")))
                and e.get("mode") in MODES]
+    # The server applies a name match before checking the session. A cancelled Era
+    # creation must not turn a new Normal character into Era on its first login.
+    if normal_session:
+        entries = [e for e in entries if e["mode"] != ERA]
     body = ", ".join(f"{{ name = {_lua_string(e['name'])}, mode = {int(e['mode'])}"
                      + (", perma = 1" if e.get("perma") else "") + (", rsquad = 1" if e.get("rsquad") else "")
                      + (", plus = 1" if e.get("plus") else "") + " }"
@@ -400,7 +412,7 @@ def _module_dir(server_dir):
     return os.path.join(server_dir, "modules", "custom", "lua")
 
 
-_SESSION = [0]       # the mode of the session PLAY last started (kept when the menu writes the files again mid-session)
+_SESSION = [0, False]  # mode and open-world flag for menu writes during PLAY
 
 
 def write_server_files(kit, server_dir, is_open=False, world_name="", session=None):
@@ -412,9 +424,10 @@ def write_server_files(kit, server_dir, is_open=False, world_name="", session=No
         session = _SESSION[0]
     else:
         _SESSION[0] = session
+    _SESSION[1] = is_open
     folder = _module_dir(server_dir)
     for name, text in (("hardcore_profiles.lua", profiles_lua(kit)), ("hardcore_world.lua", world_lua(kit, is_open, world_name, session)),
-                       ("hardcore_pending.lua", pending_lua(kit))):
+                       ("hardcore_pending.lua", pending_lua(kit, normal_session=not is_open and session == 0))):
         try:
             os.makedirs(folder, exist_ok=True)
             with open(os.path.join(folder, name), "w", encoding="utf-8", newline="\n") as handle:
@@ -443,7 +456,7 @@ def add_pending(kit, server_dir, name, mode, charid=None, perma=False, rsquad=Fa
     save_settings(kit, s)
     if server_dir:
         with open(os.path.join(_module_dir(server_dir), "hardcore_pending.lua"), "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(pending_lua(kit))
+            handle.write(pending_lua(kit, normal_session=not _SESSION[1] and _SESSION[0] == 0))
 
 
 def forget_pending(kit, names):

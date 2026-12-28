@@ -181,11 +181,22 @@ def _set_keys(lines, section, keys):
         return lines
     if end is None:
         end = len(lines)
-    for i in range(start + 1, end):
+    selected = dict(keys)
+    inside = True
+    for i in range(start + 1, len(lines)):
+        header = re.match(r"^\s*\[(.+?)\]", lines[i])
+        if header:
+            inside = header[1].strip().lower() == section
+            continue
+        if not inside:
+            continue
         m = re.match(r"^(\s*)([^=;#\s][^=]*?)(\s*=\s*)(.*)$", lines[i])
-        if m and m.group(2).strip().lower() in keys:
+        if m and m.group(2).strip().lower() in selected:
             key = m.group(2).strip().lower()
-            lines[i] = f"{m.group(1)}{m.group(2)}{m.group(3)}{keys.pop(key)}"
+            if i < end:
+                keys.pop(key, None)
+            note = re.search(r"([ \t]+[;#].*)$", m.group(4))
+            lines[i] = f"{m.group(1)}{m.group(2)}{m.group(3)}{selected[key]}" + (note[1] if note else "")
     insert_at = end
     while insert_at > start + 1 and not lines[insert_at - 1].strip():
         insert_at -= 1
@@ -289,7 +300,8 @@ def search_on(values, boot_value):
         return values["enabled"]
     if values["applied"]:
         return True                                         # apply() gives it back to the game: search on (wanted)
-    return str(boot_value).strip() != "1"
+    # A hand-edited profile can have a comment after the disabled flag.
+    return re.fullmatch(r"1(?:[ \t]+[;#].*)?", str(boot_value).strip()) is None
 
 
 def stutter_ask(values, boot_value, connected):

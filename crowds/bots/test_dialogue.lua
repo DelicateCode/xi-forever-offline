@@ -215,15 +215,33 @@ LS.setup({ onLs = function(p, text, members) tells[#tells + 1] = { ai = true, te
 for i = 20, 80 do LS.onLogin(ent(i, 'Mem' .. i, 'WAR', 30)) end
 local member
 for i = 20, 80 do if ents[i].vars['[Bot]LS'] > 0 then member = ents[i]; break end end
-local me = ent(1, 'Hurami', 'RDM', 30)
+local me = ent(1, 'Hurami', 'RDM', 75)
 check('setup: some bots are in linkshells', member ~= nil)
 check('no player in the shell: nobody mentions their level up', not LS.onBotEvent(member, 'hit level 30 on WAR'))
+-- A pearl now changes membership only after the native trade completes.
+function member:isDead() return false end
+function member:isEngaged() return false end
+function member:getPartyLeader() return nil end
+function member:hasPreventActionEffect() return false end
+function member:checkDistance(target) assert(target == me); return 1 end
+function BotStop(id) assert(id == member:getID()) end
+function BotTradePearl(id, other, shell, action)
+    assert(id == member:getID() and other == me:getID() and shell > 0)
+    if action == 'check' then return 'ready' end
+    if action == 'invite' then return 'open' end
+    assert(action == 'cancel')
+end
 LS.askedPearl(member, 'Hurami', 'can i join your ls?')
+LS.deliveriesTick()
+LS.deliveriesTick()
+check('being offered a pearl does not yet make you a member', not me.vars['[Bots]LSNew'] and BotRequestedPearl(member, me, false) > 0)
+BotRequestedPearl(member, me, true)
+local beforeWelcome = #tells
 check('you got a pearl and count as new', me.vars['[Bots]LSNew'] == 1)
 LS.tick({ me })
 local before = #D._queue()
 LS.onPlayerChat(me, 'hi everyone!')
-check('your first words in the shell: the members welcome you (instead of an AI answer)', #D._queue() > before and #tells == 1 and me.vars['[Bots]LSNew'] == 0, #D._queue() .. ' queued')
+check('your first words in the shell: the members welcome you (instead of an AI answer)', #D._queue() > before and #tells == beforeWelcome and me.vars['[Bots]LSNew'] == 0, #D._queue() .. ' queued')
 LS.onPlayerChat(me, 'anyone around?')
 check('after that, your lines go to the members as before (AI answers)', tells[#tells].ai == true)
 

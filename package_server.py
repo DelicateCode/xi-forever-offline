@@ -93,6 +93,20 @@ def walk(server, folder):
     return out
 
 
+def own_navmeshes(files):
+    """(2026-12-27, Besieged) navmeshes is LandSandBoat's own repository, so a walking map of ours cannot be committed
+    there, and the Linux build would pack theirs. Ours is kept as modules/<name>/navmeshes/<Zone>.nav, and goes into the
+    package in place of the submodule's."""
+    ours = {}
+    for path, rel in files:
+        parts = rel.split("/")
+        if len(parts) == 4 and parts[0] == "modules" and parts[2] == "navmeshes" and rel.endswith(".nav"):
+            ours["navmeshes/" + parts[3]] = (path, rel)
+    moved = {rel for _path, rel in ours.values()}
+    files = [(path, rel) for path, rel in files if rel not in ours and rel not in moved]
+    return files + [(path, target) for target, (path, _rel) in sorted(ours.items())]
+
+
 def file_list(server, platform="windows", lib=None):
     """[(path on disk, path in the zip)] and a list of warnings. Linux: `lib` is the folder bundle_libs filled."""
     files, warnings = [], []
@@ -125,6 +139,7 @@ def file_list(server, platform="windows", lib=None):
         else:
             warnings.append("tracked but missing on disk: " + rel)
     files += walk(server, os.path.join(server, "navmeshes"))
+    files = own_navmeshes(files)
     # Files the build generates (git-ignored, so ls-files misses them) that the servers load at run time:
     # scripts/enum/*.codegen.lua holds xi.zone, xi.job, xi.element, xi.effect... Without them the map server's Lua breaks.
     generated = []

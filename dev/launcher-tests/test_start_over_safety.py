@@ -224,7 +224,7 @@ class StartOver(unittest.TestCase):
         self.assertIsNone(wk.unfinished_start_over(self.kit))
         # (the record goes in with the same call that empties the database: never an empty world without it)
         self.assertEqual(len(begun), 1)
-        self.assertIn("DROP DATABASE IF EXISTS `xiforever`; CREATE DATABASE `xiforever`", begun[0])
+        self.assertIn("DROP DATABASE IF EXISTS `xiforever`; CREATE DATABASE `xiforever` CHARACTER SET utf8mb4", begun[0])
         self.assertFalse([c for c in self.calls if "DROP DATABASE" in text_of(c)], "no separate emptying")
 
     def test_xitrove_put_back_refused_names_the_restore_button(self):

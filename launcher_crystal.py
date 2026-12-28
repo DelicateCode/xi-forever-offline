@@ -840,6 +840,15 @@ class CrystalPage(tk.Frame):
         label = self.label(14, mid, entry["label"] or "When they run", enabled, tag)
         if entry.get("dev"):
             s.create_text(14 + self.f[10].measure(entry["label"]) + 10, mid, text="DEV", anchor="w", fill=pal.OFF, font=(pal.font, 7, "bold"), tags=("content", tag))
+        # (2026-12-26, the owner: "an (i) at the choices with an extended tooltip") a setting with more to say than its
+        # tip (entry "info") shows a small (i) after its name: the mouse over it, or a click, shows the long text
+        if entry.get("info") and enabled:
+            info_tag = f"info:{entry['key']}"
+            more = lambda e, key=entry["key"], words=entry["info"]: (self.set_hover(key), self.say(words))
+            s.create_text(14 + self.f[10].measure(entry["label"] or "") + (36 if entry.get("dev") else 10), mid, text="(i)", anchor="w",
+                          fill=pal.GOLD, font=(pal.font, 9, "bold"), tags=("content", info_tag))
+            s.tag_bind(info_tag, "<Enter>", more)
+            s.tag_bind(info_tag, "<Button-1>", more)
         right = width - 12
         kind = entry["kind"]
         if kind in SWITCHES:
@@ -1591,7 +1600,7 @@ RULES = [
                                "main.LAND_KINGS_TIMED"]),
         ("Which notorious monsters", ["wotg_nms"]),   # (2026-12-20, the owner: NM rules go together, not under Expansions)
         ("Strength", ["map.NM_HP_MULTIPLIER", "map.NM_MP_MULTIPLIER"], _BATTLE_NOTE),
-        ("Regular monsters", ["main.MOB_RESPAWN_RATE"])]),
+        ("Regular monsters", ["main.MOB_RESPAWN_RATE", "main.BOUNTY_HUNTERS"])]),
     ("Loot & treasure", "Drops, gil, seals, caskets, chests and coffers.", [
         ("Drops", ["map.DROP_RATE_MULTIPLIER", "map.CRYSTAL_DROP_RATE", "main.SEAL_DROP_MINUTES", "main.TRADEABLE_DROPS",
                    "main.HELM_REMEDY"]),
@@ -1610,7 +1619,9 @@ RULES = [
         ("Getting around", ["fast_travel", "port_window", "main.JEUNO_OP_WARP", "map.BASE_SPEED", "main.SNEAK_INVIS_DURATION_MULTIPLIER"]),
         ("Mounts", ["main.MOUNTS", "map.MOUNT_SPEED", "main.ZONE_AUTO_DISMOUNT"])]),
     ("Content & quests", "Expansions, quests, Dynamis, Field Support and your nation.", [
-        ("Expansions", ["main.ENABLE_COP", "main.ENABLE_TOAU", "pankration"]),
+        ("Expansions", ["main.ENABLE_COP", "main.ENABLE_TOAU", "main.BESIEGED", "pankration"]),
+        # (2026-12-26, the owner: under Content & quests, a group of its own)
+        ("Optional jobs", ["main.ENABLE_SCH_DNC", "main.ENABLE_GEO_RUN"], st.SECTION_NOTES["Optional jobs"]),
         ("Quests", ["short_quest_waits", "main.NEW_CHARACTER_CUTSCENE", "main.AF_UPGRADE_MIDNIGHT", "main.LEVEL_CAPS_OFF"]),
         ("Dynamis", ["main.DYNAMIS_LOCKOUT"]),
         ("Field and nation", ["main.ENABLE_FIELD_SUPPORT", "main.CONQUEST_OWN_FIRST", "main.SIGNET_NEVER_EXPIRES"])]),

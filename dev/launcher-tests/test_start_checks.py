@@ -165,13 +165,14 @@ class StartTests(unittest.TestCase):
     def test_tasklist_output_that_could_not_be_read(self):
         class Nothing:
             stdout = None
-        real = core._run
+        real, real_pids = core._run, core._windows_pids
         core._run = lambda cmd: Nothing()
+        core._windows_pids = lambda name: None               # Windows gave no list: tasklist is asked
         try:
             self.assertFalse(core.is_running("xiloader"))                    # (R1PFake) was: NoneType has no attribute lower
             self.assertEqual(core.count_running("xiloader"), 0)
         finally:
-            core._run = real
+            core._run, core._windows_pids = real, real_pids
 
     def test_loader_log_of_this_start(self):
         logs = os.path.join(self.dir, "xiloader", "logs")
@@ -205,6 +206,75 @@ class StartTests(unittest.TestCase):
             fh.write("DEBUG | InstallAshita | Failed to install the hooks required for: DirectX\n")
         os.utime(next_log, (stamp + 3, stamp + 3))
         self.assertFalse(core.ashita_start_error(self.dir, stamp))
+
+    def test_ashita_could_not_attach(self):
+        # (Dexee) Ashita-cli's own words in logs/ashita.log, with no session log from Ashita itself
+        cli = os.path.join(self.dir, "ashita.log")
+        head = "Ashita Command Line Injector [Version: 4.3.2.1]\r\n\r\n"
+        for said in ("[E] Failed to install Ashita into the remote process!", "[E] Injection failed!"):
+            with open(cli, "w", newline="") as handle:
+                handle.write(head + said + "\r\n")
+            stamp = os.path.getmtime(cli)
+            self.assertIn("could not attach", core.ashita_start_error(self.dir, stamp, cli))
+            self.assertFalse(core.ashita_start_error(self.dir, stamp + 1, cli))      # an earlier start's
+            self.assertFalse(core.ashita_start_error(self.dir, stamp))               # not asked
+            # Ashita's session log knows the cause: that one is said
+            folder = os.path.join(self.dir, "logs")
+            os.makedirs(folder, exist_ok=True)
+            name = os.path.join(folder, "12_27_2026 00.10.55.txt")
+            with open(name, "w") as handle:
+                handle.write("00:10:55.349 | CRITICAL | InstallAshita | Failed to install the hooks required for: DirectX\n")
+            os.utime(name, (stamp + 1, stamp + 1))
+            self.assertIn("DirectX startup", core.ashita_start_error(self.dir, stamp, cli))
+            os.remove(name)
+        with open(cli, "w") as handle:
+            handle.write(head + "[*] Ashita injected and installed! Enjoy!\n[x] a player says [E] Injection failed!\n")
+        self.assertFalse(core.ashita_start_error(self.dir, os.path.getmtime(cli), cli))
+        self.assertFalse(core.ashita_start_error(self.dir, 0, os.path.join(self.dir, "missing.log")))
+
+    def test_a_loader_ashita_ran_in_needs_no_runtime(self):
+        said = " ".join(core.why_game_closed(2, "", ashita_ran=True))
+        self.assertNotIn("vc_redist", said)
+        self.assertIn("Bundle logs", said)
+        folder = os.path.join(self.dir, "logs")
+        os.mkdir(folder)
+        name = os.path.join(folder, "12_27_2026 00.10.55.txt")
+        open(name, "w").close()
+        stamp = os.path.getmtime(name)
+        self.assertEqual(core.ashita_session_log(self.dir, stamp), name)
+        self.assertEqual(core.ashita_session_log(self.dir, stamp + 1), "")
+        self.assertEqual(core.ashita_session_log(self.dir, None), "")
+
+    def test_the_shaders_page_is_named_for_a_directx_failure(self):
+        error = "Ashita stopped during DirectX startup. ..."
+        self.assertEqual(core.graphics_hint(self.dir, error), "")
+        state = core.gfx_default_state()
+        state["target"] = self.dir
+        state["installed"]["files"] = ["D3D8.dll", "dgVoodoo.conf", "dxgi.dll"]
+        core.gfx_save(self.dir, state)
+        self.assertEqual(core.graphics_hint(self.dir, error), "")             # listed, but switched off
+        for name in ("D3D8.dll", "dgVoodoo.conf", "dxgi.dll.off"):
+            open(os.path.join(self.dir, name), "w").close()
+        self.assertIn("(D3D8.dll)", core.graphics_hint(self.dir, error))
+        self.assertIn("OPTIONS > Shaders", core.graphics_hint(self.dir, "Ashita could not attach itself to the game."))
+        self.assertEqual(core.graphics_hint(self.dir, "Try Borderless window"), "")
+        with open(os.path.join(self.dir, "dlss5.json"), "w") as handle:
+            handle.write('{"enabled": false, "bootloader": "x"}')
+        self.assertIn("DLSS 5", core.graphics_hint(self.dir, error))
+        self.assertIs(core.dlss5_on(self.dir), False)
+
+    def test_the_bundle_says_the_setup_without_a_path_or_password(self):
+        import launcher_logbundle as lb
+        cfg = {"db_pass": "SECRET-ONE", "game_pass": "SECRET-TWO", "game_user": "NAME", "ffxi_client_dir": "C:/Users/me/FFXI"}
+        self.assertEqual(lb.setup_lines(self.dir, cfg), ["Client: Ashita", "Game: the player's own installed game",
+                                                         "Shaders: off", "DLSS 5: not installed"])
+        import zipfile
+        path, _notes = lb.make_bundle(self.dir, self.dir, setup=lb.setup_lines(self.dir, dict(cfg, game_client="vanacore", game_copy=True)))
+        with zipfile.ZipFile(path) as archive:
+            about = archive.read("about.txt").decode()
+        self.assertIn("Client: VanaCore\nGame: the launcher's copy of an installed game\n", about)
+        for private in ("SECRET", "NAME", "Users"):
+            self.assertNotIn(private, about)
 
     def test_why_the_game_closed(self):
         # no log at all: the loader never ran (Leyna's crash inside the runtime)

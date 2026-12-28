@@ -148,7 +148,8 @@ end
 -- ================================================================= wire
 section('!gsq v11: the catalog and the codec')
 do
-    check(F(run('hello 1')[1])[4] == '12', 'hello: version 12')
+    local helloLines = run('hello 1') -- (2026-12-27: the caps line, rune1, comes before the hello line)
+    check(F(helloLines[#helloLines])[4] == '12', 'hello: version 12')
     local function cEntries(lines)
         local out = {}
         for _, l in ipairs(lines) do local ff = F(l); if ff[3] == 'cat' and ff[5] == 'c' then for e in (ff[6] .. ','):gmatch('([^,]+),') do out[e] = true end end end

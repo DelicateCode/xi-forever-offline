@@ -75,6 +75,22 @@ def server_max_level(server_dir, default=75):
     return default
 
 
+def server_optional_jobs(server_dir):
+    """(2026-12-26) The optional jobs this world has switched on, as job numbers: Dancer 19 and Scholar 20 with
+    ENABLE_SCH_DNC, Geomancer 21 and Rune Fencer 22 with ENABLE_GEO_RUN, read where the level cap is read."""
+    pairs = (("ENABLE_SCH_DNC", (19, 20)), ("ENABLE_GEO_RUN", (21, 22)))
+    for name in ("settings/main.lua", "settings/default/main.lua"):
+        try:
+            with open(os.path.join(server_dir or "", name), "r", encoding="utf-8") as handle:
+                text = handle.read()
+        except OSError:
+            continue
+        found = {key: re.search(r"^\s*%s\s*=\s*(\d+)" % key, text, re.M) for key, _jobs in pairs}
+        if any(found.values()):
+            return {job for key, jobs in pairs if found[key] and int(found[key].group(1)) != 0 for job in jobs}
+    return set()
+
+
 def _known(cur, sql, ids):
     ids = sorted(set(int(i) for i in ids))
     if not ids:
@@ -199,8 +215,9 @@ def story(snap):
             "quests_done": finished, "missions_done": missions_done, "logs_seen": seen_q, "missions_restart": restart}
 
 
-def plan(conn, snap, charid, max_level=75):
-    """Works out exactly what will be written for this character. Changes nothing."""
+def plan(conn, snap, charid, max_level=75, optional_jobs=()):
+    """Works out exactly what will be written for this character. Changes nothing.
+    optional_jobs: the job numbers past Puppetmaster this world has switched on (server_optional_jobs)."""
     cur = conn.cursor()
     report = {"kept": [], "left_out": []}
     jobs = snap.get("jobs") or {}
@@ -208,8 +225,10 @@ def plan(conn, snap, charid, max_level=75):
     for key, value in (jobs.get("levels") or {}).items():
         job, level = int(key), int(value or 0)
         if 1 <= job <= len(JOBS) and level > 0:
-            if job > ERA_LAST_JOB:
-                report["left_out"].append(f"{JOBS[job - 1].upper()} {level} (after Treasures of Aht Urhgan)")
+            if job > ERA_LAST_JOB and job not in optional_jobs:
+                # (2026-12-26) Dancer, Scholar, Geomancer and Rune Fencer come along where the world has the job
+                report["left_out"].append(f"{JOBS[job - 1].upper()} {level} (after Treasures of Aht Urhgan"
+                                          + (", and not switched on in this world)" if job <= 22 else ")"))
             else:
                 levels[job] = min(level, max_level)
     if not levels:
@@ -578,12 +597,12 @@ def main(argv):
             cur = conn.cursor()
             cur.execute("SELECT charid FROM chars ORDER BY charid LIMIT 1")
             any_char = cur.fetchone()
-            p = plan(conn, snap, int(any_char[0]) if any_char else 0, max_level)
+            p = plan(conn, snap, int(any_char[0]) if any_char else 0, max_level, server_optional_jobs(cfg.get("server_dir")))
             print(describe(p))
             return 0
         if cmd == "import" and len(argv) >= 4:
             charid = find_character(conn, argv[3])
-            p = plan(conn, snap, charid, max_level)
+            p = plan(conn, snap, charid, max_level, server_optional_jobs(cfg.get("server_dir")))
             print(describe(p))
             path = backup_first(conn, charid, argv[3])
             print(f"Backed up {argv[3]} to {path}")

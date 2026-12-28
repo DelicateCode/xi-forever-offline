@@ -852,7 +852,7 @@ HAND_OVER_WAIT_S = 20       # a restart waits this long for the new copy to answ
 JOBS = ["", "WAR", "MNK", "WHM", "BLM", "RDM", "THF", "PLD", "DRK", "BST", "BRD", "RNG", "SAM", "NIN", "DRG", "SMN",
         "BLU", "COR", "PUP", "DNC", "SCH", "GEO", "RUN"]
 JOB_COLUMNS = ["war", "mnk", "whm", "blm", "rdm", "thf", "pld", "drk", "bst", "brd", "rng", "sam", "nin", "drg", "smn",
-               "blu", "cor", "pup"]
+               "blu", "cor", "pup", "dnc", "sch", "geo", "run"]
 RACES = {1: "Hume", 2: "Hume", 3: "Elvaan", 4: "Elvaan", 5: "Tarutaru", 6: "Tarutaru", 7: "Mithra", 8: "Galka"}
 NATIONS = {0: "San d'Oria", 1: "Bastok", 2: "Windurst"}
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",

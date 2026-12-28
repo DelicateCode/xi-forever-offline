@@ -74,6 +74,7 @@ With a clean checkout of the pinned client beside the kit:
 ```bash
 python3 android/game/tests/test_apply.py ../xi-on-anything
 CC=clang python3 android/game/tests/test_login_pin.py ../xi-on-anything
+CC=clang python3 android/game/tests/test_display_roundtrip.py ../xi-on-anything
 ```
 
 They stand in for the Hub, GitHub and Android. None of them can say that the app works on a phone: only a phone can.

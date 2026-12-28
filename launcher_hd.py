@@ -75,7 +75,7 @@ DIRECT = (
      "ref": "831bf3f2a27cc8581cb098af554f07bf70707420", "url": "https://remapster.com", "only": "dats/1024",
      "by": "The Remapster project (Akaden and the map artists), CC BY-SA 4.0",
      "note": "Hand-drawn, much clearer in-game maps (/map) for the cities, the open world, the strongholds and many "
-             "dungeons; zones it has not redrawn keep the game's own map. Installed switched off; turn it on below."},
+             "dungeons. Turn it on below to load these maps first. Move it down to prefer another pack."},
 )
 ARCHIVES = (".zip", ".rar", ".7z")
 PACK_DIR = re.compile(r"^(rom\d?|sound\d?)$", re.I)        # the game-data folders XIPivot overlays
@@ -201,7 +201,7 @@ def era_paths(kit):
 
 # ---------------------------------------------------------------- pivot.ini
 DEFAULT_INI = ("[settings]\ndebug_log=false\n\n[overlays]\n\n[cache]\nenabled=false\nmax_age=600\nsize=128\n")
-_SECTION = re.compile(r"(?ms)^\[overlays\][^\n]*\n(.*?)(?=^\[|\Z)")
+_SECTION = re.compile(r"(?ims)^[ \t]*\[overlays\][^\n]*\n(.*?)(?=^[ \t]*\[|\Z)")
 _ENTRY = re.compile(r"^[ \t]*(\d+)[ \t]*=[ \t]*(.*?)[ \t]*$")
 
 
@@ -231,6 +231,21 @@ def read_overlays(ashita):
     return out
 
 
+def _save_ini(path, text):
+    """Keep the original profile intact if writing the replacement fails."""
+    target = os.path.realpath(path)
+    tmp = tempfile.NamedTemporaryFile("w", dir=os.path.dirname(target), encoding="utf-8", newline="", delete=False)
+    try:
+        with tmp:
+            tmp.write(text)
+        if os.path.isfile(target):
+            shutil.copymode(target, tmp.name)
+        os.replace(tmp.name, target)
+    finally:
+        if os.path.exists(tmp.name):
+            os.unlink(tmp.name)
+
+
 def write_overlays(ashita, names):
     """Writes the list of packs into pivot.ini, numbered from 0 with no gaps. Everything else in the file stays: the
     other sections, the comments, a root_path the player set. The first time, the file is made from XIPivot's sample."""
@@ -249,6 +264,14 @@ def write_overlays(ashita, names):
     # left an empty [overlays] section at EOF. Otherwise a second section is hidden.
     if text and not text.endswith("\n"):
         text += "\n"
+    # Older versions could append a second list after a final empty header.
+    # Keep the reader's first list authoritative. Preserve shadowed entries as
+    # comments so a subsequent toggle cannot turn an old mapping back on.
+    for duplicate in reversed(list(_SECTION.finditer(text))[1:]):
+        lines = duplicate.group().splitlines(keepends=True)
+        inactive = "".join(line if not line.strip() or line.lstrip().startswith((";", "#")) else ";" + line
+                           for line in lines)
+        text = text[:duplicate.start()] + inactive + text[duplicate.end():]
     seen, clean = set(), []
     for name in names:
         if name and name.lower() not in seen:
@@ -265,8 +288,7 @@ def write_overlays(ashita, names):
         body = "\n".join(kept) + ("\n" if kept else "") + lines + "\n"
         text = text[:section.start(1)] + body + text[section.end(1):]
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="") as handle:
-        handle.write(text.replace("\n", newline))
+    _save_ini(path, text.replace("\n", newline))
     try:
         fix_root(ashita)
     except OSError:
@@ -284,14 +306,28 @@ def fix_root(ashita):
     text = _read_ini(ashita)
     if not text:
         return False
-    m = _ROOT.search(text)
-    old = m.group(2).strip().strip('"') if m else ""
-    # only a kit's own DATs folder (…/polplugins/DATs) that is gone: a folder the player chose is not touched
-    if not old or os.path.isdir(old) or not old.replace("\\", "/").rstrip("/").lower().endswith("polplugins/dats"):
+    # A quoted Windows path can be followed by an inline note. Change only
+    # the stale setting, preserving its quotes, note and original newlines.
+    matches = list(_ROOT.finditer(text))
+    updates = []
+    for m in matches:
+        headers = re.findall(r"(?m)^[ \t]*\[([^]\r\n]+)\]", text[:m.start()])
+        if headers and headers[-1].strip().lower() != "settings":
+            continue
+        parsed = re.fullmatch(r'(?:"([^"]+)"|([^"]+?))(?:[ \t]+[;#].*)?', m[2])
+        if not parsed:
+            continue
+        field = 1 if parsed[1] else 2
+        old = parsed[field]
+        normalized = old.replace("\\", "/").rstrip("/").lower()
+        if os.path.isdir(old) or not normalized.endswith("/polplugins/dats"):
+            continue
+        updates.append((m.start(2) + parsed.start(field), m.start(2) + parsed.end(field)))
+    if not updates:
         return False
-    text = text[:m.start(2)] + dats_dir(ashita) + text[m.end(2):]
-    with open(ini_path(ashita), "w", encoding="utf-8", newline="") as handle:
-        handle.write(text)
+    for start, end in reversed(updates):
+        text = text[:start] + dats_dir(ashita) + text[end:]
+    _save_ini(ini_path(ashita), text)
     return True
 
 
@@ -390,10 +426,16 @@ def installed(ashita):
 
 
 def set_on(ashita, name, on):
-    """Lists the pack in pivot.ini (at the end: what is already there keeps winning) or takes it off the list."""
-    names = [n for n in read_overlays(ashita) if n.lower() != name.lower()]
+    """Enable newly selected Remapster maps above full HD packs, leaving manual order intact on refresh."""
+    current = read_overlays(ashita)
+    names = [n for n in current if n.lower() != name.lower()]
     if on:
-        names.append(name)
+        if name.lower() == "remapster":
+            if len(names) != len(current):
+                return current
+            names.insert(0, name)
+        else:
+            names.append(name)
     return write_overlays(ashita, names)
 
 
@@ -573,7 +615,7 @@ def install(source, ashita, kit=None, log=print, run=None, tools=None, free=None
             infos = {info.filename: info for info in archive.infolist() if not info.is_dir()}
             roots = pack_roots(list(infos))
             if only:
-                roots = {r: v for r, v in roots.items() if (r + "/").lower().endswith(only.strip("/").lower() + "/")}
+                roots = {r: v for r, v in roots.items() if ("/" + r.strip("/").lower()).endswith("/" + only.strip("/").lower())}
             names = root_names(roots, source)
             if name and len(roots) == 1:
                 names = {root: folder_name(name) for root in roots}

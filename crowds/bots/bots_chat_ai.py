@@ -39,9 +39,46 @@ THINKING_MODELS = ("gemma4", "qwen3", "deepseek-r1", "gpt-oss", "magistral")
 ERA_DENY = re.compile(r"\b(trusts?|abyssea|adoulin|wings of the goddess|wotg|seekers|level 99|lvl 99|job points?|unity|"
                       r"geomancer|rune fencer|ambuscade|omen|reives?|ai\b|chatgpt|language model|as an ai)", re.I)
 
+
+def _optional_jobs_on(server):
+    """(2026-12-28) The two optional-job switches (Dancer and Scholar, Geomancer and Rune Fencer) as THIS WORLD has them
+    now: the server's settings/main.lua, which the launcher writes for every session. Not the player's saved rules: an
+    Era session has the jobs off whatever that switch says. Without a server folder or a value: off."""
+    for name in ("settings/main.lua", "settings/default/main.lua"):
+        try:
+            with open(os.path.join(server or "", name), encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except OSError:
+            continue
+        found = [re.search(r"^\s*%s\s*=\s*(\d+)" % key, text, re.M) for key in ("ENABLE_SCH_DNC", "ENABLE_GEO_RUN")]
+        if any(found):
+            return tuple(bool(m and int(m.group(1)) != 0) for m in found)
+    return False, False
+
+
+ERA_DENY_ALL = ERA_DENY.pattern   # (what an era world may not say; set_world takes out what this world has)
+OPTIONAL_ON = (False, False)
+OPTIONAL_NOTE = ""
+_WORLD_AT = 0.0
+
+
+def set_world(server, every=30):
+    """The words of the optional jobs are allowed, and the prompt names them, only while the world that is answered for
+    has them switched on. serve() asks about every second: the settings file is read again at most every `every`
+    seconds (0 = now)."""
+    global OPTIONAL_ON, OPTIONAL_NOTE, ERA_DENY, _WORLD_AT
+    if every and time.time() - _WORLD_AT < every:
+        return OPTIONAL_ON
+    _WORLD_AT = time.time()
+    OPTIONAL_ON = _optional_jobs_on(server)
+    ERA_DENY = re.compile(ERA_DENY_ALL.replace("geomancer|rune fencer|", "") if OPTIONAL_ON[1] else ERA_DENY_ALL, re.I)
+    OPTIONAL_NOTE = " ".join(n for n in ("In this world Dancer and Scholar are jobs people play too." if OPTIONAL_ON[0] else "",
+                                         "In this world Geomancer and Rune Fencer are jobs people play too." if OPTIONAL_ON[1] else "") if n)
+    return OPTIONAL_ON
+
 SYSTEM = (
     "You are {name}, a real person playing Final Fantasy XI in 2006-2007 (the level 75 era: original game, Rise of the Zilart, "
-    "Chains of Promathia, Treasures of Aht Urhgan only; nothing newer exists). You are chatting in game with another player, "
+    "Chains of Promathia, Treasures of Aht Urhgan only; nothing newer exists). @OPTIONAL_NOTE@You are chatting in game with another player, "
     "typing at your keyboard between fights. Talk like a real person in an MMO, not like a helpful assistant:\n"
     "- react to what they actually said; joke, tease, complain, brag or get excited when it fits; you have opinions "
     "(jobs, zones, gear, the auction house, other players) and a life outside the game;\n"
@@ -518,7 +555,7 @@ def answer_lines(cfg, req, stub=False):
     if examples:
         world_text += ("How you and the people around you type (only the feel, never copy these): "
                        + " | ".join(examples) + "\n")
-    messages = [{"role": "system", "content": SYSTEM.format(name=bot, facts=describe(info), person=person, mood=mood_of(bot), where=where,
+    messages = [{"role": "system", "content": SYSTEM.replace("@OPTIONAL_NOTE@", OPTIONAL_NOTE + " " if OPTIONAL_NOTE else "").format(name=bot, facts=describe(info), person=person, mood=mood_of(bot), where=where,
                                                             diary=diary_text, about=about_text, world=world_text)}]
     for h in history:
         messages.append({"role": "user", "content": h[0]})
@@ -589,6 +626,7 @@ def serve(cfg, server, stub=False):
     """Answers every waiting request; returns how many. Called often (about every second) by crowd_chat_ai.py."""
     global SERVER_DIR
     SERVER_DIR = server
+    set_world(server)
     _, out_path, _ = server_paths(server)
     move_renamed(server)
     renames = rename_lines(server)

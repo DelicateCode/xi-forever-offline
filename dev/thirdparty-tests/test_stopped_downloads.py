@@ -65,7 +65,10 @@ class Base(unittest.TestCase):
         return sorted(os.listdir(self.folder))
 
     def rest(self, start, **options):
-        return Answer(self.data[start:], status=206, **options)
+        answer = Answer(self.data[start:], status=206, **options)
+        # Include the server's range even when its body is interrupted in transit.
+        answer.headers["Content-Range"] = f"bytes {start}-{len(self.data) - 1}/{len(self.data)}"
+        return answer
 
 
 class StreamToFile(Base):
@@ -161,7 +164,9 @@ class DownloadFile(Base):
         self.assertEqual(self.content(), self.data)
 
     def test_a_connection_that_brings_nothing_is_not_asked_again_and_again(self):
-        self.answers = [Answer(self.data[:3000], length=10000), self.rest(10000, length=7000)]   # the second brings 0 bytes
+        empty = self.rest(3000, length=7000)
+        empty.buf = io.BytesIO()  # valid range, then no bytes arrive
+        self.answers = [Answer(self.data[:3000], length=10000), empty]
         with self.assertRaises(tp.StoppedEarly):
             self.get()
         self.assertEqual(self.asked, [None, "bytes=3000-"])

@@ -274,7 +274,9 @@ def update(cfg, hooks=None, fetch=fetch_json, force_running=False):
         patch = os.path.join(su.BACKUPS, repo["key"] + "-edits-before-team-" + tag + ".patch")
         g.run("diff", "HEAD", "--output=" + patch)
         ours_commit = None
-        if g.run("diff", "--quiet", "HEAD")[0] != 0:
+        # (2026-12-27) not a file changed inside a submodule (Besieged's Al_Zahbi.nav in navmeshes): it cannot be committed
+        # from here, so "saving your edits" failed with nothing to save and stopped every update
+        if g.run("diff", "--quiet", "--ignore-submodules=dirty", "HEAD")[0] != 0:
             say(f"{repo['label']}: saving your own edits as a local commit...")
             g.run("add", "-u")
             rc, _, err = g.run("commit", "-m", f"XI: Forever Offline: local edits before team update {tag}", ident=True)

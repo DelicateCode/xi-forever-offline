@@ -305,8 +305,8 @@ end
 -------------------------------------------------------------------------------- what to show
 H.ICONS = { sync = 'icons\\sync.png', radio = 'icons\\radio.png', playlist = 'icons\\playlist.png', manual = 'icons\\manual.png' }
 H.BADGES = { battle = 'badges\\battle.png', fishing = 'badges\\fishing.png', mount = 'badges\\mount.png',
-             venture = 'badges\\venture.png', mog = 'badges\\mog.png' }
-local CONTEXT_TEXT = { battle = 'In battle', fishing = 'Fishing', mount = 'Riding', venture = 'Ventures window open', mog = 'In a Mog House' }
+             venture = 'badges\\venture.png', mog = 'badges\\mog.png', boss = 'badges\\boss.png' }   -- (0.8.0) boss: a skull
+local CONTEXT_TEXT = { battle = 'In battle', fishing = 'Fishing', mount = 'Riding', venture = 'Ventures window open', mog = 'In a Mog House', boss = 'In a boss fight' }
 local MODE_NAME = { sync = 'SYNC', radio = 'RADIO', playlist = 'PLAYLIST', manual = 'MANUAL' }
 -- (0.6.0) the mode colours, the same as the player's (VSR has its street palette)
 local function hex(h) return { tonumber(h:sub(1, 2), 16) / 255, tonumber(h:sub(3, 4), 16) / 255, tonumber(h:sub(5, 6), 16) / 255 } end
@@ -328,15 +328,26 @@ local JOKES = { sync = 'I know where we are.', radio = 'I have excellent taste.'
 H.SKINS = { musicbox = true, crystal = true, nox = true, vsr = true }
 
 -- the picture, the overlays and the text for this moment; `connected`: replies are arriving
+-- (0.8.0, Boss Chronicles) the hover card's line in a registered boss fight: "Shadow Lord · Part 2 · 63%". The add-on
+-- sets H.boss (boss.lua); an HP that is not known is left out.
+H.boss = nil
+local function bossLine()
+    local b = H.boss
+    if not b then return nil end
+    return b.name .. ((b.parts or 1) > 1 and (' · Part ' .. b.phase) or '')
+        .. (b.hp and b.state == 'active' and (' · ' .. b.hp .. '%') or '')
+end
+
 function H.view(now)
     local s = H.state
     local connected = now - H.replyAt < H.REPLY_FRESH
     local live = connected and s ~= nil and s.page ~= false
     -- (0.6.0) the same answer until something changes: no new tables every frame
     local c = H.viewCache
-    if c and c.state == s and c.live == live then return c.view end
+    local fight = s and s.context == 'boss' and bossLine() or nil
+    if c and c.state == s and c.live == live and c.fight == fight then return c.view end
     local v = H.build(s, live, connected)
-    H.viewCache = { state = s, live = live, view = v }
+    H.viewCache = { state = s, live = live, fight = fight, view = v }
     return v
 end
 
@@ -377,7 +388,8 @@ function H.build(s, live, connected)
     if s.label ~= '' and s.mode == 'manual' then v.head = v.head .. ' (' .. s.label .. ')' end
     if s.title ~= '' then v.title = s.title end
     if s.artist ~= '' and (not s.set or s.set.artist) then v.lines[#v.lines + 1] = s.artist end
-    if s.mode == 'sync' and CONTEXT_TEXT[s.context] then v.lines[#v.lines + 1] = CONTEXT_TEXT[s.context]
+    if s.mode == 'sync' and CONTEXT_TEXT[s.context] then
+        v.lines[#v.lines + 1] = s.context == 'boss' and bossLine() or CONTEXT_TEXT[s.context]
     elseif s.source ~= '' then v.lines[#v.lines + 1] = s.source end
     if s.profile and s.profile ~= '' and s.mode == 'sync' then v.lines[#v.lines + 1] = s.profile .. ' profile' end
     if not v.paused and not s.playing then v.lines[#v.lines + 1] = 'The game\'s own music is playing' end

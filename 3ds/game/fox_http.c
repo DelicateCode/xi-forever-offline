@@ -1,4 +1,4 @@
-/* The Hub's bounded JSON protocol over the existing xinet pinned TLS API. */
+/* Hub JSON and streaming data over the existing xinet pinned TLS API. */
 #include "fox_http.h"
 #include "fox_config.h"
 #include "net/xinet.h"
@@ -10,8 +10,12 @@
 #include <string.h>
 
 #define HEADER_LIMIT 4096u
+#define MANIFEST_LIMIT (8u * 1024u * 1024u)
 #define CONNECT_MS 8000
 #define READ_MS 15000u
+#ifndef FOX_DATA_PORT
+#define FOX_DATA_PORT 0
+#endif
 
 static void wipe(void *data, size_t count)
 {
@@ -73,6 +77,21 @@ static int valid_route(const char *path, const char *token)
 	return 1;
 }
 
+static int valid_data_route(const char *path, unsigned long offset, unsigned long total)
+{
+	static const char manifest[] = "/3ds/" FOX_CLIENT "/index.txt";
+	static const char files[] = "/3ds/files/";
+	size_t n = bounded_length(path, sizeof(files) - 1 + 64);
+	if (!total)
+		return !offset && n == sizeof(manifest) - 1 && !strcmp(path, manifest);
+	if (offset >= total || n != sizeof(files) - 1 + 64 || strncmp(path, files, sizeof(files) - 1))
+		return 0;
+	for (path += sizeof(files) - 1; *path; ++path)
+		if (!digit(*path) && (*path < 'a' || *path > 'f'))
+			return 0;
+	return 1;
+}
+
 /* Case-insensitive match against a lower-case HTTP token. */
 static int matches(const char *s, const char *lower)
 {
@@ -86,8 +105,15 @@ static int matches(const char *s, const char *lower)
 	return !*s && !*lower;
 }
 
+struct response {
+	int status;
+	size_t length, have;
+	char *body;
+	const char *range;
+};
+
 /* Parse only the unencoded, length-delimited responses the Hub emits. */
-static int parse_headers(char *h, int *status, size_t *length)
+static int parse_headers(char *h, struct response *r)
 {
 	char *end = strstr(h, "\r\n");
 	char *reason;
@@ -100,8 +126,8 @@ static int parse_headers(char *h, int *status, size_t *length)
 	for (reason = h + 12; reason < end; ++reason)
 		if ((unsigned char)*reason < 32 || *reason == 127)
 			return 0;
-	*status = (h[9] - '0') * 100 + (h[10] - '0') * 10 + h[11] - '0';
-	if (*status < 200 || *status > 599)
+	r->status = (h[9] - '0') * 100 + (h[10] - '0') * 10 + h[11] - '0';
+	if (r->status < 200 || r->status > 599)
 		return 0;
 	h = end + 2;
 	for (;;) {
@@ -131,22 +157,24 @@ static int parse_headers(char *h, int *status, size_t *length)
 				return 0;
 			have_length = 1;
 			for (; *value; ++value) {
-				if (!digit(*value))
+				if (!digit(*value) || r->length > (SIZE_MAX - (size_t)(*value - '0')) / 10)
 					return 0;
-				*length = *length * 10 + (size_t)(*value - '0');
-				if (*length > FOX_HTTP_MAX_REPLY)
-					return 0;
+				r->length = r->length * 10 + (size_t)(*value - '0');
 			}
+		} else if (matches(h, "content-range")) {
+			if (r->range)
+				return 0;
+			r->range = value;
 		} else if (matches(h, "transfer-encoding") ||
 		           (matches(h, "content-encoding") && !matches(value, "identity"))) {
 			return 0;
 		}
 		h = end + 2;
 	}
-	return *status == 204 ? *length == 0 : have_length;
+	return r->status == 204 ? r->length == 0 : have_length;
 }
 
-/* One shared read budget, including all fragmented headers and payloads. */
+/* All fragments within this read budget share the same start time. */
 static long read_some(void *conn, char *dst, size_t size, uint64_t start)
 {
 	for (;;) {
@@ -160,6 +188,32 @@ static long read_some(void *conn, char *dst, size_t size, uint64_t start)
 		if (n)
 			return n;
 	}
+}
+
+/* buf has HEADER_LIMIT + 1 bytes. Preserve any binary bytes already following the headers. */
+static const char *read_headers(void *conn, char *buf, uint64_t start, struct response *r)
+{
+	size_t used = 0;
+	char *split;
+	do {
+		size_t scan = used > 3 ? used - 3 : 0;
+		long n;
+		if (used == HEADER_LIMIT)
+			return "Hub headers too large";
+		n = read_some(conn, buf + used, HEADER_LIMIT - used, start);
+		if (n <= 0)
+			return n ? "Incomplete Hub response" : "Hub read timeout";
+		used += (size_t)n;
+		buf[used] = 0;
+		split = strstr(buf + scan, "\r\n\r\n");
+		if (!split && memchr(buf + used - (size_t)n, 0, (size_t)n))
+			return "Invalid Hub response";
+	} while (!split);
+	r->body = split + 4;
+	r->have = used - (size_t)(r->body - buf);
+	if (!parse_headers(buf, r) || r->have > r->length)
+		return "Invalid Hub response";
+	return NULL;
 }
 
 /* Only surface the exact, compact error envelope from the Hub. */
@@ -183,10 +237,11 @@ int fox_post(const char *path, const char *token, const char *body,
              char *reply, size_t cap, char *err, size_t errn)
 {
 	char detail[64] = {0};
+	struct response r = {0};
 	char *buf = NULL, *split, *dest = NULL;
 	const char *problem = "Invalid request";
 	size_t out = bounded_length(body, FOX_HTTP_MAX_BODY);
-	size_t used = 0, length = 0, have = 0;
+	size_t length = 0, have = 0;
 	uint64_t start;
 	void *conn = NULL;
 	int status = 0, written, success = 0;
@@ -230,28 +285,15 @@ int fox_post(const char *path, const char *token, const char *body,
 	wipe(buf, (size_t)written);
 
 	start = xi_ms();
-	do {
-		size_t scan = used > 3 ? used - 3 : 0;
-		long n;
-		problem = "Hub headers too large";
-		if (used == HEADER_LIMIT)
-			goto done;
-		n = read_some(conn, buf + used, HEADER_LIMIT - used, start);
-		if (n <= 0) {
-			problem = n ? "Incomplete Hub response" : "Hub read timeout";
-			goto done;
-		}
-		problem = "Invalid Hub response";
-		if (memchr(buf + used, 0, (size_t)n))
-			goto done;
-		used += (size_t)n;
-		buf[used] = 0;
-		split = strstr(buf + scan, "\r\n\r\n");
-	} while (!split);
-	split += 4;
-	have = used - (size_t)(split - buf);
-	/* Keep any coalesced body bytes intact while parsing the header lines. */
-	if (!parse_headers(buf, &status, &length) || have > length)
+	problem = read_headers(conn, buf, start, &r);
+	if (problem)
+		goto done;
+	status = r.status;
+	length = r.length;
+	split = r.body;
+	have = r.have;
+	problem = "Invalid Hub response";
+	if (length > FOX_HTTP_MAX_REPLY || memchr(split, 0, have))
 		goto done;
 	if (status >= 300) {
 		snprintf(detail, sizeof(detail), "HTTP %d", status);
@@ -300,5 +342,105 @@ done:
 		free(buf);
 	}
 	wipe(detail, sizeof(detail));
+	return success;
+}
+
+int fox_get_data(const char *path, unsigned long offset, unsigned long total,
+                 int (*sink)(void *, const unsigned char *, size_t),
+                 void *context, char *err, size_t errn)
+{
+	char detail[64] = {0}, range[80] = {0};
+	struct response r = {0};
+	const char *problem = "Invalid data request";
+	void *conn = NULL;
+	char *buf = NULL;
+	int written, success = 0;
+	if (err && errn)
+		err[0] = 0;
+	if (!sink || !valid_data_route(path, offset, total))
+		goto done;
+	problem = "Invalid data configuration";
+	if (!configured(FOX_HOST, FOX_DATA_PORT, FOX_PIN))
+		goto done;
+
+	problem = "Out of memory";
+	buf = (char *)malloc(HEADER_LIMIT + 1);
+	if (!buf)
+		goto done;
+	if (offset)
+		snprintf(range, sizeof(range), "Range: bytes=%lu-\r\n", offset);
+	written = snprintf(buf, HEADER_LIMIT + 1,
+	                   "GET %s HTTP/1.1\r\nHost: %s:%u\r\n"
+	                   "Accept-Encoding: identity\r\nConnection: close\r\n%s\r\n",
+	                   path, FOX_HOST, (unsigned)FOX_DATA_PORT, range);
+	problem = "Request too large";
+	if (written <= 0 || (size_t)written > HEADER_LIMIT)
+		goto done;
+	conn = xi_tls_dial(FOX_HOST, (uint16_t)FOX_DATA_PORT, FOX_PIN, CONNECT_MS,
+	                   detail, sizeof(detail));
+	if (!conn) {
+		problem = !strcmp(detail, "pin") ? "Hub pin mismatch" : "Hub connection failed";
+		goto done;
+	}
+	problem = "Hub write failed";
+	if (!xi_tls_write(conn, buf, (size_t)written))
+		goto done;
+
+	problem = read_headers(conn, buf, xi_ms(), &r);
+	if (problem)
+		goto done;
+	if (r.status != (offset ? 206 : 200)) {
+		snprintf(detail, sizeof(detail), "HTTP %d", r.status);
+		problem = detail;
+		goto done;
+	}
+	problem = "Invalid data length";
+	if (!r.length || (total ? r.length != total - offset : r.length > MANIFEST_LIMIT))
+		goto done;
+	problem = "Invalid data range";
+	if (offset) {
+		snprintf(range, sizeof(range), "bytes %lu-%lu/%lu", offset, total - 1, total);
+		if (!r.range || strcmp(r.range, range))
+			goto done;
+	} else if (r.range) {
+		goto done;
+	}
+
+	/* Only validated bytes reach the sink. Allow long transfers while bounding
+	 * each idle interval, including repeated zero-byte reads from xinet. */
+	while (r.length) {
+		if (!r.have) {
+			long n = read_some(conn, buf, HEADER_LIMIT, xi_ms());
+			if (n <= 0) {
+				problem = n ? "Incomplete Hub response" : "Hub read timeout";
+				goto done;
+			}
+			r.body = buf;
+			r.have = (size_t)n;
+		}
+		if (r.have > r.length) {
+			problem = "Invalid data length";
+			goto done;
+		}
+		if (sink(context, (const unsigned char *)r.body, r.have) != 1) {
+			problem = "Download stopped";
+			goto done;
+		}
+		r.length -= r.have;
+		r.have = 0;
+	}
+	success = 1;
+done:
+	if (conn)
+		xi_tls_hangup(conn);
+	if (!success && err && errn)
+		snprintf(err, errn, "%s", problem);
+	if (buf) {
+		wipe(buf, HEADER_LIMIT + 1);
+		free(buf);
+	}
+	wipe(&r, sizeof(r));
+	wipe(detail, sizeof(detail));
+	wipe(range, sizeof(range));
 	return success;
 }

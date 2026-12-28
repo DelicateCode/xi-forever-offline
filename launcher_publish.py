@@ -59,7 +59,10 @@ def preflight(kit, server, server_running=False):
     """(problems that stop a publish, warnings to read first)."""
     problems, warnings = [], []
     for label, folder in (("Kit", kit), ("Server", server)):
-        dirty = [l for l in git(folder, "status", "--porcelain", "--untracked-files=no", check=False).splitlines() if l.strip()]
+        # (2026-12-27) not files changed inside a submodule: Al Zahbi's walking map is ours, kept in modules/besieged/navmeshes
+        # and packed from there (package_server.own_navmeshes)
+        dirty = [l for l in git(folder, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=dirty",
+                                check=False).splitlines() if l.strip()]
         if dirty:
             problems.append(f"{label}: {len(dirty)} changed file(s) are not committed ({', '.join(l[3:] for l in dirty[:4])}...). Commit them first.")
     git(kit, "fetch", "--quiet", "origin", "main", check=False)        # contributions merged on GitHub since your last pull
@@ -130,8 +133,9 @@ class _ReadProgress:
         return data
 
 
-def make_release(repo, tag, title, notes, prerelease, files, token, log=print, opener=api):
-    """Creates the release as a draft, uploads the files, then publishes it (so players never see a half-made one)."""
+def make_release(repo, tag, title, notes, prerelease, files, token, log=print, opener=api, hold=False):
+    """Creates the release as a draft, uploads the files, then publishes it (so players never see a half-made one).
+    hold: it stays a draft; make_public shows it."""
     release = opener("POST", API + repo + "/releases", token, {"tag_name": tag, "name": title, "body": notes,
                                                              "draft": True, "prerelease": bool(prerelease)})
     for item in files:                               # a path, or (path, name to upload it as)
@@ -141,9 +145,14 @@ def make_release(repo, tag, title, notes, prerelease, files, token, log=print, o
             opener("POST", f"{UPLOADS}{repo}/releases/{release['id']}/assets?name={urllib.request.quote(name)}", token,
                    body=_ReadProgress(handle, os.path.getsize(path), name, log), content_type="application/octet-stream",
                    length=os.path.getsize(path))
+    if not hold:
+        make_public(repo, tag, release, token, log, opener)
+    return release
+
+
+def make_public(repo, tag, release, token, log=print, opener=api):
     opener("PATCH", API + repo + f"/releases/{release['id']}", token, {"draft": False})
     log(f"Published {repo} {tag}.")
-    return release
 
 
 def stream(cmd, cwd, log):
@@ -198,12 +207,19 @@ def publish(kit, server, version, notes, prerelease, log=print, run=subprocess.r
             sums = os.path.join(folder, "files-sha256.json")
             if os.path.isfile(sums):
                 files.append(sums)
-        make_release(SERVER_REPO, version, f"XI: Forever Offline server {version}", notes, prerelease, server_files, token, log)
+        # (2026-12-27, stabbyflute: "xi_map stopped unexpectedly" after an update) the server used to be public a quarter of an
+        # hour before the launcher, and who updated meanwhile had the new server with the old launcher. Both files go up
+        # as drafts now, and both releases are shown at the end.
+        server_draft = make_release(SERVER_REPO, version, f"XI: Forever Offline server {version}", notes, prerelease, server_files,
+                                    token, log, hold=True)
         if os.path.isfile(os.path.join(dist, SETUP_FILE)):
             kit_files.append((os.path.join(dist, SETUP_FILE), SETUP_NAME))
         else:
             log(f"(No {SETUP_FILE} in dist: run build_installer.ps1 once to upload the one-file installer too.)")
-        make_release(KIT_REPO, version, f"XI: Forever Offline {version}", notes, prerelease, kit_files, token, log)
+        kit_draft = make_release(KIT_REPO, version, f"XI: Forever Offline {version}", notes, prerelease, kit_files, token, log,
+                                 hold=True)
+        make_public(SERVER_REPO, version, server_draft, token, log)
+        make_public(KIT_REPO, version, kit_draft, token, log)
     if "release" in steps:
         prune_dist(kit, version, log)
     log(f"Kit and server {version} published. Players' launchers will offer it" + (" to testers (test build)." if prerelease else "."))

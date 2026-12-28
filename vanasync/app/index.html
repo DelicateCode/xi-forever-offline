@@ -94,6 +94,14 @@
         <!-- (0.12.0, J's Resume Battle Music handoff) -->
         <label class="check" title="Continue each battle track from where it last stopped."><input type="checkbox" id="battle-resume"> Resume battle music <button type="button" class="help" data-help="battleResume" aria-label="About resuming battle music">?</button></label>
         <small class="hint" id="battle-resume-hint">Continue each battle track from where it last stopped.</small>
+        <!-- (0.20.0, J-NULL and NØX's Boss Chronicles pilot) filled by app.js (buildBosses) -->
+        <details id="boss-section">
+          <summary>Boss Encounter Melodies <span id="boss-state"></span></summary>
+          <label class="check"><input type="checkbox" id="boss-on"> Boss Encounter Melodies <button type="button" class="help" data-help="bosses" aria-label="About Boss Encounter Melodies">?</button></label>
+          <p class="hint">Choose what plays in the boss fights listed here. Off: your battle music as always.</p>
+          <div id="boss-rows"></div>
+          <button type="button" id="boss-reset">Reset boss settings</button>
+        </details>
         <ul class="auto" id="auto-list" aria-label="What Game Sync switches by itself">
           <li><span>Battles</span><span class="tag" id="auto-battle"></span></li>
           <li><span>Fishing</span><span class="tag" id="auto-fishing"></span><button type="button" class="help" data-help="fishing" aria-label="About Fishing">?</button></li>
@@ -310,7 +318,7 @@
           <button id="report" type="button">Export diagnostics</button>
         </div>
       </details>
-      <footer>VanaSync · 0.19.1 <span>Melodies of Forever · J-NULL × NØX</span></footer>
+      <footer>VanaSync · 0.21.0 <span>Melodies of Forever · J-NULL × NØX</span></footer>
     </div>
   </main>
   <div id="quick" hidden aria-label="Quick settings">

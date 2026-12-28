@@ -803,7 +803,7 @@ local function run(line) out = {}; G.handle(gp, line); return out end
 local function fields(line) return G.splitPlain(line, '|') end
 -- (2026-12-11) the hello answer among its lines (caps lines come before it once the server has caps beyond the hello line)
 local function helloLine(lines) for _, l in ipairs(lines) do if l:find('|hello|', 1, true) then return l end end return lines[1] end
-local caps = fields(run('hello 1')[1])
+local caps = fields(helloLine(run('hello 1'))) -- (2026-12-27: the caps line, rune1, comes before the hello line)
 check((caps[8] or ''):find('smn') and (caps[8] or ''):find('wsset'), 'hello carries the capabilities smn and wsset')
 
 local Ed = dofile(ADDON_DIR .. '/squad_editor.lua')

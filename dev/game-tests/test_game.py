@@ -135,6 +135,40 @@ class GameTests(unittest.TestCase):
             reg.set(p, n, v)
         self.assertFalse(lg.needs_switch(self.cfg, reg))
 
+    def test_a_broken_playonline_of_an_installed_game_is_named(self):
+        # (Dexee) no copy: the game folder was checked, the two PlayOnline values the loader reads never were
+        folder = r"SOFTWARE\PlayOnlineUS\InstallFolder"
+        polcore = rf"SOFTWARE\Classes\CLSID\{lg.POLCORE_CLSID['US']}\InprocServer32"
+        ffxi, viewer = self.copy["ffxi"], self.copy["viewer"]
+        self._touch(ffxi, "FFXiMain.dll")
+        self._touch(viewer, "polcore.dll")
+        cfg = {"ffxi_client_dir": ffxi}
+
+        def reg(**changes):
+            values = {(folder, "0001"): ffxi, (folder, "1000"): viewer, (polcore, ""): os.path.join(viewer, "polcore.dll")}
+            for key, value in changes.items():
+                values[{"viewer": (folder, "1000"), "dll": (polcore, "")}[key]] = value
+            return FakeReg({k: v for k, v in values.items() if v is not None})
+
+        self.assertEqual(lg.pol_trouble(cfg, reg()), "")
+        self.assertEqual(lg.pol_trouble(cfg, reg(dll='"' + os.path.join(viewer, "polcore.dll") + '"')), "")
+        for bad in (None, "", 5, ["x"], b"x", "x" * 260, os.path.join(viewer, "gone")):
+            self.assertIn("value 1000", lg.pol_trouble(cfg, reg(viewer=bad)), bad)
+        for dll in (r"\viewer\com\polcore.dll", r"C:viewer\polcore.dll", "polcore.dll"):
+            with self.subTest(dll=dll), patch.object(lg.os.path, "isfile", return_value=True):
+                self.assertIn("not a full path", lg.pol_trouble(cfg, reg(dll=dll)))
+        for dll in (r"C:\viewer\polcore.dll", "C:/viewer/polcore.dll", r"\\server\share\viewer\polcore.dll"):
+            with self.subTest(dll=dll), patch.object(lg.os.path, "isfile", return_value=True):
+                self.assertEqual(lg.pol_trouble(cfg, reg(dll=dll)), "")
+        self.assertIn("not registered", lg.pol_trouble(cfg, reg(dll=None)))
+        self.assertIn("not where it should be", lg.pol_trouble(cfg, reg(dll=os.path.join(viewer, "gone.dll"))))
+        # a copy has its own switch, and a whole PlayOnline of another language is left alone when the game's is not known
+        self.assertEqual(lg.pol_trouble(dict(cfg, game_copy=True), reg(viewer=None)), "")
+        whole = reg()
+        whole.set(folder, "0001", r"C:\Somewhere else")
+        self.assertEqual(lg.pol_trouble(cfg, whole), "")
+        self.assertIn("value 1000", lg.pol_trouble(cfg, FakeReg()))
+
     def test_msi_descriptors_removed_during_the_game_and_put_back(self):
         # the official installer is an MSI: its descriptor made COM load the retail DLLs whatever the default value
         # said (2026-11-18: crash in the retail FFXiMain.dll right after the switch)

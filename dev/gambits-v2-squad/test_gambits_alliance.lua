@@ -56,6 +56,18 @@ for _, line in ipairs({
 end
 
 -- ---------------------------------------------------------------- 2. the 28 fields (v0.4.27: field 17 the gear set; v0.4.29: 18 its start set), both directions
+do
+    local row = assert(M.decode_rule('1,TARGET,ALWAYS,,,,i,BOTTLE_OF_TERROANIMA,30'))
+    row.turn = true
+    local line = M.encode_rule(row)
+    local rule = assert(G.decodeRule(line, 1))
+    check(rule.turn and rule.retry == 30 and rule.action[1] == 'item' and rule.action[2] == 'BOTTLE_OF_TERROANIMA',
+        'the server receives both the shared item turn and the wait')
+    local back = assert(M.decode_rule(G.encodeRule(rule, 1)))
+    check(back.turn and tonumber(back.retry) == 30 and back.kind == 'item' and back.name == 'BOTTLE_OF_TERROANIMA',
+        'the shared item turn and wait survive a round trip')
+end
+
 local wide = '1,TANK,HPP_LT,60,MPP_GTE.S,20,f,CURE,,,,NOT_STATUS,SLEEP_I,HPP_GTE,5,wtx,,,ENEMY_WATCH,STUN,ENEMY_EFFECTS,CHAINSPELL.MANAFONT,,,,,A,air.cleave-burn'
 local r = M.decode_rule(wide)
 check(r ~= nil, 'the editor reads the 28 fields')
@@ -229,10 +241,14 @@ local watchCode = SC.encode({ job = 'BLM', name = 'Stun', rules = { M.decode_rul
 check(watchCode ~= nil and watchCode:sub(1, 3) == 'GSC', 'so does a watchlist condition')
 local back = SC.decode(watchCode or '')
 check(back ~= nil and M.encode_rule(back.rules[1]) == '1,TARGET,ENEMY_WATCH,STUN,,,s,STUN,', 'and it comes back the same')
--- (0.4.50) format 13 (GSD) is read, as format 12 (only My hate below N% of the tank's writes it), 14 (GSE) too; GSF is the next
+-- (0.4.50) format 13 (GSD) is read, as format 12 (only My hate below N% of the tank's writes it), 14 (GSE), 15 (GSF) and 16 (GSG, 2026-12-27: Rune to fit and the optional jobs' conditions) too. GSH is the next
 check(SC.decode((wideCode:gsub('^GSC', 'GSD'))) ~= nil, 'GSD (format 13) is read')
-check(tostring(select(2, SC.decode((wideCode:gsub('^GSC', 'GSF'))))):find('update Gambits', 1, true) ~= nil, 'a code of the format after this one (GSF) asks for an update')
-check(SC.VERSION == 14 and SC.wire(14) == 'E' and SC.wire(9) == '9' and SC.wire(10) == 'A' and SC.wire(11) == 'B' and SC.wire(12) == 'C' and SC.wire(13) == 'D', 'formats past 9 are one letter (upstream: 10 = A, 11 = B)')
+check(SC.decode((wideCode:gsub('^GSC', 'GSE'))) ~= nil, 'GSE (format 14) is read')
+check(SC.decode((wideCode:gsub('^GSC', 'GSF'))) ~= nil, 'GSF (format 15) is read')
+check(SC.decode((wideCode:gsub('^GSC', 'GSG'))) ~= nil, 'GSG (format 16) is read')
+local _, future = SC.decode((wideCode:gsub('^GSC', 'GSH')))
+check(tostring(future):find('update Gambits', 1, true) ~= nil, 'a future GSH code asks for an update')
+check(SC.VERSION == 16 and SC.wire(16) == 'G' and SC.wire(15) == 'F' and SC.wire(14) == 'E' and SC.wire(9) == '9' and SC.wire(10) == 'A' and SC.wire(11) == 'B' and SC.wire(12) == 'C' and SC.wire(13) == 'D', 'formats past 9 are one letter (upstream: 10 = A, 11 = B)')
 check(tostring(select(2, SC.decode('GS01' .. wideCode:sub(4)))):find('before v0.4.27', 1, true) ~= nil, 'a GS01 code of the test build before v0.4.27 is named as such')
 -- (v0.4.27) a set with gear sets and the wide fields: format 12, both come back
 do
@@ -596,7 +612,8 @@ do
         same = same + ((deep(M.stock_alliance(job)) == deep(M.ALLIANCE_TEMPLATES[job])) and 1 or 0)
     end
 
-    check(same == jobs and jobs == 18, string.format('M.stock_alliance gives the Stock Alliance set of every job again (%d of %d)', same, jobs))
+    -- (2026-12-26) 22: the 18 jobs of the era and the four optional ones (Dancer, Scholar, Geomancer, Rune Fencer)
+    check(same == jobs and jobs == 22, string.format('M.stock_alliance gives the Stock Alliance set of every job again (%d of %d)', same, jobs))
     check(deep(M.STOCK_TEMPLATES) == stockBefore, 'making the Stock Alliance sets changes nothing of the Stock sets')
     check(M.stock_row_key({ target = 'PARTY', kind = 'family', name = 'CURE' }) == 'PARTY family:CURE' and M.stock_row_key({ target = 'TARGET', kind = 'nuke' }) == 'TARGET nuke',
           'a Stock row is named by its target and action')

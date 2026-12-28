@@ -77,6 +77,12 @@ class ServerPackages(unittest.TestCase):
             self.assertEqual(archive.extractfile(self.root + "VERSION.txt").read().decode(),
                              f"XI: Forever Offline server {self.tag}\ncommit 123abc\n")
 
+    def test_our_own_walking_map_replaces_the_submodules(self):
+        sub, own, other = ("a", "navmeshes/Al_Zahbi.nav"), ("b", "modules/besieged/navmeshes/Al_Zahbi.nav"), ("c", "navmeshes/Mamook.nav")
+        lua = ("d", "modules/besieged/lua/besieged.lua")
+        self.assertCountEqual(pack.own_navmeshes([own, lua, sub, other]), [("b", "navmeshes/Al_Zahbi.nav"), lua, other])
+        self.assertEqual(pack.own_navmeshes([lua, sub, other]), [lua, sub, other])
+
     def test_darwin_default(self):
         with mock.patch.object(pack.sys, "platform", "darwin"), mock.patch.object(pack.os, "name", "posix"), \
              mock.patch.object(pack.subprocess, "check_output", return_value="x86_64 arm64"):

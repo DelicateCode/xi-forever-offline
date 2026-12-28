@@ -24,7 +24,9 @@ def check(name, ok):
 
 
 gui = open(os.path.join(KIT, 'launcher_gui.pyw'), encoding='utf-8').read()
-check('the squad has 18 jobs, the Aht Urhgan three last', len(sq.JOBS) == 18 and sq.JOBS[15:] == ['BLU', 'COR', 'PUP'])
+# (2026-12-28) with an optional-job switch on in this kit folder's rates the list ends with those four names
+check('the squad has the 18 era jobs, the Aht Urhgan three last', list(sq.JOBS[:18])[15:] == ['BLU', 'COR', 'PUP'] and len(sq.JOBS) in (18, 22))
+check('an optional job has its name even while the list holds 18', [sq.JOBS[i] for i in range(18, 22)] == ['DNC', 'SCH', 'GEO', 'RUN'])
 check('no loop over the jobs stops at 15 any more', 'range(1, 16)' not in gui)
 show = gui[gui.index('for job in range(1, len(sq.JOBS) + 1):\n            level, exp = m["jobs"].get(job, (1, 0))'):]
 check('the Job levels tab fills in every job\'s level and exp', 'self.level_vars[job].set(level)' in show[:600] and 'self.level_vars[("exp", job)]' in show[:700])

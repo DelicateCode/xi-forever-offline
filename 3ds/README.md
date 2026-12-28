@@ -22,7 +22,13 @@ On Me, use a private six-character Armory pairing code or press X to read a resi
 
 Start `3ds/XIFO-Hub/XIFO-Hub.3dsx`. Without data packs it opens a controls tour. Tap the five command tiles to read the in-game controls. Tap the scroll to check for missing startup files. B or START exits. Hold Y during launch to revisit this screen after setup. The tour sends no orders.
 
-To play, the SD card also needs data made from your own game. On a Windows PC with the launcher set up, open **Characters**, find **Play on another device** and press **Set up my 3DS**. It makes the data, copies it to the card and adds the Hub client. The first time takes several hours, about 25 GB on the PC and 20 GB on the card. Stop carries on at the next press. **Only update the 3DS app** replaces just the client. No retail files are included. It is your own game, so never share the data.
+### Get the 3DS game files
+
+**Over Wi-Fi** — If the tour shows **X Wi-Fi setup**, connect to Wi-Fi, plug in the charger and press **X**. Press **A** to download the project's available 3DS data. Keep the console open. **B** pauses at a safe stopping point. Wait for the paused screen before exiting. To resume or check an existing installation, hold **Y** during startup, then press **X** and **A**. After setup, press **A** to start. The initial Hub application must already be on the card.
+
+The app checks SD space and reads existing files before downloading replacements. A large set can take hours to check and transfer. Matching files are skipped. A file interrupted in transit can resume. Verified updates replace changed game data. Back up custom edits first. Music, credentials, settings and player files are outside the download. If the button is absent, this build uses PC setup.
+
+**From a Windows PC** — With the launcher set up, open **Characters**, find **Play on another device** and press **Set up my 3DS**. It makes data from your game, copies it to the card and adds the Hub client. The first time takes several hours, about 25 GB on the PC and 20 GB on the card. Stop carries on at the next press. **Only update the 3DS app** replaces just the client. Keep your own conversion private.
 
 The button runs [make_data.py](setup/make_data.py), which joins two versions of Inamul_Hasan's tools: the newest one that reads the December 2026 game and the one this client was built from. His setup tool at the client's own version stops at the December game. Afterwards the launcher looks for the five startup files, by size only. [check_sd.py](release/check_sd.py) does the same from a console.
 

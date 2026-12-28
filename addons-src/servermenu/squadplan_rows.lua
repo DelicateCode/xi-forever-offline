@@ -207,6 +207,9 @@ R.JOB_DEFAULTS = {
     RNG = { range = '12 yalms', attack = 'off', rangeOwn = '12 yalms', floor = 7 },
     SMN = { range = '15 yalms', attack = 'on', rangeAs = 'mid' },
     COR = { range = '10 yalms', attack = 'on', rangeAs = 'near' },
+    -- (2026-12-28) the optional jobs' casters: 14 yalms on the server (bots_party.lua NO_MELEE, bots.lua xi.bots.CASTER)
+    SCH = { range = '14 yalms', attack = 'off', rangeOwn = '14 yalms', floor = 8 },
+    GEO = { range = '14 yalms', attack = 'off', rangeOwn = '14 yalms', floor = 8 },
 };
 local function jobRow(job)
     job = tostring(job or ''):upper();
@@ -228,7 +231,7 @@ function R.autoTip(field, job)
         j == 'WHM' and ' It also steps in to keep whoever it cures in reach.' or '');
 end
 -- -> auto in a row of the Defaults or a tactic, which can cover several jobs: "By job", and for one job "By job (15 yalms)"
-R.ATTACK4 = { RNG = 'ranged', COR = 'ranged', WHM = 'off', BLM = 'off', BRD = 'off', SMN = 'off' };   -- (round 4; every other job: melee)
+R.ATTACK4 = { RNG = 'ranged', COR = 'ranged', WHM = 'off', BLM = 'off', BRD = 'off', SMN = 'off', SCH = 'off', GEO = 'off' };   -- (round 4; every other job: melee)
 function R.jobDefault(field, job)
     local d, j = jobRow(job);
     if d == nil then return 'By job'; end

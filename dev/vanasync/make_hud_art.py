@@ -224,6 +224,19 @@ def mog(size=BADGE):
     return img.resize((size, size), Image.LANCZOS)
 
 
+def skull(size=BADGE):
+    """(0.8.0, Boss Chronicles) a registered boss fight: a plain skull, drawn here."""
+    img, d = badge_base(size)
+    d.rounded_rectangle(p([(23, 36), (41, 50)]), radius=3 * S, fill=PARCH)
+    d.ellipse(p([(15, 12), (49, 43)]), fill=PARCH)
+    for x in (24.5, 39.5):
+        d.ellipse(p([(x - 5, 24), (x + 5, 34)]), fill=INK)
+    d.polygon(p([(32, 33), (35, 39), (29, 39)]), fill=INK)
+    for x in (29, 35):
+        d.line(p([(x, 43), (x, 50)]), fill=INK, width=2 * S)
+    return img.resize((size, size), Image.LANCZOS)
+
+
 def glow(size=ICON):
     img = canvas(size)
     ImageDraw.Draw(img).ellipse(p([(8, 8), (size - 8, size - 8)]), fill=(255, 214, 140, 120))
@@ -236,7 +249,7 @@ def main():
     icons = {"sync": crystal(), "dormant": crystal(dormant=True), "radio": gramophone(), "playlist": parchment(),
              "manual": musicbox(), "unknown": note(), "glow": glow()}
     badges = {"warning": warning(), "pause": pause(), "battle": swords(), "fishing": rod(), "mount": feather(),
-              "venture": compass(), "mog": mog()}
+              "venture": compass(), "mog": mog(), "boss": skull()}
     for name, im in icons.items():
         im.save(OUT / "icons" / (name + ".png"))
     for name, im in badges.items():

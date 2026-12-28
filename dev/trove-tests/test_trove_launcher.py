@@ -225,7 +225,7 @@ class Wiring(unittest.TestCase):
     def test_the_guard_is_inside_the_functions_that_write(self):
         source = read("launcher_passport.py")
         for fn, first_write in (("def restore_backup(", "_put_squad(cur, squad, charid, passport.get(\"squad\"), keep_ids=True)"),
-                                ("def come_home(", "handle.write(pack(_make(\"backup\"")):
+                                ("def come_home(", "open(backup_path, \"xb\")")):
             body = source[source.index(fn):]
             body = body[:body.index("\ndef ", 10)]
             self.assertLess(body.index("_trove_guard("), body.index(first_write), fn)

@@ -2,14 +2,17 @@
 
     python dev/launcher-tests/test_vana.py      (nothing outside a temporary folder is touched)
 """
+import ast
 import hashlib
 import io
 import json
 import os
+import queue
 import sys
 import tempfile
 import types
 import unittest
+from unittest.mock import Mock, patch
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -198,6 +201,15 @@ class Install(Base):
         self.assertEqual(read(os.path.join(home, "config.json")), b"kept")
         self.assertFalse(os.path.exists(os.path.join(home, "install.sh")))
 
+    def test_installer_reports_real_phases(self):
+        stages = []
+        vana.install(self.kit, self.said.append, release(self.FILES), "linux-x86_64", progress=stages.append)
+        self.assertEqual(stages, ["Downloading...", "Verifying...", "Installing..."])
+        stages.clear()
+        with self.assertRaises(RuntimeError):
+            vana.install(self.kit, self.said.append, release(self.FILES, digest="0" * 64), "linux-x86_64", progress=stages.append)
+        self.assertEqual(stages, ["Downloading...", "Verifying..."])
+
     def test_refuses_what_it_cannot_check(self):
         for fetch in (release(self.FILES, sums=False), release(self.FILES, digest="0" * 64),
                       release({"mods/../../x": "bad"})):
@@ -213,6 +225,85 @@ class Install(Base):
         self.assertEqual(vana.target("win32", "AMD64"), "windows-x86_64")
         with self.assertRaises(RuntimeError):
             vana._get("http://example.com/x")
+
+
+class InstallFeedback(Base):
+    """Use the actual launcher handlers with a queue and inert controls. No Tk or worker thread."""
+    def setUp(self):
+        super().setUp()
+        with open(os.path.join(HERE, "..", "..", "launcher_gui.pyw"), encoding="utf-8-sig") as handle:
+            app = next(n for n in ast.parse(handle.read()).body if isinstance(n, ast.ClassDef) and n.name == "App")
+        methods = [n for n in app.body if isinstance(n, ast.FunctionDef) and n.name in ("vana_row", "install_vana")]
+        self.jobs, self.callbacks, self.cells = [], [], {}
+        self.dialogs = Mock()
+        def cell(parent, **props):
+            return types.SimpleNamespace(grid=lambda row, column, **kw: self.cells.update({(row, column): props}),
+                                         configure=props.update, winfo_exists=lambda: True)
+        def thread(target, daemon):
+            return types.SimpleNamespace(start=lambda: self.jobs.append(target))
+        self.threads = types.SimpleNamespace(Thread=thread)
+        ctx = dict.fromkeys(["UI_FONT", "FG", "BG", "DIM", "ACCENT", "PANEL", "GREEN"], "test")
+        ctx.update(HERE=self.kit, messagebox=self.dialogs, queue=queue,
+                   tk=types.SimpleNamespace(Label=cell, Button=cell), threading=self.threads)
+        exec(compile(ast.Module(methods, []), "launcher_gui.pyw", "exec"), ctx)
+        self.app = types.SimpleNamespace(dl_busy=False, running=False, dl_rows=None, cfg={}, say=self.said.append,
+                                         after=lambda delay, fn: self.callbacks.append(fn))
+        self.app.install_vana = lambda: ctx["install_vana"](self.app)
+        self.app.show_downloads = lambda: ctx["vana_row"](self.app, 0)
+        self.app.show_downloads()
+
+    def test_busy_row_survives_refresh_until_completion(self):
+        def install(kit, say, progress):
+            progress("Downloading...")
+            self.callbacks.pop(0)()
+            self.app.show_downloads()
+            self.assertEqual(self.cells[0, 1]["text"], "Downloading...")
+            return "v2.4"
+        with patch.object(vana, "install", side_effect=install):
+            for _ in range(7):
+                self.app.install_vana()
+            self.assertEqual(len(self.jobs), 1)
+            self.assertEqual(self.cells[0, 2]["state"], "disabled")
+            self.assertIn("Checking", self.cells[0, 1]["text"])
+            self.jobs.pop()()
+            self.assertTrue(self.app.dl_busy)
+            self.callbacks.pop()()
+            self.assertFalse(self.app.dl_busy)
+            self.assertEqual(self.cells[0, 2]["state"], "normal")
+            self.dialogs.showinfo.assert_called_once()
+            self.assertIn("v2.4", self.dialogs.showinfo.call_args.args[1])
+
+    def test_failed_install_restores_button_and_explains_retry(self):
+        os.remove(vana.exe(self.kit))
+        with patch.object(vana, "install", side_effect=RuntimeError("offline")):
+            self.app.install_vana()
+            self.jobs.pop()()
+            self.callbacks.pop()()
+        self.dialogs.showerror.assert_called_once()
+        self.assertIn("offline", self.dialogs.showerror.call_args.args[1])
+        self.assertFalse(self.app.dl_busy)
+        self.assertEqual(self.cells[0, 2]["text"], "Install")
+        self.assertEqual(self.cells[0, 2]["state"], "normal")
+        self.app.install_vana()
+        self.assertEqual(len(self.jobs), 1)
+
+    def test_other_download_and_game_guards_are_preserved(self):
+        self.app.dl_busy = True
+        self.app.install_vana()
+        self.app.dl_busy = False
+        self.app.running = True
+        self.app.install_vana()
+        self.assertEqual(self.jobs, [])
+        self.dialogs.showinfo.assert_called_once()
+
+    def test_worker_start_failure_releases_download_lock(self):
+        self.threads.Thread = Mock(side_effect=RuntimeError("cannot start thread"))
+        self.app.install_vana()
+        self.callbacks.pop()()
+        self.assertFalse(self.app.dl_busy)
+        self.assertEqual(self.jobs, [])
+        self.assertEqual(self.cells[0, 2]["state"], "normal")
+        self.dialogs.showerror.assert_called_once()
 
 
 if __name__ == "__main__":

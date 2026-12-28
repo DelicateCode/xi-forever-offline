@@ -2143,5 +2143,47 @@ do
     check(plain == 'item4999\nRare  Head\nDEF:3 Haste+4%%\nLv24  All jobs', 'an ImGui with plain tooltips only: ' .. tostring(plain))
 end
 
+section('Store all confirmation and Stop during long auction sales')
+do
+    local c, m = client(), mock()
+    c.S.allAsk = { slots = { 1, 2 }, total = 18, skipped = 0, itemId = 4098 }
+    c.source = function() return 0, 'Inventory' end
+    local stored = false
+    c.confirm_store_all = function() stored = true end
+    m.click = 'Store all##xt-all-yes'
+    local long = string.rep('large item name ', 6)
+    local texts = {}
+    local before = m.g.TextWrapped
+    m.g.TextWrapped = function(text)
+        texts[#texts + 1] = text
+        before(text)
+    end
+    local ok, err = frame(c, m, nil, { item_name = function() return long end })
+    check(ok and m.balanced() and stored, 'Store all confirmed: ' .. tostring(err))
+    check(m.sameLine['Store all##xt-all-yes'] == false and m.button('Cancel##xt-all-no'), 'both buttons on a new row')
+    check(string.find(table.concat(texts, ' '), long, 1, true), 'Store all wraps a long heading too')
+
+    for _, waiting in ipairs({ false, true }) do
+        c, m = client(), mock()
+        c.S.batch = { ah = true, qty = 120, slots = { { count = 120 }, { count = 680 } } }
+        c.batch_items = function() return 0, 1 end
+        if waiting then
+            c.S.pending = { op = 'list', qty = 1, itemId = 4469 }
+        end
+
+        local stopped = false
+        c.stop_batch = function() stopped = true end
+        m.click = waiting and 'Stop##xt-batchstop-wait' or 'Stop##xt-batchstop'
+        m.charW, m.avail = 18, { 640, 420 }
+        ok, err = frame(c, m)
+        check(ok and m.balanced() and stopped, 'Stop is active: ' .. tostring(err))
+        check(m.has('120 of 800'), 'progress counts pieces even for one kind of item')
+        check(m.sameLine[m.click] == false, 'large text puts Stop on its own line')
+        if waiting then
+            check(m.has('Listing 1 x') and not m.has('Withdrawing 1 x'), 'pending auction sale says Listing')
+        end
+    end
+end
+
 print(string.format('ui: %d checks, %d failures', checks, failures))
 os.exit(failures == 0 and 0 or 1)

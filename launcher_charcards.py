@@ -373,6 +373,8 @@ METALS = {
               "random": ((220, 236, 200), (70, 120, 60), (170, 210, 140)), "dualbox": ((168, 216, 240), (58, 132, 204), (255, 204, 60))},
 }
 METALS["starlight"] = dict(METALS["classic"], regular=((255, 241, 192), (175, 116, 46), (255, 211, 115)))
+METALS["valkurm"] = dict(METALS["classic"], regular=((255, 243, 199), (144, 100, 47), (255, 218, 146)),
+                         dualbox=((178, 245, 226), (34, 123, 135), (121, 231, 220)))
 METALS["vsr_remix"] = dict(METALS["vaporwave"], regular=((255, 153, 222), (177, 76, 255), (45, 222, 240)))
 # (2026-12-15) Era: the bronze of its shield in every look (the 8-bit look's from its own palette)
 for _name, _look in METALS.items():
@@ -380,6 +382,7 @@ for _name, _look in METALS.items():
                      else ((236, 196, 112), (126, 74, 30), (250, 210, 120)))
 # each look's colours round the picture: card top, card bottom, the panel under the name, the small text
 LOOK_PANELS = {
+    "valkurm": ((22, 69, 83), (8, 31, 41), (16, 51, 62, 250), (207, 234, 229)),
     "playoffline": ((75, 113, 145), (31, 56, 78), (28, 51, 72, 242), (212, 232, 246)),
     "classic": ((36, 51, 88), (8, 11, 26), (10, 16, 37, 250), (235, 232, 214)),
     "starlight": ((32, 54, 96), (7, 14, 38), (11, 20, 46, 250), (228, 239, 255)),
@@ -415,7 +418,7 @@ def kind_of(c):
 def _font(size, look="8bit"):
     from PIL import ImageFont
     windows = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
-    if look in ("starlight", "plume", "windurst", "vows"):
+    if look in ("starlight", "plume", "windurst", "vows", "valkurm"):
         look = "classic"
     elif look == "vsr_remix":
         look = "vaporwave"

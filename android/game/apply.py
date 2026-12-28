@@ -11,6 +11,7 @@ The checkout is ff-on-anything/xi-on-anything at REVISION, untouched. The overla
   - replaces the manifest: the app's own name and id, the Hub page as the entry, the game in its own process;
   - lets the packager take the app's version and assets;
   - makes the game check the server's key when the Hub page asks it to (XIFO_LOGIN_PIN);
+  - keeps the window mode chosen in the game (Windowed) for the next start (patches/windowed.patch);
   - adds My world on this phone: UnNamedKiller's XIFO Server from android/server, whose pages run a whole world
     on the phone, with what ties it to the game in this app (xifoserver.py).
 Every changed file is checked against the version this overlay was written for, and every edit must match
@@ -49,6 +50,7 @@ ACTIVITY = MAIN + "java/com/rubymatrix/xionanything/GameActivity.java"
 STARTER = MAIN + "java/com/rubymatrix/xionanything/BuildActivity.java"
 PACKAGER = "tools/build_android_apk.py"
 LOGIN = "host/signin/lsb_login.c"
+DISPLAY = "host/modern.c"
 # git blob ids at REVISION
 BLOBS = {
     MANIFEST: "ffd33426bec13b72f9a1ab5a4996bedfaf86f46e",
@@ -56,6 +58,7 @@ BLOBS = {
     STARTER: "faa91224b42f13687ae6254ba42b26a27388dd63",
     PACKAGER: "935b1608aa19d7e5f7a44368e22a2df11decca0b",
     LOGIN: "cdbc278c4f342afbff7bbf2d8474ff3a100bd3f4",
+    DISPLAY: "bcf58956207a536cdddd676fd84402cb034a7b82",
 }
 JAVA = ("Json.java", "Pin.java", "HubException.java", "HubHttp.java", "HubApi.java", "BackupCode.java",
         "Fetch.java", "GameFiles.java", "Addons.java", "Vault.java", "Look.java", "LocalWorld.java", "HubActivity.java")
@@ -87,7 +90,7 @@ LOOK = {
 # the launcher or a PC program beside the game (autologin, discordpresence, dlss5, followme, stinkshell,
 # vanasync, venture, worldmonitor) and journal-era, which changes someone else's add-on.
 ADDONS_ON = ("Gambits", "servermenu", "XITrove", "squadpass", "hcicons")
-ADDONS_OFF = ("squadexp", "squadtrade", "squadpanel", "autobox", "autora", "weather", "craftzilla")
+ADDONS_OFF = ("squadexp", "squadtrade", "squadpanel", "autobox", "autora", "weather", "craftzilla", "chocobo")
 ADDON_SKIP = ("*.before-*", "*.bak")        # as launcher_setup.install_own_addons leaves them out
 # Ashita's own libraries and add-ons, which every add-on needs. They are Ashita's (GPL v3): like the launcher on
 # a PC, the app downloads them from Ashita's own page and never carries them. ref: the version the launcher
@@ -463,11 +466,41 @@ def login(s):
     return s
 
 
+def patched(s, diff):
+    """s with a unified diff put in. Every line the diff names must stand exactly where it says."""
+    lines, out, at = s.splitlines(True), [], 0
+    hunks = re.split(r"^@@ -([0-9]+)(?:,[0-9]+)? \+[0-9]+(?:,[0-9]+)? @@.*\n", diff, flags=re.M)[1:]
+    if not hunks:
+        raise ValueError("Expected changes in the patch")
+    for start, body in zip(hunks[::2], hunks[1::2]):
+        if int(start) - 1 < at:
+            raise ValueError("The patch's parts are out of order")
+        out += lines[at:int(start) - 1]
+        at = int(start) - 1
+        for line in body.splitlines(True):
+            if line[0] == "+":
+                out.append(line[1:])
+                continue
+            if line[0] not in " -" or lines[at:at + 1] != [line[1:]]:
+                raise ValueError(f"Source changed near line {at + 1}")
+            if line[0] == " ":
+                out.append(line[1:])
+            at += 1
+    return "".join(out + lines[at:])
+
+
+def display(s):
+    """The game's settings file (0034: 1 is a window) could lose the window mode: when its last line had no line
+    end, the mode was written behind that line, and the next start went back to the old one. Also, the file is
+    now left as it was when it cannot be read or replaced."""
+    return patched(s, (HERE / "patches/windowed.patch").read_bytes().decode("utf-8").replace("\r\n", "\n"))
+
+
 def plan(root, cfg):
     """{path under root: bytes} for everything the overlay writes."""
     out = {}
     edits = {MANIFEST: manifest, ACTIVITY: activity, STARTER: starter, PACKAGER: lambda s: packager(s, cfg),
-             LOGIN: login}
+             LOGIN: login, DISPLAY: display}
     for name, edit in edits.items():
         data = (root / name).read_bytes()
         if blob(data) != BLOBS[name]:

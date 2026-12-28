@@ -16,8 +16,10 @@ This file has no window: launcher_3ds_gui.py is it.
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import shutil
+import stat
 import string
 import subprocess
 import sys
@@ -112,13 +114,23 @@ def content_hash(archive):
     return top, total.hexdigest()
 
 
+def _tool_sources(folder):
+    """Record the exact Python reader files after a verified tools extraction."""
+    root = Path(folder)
+    return {path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in sorted((root / "tools").rglob("*.py")) if path.is_file()}
+
+
 def check_cached_tool(kit, name, script):
     """Reject a stale tool in a reused folder. Leave its files available for recovery."""
     folder = source_dir(kit, name)
     try:
         with open(os.path.join(folder, "BUILD_ID"), encoding="ascii") as handle:
             current = handle.read(128).strip() == SOURCES[name][0]
-    except (OSError, UnicodeError):
+        record = Path(folder) / "reader-files.json"
+        if current and record.exists():
+            current = json.loads(record.read_text(encoding="utf8")) == _tool_sources(folder)
+    except (OSError, ValueError):
         current = False
     if not current or not os.path.isfile(os.path.join(folder, "tools", script)):
         raise N3dsError(f"The cached 3DS tools in {os.path.basename(folder)} are incomplete or out of date. "
@@ -133,6 +145,9 @@ def get_source(kit, name, on_event, download=None):
     if os.path.isfile(mark):
         check_cached_tool(kit, name, "setup_3ds.py")
         return folder
+    if os.path.lexists(folder):
+        raise N3dsError("The cached 3DS tools lack a build record. Move the incomplete folder "
+                        + os.path.basename(folder) + " aside for backup and retry.")
     if download is None:
         import launcher_game
         download = launcher_game.download_to
@@ -148,8 +163,8 @@ def get_source(kit, name, on_event, download=None):
             top, found = content_hash(archive)
             if found != wanted:
                 raise N3dsError("The 3DS tools did not download whole, or are not the files this launcher knows. Nothing was unpacked.")
-            fresh = folder + ".new"
-            shutil.rmtree(fresh, ignore_errors=True)
+            import tempfile
+            fresh = tempfile.mkdtemp(prefix=os.path.basename(folder) + ".new-", dir=home(kit))
             for item in archive.infolist():      # without the long top folder: Windows' paths may not pass 260 letters
                 if not item.is_dir():
                     into = os.path.join(fresh, *item.filename[len(top):].split("/"))
@@ -160,10 +175,9 @@ def get_source(kit, name, on_event, download=None):
         raise N3dsError("The 3DS tools did not download whole. Press Set up to try again.") from None
     finally:
         os.remove(path)
-    shutil.rmtree(folder, ignore_errors=True)
-    os.replace(fresh, folder)
-    with open(mark, "w", encoding="ascii") as handle:
-        handle.write(commit + "\n")
+    (Path(fresh) / "reader-files.json").write_text(json.dumps(_tool_sources(fresh)), encoding="utf8")
+    (Path(fresh) / "BUILD_ID").write_text(commit + "\n", encoding="ascii")
+    os.rename(fresh, folder)
     return folder
 
 
@@ -233,27 +247,117 @@ def game_stamp(cfg):
     return [SOURCES["game"][0], SOURCES["data"][0], os.path.normcase(cfg["ffxi_client_dir"]), found.st_size, int(found.st_mtime)]
 
 
+def _game_content(cfg):
+    """Game updates can preserve file size and the whole-second timestamp used by the original stamp."""
+    try:
+        with open(os.path.join(cfg["ffxi_client_dir"], "FFXiMain.dll"), "rb") as source:
+            return hashlib.file_digest(source, "sha256").hexdigest()
+    except OSError as err:
+        raise N3dsError("Could not read FFXiMain.dll. Check the game folder and close the updater.") from err
+
+
+def _check_pc_areas(kit, count):
+    """Validate the converter's area count and its two copies of Bastok Markets before any card write."""
+    base = Path(card_dir(kit)) / "3ds"
+    zones = base / "xinet/zones"
+    incomplete = "The PC area data is incomplete. Keep the card intact and rebuild the 3DS data on the PC."
+    try:
+        _plain(base, True)
+        _plain(base / "xinet", True)
+        _plain(base / "xizone", True)
+        _plain(zones, True)
+        found = {p.name: _plain(p).st_size for p in zones.iterdir() if re.fullmatch(r"z[0-9]+\.xz3", p.name)}
+        if len(found) != count or "z235.xz3" not in found or min(found.values()) < 68:
+            raise N3dsError(incomplete)
+        first = zones / "z235.xz3"
+        start = base / "xizone/zone.xz3"
+        if _plain(start).st_size != found[first.name]:
+            raise N3dsError(incomplete)
+        with first.open("rb") as a, start.open("rb") as b:
+            if hashlib.file_digest(a, "sha256").digest() != hashlib.file_digest(b, "sha256").digest():
+                raise N3dsError("The two cached copies of zone 235 disagree. Rebuild the 3DS data before copying.")
+    except OSError as err:
+        raise N3dsError(incomplete) from err
+
+
+def _recover_missing_start(kit, cfg, on_event):
+    """Recreate just one missing PC copy of Bastok Markets from two agreeing, independent files."""
+    receipt = _receipt(kit) or {}
+    if (not receipt.get("game_content") or receipt.get("stamp") != game_stamp(cfg)
+            or receipt["game_content"] != _game_content(cfg)):
+        return
+    card = Path(card_dir(kit)) / "3ds"
+    first = card / "xinet/zones/z235.xz3"
+    start = card / "xizone/zone.xz3"
+    if os.path.lexists(first) == os.path.lexists(start):
+        return
+    target, source = (first, start) if os.path.lexists(start) else (start, first)
+    original = Path(source_dir(kit, "data")) / "build/3ds/xinet/zones/z235.xz3"
+    try:
+        for entry in (source, target, original):
+            for folder in entry.parents:
+                if folder == Path(home(kit)):
+                    break
+                _plain(folder, True)
+        size = _plain(source).st_size
+        if size < 68 or _plain(original).st_size != size or source.samefile(original):
+            return
+        with source.open("rb") as a, original.open("rb") as b:
+            digest = hashlib.file_digest(a, "sha256").digest()
+            if digest != hashlib.file_digest(b, "sha256").digest():
+                return
+    except FileNotFoundError:
+        return
+    # A new file only. A previous or concurrently restored copy is never replaced.
+    import tempfile
+    with tempfile.TemporaryDirectory(dir=home(kit)) as stage:
+        candidate = Path(stage) / "z235.xz3"
+        shutil.copyfile(source, candidate)
+        with candidate.open("rb") as handle:
+            if hashlib.file_digest(handle, "sha256").digest() != digest:
+                raise N3dsError("Zone 235 changed during recovery. Check the PC setup folder.")
+        try:
+            if os.name == "nt":
+                os.rename(candidate, target)  # Windows refuses an existing destination.
+            else:
+                os.link(candidate, target)
+        except FileExistsError:
+            return
+        except OSError as exc:
+            raise N3dsError("Could not restore the missing PC copy of zone 235. Rebuild the PC data.") from exc
+    on_event({"t": "note", "text": "Recovered the missing local copy of zone 235 from matching PC data."})
+
+
 def complete_conversion(result):
     """The converter's final event must identify the game and contain at least one area."""
     return (isinstance(result, dict) and isinstance(result.get("game"), str) and bool(result["game"].strip())
             and type(result.get("areas")) is int and result["areas"] > 0)
 
 
-def made_for(kit):
+def _receipt(kit):
     try:
         with open(os.path.join(home(kit), "made.json"), encoding="utf-8") as handle:
             result = json.load(handle)
-            return result.get("stamp") if complete_conversion(result) else None
+            return result if complete_conversion(result) else None
     except (OSError, ValueError, AttributeError):
         return None
 
 
+def made_for(kit):
+    return (_receipt(kit) or {}).get("stamp")
+
+
 def data_ready(kit, cfg):
-    return made_for(kit) == game_stamp(cfg) and not missing_files(kit, card_dir(kit))
+    receipt = _receipt(kit) or {}
+    if receipt.get("stamp") != game_stamp(cfg) or missing_files(kit, card_dir(kit)):
+        return False
+    # Existing receipts predate content stamps. Avoid invalidating hours of work on update.
+    return "game_content" not in receipt or receipt["game_content"] == _game_content(cfg)
 
 
 def make_data(kit, cfg, python, on_event, procs=None):
     stamp = game_stamp(cfg)
+    content = _game_content(cfg)
     free = gb(shutil.disk_usage(kit).free)
     if made_for(kit) is None and free < PC_ROOM_GB:
         raise N3dsError(f"The 3DS data needs about {PC_ROOM_GB} GB on this PC, and the launcher's drive has {free:.0f} GB free. "
@@ -278,8 +382,11 @@ def make_data(kit, cfg, python, on_event, procs=None):
     lost = missing_files(kit, card_dir(kit))
     if lost:
         raise N3dsError("The data is not whole: " + ", ".join(sorted(lost)) + ". Press Set up to make what is missing.")
+    if game_stamp(cfg) != stamp or _game_content(cfg) != content:
+        raise N3dsError("The game changed during conversion. Finish updating it and run Set up my 3DS again.")
+    _check_pc_areas(kit, done["areas"])
     with open(os.path.join(home(kit), "made.json"), "w", encoding="utf-8") as handle:
-        json.dump({"stamp": stamp, "game": done.get("game"), "areas": done.get("areas")}, handle)
+        json.dump({"stamp": stamp, "game_content": content, "game": done["game"], "areas": done["areas"]}, handle)
     return done
 
 
@@ -364,6 +471,96 @@ def install_app(kit, root):
         raise N3dsError(f"The Hub's 3DS app could not be put on the card ({e}). Press the button to try again.") from None
 
 
+_PENDING = b"30261204_0\n"
+
+
+def _plain(path, directory=False):
+    info = path.lstat()
+    kind = stat.S_ISDIR if directory else stat.S_ISREG
+    if not kind(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+        raise N3dsError("Cannot verify linked or unexpected paths. Check the card and PC setup folder.")
+    return info
+
+
+def _pending_marker(root):
+    marker = Path(root) / "3ds" / "xifo-data.pending"
+    try:
+        try:
+            _plain(marker.parent, True)
+            info = _plain(marker)
+        except FileNotFoundError:
+            return None
+        if info.st_nlink == 1 and info.st_size == len(_PENDING) and marker.read_bytes() == _PENDING:
+            return info.st_dev, info.st_ino, info.st_mtime_ns
+    except OSError as exc:
+        raise N3dsError("Could not read the Wi-Fi setup marker. Check the SD card and retry.") from exc
+    raise N3dsError("Unknown Wi-Fi setup marker. Keep the card intact and use the matching Hub build to resume.")
+
+
+def _finish_pending(kit, root, marker, on_event, procs):
+    """Only a complete PC data copy may finish an interrupted Wi-Fi install."""
+    def cancelled():
+        if getattr(procs, "stopped", False):
+            raise N3dsError(STOPPED)
+
+    on_event({"t": "part", "text": "Checking every copied file after the interrupted Wi-Fi setup"})
+    base = Path(card_dir(kit)) / "3ds"
+    card = Path(root) / "3ds"
+    incomplete = "The PC data is incomplete. Rebuild it in a fresh 3ds-setup folder before retrying."
+    try:
+        cancelled()
+        with (Path(home(kit)) / "made.json").open(encoding="utf-8") as handle:
+            receipt = json.load(handle)
+        if not complete_conversion(receipt) or missing_files(kit, card_dir(kit)):
+            raise N3dsError(incomplete)
+        _plain(base, True)
+        _plain(card, True)
+        if {p.name for p in base.iterdir()} != {"xinet", "xizone"}:
+            raise N3dsError(incomplete)
+        pending = [Path("xinet"), Path("xizone")]
+        zones = 0
+        first = False
+        while pending:
+            folder = pending.pop()
+            _plain(base / folder, True)
+            _plain(card / folder, True)
+            for source in (base / folder).iterdir():
+                cancelled()
+                rel = folder / source.name
+                if stat.S_ISDIR(source.lstat().st_mode):
+                    pending.append(rel)
+                    continue
+                size = _plain(source).st_size
+                if re.fullmatch(r"xinet/zones/z[0-9]+\.xz3", rel.as_posix()):
+                    if size < 68:
+                        raise N3dsError(incomplete)
+                    zones += 1
+                    first |= rel.as_posix() == "xinet/zones/z235.xz3"
+                target = card / rel
+                mismatch = (f"Verification failed for 3ds/{rel.as_posix()}. Setup can skip files of the same size. "
+                            "Replace this file from 3ds-setup/card on the PC, then run Set up my 3DS again.")
+                if _plain(target).st_size != size:
+                    raise N3dsError(mismatch)
+                with source.open("rb") as pc, target.open("rb") as sd:
+                    remaining = size
+                    while remaining:
+                        cancelled()
+                        block = pc.read(min(remaining, 1024 * 1024))
+                        if not block or block != sd.read(len(block)):
+                            raise N3dsError(mismatch)
+                        remaining -= len(block)
+                    if pc.read(1) or sd.read(1):
+                        raise N3dsError(mismatch)
+        if not first or zones != receipt["areas"]:
+            raise N3dsError(incomplete)
+        if _pending_marker(root) != marker:
+            raise N3dsError("The Wi-Fi setup marker changed. Check the card and retry.")
+        cancelled()
+        (card / "xifo-data.pending").unlink()
+    except (OSError, ValueError) as exc:
+        raise N3dsError("Could not verify the PC copy or finish the Wi-Fi setup. Check both drives and retry.") from exc
+
+
 class Awake:
     """Keeps Windows from going to sleep during the hours this can take (the screen may still switch off)."""
 
@@ -389,18 +586,26 @@ def set_up(kit, cfg, root, on_event, procs=None):
     if not python:
         part("Installing Python")
         python = install_python()
+    _recover_missing_start(kit, cfg, on_event)
     if not data_ready(kit, cfg):
         part("Making the 3DS data")
         with Awake():
             make_data(kit, cfg, python, on_event, procs)
+    else:
+        _check_pc_areas(kit, (_receipt(kit) or {}).get("areas"))
     if not root:
         return {"app": None, "missing": []}
     if not os.path.isdir(root):
         raise N3dsError("The SD card is not in this PC any more. Put it back, then press Set up again.")
+    marker = _pending_marker(root)
     part("Copying the data to the SD card")
     with Awake():
         copy_data(kit, python, root, on_event, procs)
-    return update_app(kit, root, on_event)
+    result = update_app(kit, root, on_event)
+    if marker is not None and not result["missing"]:
+        with Awake():
+            _finish_pending(kit, root, marker, on_event, procs)
+    return result
 
 
 def update_app(kit, root, on_event):

@@ -105,9 +105,9 @@ M.say = say
 -- (0.4.21, Gambits-only plan) t = pet: a pet command (server cap pet1); w = ws: a weapon skill (server cap ws1)
 -- (0.4.28, 2026-12-09, server cap smart1) h = curefit: "Cure to fit", no name; a = cleanse: "Remove ailment", the name =
 -- the ticked ailments as a number (M.AILMENTS: the sum of their bits, 1-511)
-local KIND_CODE = { family = 'f', ja = 'j', spell = 's', ranged = 'r', nuke = 'n', burst = 'b', burstcap = 'c', gaweak = 'g', pact = 'p', enweak = 'e', item = 'i',
+local KIND_CODE = { family = 'f', ja = 'j', spell = 's', ranged = 'r', nuke = 'n', burst = 'b', burstcap = 'c', gaweak = 'g', pact = 'p', enweak = 'e', item = 'i', rune = 'y', -- (0.4.71, server cap rune1) y = Rune to fit
                     pet = 't', ws = 'w', curefit = 'h', cleanse = 'a', erase = 'z', shot = 'x', sata = 'k', keepbuffs = 'u', weaken = 'd', regenfit = 'l', curagafit = 'q' } -- (0.4.29, server cap smart2) z = erase: the name = the ticked erasable effects (M.ERASABLES, 1-32767)
-local CODE_KIND = { f = 'family', j = 'ja', s = 'spell', r = 'ranged', n = 'nuke', b = 'burst', c = 'burstcap', g = 'gaweak', p = 'pact', e = 'enweak', i = 'item',
+local CODE_KIND = { f = 'family', j = 'ja', s = 'spell', r = 'ranged', n = 'nuke', b = 'burst', c = 'burstcap', g = 'gaweak', p = 'pact', e = 'enweak', i = 'item', y = 'rune',
                     t = 'pet', w = 'ws', h = 'curefit', a = 'cleanse', z = 'erase', u = 'keepbuffs', d = 'weaken', l = 'regenfit', q = 'curagafit',
                     k = 'sata', -- (0.4.37, server cap sata1) Sneak + Trick Attack, then the weapon skill NAME
                     x = 'shot' } -- (0.4.35, server cap shot1) a ranged attack with the ammunition NAME
@@ -4047,6 +4047,122 @@ M.STOCK_TEMPLATES = {
             { on = true, target = 'SELF', cond = 'HPP_LT', arg = '50', kind = 'family', name = 'CURE' },
             selfJa('BERSERK'), selfJa('WARCRY'), utsusemi(),
         } },
+    -- (optional jobs, 2026-12-26) Dancer, Scholar, Geomancer and Rune Fencer: open on a server that has switched them on
+    -- (launcher: "Scholar and Dancer", "Geomancer and Rune Fencer"). Their own conditions (no samba, runes) are not
+    -- offered in the builder yet; a Stock row with one is shown and kept like any other.
+    -- (2026-12-27, the review of the four jobs) its waltzes stand BEFORE the weapon skill rows (t.before, below): with them
+    -- after, a Dancer at 1000 TP used its weapon skill while a member was at 30 % HP. Curing Waltz IV (70), Healing Waltz
+    -- (35) and Reverse Flourish (40) are new rows.
+    DNC = { name = 'Stock Dancer',
+        about = 'Before its weapon skill: Curing Waltz for a party member, IV below 40 % HP (level 70), III below 50 % (50), II '
+            .. 'below 65 % (30), the first below 75 % (15), each when the DNC has the TP for it; Healing Waltz for a member with '
+            .. 'Paralysis, Silence or Blindness (35). Then Haste Samba when no samba is on (45), Drain Samba before that (5); Box '
+            .. 'Step on the enemy every 30 s (30); Reverse Flourish at five finishing moves (40). /WAR: Berserk, Warcry. /NIN: '
+            .. 'Utsusemi.' .. STOCK_NOTE,
+        before = {
+            { on = true, target = 'PARTY', cond = 'HPP_LT', arg = '40', cond2 = 'TP_GTE', arg2 = '650', of2 = 'SELF', kind = 'ja', name = 'CURING_WALTZ_IV' },
+            { on = true, target = 'PARTY', cond = 'HPP_LT', arg = '50', cond2 = 'TP_GTE', arg2 = '500', of2 = 'SELF', kind = 'ja', name = 'CURING_WALTZ_III' },
+            { on = true, target = 'PARTY', cond = 'HPP_LT', arg = '65', cond2 = 'TP_GTE', arg2 = '350', of2 = 'SELF', kind = 'ja', name = 'CURING_WALTZ_II' },
+            { on = true, target = 'PARTY', cond = 'HPP_LT', arg = '75', cond2 = 'TP_GTE', arg2 = '200', of2 = 'SELF', kind = 'ja', name = 'CURING_WALTZ' },
+            { on = true, target = 'PARTY', cond = 'STATUS', arg = 'PARALYSIS', cond2 = 'TP_GTE', arg2 = '200', of2 = 'SELF', kind = 'ja', name = 'HEALING_WALTZ' },
+            { on = true, target = 'PARTY', cond = 'STATUS', arg = 'SILENCE', cond2 = 'TP_GTE', arg2 = '200', of2 = 'SELF', kind = 'ja', name = 'HEALING_WALTZ' },
+            { on = true, target = 'PARTY', cond = 'STATUS', arg = 'BLINDNESS', cond2 = 'TP_GTE', arg2 = '200', of2 = 'SELF', kind = 'ja', name = 'HEALING_WALTZ' },
+        },
+        rules = {
+            { on = true, target = 'SELF', cond = 'NO_SAMBA', cond2 = 'TP_GTE', arg2 = '350', kind = 'ja', name = 'HASTE_SAMBA' },
+            { on = true, target = 'SELF', cond = 'NO_SAMBA', cond2 = 'TP_GTE', arg2 = '100', kind = 'ja', name = 'DRAIN_SAMBA' },
+            { on = true, target = 'TARGET', cond = 'TP_GTE', arg = '300', of1 = 'SELF', kind = 'ja', name = 'BOX_STEP', retry = '30' },
+            { on = true, target = 'SELF', cond = 'STATUS', arg = 'FINISHING_MOVE_5', kind = 'ja', name = 'REVERSE_FLOURISH' },
+            selfJa('BERSERK'), selfJa('WARCRY'), utsusemi(),
+        } },
+    SCH = { name = 'Stock Scholar',
+        -- (2026-12-27, the review) Light Arts and Addendum: White also between fights (without the Addendum it has no -na
+        -- spell, Erase or Raise when the fight starts); Sublimation (35): charged whenever it is not, taken below 50 % MP
+        about = 'A healer under Light Arts (level 10) and Addendum: White (10), kept up between fights too; Sublimation (35) '
+            .. 'charged whenever it is not, and taken when it is full and the SCH is below 50 % MP: best Cure below 25 % HP, the '
+            .. 'Cure that fits below 75 %; Raise a fallen party member after the fight (35); Regen for a member below 90 %; Poisona, '
+            .. 'Paralyna, Blindna, Silena, Stona, Cursna and Erase; Protect and Shell for the party out of combat; burst with '
+            .. '30 % MP, and the nuke the enemy is weakest to with 60 % MP (every 30 s).' .. STOCK_NOTE,
+        rules = {
+            { on = true, target = 'SELF', ooc = true, cond = 'NOT_STATUS', arg = 'LIGHT_ARTS', cond2 = 'NOT_STATUS', arg2 = 'ADDENDUM_WHITE', kind = 'ja',
+              name = 'LIGHT_ARTS' },
+            { on = true, target = 'SELF', ooc = true, cond = 'STATUS', arg = 'LIGHT_ARTS', kind = 'ja', name = 'ADDENDUM_WHITE' },
+            { on = true, target = 'SELF', ooc = true, cond = 'STATUS', arg = 'SUBLIMATION_COMPLETE', cond2 = 'MPP_LT', arg2 = '50', kind = 'ja',
+              name = 'SUBLIMATION' },
+            { on = true, target = 'SELF', ooc = true, cond = 'NOT_STATUS', arg = 'SUBLIMATION_ACTIVATED', cond2 = 'NOT_STATUS',
+              arg2 = 'SUBLIMATION_COMPLETE', kind = 'ja', name = 'SUBLIMATION' },
+            { on = true, target = 'PARTY', cond = 'HPP_LT', arg = '25', kind = 'family', name = 'CURE' },
+            { on = true, target = 'PARTY', cond = 'HPP_LT', arg = '75', kind = 'family', name = 'CURE' },
+            { on = true, target = 'PARTY_FALLEN', cond = 'OUT_OF_COMBAT', kind = 'family', name = 'RAISE' },
+            { on = true, target = 'PARTY', cond = 'HPP_LT', arg = '90', cond2 = 'NOT_STATUS', arg2 = 'REGEN', kind = 'family', name = 'REGEN' },
+            { on = true, target = 'PARTY', cond = 'STATUS', arg = 'POISON', kind = 'spell', name = 'POISONA' },
+            { on = true, target = 'PARTY', cond = 'STATUS', arg = 'PARALYSIS', kind = 'spell', name = 'PARALYNA' },
+            { on = true, target = 'PARTY', cond = 'STATUS', arg = 'BLINDNESS', kind = 'spell', name = 'BLINDNA' },
+            { on = true, target = 'PARTY', cond = 'STATUS', arg = 'SILENCE', kind = 'spell', name = 'SILENA' },
+            { on = true, target = 'PARTY', cond = 'STATUS', arg = 'PETRIFICATION', kind = 'spell', name = 'STONA' },
+            { on = true, target = 'PARTY', cond = 'STATUS', arg = 'CURSE_I', kind = 'spell', name = 'CURSNA' },
+            { on = true, target = 'SELF', cond = 'ERASABLE', kind = 'spell', name = 'ERASE' },
+            { on = true, target = 'PARTY', cond = 'ERASABLE', kind = 'spell', name = 'ERASE' },
+            { on = true, target = 'PARTY', cond = 'NOT_STATUS', arg = 'PROTECT', cond2 = 'OUT_OF_COMBAT', kind = 'family', name = 'PROTECT' },
+            { on = true, target = 'PARTY', cond = 'NOT_STATUS', arg = 'SHELL', cond2 = 'OUT_OF_COMBAT', kind = 'family', name = 'SHELL' },
+            -- (the owner, 2026-12-26: nukes too) below every Cure, and with MP to spare for them: as the Stock Red Mage
+            { on = true, target = 'TARGET', cond = 'MPP_GTE', arg = '30', of1 = 'SELF', cond2 = 'MB_AVAILABLE', kind = 'burst' },
+            { on = true, target = 'TARGET', cond = 'MPP_GTE', arg = '60', of1 = 'SELF', kind = 'nuke', retry = '30' },
+        } },
+    GEO = { name = 'Stock Geomancer',
+        -- (2026-12-27, the review) the Indi spell also between fights, so it is up at the pull; Lasting Emanation (25) and
+        -- Life Cycle (50) keep the luopan standing
+        about = 'Full Circle (level 5) on a luopan left more than 15 yalms from the enemy; a luopan at the enemy when none is out: Geo-Frailty (level 74), Geo-Precision before that; around itself '
+            .. 'Indi-Fury when no Indi spell is on (34), Indi-Regen before that, between fights too; Lasting Emanation while a '
+            .. 'luopan is out (25); Life Cycle when the luopan is below 40 % HP and the GEO has 70 % (50); burst with 30 % MP, '
+            .. 'and the nuke the enemy is weakest to with 60 % MP (every 30 s). Change the two spells for the party you have.' .. STOCK_NOTE,
+        rules = {
+            -- (0.4.71) a luopan left behind is taken away, so the rows below can set one at this enemy (left out on a
+            -- server without the condition: there the old luopan stands until it has run down, as before)
+            { on = true, target = 'SELF', cond = 'PET_FAR_FROM_ENEMY', arg = '15', kind = 'ja', name = 'FULL_CIRCLE' },
+            { on = true, target = 'TARGET', cond = 'NOT_HAS_PET', of1 = 'SELF', kind = 'spell', name = 'GEO_FRAILTY' },
+            { on = true, target = 'TARGET', cond = 'NOT_HAS_PET', of1 = 'SELF', kind = 'spell', name = 'GEO_PRECISION' },
+            { on = true, target = 'SELF', ooc = true, cond = 'NOT_STATUS', arg = 'COLURE_ACTIVE', kind = 'spell', name = 'INDI_FURY' },
+            { on = true, target = 'SELF', ooc = true, cond = 'NOT_STATUS', arg = 'COLURE_ACTIVE', kind = 'spell', name = 'INDI_REGEN' },
+            -- (it leaves no effect on the Geomancer: its own recast, 5 min, and geomancer.lua's once-per-luopan mark hold it)
+            { on = true, target = 'SELF', cond = 'HAS_PET', kind = 'ja', name = 'LASTING_EMANATION' },
+            { on = true, target = 'SELF', cond = 'HPP_LT', arg = '40', of1 = 'PET', cond2 = 'HPP_GTE', arg2 = '70', kind = 'ja', name = 'LIFE_CYCLE',
+              retry = '10' },
+            { on = true, target = 'TARGET', cond = 'MPP_GTE', arg = '30', of1 = 'SELF', cond2 = 'MB_AVAILABLE', kind = 'burst' },
+            { on = true, target = 'TARGET', cond = 'MPP_GTE', arg = '60', of1 = 'SELF', kind = 'nuke', retry = '30' },
+        } },
+    RUN = { name = 'Stock Rune Fencer',
+        -- (2026-12-27, the review; the owner's fight log: three Unda in the first 17 s of the fight) the runes also between
+        -- fights; Provoke and Flash before the runes; Valiance (50) for the party, Vallation when Valiance is not ready (the
+        -- two replace each other: rune_fencer.lua); Pflug (40), Stoneskin (55), Phalanx (68)
+        about = 'A tank: /WAR: Provoke when it does not have the enemy\'s attention; Flash on an enemy without it (level 45); '
+            .. 'runes until it has all it can hold, between fights too: the rune against what the enemy last cast, else against the '
+            .. 'element of the day (water runes, Unda, on a server without that pick); Foil (58); while it has runes Valiance for '
+            .. 'the party (50), or Vallation (10) when Valiance is not ready, and Pflug (40); Swordplay (20); Stoneskin (55) and '
+            .. 'Phalanx (68); Vivacious Pulse below 60 % HP (65). /NIN: Utsusemi.' .. STOCK_NOTE,
+        rules = (function()
+            local p1, p2 = provokeRows()
+            return {
+                p1, p2,
+                { on = true, target = 'TARGET', cond = 'NOT_STATUS', arg = 'FLASH', kind = 'spell', name = 'FLASH' },
+                -- (0.4.71) the rune is picked: against what the enemy last cast, else against the day's element. On a
+                -- server without that action the two rows are left out and the Unda row below does it, as before
+                { on = true, target = 'SELF', ooc = true, cond = 'NO_MAX_RUNE', kind = 'rune' },
+                { on = true, target = 'SELF', cond = 'NO_RUNE_FOR_CAST', kind = 'rune', retry = '5' },
+                { on = true, target = 'SELF', ooc = true, cond = 'NO_MAX_RUNE', kind = 'ja', name = 'UNDA' },
+                { on = true, target = 'SELF', cond = 'NOT_STATUS', arg = 'FOIL', kind = 'spell', name = 'FOIL' },
+                { on = true, target = 'SELF', cond = 'HAS_RUNES', cond2 = 'NOT_STATUS', arg2 = 'VALIANCE', cond3 = 'NOT_STATUS', arg3 = 'VALLATION',
+                  kind = 'ja', name = 'VALIANCE' },
+                { on = true, target = 'SELF', cond = 'HAS_RUNES', cond2 = 'NOT_STATUS', arg2 = 'VALLATION', cond3 = 'NOT_STATUS', arg3 = 'VALIANCE',
+                  kind = 'ja', name = 'VALLATION' },
+                { on = true, target = 'SELF', cond = 'HAS_RUNES', cond2 = 'NOT_STATUS', arg2 = 'PFLUG', kind = 'ja', name = 'PFLUG' },
+                selfJa('SWORDPLAY'),
+                { on = true, target = 'SELF', cond = 'NOT_STATUS', arg = 'STONESKIN', kind = 'spell', name = 'STONESKIN' },
+                { on = true, target = 'SELF', cond = 'NOT_STATUS', arg = 'PHALANX', kind = 'spell', name = 'PHALANX' },
+                { on = true, target = 'SELF', cond = 'HPP_LT', arg = '60', kind = 'ja', name = 'VIVACIOUS_PULSE' },
+                utsusemi(),
+            }
+        end)() },
 }
 -- (0.4.21, Gambits-only plan, phases 2b and 2c) weapon skills and pets are rows of the Stock sets too: with them in its set
 -- a mate's set decides every weapon skill and what its pet does, and the squad only carries that out.
@@ -4067,7 +4183,7 @@ do
         return r
     end
     local CHAIN = { WAR = true, MNK = true, RDM = true, THF = true, PLD = true, DRK = true, BST = true, SAM = true, NIN = true,
-                    DRG = true, BLU = true, COR = true, PUP = true }
+                    DRG = true, BLU = true, COR = true, PUP = true, DNC = true, RUN = true }
     local PETS = {
         -- (0.4.24, the owner) how soon a fallen pet comes back is the Call rule's own wait (120 s, as the squad's hidden
         -- wait was); Reward and Repair already had theirs (90 s)
@@ -4142,6 +4258,12 @@ do
             end
 
             for i = #first, 1, -1 do table.insert(t.rules, 1, first[i]) end
+        end
+
+        -- (2026-12-27) rows a template wants before everything else, its weapon skill rows too (the Dancer's waltzes)
+        if t.before then
+            for i = #t.before, 1, -1 do table.insert(t.rules, 1, t.before[i]) end
+            t.before = nil
         end
 
         t.about = (PET_TEXT[job] or '') .. (CHAIN[job] and WS_CHAIN_TEXT or WS_PLAIN_TEXT) .. t.about
@@ -4724,7 +4846,8 @@ end
 M.IO_TAG, M.IO_VERSION = 'GRS', 1
 M.IO_MAX_TEXT = 16384
 M.IO_JOBS = { WAR = true, MNK = true, WHM = true, BLM = true, RDM = true, THF = true, PLD = true, DRK = true, BST = true,
-              BRD = true, RNG = true, SAM = true, NIN = true, DRG = true, SMN = true, BLU = true, COR = true, PUP = true }
+              BRD = true, RNG = true, SAM = true, NIN = true, DRG = true, SMN = true, BLU = true, COR = true, PUP = true,
+              DNC = true, SCH = true, GEO = true, RUN = true } -- (optional jobs, 2026-12-26)
 
 -- share_code.lua (given by the shell, else required next to this file); nil when it is missing
 function M.share()
@@ -7006,6 +7129,7 @@ M.KIND_LABELS   = { family = 'Best spell of a family', spell = 'Specific spell',
                     sata = 'Sneak + Trick Attack, then WS', -- (0.4.37, server cap sata1)
                     keepbuffs = 'Keep buffs up', weaken = 'Weaken enemy', -- (0.4.67, server cap smart3)
                     regenfit = 'Regen to fit', curagafit = 'Curaga to fit', -- (0.4.68, server cap smart4)
+                    rune = 'Rune to fit', -- (0.4.71, server cap rune1)
                     erase = 'Erase (chosen effects)' } -- (0.4.29, server cap smart2)
 -- (job expansion) offered for new rules: ranged (RNG/COR), nuke (the best nuke for the enemy's weakness) and burst (the
 -- best spell for the open magic burst window) too. (F10) burstcap only with the server update (M.f22_ready).
@@ -7015,11 +7139,12 @@ M.KIND_LABELS   = { family = 'Best spell of a family', spell = 'Specific spell',
 -- (0.4.14, 2026-12-03) item only when the server says "item1"
 -- (0.4.21, Gambits-only plan) ws only when the server says "ws1"; pet only when it says "pet1", for a Beastmaster,
 -- Dragoon or Puppetmaster mate
-M.NEW_KINDS     = { 'family', 'spell', 'curefit', 'curagafit', 'regenfit', 'cleanse', 'erase', 'keepbuffs', 'weaken', 'ja', 'ws', 'sata', 'ranged', 'shot', 'nuke', 'gaweak', 'enweak', 'burst', 'burstcap', 'pact', 'pet', 'item' }
+M.NEW_KINDS     = { 'family', 'spell', 'curefit', 'curagafit', 'regenfit', 'cleanse', 'erase', 'keepbuffs', 'weaken', 'ja', 'ws', 'sata', 'ranged', 'shot', 'nuke', 'gaweak', 'enweak', 'burst', 'burstcap', 'pact', 'pet', 'item',
+                    'rune' } -- (0.4.71: last, as the share code's kinds are: test_gambits_smart_rules.lua goes by this order)
 M.LATE_KINDS    = { burstcap = true } -- offered only when M.f22_ready()
 M.CAP_KINDS     = { gaweak = 'gaweak', pact = 'pact1', enweak = 'healer1', item = 'item1', pet = 'pet1', ws = 'ws1',
-                    curefit = 'smart1', cleanse = 'smart1', erase = 'smart2', shot = 'shot1', sata = 'sata1', keepbuffs = 'smart3', weaken = 'smart3', regenfit = 'smart4', curagafit = 'smart4' } -- offered only when the server has this capability word
-M.JOB_KINDS     = { pact = 'SMN', pet = { BST = true, DRG = true, PUP = true, SMN = true }, sata = { THF = true } } -- offered only for a mate of this main job (one, or a set)
+                    curefit = 'smart1', cleanse = 'smart1', erase = 'smart2', shot = 'shot1', sata = 'sata1', keepbuffs = 'smart3', weaken = 'smart3', regenfit = 'smart4', curagafit = 'smart4', rune = 'rune1' } -- offered only when the server has this capability word
+M.JOB_KINDS     = { pact = 'SMN', pet = { BST = true, DRG = true, PUP = true, SMN = true }, sata = { THF = true }, rune = 'RUN' } -- offered only for a mate of this main job (one, or a set)
 M.SUB_JOB_KINDS = { sata = true } -- (0.4.37) the support job counts too
 function M.kind_job_ok(kind, job, sub)
     local want = M.JOB_KINDS[kind]
@@ -7104,6 +7229,11 @@ M.KIND_HELP     = {
         .. 'acting. Pacts on the enemy need the target Enemy, Self->Enemy or Add; party buffs a party target. With Blood Pact '
         .. 'rules in its set, the Summoner section\'s pact rules and the automatic Rage / Ward choice are not used (its avatar '
         .. 'settings still are). "Out of combat" works for buffs between fights.',
+    -- (0.4.71, the optional jobs)
+    rune = 'A Rune Fencer\'s rune, picked for you: the rune against the element its enemy last cast (seen by a rule with '
+        .. '"Runes: none fits what the enemy last cast"), and against the element of the day until then. Fire -> Unda, Ice -> '
+        .. 'Ignis, Wind -> Gelus, Earth -> Flabra, Thunder -> Tellus, Water -> Sulpor, Light -> Tenebrae, Dark -> Lux. A new '
+        .. 'rune replaces the oldest once the mate holds all it can. "Self: Runes are not at their maximum -> Rune to fit".',
     enweak = 'The Enspell (Enfire, Enblizzard ...) of the element the mate\'s enemy is weakest to, cast on the mate itself. '
         .. 'It is cast only in a fight and only when that Enspell is not on yet (another element\'s Enspell is replaced), so '
         .. 'it needs no condition: "Self: Always -> Best Enspell for its weakness". (2026-12-06: needs the updated map '
@@ -7228,7 +7358,15 @@ M.SUBJECTS = {
     { key = 'PET',     label = 'Pet', ops = { { 'has one out', 'HAS_PET' }, { 'has none out', 'NOT_HAS_PET' },
                                               { 'is fighting its enemy', 'PET_FIGHTS_ENEMY' },
                                               { 'is out but not on its enemy', 'NOT_PET_FIGHTS_ENEMY' } },
-      jobs = { BST = true, DRG = true, PUP = true, SMN = true } },
+      jobs = { BST = true, DRG = true, PUP = true, SMN = true, GEO = true } },
+    -- (0.4.71, the optional jobs; server capability optjobs1) a Geomancer's luopan never moves: left behind, it blocks the
+    -- next one until it is gone. "Self: Luopan is farther from my enemy than 15 yalms -> Full Circle"
+    { key = 'LUOPAN', label = 'Luopan', ops = { { 'is farther from my enemy than', 'PET_FAR_FROM_ENEMY' } }, unit = ' yalms', default = 15,
+      jobs = { GEO = true } },
+    -- (0.4.71) the Dancer's and the Rune Fencer's own conditions, hidden until now (the Stock sets used them)
+    { key = 'SAMBA', label = 'Samba', ops = { { 'none is on', 'NO_SAMBA' } }, jobs = { DNC = true } },
+    { key = 'RUNES', label = 'Runes', ops = { { 'are not at their maximum', 'NO_MAX_RUNE' }, { 'has at least one', 'HAS_RUNES' },
+                                              { 'none fits what the enemy last cast', 'NO_RUNE_FOR_CAST' } }, jobs = { RUN = true } },
     -- (0.4.21, server capability ws1) another party member is ready to close a skillchain this mate opens now
     { key = 'SCPARTNER', label = 'Skillchain partner', ops = { { 'is ready to close', 'SC_PARTNER_READY' } } },
     -- (0.4.22, server capability wsonly1) this mate is farther from its enemy than its melee reach, or within it
@@ -7263,7 +7401,7 @@ for _, subj in ipairs(M.SUBJECTS) do
     end
 end
 for _, id in ipairs({ 'CASTING_DEBUFF', 'CASTING_ELEMENT_MA', 'CAST_ELE_MA_SELF', 'CASTING_ELE_MA_AOE', 'NEED_ELE_BAREFFECT',
-                      'NO_SAMBA', 'NO_STORM', 'NO_MAX_RUNE', 'HAS_RUNES', 'LUNGE_MB_AVAILABLE', 'STATUS_FLAG', 'IS_ECOSYSTEM' }) do
+                      'NO_STORM', 'LUNGE_MB_AVAILABLE', 'STATUS_FLAG', 'IS_ECOSYSTEM' }) do -- (0.4.71: NO_SAMBA, NO_MAX_RUNE and HAS_RUNES are offered)
     M.CONDITION_CLASS[id] = 'hidden'
 end
 M.SUBJECT_OF = {}   -- condition id -> subject, op index
@@ -7287,7 +7425,14 @@ M.SUBJECT_HELP = {
     FOUGHT     = 'Nobody of your party or alliance fights this monster now (nobody is engaged on it, no damage spell or weapon '
         .. 'skill is on its way to it) and it is not the kill target. The Stock sleep rows use it on "Enemy add": an add that '
         .. 'somebody attacks is never put to sleep.',
-    PET        = 'This mate\'s own pet (jug pet, wyvern, avatar, automaton): whether one is out, and whether it is fighting the '
+    LUOPAN     = 'A Geomancer\'s luopan stays where it was set. This is true while one is out and stands farther than so many '
+        .. 'yalms from the enemy the Geomancer fights; false with no luopan or no enemy. With Full Circle it takes the old '
+        .. 'luopan away (and gives some of its MP back), so a rule "Luopan: has none out -> Geo-..." can set a new one.',
+    SAMBA      = 'True while neither Drain Samba nor Haste Samba is on the Dancer.',
+    RUNES      = 'A Rune Fencer\'s runes: one at level 5, two at 35, three at 65. "None fits what the enemy last cast" is true '
+        .. 'when the enemy has cast a spell of an element and the mate holds no rune against it; pair it with the action '
+        .. '"Rune to fit".',
+    PET        = 'This mate\'s own pet (jug pet, wyvern, avatar, automaton, luopan): whether one is out, and whether it is fighting the '
         .. 'enemy the mate fights ("out but not on its enemy" needs both a pet and an enemy). For the pet\'s HP or effects, '
         .. 'choose "Its pet" as who the condition is about.',
     REACH      = 'Whether this mate stands within its melee reach of the enemy it fights (about where its normal attacks hit) or '
@@ -7474,6 +7619,8 @@ M.COND_LABELS = {
     PHYSICAL_IMMUNE    = { 'Takes no physical damage (immune)' },
     MAGIC_IMMUNE       = { 'Takes no magic damage (immune)' },
     PHYSICAL_TAKES     = { 'Takes physical damage' },     -- (0.4.14)
+    PET_FAR_FROM_ENEMY = { 'Luopan farther from my enemy than', ' yalms' }, -- (0.4.71)
+    NO_RUNE_FOR_CAST   = { 'No rune fits what the enemy last cast' },      -- (0.4.71)
     HAS_PET            = { 'Has a pet out' },              -- (0.4.21)
     NOT_HAS_PET        = { 'Has no pet out' },
     PET_FIGHTS_ENEMY   = { 'Its pet is fighting its enemy' },
@@ -7681,6 +7828,7 @@ M.TARGET_SHORT = { SELF = 'Self', PARTY = 'Party', PARTY_LOWEST_HPP = 'Lowest HP
 M.COND_SHORT = {
     ERASABLE = 'Erasable debuff', -- (F20)
     HAS_PET = 'Pet out', NOT_HAS_PET = 'No pet', PET_FIGHTS_ENEMY = 'Pet on enemy', NOT_PET_FIGHTS_ENEMY = 'Pet not on enemy',
+    NO_RUNE_FOR_CAST = 'No fitting rune', -- (0.4.71)
     SC_PARTNER_READY = 'Partner can close', -- (0.4.21)
     NOT_IN_MELEE_REACH = 'Out of my reach', IN_MELEE_REACH = 'Within my reach', -- (0.4.22)
     MAIN_TANK_NOT_ON = 'Main tank not on it', -- (0.4.61)
@@ -7697,6 +7845,7 @@ M.COND_SHORT_VALUE = { -- id -> prefix, suffix
     HP_MISSING = { 'Missing ', ' HP' }, LVL_LT = { 'Lv < ', '' }, LVL_GTE = { 'Lv >= ', '' }, RANDOM = { '', '% chance' },
     TIMER = { 'Every ', ' s' }, HATE_LT = { 'My hate < ', '%' }, HATE_GTE = { 'My hate >= ', '%' }, -- (0.4.40)
     HATE_LT_TANK = { 'My hate < ', '% of tank' }, -- (0.4.45)
+    PET_FAR_FROM_ENEMY = { 'Luopan > ', ' yalms' }, -- (0.4.71; a value, so it belongs here: in M.COND_SHORT it broke the rule list)
 }
 
 -- (0.3.3) a role target with filters, as players read it: "Melee, not Tank", "Tank or Mage"; nil without filters
@@ -8945,7 +9094,7 @@ end
 M.SUBJECT_GROUPS = {
     { 'Basics', { 'ALWAYS', 'HP', 'MP', 'TP', 'STATUS' } },
     { 'Fight', { 'ENEMY', 'AGGRO', 'PTTANK', 'ROLE', 'ERASE', 'DISPEL', 'OOC' } },
-    { 'Job', { 'ROLL', 'SHADOWS', 'COOLDOWN' } },
+    { 'Job', { 'ROLL', 'SHADOWS', 'COOLDOWN', 'SAMBA', 'RUNES', 'LUOPAN' } },
     { 'Counts and enemy', { 'FAMILY', 'ECOSYS', 'PCOUNT', 'ECOUNT' } },
     { 'Other', { 'MISSING', 'SKILLCHAIN', 'LEVEL', 'TIMER', 'RANDOM' } },
 }
@@ -9040,7 +9189,7 @@ end
 M.PLAN_SUBJECT_GROUPS = {
     { 'Basics', { 'ALWAYS', 'HP', 'MP', 'TP', 'MISSING', 'STATUS' } },
     { 'Fight', { 'ENEMY', 'EMOVE', 'AGGRO', 'HATE', 'PTTANK', 'OOC', 'ERASE', 'DISPEL', 'SKILLCHAIN', 'SCPARTNER', 'REACH' } },
-    { 'Job', { 'COOLDOWN', 'SHADOWS', 'ROLL', 'PET', 'TWOHOUR', 'ROLE' } },
+    { 'Job', { 'COOLDOWN', 'SHADOWS', 'ROLL', 'PET', 'TWOHOUR', 'ROLE', 'SAMBA', 'RUNES', 'LUOPAN' } }, -- (0.4.71: the last three, the optional jobs)
     { 'Counts and enemy', { 'PCOUNT', 'ECOUNT', 'FAMILY', 'ECOSYS', 'ENAME', 'IMMUNE', 'DMGIMMUNE', 'WEAKNESS' } },
     { 'Other', { 'LEVEL', 'TIMER', 'RANDOM' } },
     { 'With others', { 'WATCH', 'EFFECTS', 'MAINTANK', 'KILLORDER', 'FOUGHT' } },
@@ -9051,7 +9200,12 @@ function M.subject_greyed(subj, target, of)
     if not M.subject_job_ok(subj) then
         local jobs = {}
         for job in pairs(subj.jobs or {}) do
-            jobs[#jobs + 1] = job
+            -- (0.4.71) an optional job is named only on a server that has it switched on (M.OPTIONAL_JOB_CAP): an era
+            -- world's editor names the era's jobs, as before
+            local word = M.OPTIONAL_JOB_CAP[job]
+            if word == nil or M.cap(word) then
+                jobs[#jobs + 1] = job
+            end
         end
 
         table.sort(jobs)
@@ -9063,6 +9217,10 @@ function M.subject_greyed(subj, target, of)
     local misfit = M.subject_misfit(subj, target, of)
     return misfit and (misfit .. '.') or nil
 end
+
+-- (0.4.71) the server's capability word that says an optional job is switched on there (gambits_squad.lua G.capsMore2):
+-- optjobs1 with Geomancer and Rune Fencer, and rune1 the same
+M.OPTIONAL_JOB_CAP = { GEO = 'optjobs1', RUN = 'rune1' }
 
 -- -> subjects (as M.subjects_for), greyed = { [key] = why }
 function M.plan_subjects(slot, target, cat, of)
@@ -10276,7 +10434,17 @@ end
 -- (0.4.8) effects of content after the game's era (Abyssea, Atma, Voidwatch ...): never on a squad mate here, left out
 M.LATE_EFFECT_PATTERNS = { '^ABYSSEA', '^ATMA', 'VORSEAL', 'VOIDWATCH', 'VISITANT', '^GEO_', '^COLURE', '^INDI_', 'ELVORSEAL',
                            '^IONIS', '^RAPTURE', 'BATTLEFIELD_DEBUFF' }
+-- (0.4.71) the Geomancer's and the Scholar's own effects are listed on a server that knows the optional jobs' rules
+M.OPTIONAL_JOB_EFFECT_PATTERNS = { '^GEO_', '^COLURE', '^INDI_', '^RAPTURE' }
 function M.late_effect(name)
+    if M.cap ~= nil and M.cap('rune1') then
+        for _, p in ipairs(M.OPTIONAL_JOB_EFFECT_PATTERNS) do
+            if string.find(name, p) then
+                return false
+            end
+        end
+    end
+
     for _, p in ipairs(M.LATE_EFFECT_PATTERNS) do
         if string.find(name, p) then
             return true

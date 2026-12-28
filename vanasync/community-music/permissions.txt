@@ -1,0 +1,38 @@
+COMMUNITY MUSIC SUBMISSION — permission confirmation
+
+READ THIS FIRST
+If we accept your song, the MP3 and its artwork go into the public XI: Forever Offline download and its public
+GitHub repository, where anyone can download them. If you ask us to remove it later, we'll take it out of new
+versions, but older downloads and the repository's history will still have it.
+
+Creator/display artist:
+Release:
+Date:
+Tracks covered (track numbers or exact titles):
+
+I confirm that I have permission to submit the listed audio recordings, musical material and cover/track artwork for the uses selected below. Any third-party collaborators, samples, artwork, licenses or material with additional restrictions are disclosed below.
+
+[ ] Allow private review of the exact submitted audio and artwork.
+[ ] Include the approved files in the VanaSync PC player and companion web/mobile app, including direct playback and personal in-player playlists, with the credited artist and title. This also needs the public release box below.
+[ ] Also permit the approved tracks to be eligible for VanaSync Radio (in-player playback only).
+[ ] Also permit the approved tracks to be used for Battle Sync (list tracks and solo/party/alliance role below).
+[ ] Also permit the approved tracks to be used for Mount Sync (list tracks below).
+
+Track-by-track authorized categories / roles (Radio + Playlists, Battle Solo/Party/Alliance, Mount):
+
+[ ] Permission for the cover/track artwork to appear with the listed tracks in the selected player surfaces.
+
+Public release (needed for a song to be included; leave it empty for a private listen only):
+[ ] I have read the notice at the top. The approved audio and artwork may be published in the XI: Forever Offline
+    download, the companion app and website, and the project's public GitHub repository.
+Exact approved audio and art filenames/version(s), credits, and any conditions:
+
+Gameplay recordings/live streams: allowed / not allowed / discuss first
+Content ID or distributor fingerprinting: yes / no / unknown; details if known:
+
+Additional credits, rights/permissions, license source or restrictions:
+AI-assisted elements, if relevant (audio, composition, lyrics, vocals, art; unknown if not verified):
+Discord name to reach you for corrections or removal:
+Notes:
+
+Please select only options you authorize. Zone music is deferred; no permission for zone assignments is requested here. This does not grant permission for unrelated commercial releases, social uploads or Discord streaming. If anything is uncertain, tell us before integration. This is a submission confirmation, not a transfer of ownership. The project team must record specific approval of the final master, artwork and public release before publishing.

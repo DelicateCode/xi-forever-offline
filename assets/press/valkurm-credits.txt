@@ -1,0 +1,38 @@
+Valkurm Dunes    /    XI: Forever Offline
+Screenshot and animation credits
+
+All Valkurm scenery and button portraits were cut from 12 published FINAL FANTASY XI game captures. The frames, lettering and crystals are launcher interface elements. The theme contains no AI-generated scenes, generative fill or AI upscaling. Game imagery © SQUARE ENIX CO., LTD. All Rights Reserved.
+
+Goblin runner and bomb animation
+The runner is cut from three FINAL FANTASY XI goblin images supplied for the project. The portrait supplies the empty glove and belt. The side view supplies the running figure, backpack and hanging pan. The transparent front view supplies the tumble, landing and a dark lens for the bomb shell. Game imagery © SQUARE ENIX CO., LTD. All Rights Reserved.
+
+The explosion uses the bomb.png sheet from Monsters Creatures Fantasy by LuizMelo, CC0 1.0. The generator adds the fuse, sparks, dust and stars. The standard launcher courier remains available as a fallback.
+https://luizmelo.itch.io/monsters-creatures-fantasy
+https://creativecommons.org/publicdomain/zero/1.0/
+Explosion source for valkurm_bomber.ps1 (bomb.png)
+https://github.com/LiquidGalaxyLAB/lg-rpg/tree/36890b753fe454eccb7d0b2e1c66faa8bc7ed665/lg_rpg_server/public/assets/enemies/goblin
+
+01  White sands   ·   07  Twilight
+Vicchan Log, 5 July 2020. Four captures supply the two panoramas, the opening loading view, the scrolling sand and the palm, tree, sheep and beach details.
+https://vicchannel.blogspot.com/2020/07/ValkurmDunes.html
+
+02  Sunset party   ·   04  Shipwreck   ·   05  Outpost
+Destination Vana’diel screenshot campaign, 2018. Znitch of Shiva photographed the two friends, Mosquiton of Lakshmi the broken boat and Nayito of Odin the outpost. The outpost also appears during loading.
+https://forum.square-enix.com/ffxi/archive/index.php/t-53824.html
+Znitch       https://i.imgur.com/0u4pzfT.png
+Mosquiton    https://i.imgur.com/5Q5mb4y.jpg
+Nayito       https://i.imgur.com/hSJobmY.png
+
+03  Damselflies and goblin train
+Square Enix, WE ARE VANA’DIEL, 2002 history. Two different images sit side by side. The left crop shows damselflies outside Selbina and the right crop shows a goblin train.
+https://we-are-vanadiel.finalfantasyxi.com/history/?lang=en&year=2002
+
+06  Sunset   ·   Shipwreck and sunset loading views
+Horu of Quetzalcoatl, Welcome back to FF11, Zulkheim gallery. Two captures supply the sunset, wreck, water and shoreline details.
+https://horyu028.jimdofree.com/gallery/ff11-screenshot/%E3%82%B6%E3%83%AB%E3%82%AF%E3%83%98%E3%82%A4%E3%83%A0/
+
+Coastal details on the controls
+Square Enix, PlayOnline, Zulkheim region guide.
+https://www.playonline.com/ff11us/intro/world/zulkheim.html
+
+The developer kit lists each original image URL and SHA-256 in art-src/scripts/valkurm-sources.json. Crop coordinates are in valkurm.ps1 and valkurm_journey.ps1. If one of these captures is yours and you would rather not see it here, tell us on Discord and we take it out.

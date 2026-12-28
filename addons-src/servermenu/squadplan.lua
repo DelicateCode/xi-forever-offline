@@ -1404,6 +1404,10 @@ end
 
 -- ---------------------------------------------------------------- the job button (one control wherever a job is shown)
 P.JOBS = { 'WAR', 'MNK', 'WHM', 'BLM', 'RDM', 'THF', 'PLD', 'DRK', 'BST', 'BRD', 'RNG', 'SAM', 'NIN', 'DRG', 'SMN', 'BLU', 'COR', 'PUP' };
+-- (optional jobs, 2026-12-26) with the pairs the server has switched on (servermenu.lua X.jobsNow)
+function P.jobsNow()
+    return (K ~= nil and K.X.jobsNow ~= nil) and K.X.jobsNow() or P.JOBS;
+end
 P.BOT_JOBS_TEXT = 'A bot player has only the jobs it levelled itself. It keeps the job you ask for while it is with you, then goes back to its own.';
 P.ASKED_SHOWN = 30;   -- s a bot player's job request is shown in its pop-up
 
@@ -1446,12 +1450,12 @@ function P.jobButton(who, ids, opts)
     local tip = (bot and 'Ask it to change to another of its own jobs. It keeps that job while it is with you.' or 'Change its main job and sub job.')
         .. (who.waits and '\n*: its job change waits until the fight is over.' or '') .. (who.note and ('\n' .. who.note) or '');
     P.style.dropdown(ids.button, label, opts.width, function()
-        local list, labels = P.JOBS, {};
+        local list, labels = P.jobsNow(), {};
         if own then
             list = {};
             for _, j in ipairs(own) do list[#list + 1] = j.job; end
         elseif not bot then
-            list = (who.slot and K.S.fatedJobs and K.S.fatedJobs[who.slot]) or P.JOBS;
+            list = (who.slot and K.S.fatedJobs and K.S.fatedJobs[who.slot]) or P.jobsNow();
         end
         for j, l in pairs(jl) do labels[j] = string.format('%s %d', j, l); end
         K.dimText('Main job');

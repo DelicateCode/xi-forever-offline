@@ -450,7 +450,9 @@ def update(cfg, hooks=None, force_running=False):
 
     # 2. our edits become one local commit, so the merge can be cancelled cleanly
     ours_commit = None
-    if g.run("diff", "--quiet", "HEAD")[0] != 0:
+    # (2026-12-27) not a file changed inside a submodule (Besieged's Al_Zahbi.nav in navmeshes): it cannot be committed
+    # from here, so "saving your edits" failed with nothing to save and stopped every update
+    if g.run("diff", "--quiet", "--ignore-submodules=dirty", "HEAD")[0] != 0:
         say("Saving your server edits as a local commit...")
         g.run("add", "-u")
         rc, _, err = g.run("commit", "-m", f"XI: Forever Offline: local server edits before update {tag}", ident=True)

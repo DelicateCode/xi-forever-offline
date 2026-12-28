@@ -46,14 +46,20 @@
     fight's music ("battle": true in its replies) the game's own battle music is quieted the moment the fight starts,
     so its intro does not play first; if VanaSync does not take over within PREMUTE seconds, the music comes back.
 
-    Commands: /vanasync [status|open|hud [reset]|restore|fade <time>|battle [aggro|exit <s>]|debug]   (/vsync works too)
+    (0.8.1, 2026-12-27) a boss victory is told for one second at least (the player's Boss Victory Fanfare), and the
+    skull is Boss Chronicles' own mark.
+    (0.8.0, 2026-12-27, J-NULL and NØX's Boss Chronicles pilot) boss.lua says which registered boss fight this is (the
+    Shadow Lord, Guivre): an extra "boss" in the snapshot, only during such a fight. Everything else stays as it was.
+      /vanasync boss           what it sees now. With /vanasync debug on, every change is written with its time.
+
+    Commands: /vanasync [status|open|hud [reset]|restore|fade <time>|battle [aggro|exit <s>]|boss|debug]   (/vsync works too)
     (open brings the player window back after it was closed;
      restore toggles: keep the game's own music on no matter what)
 ]]
 
 addon.name    = 'vanasync'
 addon.author  = 'XI: Forever Offline (VanaSync by JØ × NOX)'
-addon.version = '0.7.1'
+addon.version = '0.8.1'
 addon.desc    = 'Plays VanaSync battle music and hands the game music back when it stops.'
 addon.link    = 'https://xiforever.com'
 
@@ -64,6 +70,13 @@ local hud
 do
     local ok, mod = pcall(require, 'hud')
     if ok and type(mod) == 'table' then hud = mod end
+end
+
+-- (0.8.0, J-NULL and NØX's Boss Chronicles pilot) which registered boss fight this is; without the file, none
+local boss
+do
+    local ok, mod = pcall(require, 'boss')
+    if ok and type(mod) == 'table' then boss = mod end
 end
 
 local HOST, GAME_PORT = '127.0.0.1', 8766
@@ -89,6 +102,7 @@ local threat_gone = nil    -- when the last threat went away (nil: there is one,
 local replaces = false     -- the player says a fight now would get VanaSync's battle music
 local premute_until = 0
 local sent_battle = nil
+local sent_boss = ''         -- (0.8.0) the boss fight, as the player was last told
 local THREAT_EVERY = 0.1
 local threat_now, threat_at = false, -10
 
@@ -199,13 +213,13 @@ end
 -- (0.6.0) a monster fighting the character or the party: a living monster (spawn flag 0x10), engaged (status 1),
 -- whose claim is the server id of the character or of anyone in the party or alliance
 local MONSTERS = 0x400     -- the entity indices monsters use (0 .. 1023)
-local function party_threat(party, ids)
+local function party_threat(party, ids, skip)
     local ent = AshitaCore:GetMemoryManager():GetEntity()
     for i = 1, MONSTERS - 1 do
         local flags = ent:GetSpawnFlags(i)
         if flags ~= nil and bit.band(flags, 0x10) ~= 0 and ent:GetStatus(i) == 1 and (ent:GetHPPercent(i) or 0) > 0 then
             local claim = ent:GetClaimStatus(i) or 0
-            if claim ~= 0 and ids[claim] then return true end
+            if claim ~= 0 and ids[claim] and i ~= skip then return true end
         end
     end
     return false
@@ -238,6 +252,19 @@ local function in_battle(drawn, threat, status, now)
     return battle_on
 end
 
+-- (0.8.0) the registered boss fight, looked at together with the monster list (ten times a second at most) and only in
+-- the two zones that have one. It never touches battle, threat or anything else the player was told before 0.8.0.
+local function look_for_boss(now, zone, status, player, party, ids)
+    if boss.ZONES[zone] == nil and boss.current() == nil then return end
+    local mm = AshitaCore:GetMemoryManager()
+    local fight = boss.current()
+    local others = false
+    if fight then others = party_threat(party, ids, bit.band(fight.id, 0xFFF)) end
+    boss.update({ now = now, zone = zone, status = status, drawn = status == 1,
+        target = player and tonumber(player.TargetIndex) or 0, battle = battle_on, others = others, ids = ids,
+        ent = mm:GetEntity(), buffs = boss.buffs(mm:GetPlayer()), aggro = settings.aggro, exit = settings.exit })
+end
+
 local function snapshot()
     local mm = AshitaCore:GetMemoryManager()
     local party = mm:GetParty()
@@ -259,6 +286,7 @@ local function snapshot()
     if now - threat_at >= THREAT_EVERY then
         local okThreat, found = pcall(party_threat, party, ids)
         threat_now, threat_at = okThreat and found == true, now
+        if boss and not pcall(look_for_boss, now, zone, status, player, party, ids) then boss.reset() end
     end
     local threat = threat_now
     if not threat and status == 1 then
@@ -283,12 +311,13 @@ end
 
 local function encode(t, open)
     return ('{"v":1,"engaged":%s,"cutscene":%s,"members":%d,"alliance":%s,"zone":%d,"fishing":%s,"venture":%s,'
-        .. '"mog":%s,"mount":%s,"threat":%s,"battle":%s,"addon":"%s"%s%s}'):format(
+        .. '"mog":%s,"mount":%s,"threat":%s,"battle":%s,"addon":"%s"%s%s%s}'):format(
         tostring(t.engaged), tostring(t.cutscene), t.members, tostring(t.alliance), t.zone,
         tostring(t.fishing == true), tostring(t.venture == true), tostring(t.mog == true), tostring(t.mount == true),
         tostring(t.threat == true), tostring(t.battle == true),
         addon.version,
         open and ',"open":true' or '',
+        boss and boss.encode() or '',
         hud and hud.snapshotExtra() or '')
 end
 
@@ -341,10 +370,19 @@ ashita.events.register('d3d_present', 'vanasync_tick', function()
 
     -- (0.6.0) the fight is looked at every frame (the monster list ten times a second), and a change goes out at once
     -- instead of at the next snapshot. Logged out or between zones: no fight carries over.
-    if not in_world() then battle_on, threat_gone = false, nil end
+    if not in_world() then
+        battle_on, threat_gone = false, nil
+        if boss then boss.reset() end
+    end
     local due = now - last_send >= SEND_EVERY
     local ok, state = pcall(snapshot)
-    if ok and (due or state.battle ~= sent_battle) then
+    local boss_now = boss and boss.signature() or ''       -- (0.8.0) a change of the boss fight goes out at once too
+    if ok and (due or state.battle ~= sent_battle or boss_now ~= sent_boss) then
+        if boss_now ~= sent_boss then
+            burst_until = now + BURST
+            if settings.debug then msg(('%s boss: %s'):format(os.date('%H:%M:%S'), boss_now ~= '' and boss_now or 'none')) end
+            sent_boss = boss_now
+        end
         last_send = now
         udp:send(encode(state, ask_open > 0))
         if ask_open > 0 then ask_open = ask_open - 1 end
@@ -355,11 +393,14 @@ ashita.events.register('d3d_present', 'vanasync_tick', function()
             if settings.debug then msg('battle: game music quieted for VanaSync') end
         end
         if not state.battle then premute_until = 0 end
+        -- (0.8.0) this boss keeps the game's own music: do not leave the fight silent for the rest of PREMUTE
+        if boss_now ~= '' and not replaces then premute_until = 0 end
         was_engaged = state.battle
         sent_battle = state.battle
     end
 
     if hud then
+        hud.boss = boss and boss.current() or nil
         local player = GetPlayerEntity()
         pcall(hud.draw, now, player and player.Status or 0, in_world())
     end
@@ -390,6 +431,7 @@ ashita.events.register('packet_in', 'vanasync_zone', function(e)
     if e.id == 0x000A then
         volume = nil; gave_at = nil
         battle_on, threat_gone, premute_until = false, nil, 0    -- (0.6.0) a new zone: no fight carries over
+        if boss then boss.reset() end
         local data = e.data
         local state = type(data) == 'string' and #data > 0x80 and data:byte(0x80 + 1) or nil
         mog = state == 1 or state == 5
@@ -435,6 +477,14 @@ ashita.events.register('command', 'vanasync_command', function(e)
             msg(('Battle %s; threat %s; engaged %s; aggro start %s; exit %.1f s.'):format(
                 ok and tostring(state.battle) or '?', ok and tostring(state.threat) or '?',
                 ok and tostring(state.engaged) or '?', settings.aggro and 'on' or 'off', settings.exit))
+        end
+    elseif sub == 'boss' then
+        local fight = boss and boss.current()
+        if fight then
+            msg(('%s: part %d of %d, %s, HP %s, id %d.'):format(fight.name, fight.phase, fight.parts, fight.state,
+                fight.hp and (fight.hp .. '%') or 'not known', fight.id))
+        else
+            msg('No registered boss fight now.')
         end
     elseif sub == 'fade' and tonumber(args[3]) then
         settings.fade = tonumber(args[3])

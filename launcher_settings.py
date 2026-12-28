@@ -104,6 +104,7 @@ LEVEL3_UNUSED_NOTE = "Not used with Squad bags."
 MASTERS = {"Town crowds": "crowds", "Field parties": "crowds_field", "Bot players": "bots",
            "Auction house": "ah_sim", "Conquest": "conquest_sim"}
 SECTION_NOTES = {
+    "Optional jobs": "Jobs from after the era, fitted to the level 75 cap. Off = they do not exist in your world.",
     "Squad perks": "What your squad mates get that other players don't. All off = they play by the same rules as a bot player you invite.",
     "Town crowds": "Background adventurers resting, shopping and walking around in towns and outposts. Bot players "
                    "have their own section.",
@@ -144,6 +145,10 @@ S("main.MOB_RESPAWN_RATE", "rules", "Notorious monsters", RATE, "Regular monster
   tip="How long ordinary monsters take to come back, outside and in dungeons. 1x = the era (about 5 minutes outside "
       "and often 15 to 20 in dungeons), 0.5x = half, never under 30 seconds. The number of monsters in an area stays "
       "the same, and notorious monsters use the setting below. Needs a server restart. (P, Syfin)")
+S("main.BOUNTY_HUNTERS", "rules", "Notorious monsters", FLAG, "Goblin Bounty Hunters",
+  tip="Fast goblins that Square Enix added in 2007 to stop fishing bots. They patrol Valkurm Dunes, Buburimu Peninsula, "
+      "Qufim Island, Batallia Downs, Sauromugue Champaign and Korroloka Tunnel. On = era-accurate. Off removes them from "
+      "your world. Applied at the next PLAY.")
 S("main.NM_TIMED_RESPAWN", "rules", "Notorious monsters", RATE, "Timed NM wait",
   tip="How long a notorious monster with its own timer takes to come back (the Orcish Barricader and Wallbreacher, "
       "and the big ones like Fafnir and King Behemoth). 1x = retail, 0.1x = a tenth (70 minutes becomes about 7), "
@@ -192,6 +197,43 @@ S("main.BLUE_POWER", "rules", "Damage", RATE, "You deal: blue magic",
   tip="Damage of blue magic. 1x = the era.")
 S("main.ENABLE_COP", "rules", "Expansions", FLAG, "Chains of Promathia")
 S("main.ENABLE_TOAU", "rules", "Expansions", FLAG, "Treasures of Aht Urhgan")
+S("main.BESIEGED", "rules", "Expansions", FLAG, "Besieged",
+  tip="By Ranyxia, for one player or a small group. The Mamool Ja, Troll and Undead armies march on Al Zahbi. Defend it "
+      "beside the five Serpent Generals, free prisoners from the strongholds and win back the Astral Candescence. Below a "
+      "level cap of 99 the armies stay at the strength of the 75 era. A knock-out while defending the city does not count "
+      "for Hardcore. Needs Treasures of Aht Urhgan and a mercenary's badge. Off (the default) = no armies; turning it off "
+      "also brings the prisoners and the Candescence home. Applied at server start.")
+# (2026-12-26, the owner) two pairs of jobs from after the era, each its own switch; off = they do not exist
+S("main.ENABLE_SCH_DNC", "rules", "Optional jobs", FLAG, "Scholar and Dancer",
+  tip="Opens Scholar and Dancer (Wings of the Goddess, November 2007) for you and your squad mates, fitted to the level "
+      "75 cap: only what they had up to level 75. Off = the era's 18 jobs. Era characters never have them. "
+      "Applied at server start.",
+  # (2026-12-26, the owner: an (i) with a longer text) where their armour comes from: no wiki knows it. The same as the
+  # server's tables (modules/custom/lua/optional_jobs_artifact.lua, late/optional_jobs_relic.lua, late/optional_jobs_limbus.lua)
+  info="HOW TO GET THEM (in the game, !af shows where you are)\n"
+       "The jobs: from level 30 trade Guslam in Upper Jeuno 4 Giant Bird Feathers (Dancer) or 12 Sheets of Parchment "
+       "(Scholar). The Scholar's helices, storms and Klimaform are learned at their level. At level 40 Guslam gives the "
+       "Dancer its War Hoop.\n"
+       "Artifact armour: at level 50 talk to Guslam in Upper Jeuno. Find the Old Gauntlets in a treasure coffer (Dancer: "
+       "Garlaige Citadel, Scholar: The Eldieme Necropolis), then Borghertz in Port Jeuno gives the hands. The other pieces "
+       "lie in coffers. Dancer: feet Crawlers' Nest, head Castle Oztroja, legs Temple of Uggalepih, body Ifrit's Cauldron. "
+       "Scholar: feet Garlaige Citadel, head Beadeaux, legs Castle Zvahl Baileys, body Toraimarai Canal.\n"
+       "Relic armour: Dynamis, a rare drop from any monster. Artifact +1: Sagheera in Port Jeuno, with materials from "
+       "Apollyon and Temenos.")
+S("main.ENABLE_GEO_RUN", "rules", "Optional jobs", FLAG, "Geomancer and Rune Fencer",
+  tip="Opens Geomancer and Rune Fencer (Seekers of Adoulin, 2013) for you and your squad mates, fitted to the level 75 "
+      "cap, with their own artifact and relic armour for these levels. Far out of era. Off = the era's 18 jobs. Era "
+      "characters never have them. Applied at server start.",
+  info="HOW TO GET THEM (in the game, !af shows where you are)\n"
+       "The jobs: from level 30 trade Guslam in Upper Jeuno a Petrified Log (Geomancer; he adds a Matre Bell) or a Mythril "
+       "Ingot (Rune Fencer). Indi and Geo spells and Foil are learned at their level. At level 40 Guslam gives the "
+       "Geomancer a Dowser's Wand and the Rune Fencer a Beorc Sword.\n"
+       "Artifact armour: at level 50 talk to Guslam in Upper Jeuno. Find the Old Gauntlets in a treasure coffer (Geomancer: "
+       "Crawlers' Nest, Rune Fencer: Castle Oztroja), then Borghertz in Port Jeuno gives the hands. The other pieces lie in "
+       "coffers. Geomancer: feet The Eldieme Necropolis, head Monastic Cavern, legs Quicksand Caves, body Kuftal Tunnel. "
+       "Rune Fencer: feet Beadeaux, head Castle Zvahl Baileys, legs Sea Serpent Grotto, body The Boyahda Tree.\n"
+       "Relic armour: Dynamis, a rare drop from any monster. Artifact +1: Sagheera in Port Jeuno, with materials from "
+       "Apollyon and Temenos.")
 S("pankration", "rules", "Expansions", SWITCH, "Pankration",
   tip="The Pit in The Colosseum (Aht Urhgan Whitegate, Sept 2007): its door opens and Zandjarl trades Imperial coins "
       "for jettons at the era's rates. More of Pankration comes in later updates. On by default; off closes the door "
@@ -573,7 +615,7 @@ S("main.SPARKS_RATE", "era", "Out-of-era content", RATE, "RoE sparks", dev=True,
 # which sections sit in which column of a page, left to right
 LAYOUT = {
     "world": (("Town crowds", "Field parties"), ("Bot players", "Auction house", "Conquest"), ("AI chat", "Seasonal events")),
-    "rules": (("Experience and fame", "Notorious monsters", "Battle", "Damage"), ("Loot and gil", "Travel", "Squad", "Squad perks", "Expansions"),
+    "rules": (("Experience and fame", "Notorious monsters", "Battle", "Damage"), ("Loot and gil", "Travel", "Squad", "Squad perks", "Expansions", "Optional jobs"),
               ("Skills and crafting", "Comforts", "Tetra Master", "Party buffs")),
     "squad": (("Squad rules",),),
     "era": (("Era",), ("Later expansions",), ("Out-of-era content",)),

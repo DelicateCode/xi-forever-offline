@@ -308,6 +308,17 @@ class Updates(Base):
         found = keep.find_update(self.kit, self.cfg, self.net)
         self.assertEqual((found["kit"], found["server"], found["waiting"]), (None, None, ["launcher v0.3.3", "server v0.3.3"]))
 
+    def test_one_half_never_goes_in_while_the_other_is_being_built(self):
+        """(2026-12-27, The Hub) v0.5.9's launcher was installed without its server, did not start, and was taken back."""
+        part = lambda tag, newer: {"installed": "v0.5.8", "newest": tag, "newer": newer, "release": {"tag_name": tag, "assets": []}, "coming": "v0.5.9"}
+        saved = lu.check
+        lu.check = lambda *a, **k: {"kit": part("v0.5.8", False), "server": part("v0.5.8", False)}
+        try:
+            found = keep.find_update(self.kit, self.cfg, self.net)
+        finally:
+            lu.check = saved
+        self.assertEqual((found["kit"], found["server"], found["waiting"]), (None, None, ["v0.5.9"]))
+
     def test_a_release_that_is_ready_is_found_with_where_it_comes_from(self):
         self.both()
         found = keep.find_update(self.kit, self.cfg, self.net)

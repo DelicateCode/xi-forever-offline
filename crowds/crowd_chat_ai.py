@@ -53,6 +53,36 @@ ERA_DENY = re.compile(
     r"discord|twitch|youtube|reddit|google|internet|\bphone|http|www|\.com|ffxiv|final fantasy xiv|horizonxi|"
     r"\bai\b|chatgpt|language model|as an ai", re.I)
 NAME_LIKE = re.compile(r"\b(Hurami|Kurami)\b")
+
+
+def optional_jobs_on(server):
+    """(2026-12-28) The two optional-job switches (Scholar and Dancer, Geomancer and Rune Fencer) as THIS WORLD has them
+    now: the server's settings/main.lua, which the launcher writes for every session. Not the player's saved rules: an
+    Era session has the jobs off whatever that switch says, and there nobody may talk about them. Without a
+    server folder, or a value in it: off."""
+    for name in ("settings/main.lua", "settings/default/main.lua"):
+        try:
+            with open(os.path.join(server or "", name), encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except OSError:
+            continue
+        found = [re.search(r"^\s*%s\s*=\s*(\d+)" % key, text, re.M) for key in ("ENABLE_SCH_DNC", "ENABLE_GEO_RUN")]
+        if any(found):
+            return tuple(bool(m and int(m.group(1)) != 0) for m in found)
+    return False, False
+
+
+def era_deny(pattern, sch_dnc, geo_run):
+    """The pattern without the words of the optional jobs this world has."""
+    if sch_dnc:
+        pattern = pattern.replace(r"\bdnc\b|dancer|\bsch\b|scholar|", "")
+    if geo_run:
+        pattern = pattern.replace(r"\bgeo\b|geomancer|rune fencer|\brun\b(?= ?\d)|", "")
+    return re.compile(pattern, re.I)
+
+
+ERA_DENY_ALL = ERA_DENY.pattern   # (every word an era world may not say; set_world takes out what this world has)
+OPTIONAL_ON = (False, False)
 # Words the model invents that no era player would type, or things that are not in this game at all.
 # Keeping them out here means a pruned pool cannot quietly refill with the same nonsense.
 JUNK = re.compile(
@@ -110,7 +140,7 @@ SYSTEM = (
     "You write lines of in-game chat for background players in Final Fantasy XI as it was in 2006-2007, the level 75 era: the "
     "original game, Rise of the Zilart, Chains of Promathia and Treasures of Aht Urhgan ONLY. Never mention anything newer "
     "(no Wings of the Goddess, Abyssea, Adoulin, Trusts, level 99, job points). Jobs that exist: WAR MNK WHM BLM RDM THF PLD DRK "
-    "BST BRD RNG SAM NIN DRG SMN BLU COR PUP. Real places: San d'Oria, Bastok, Windurst, Jeuno, Selbina, Mhaura, Kazham, Norg, "
+    "BST BRD RNG SAM NIN DRG SMN BLU COR PUP@OPTIONAL_JOBS@. Real places: San d'Oria, Bastok, Windurst, Jeuno, Selbina, Mhaura, Kazham, Norg, "
     "Rabao, Tavnazian Safehold, Aht Urhgan Whitegate, Al Zahbi, Nashmau, Valkurm Dunes, Qufim Island, Jugner Forest, Crawlers' "
     "Nest, Garlaige Citadel, Kuftal Tunnel, Boyahda Tree, Bhaflau Thickets, Wajaom Woodlands, Mount Zhayolm. "
     "Write like real players typing quickly: casual, short, lowercase is fine, common MMO shorthand (lol, brb, ty, np, gz, k, "
@@ -121,6 +151,35 @@ SYSTEM = (
 
 def log(msg):
     print(time.strftime("%H:%M:%S ") + msg, flush=True)
+
+
+SYSTEM_ALL = SYSTEM                       # (with the place for the optional jobs' names)
+SYSTEM = SYSTEM_ALL.replace("@OPTIONAL_JOBS@", "")
+
+
+def set_world(server):
+    """What may be said follows the world this helper writes for: the words of the optional jobs are allowed, and the
+    prompt names them, only while that world has them switched on. Asked again every round (a session can end and
+    another kind begin while this runs). True when it changed."""
+    global OPTIONAL_ON, ERA_DENY, SYSTEM
+    on = optional_jobs_on(server)
+    changed = on != OPTIONAL_ON
+    OPTIONAL_ON = on
+    ERA_DENY = era_deny(ERA_DENY_ALL, *on)
+    SYSTEM = SYSTEM_ALL.replace("@OPTIONAL_JOBS@", (" DNC SCH" if on[0] else "") + (" GEO RUN" if on[1] else ""))
+    return changed
+
+
+def clean_pool(pool):
+    """Lines kept from an earlier session that this world may not say (a pool filled while the optional jobs were on,
+    read in an Era session) are taken out. How many went."""
+    gone = 0
+    for key, lines in pool.items():
+        if isinstance(lines, list):
+            keep = [line for line in lines if not ERA_DENY.search(line if isinstance(line, str) else json.dumps(line))]
+            gone += len(lines) - len(keep)
+            lines[:] = keep
+    return gone
 
 
 def server_dir():
@@ -431,7 +490,10 @@ def main():
     ap.add_argument("--bots-only", action="store_true", help="only answer the bot players (the crowds are off)")
     args = ap.parse_args()
     server = args.server or server_dir()
+    set_world(server)
     pool = load_pool(server)
+    if clean_pool(pool) and not args.status:
+        save_pool(server, pool)
     if args.status:
         print("AI chatter pool (" + pool_path(server) + "):")
         for k in TARGET:
@@ -449,6 +511,8 @@ def main():
         wait = PAUSE
         cfg = squad_config()  # (picks up a model pulled meanwhile, or a changed config.json)
         try:
+            if set_world(server) and clean_pool(pool):   # (the optional-job switches of the world changed)
+                save_pool(server, pool)
             if args.bots_only and not args.stub and squad_busy():
                 log("squad chat is busy - waiting")
                 wait = 30

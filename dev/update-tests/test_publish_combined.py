@@ -17,11 +17,12 @@ class CombinedTests(unittest.TestCase):
         self.addCleanup(stack.close)
         self.plan = SimpleNamespace(tag="v2.2.10", head="a" * 40)
         self.events = []
-        for name in ("stream", "git", "prune_dist", "make_release", "github_token"):
+        for name in ("stream", "git", "prune_dist", "make_release", "make_public", "github_token"):
             setattr(self, name, stack.enter_context(patch.object(lp, name)))
         self.github_token.side_effect = AssertionError("Unexpected credential lookup")
         self.stream.side_effect = lambda *args: self.events.append("build")
-        self.make_release.side_effect = lambda repo, *args: self.events.append(repo)
+        self.make_release.side_effect = lambda repo, *args, **more: self.events.append(repo)
+        self.make_public.side_effect = lambda repo, *args: self.events.append("public " + repo)
         self.verify = stack.enter_context(patch.object(xifo, "verify"))
         self.verify.side_effect = lambda *args: self.events.append("preflight")
         self.queue = stack.enter_context(patch.object(xifo, "queue_release"))
@@ -33,7 +34,9 @@ class CombinedTests(unittest.TestCase):
 
     def test_app_checks_first_and_queues_last(self):
         self.publish(self.plan)
-        self.assertEqual(self.events, ["preflight", "build", "build", "build", lp.SERVER_REPO, lp.KIT_REPO, "app"])
+        self.assertEqual(self.events, ["preflight", "build", "build", "build", lp.SERVER_REPO, lp.KIT_REPO,
+                                       "public " + lp.SERVER_REPO, "public " + lp.KIT_REPO, "app"])
+        self.assertTrue(all(call.kwargs.get("hold") for call in self.make_release.call_args_list))
         self.verify.assert_called_once_with(self.plan, "dummy")
         self.assertEqual(self.queue.call_args.args[:2], (self.plan, "dummy"))
 
@@ -64,6 +67,7 @@ class CombinedTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 self.publish(self.plan)
             self.queue.assert_not_called()
+            self.make_public.assert_not_called()                 # (2026-12-27) players see neither half
 
     def test_app_failure_does_not_repeat_kit_publish(self):
         self.queue.side_effect = RuntimeError("app changed")

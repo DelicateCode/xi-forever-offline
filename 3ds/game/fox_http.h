@@ -18,6 +18,16 @@ extern "C" {
 int fox_post(const char *path, const char *token, const char *body,
              char *reply, size_t cap, char *err, size_t errn);
 
+/* One pinned, unauthenticated GET from the configured data port.
+ * Manifest: offset = total = 0, 1 byte through 8 MiB. File: offset < total,
+ * where total is the complete file length. No redirect, retry or disk writes.
+ * sink borrows a nonempty chunk until it returns 1 (continue) or 0 (stop).
+ * A return of 1 means exactly the requested response was delivered. On 0,
+ * the caller owns any partial output and may inspect the optional error. */
+int fox_get_data(const char *path, unsigned long offset, unsigned long total,
+                 int (*sink)(void *, const unsigned char *, size_t),
+                 void *context, char *err, size_t errn);
+
 #ifdef __cplusplus
 }
 #endif

@@ -614,3 +614,12 @@ html[data-shell-look="panel"] #shell .shell-corner { display: none; }
 /* settings that only move or size the player inside the standard window: not shown in the themed one */
 html.shell-themed label:has(#fit-window), html.shell-themed #fit-note, html.shell-themed label:has(#scale),
 html.shell-themed label:has(#locked) { display: none !important; }
+
+/* (0.20.0) Boss Encounter Melodies: one quiet box for each boss, under Game Sync */
+#boss-section { margin: 6px 0 10px; }
+#boss-rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 8px; }
+fieldset.boss { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px 10px; margin: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+fieldset.boss legend { color: var(--gold); font-size: .85rem; padding: 0 4px; }
+fieldset.boss .hint { margin: 0; }
+fieldset.boss .row { align-items: end; flex-wrap: nowrap; margin-bottom: 0; }
+fieldset.boss > button, #boss-reset { justify-self: start; }

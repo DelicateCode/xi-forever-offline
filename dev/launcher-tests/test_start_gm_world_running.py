@@ -3,6 +3,7 @@
 out of the file as it stands and run with stand-ins for the window.
 Run python -B dev/launcher-tests/test_start_gm_world_running.py."""
 import ast
+from functools import lru_cache
 import os
 import sys
 import tempfile
@@ -13,6 +14,7 @@ import unittest
 KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
+@lru_cache(None)
 def start_gm_of(path, method="start_gm"):
     with open(path, encoding="utf-8") as handle:
         source = handle.read()
@@ -33,14 +35,18 @@ class StartGm(unittest.TestCase):
             handle.write("[ashita.boot]")
         self.running_programs = set()
         self.boxes = []
+        self.feedback = []
         core = types.SimpleNamespace(is_running=lambda name: name in self.running_programs,
                                      load_config=lambda path: {})
         scope = {"core": core, "os": os, "HERE": folder.name,
                  "messagebox": types.SimpleNamespace(showinfo=lambda *a, **k: self.boxes.append(a))}
         exec(start_gm_of(os.path.join(KIT, "launcher_gui.pyw")), scope)
+        exec(start_gm_of(os.path.join(KIT, "launcher_gui.pyw"), "gm_feedback"), scope)
         self.start_gm = scope["start_gm"]
         app = types.SimpleNamespace(cfg={"ashita_boot_gm": "xiforever_gm.ini"}, ashita=folder.name, running=True,
-                                    launch_boot=None, said=[], extra=[], started=[], tabs=[])
+                                    launch_boot=None, stop_requested=False, said=[], extra=[], started=[], tabs=[],
+                                    updates_tab=types.SimpleNamespace(write=self.feedback.append))
+        app.gm_feedback = types.MethodType(scope["gm_feedback"], app)
         app.gm_graphics = lambda boot: None
         app.fix_shot_dir = lambda boot: None
         app.launch_extra = lambda boot, log: app.extra.append((boot, log))
@@ -64,6 +70,7 @@ class StartGm(unittest.TestCase):
         self.assertEqual(len(self.boxes), 1)
         self.assertIn("GM", self.boxes[0][1])
         self.assertIn("unavailable", app.said[0])
+        self.assertEqual(self.feedback, app.said)
         self.assertNotIn("Starting the GM game", " ".join(app.said))
         self.assertFalse(app.started)
 
@@ -72,6 +79,7 @@ class StartGm(unittest.TestCase):
         app = self.press()
         self.assertEqual(app.extra, [("xiforever_gm.ini", "ashita-gm.log")])
         self.assertEqual(app.said, ["Starting the GM game next to your other window..."])
+        self.assertEqual(self.feedback, app.said)
         self.assertEqual(app.started, [])
 
     def test_beside_the_game_in_vana_client(self):
@@ -99,6 +107,7 @@ class StartGm(unittest.TestCase):
                 self.assertEqual(app.extra, [])
                 self.assertEqual(app.started, [])
                 self.assertEqual(app.said, ["Your world is still starting. Press Start GM game again when your game is open."])
+                self.assertEqual(self.feedback[-1], app.said[-1])
 
     def test_with_the_world_off_it_starts_everything_as_before(self):
         self.app.running = False
@@ -111,26 +120,38 @@ class StartGm(unittest.TestCase):
 
     def test_only_the_gm_process_reports_an_early_failure(self):
         app = self.app
-        for code, wanted in ((None, False), (0, False), (5, True)):
+        for code, proton, stop, log, wanted in (
+                (None, False, False, "ashita-gm.log", False),
+                (0, False, False, "ashita-gm.log", False),
+                (5, False, False, "ashita-gm.log", True),
+                (9, True, False, "ashita-gm.log", True),
+                (9, True, True, "ashita-gm.log", False),
+                (5, False, False, "ashita2.log", False)):
             callbacks = []
             process = types.SimpleNamespace(poll=lambda: code)
+            linux = types.SimpleNamespace(start_game=lambda *args: process) if proton else None
             app.after = lambda ms, fn: callbacks.append(fn)
             app.apply_game_lang = lambda boot: None
             app.apply_revamped = lambda: None
             app.logfiles = []
             app.said.clear()
-            scope = {"linux": None, "LOGS": app.ashita, "os": os, "core": types.SimpleNamespace(NO_WINDOW=0),
+            self.feedback.clear()
+            app.stop_requested = stop
+            scope = {"linux": linux, "LOGS": app.ashita, "HERE": app.ashita, "os": os,
+                     "core": types.SimpleNamespace(NO_WINDOW=0, check_offline_boot=lambda *_: None),
                      "subprocess": types.SimpleNamespace(Popen=lambda *args, **kw: process, STDOUT=None)}
             exec(start_gm_of(os.path.join(KIT, "launcher_gui.pyw"), "launch_extra"), scope)
-            scope["launch_extra"](app, "gm.ini", "ashita-gm.log")
+            scope["launch_extra"](app, "gm.ini", log)
             for _ in range(15):
                 if callbacks:
                     callbacks.pop(0)()
             app.logfiles[0].close()
             self.assertFalse(callbacks)
             self.assertEqual(bool(app.said), wanted)
+            self.assertEqual(self.feedback, app.said)
             if wanted:
                 self.assertIn("ashita-gm.log", app.said[0])
+                self.assertIn(f"code {code}", app.said[0])
 
     def test_cancelled_or_failed_gm_preflight_leaves_next_play_on_the_main_profile(self):
         self.app.running = False
@@ -167,6 +188,13 @@ class StartGm(unittest.TestCase):
         self.assertEqual(len(self.boxes), 1)
         self.assertIn("not set up yet", self.boxes[0][1])
         self.assertEqual((app.extra, app.started, app.said), ([], [], []))
+
+    def test_directory_is_not_a_gm_profile(self):
+        self.app.cfg["ashita_boot_gm"] = "."
+        self.running_programs = {"xiloader"}
+        self.press()
+        self.assertIn("not set up yet", self.boxes[0][1])
+        self.assertFalse(self.app.extra)
 
 
 if __name__ == "__main__":

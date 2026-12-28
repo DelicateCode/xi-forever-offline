@@ -87,6 +87,10 @@ end
 local ROLES = { 'auto', 'tank', 'damage', 'healer', 'support' };
 local MODES = { 'balanced', 'aggressive', 'conserve' };
 local JOBS  = { 'WAR', 'MNK', 'WHM', 'BLM', 'RDM', 'THF', 'PLD', 'DRK', 'BST', 'BRD', 'RNG', 'SAM', 'NIN', 'DRG', 'SMN', 'BLU', 'COR', 'PUP' };
+-- (optional jobs, 2026-12-26) Dancer and Scholar, Geomancer and Rune Fencer: a server that has switched a pair on says
+-- so with a capability word (jobs_sch_dnc, jobs_geo_run), and only then are they in the Job and Sub lists.
+local OPTIONAL_JOBS = { { 'jobs_sch_dnc', 'DNC', 'SCH' }, { 'jobs_geo_run', 'GEO', 'RUN' } };
+local jobsMade = { list = JOBS, key = '' };
 
 -- the stat sheet: the server sends the switches as a mask (1 melee, 2 ranged, 4 ja, 8 magic), 15 = all on
 local SWITCHES = { 'melee', 'ranged', 'ja', 'magic' };
@@ -482,6 +486,21 @@ do
     if ok and type(lib) == 'table' then X.gd, X.draft = lib, lib.new(); end
 end
 
+-- (optional jobs, 2026-12-26) the jobs a mate can be on this server: the 18, and the pairs the server has switched on.
+-- The same table until the capability words change.
+function X.jobsNow()
+    local caps = X.caps or {};
+    local key = (caps.jobs_sch_dnc and 'a' or '') .. (caps.jobs_geo_run and 'b' or '');
+    if jobsMade.key ~= key then
+        local list = {};
+        for _, j in ipairs(JOBS) do list[#list + 1] = j; end
+        for _, pair in ipairs(OPTIONAL_JOBS) do
+            if caps[pair[1]] then list[#list + 1] = pair[2]; list[#list + 1] = pair[3]; end
+        end
+        jobsMade = { list = list, key = key };
+    end
+    return jobsMade.list;
+end
 -- (1.83a) the collection of an answer, emptied for the next one
 function X.panelReset()
     S.incoming = nil;
@@ -2789,7 +2808,7 @@ local RANGE_HELP = {
 };
 -- (1.90) where a New mate stands with Range auto: yalms from the monster (as squadplan_rows.lua R.JOB_DEFAULTS; the server:
 -- bots_party.lua P.stayBack, bots.lua xi.bots.CASTER). A job that is not here goes into melee. A Classic mate: RANGE_HELP.auto
-X.NEW_AUTO_RANGE = { WHM = 15, BLM = 15, SMN = 15, BRD = 14, SCH = 14, RNG = 12, COR = 10, RDM = 9 };
+X.NEW_AUTO_RANGE = { WHM = 15, BLM = 15, SMN = 15, BRD = 14, SCH = 14, GEO = 14, RNG = 12, COR = 10, RDM = 9 };
 X.RANGE_HELP_NEW = setmetatable({
     auto = 'The usual distance for the job it has now. White Mage, Black Mage and Summoner: 15 yalms from the monster, Bard 14, Ranger 12, '
         .. 'Corsair 10, Red Mage 9. Most other jobs go into melee. Choose melee for a Bard or a Corsair that should fight up close. It follows a job change',
@@ -3888,12 +3907,12 @@ function X.mateCard(mate)
             dimText('Job'); imgui.SameLine(px(X.COL.setLabel), 0);
             local jl = (S.jobLevels or {})[slot] or {};
             local fated = (S.fatedJobs or {})[slot];   -- (1.38) a random squad: only the jobs fate gave this mate
-            local jobList = fated or JOBS;
+            local jobList = fated or X.jobsNow();
             if fated then
                 jobTip = 'A random squad mate can only be the jobs fate gave it. It gets another at 18, 33 and 65.';
             end
             local jobLabels = {};
-            for _, j in ipairs(JOBS) do if jl[j] then jobLabels[j] = string.format('%s (%d)', j, jl[j]); end end
+            for _, j in ipairs(X.jobsNow()) do if jl[j] then jobLabels[j] = string.format('%s (%d)', j, jl[j]); end end
             local job = combo('job' .. slot, mate.main, jobList, 120, nil, nil, jobLabels);
             tooltip('This mate\'s main job. ' .. jobTip);
             if job then changeMate(mate, 'job', job); end

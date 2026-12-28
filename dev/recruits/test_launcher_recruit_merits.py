@@ -511,5 +511,46 @@ for mapping in ([], [(16000001,), (16000002,)]):
     check("window: explicit recruit choice still works", win.recruit_id == 16000001 and button(win, "+"))
     win.destroy()
 
+# Roster slot order differs from the sheet's alphabetical order. The second card
+# changes jobs, and may become resolvable while the dialog is still open.
+class Roster(Bodies):
+    def execute(self, sql, args):
+        if "JOIN squad_mate" in sql:
+            self.rows = [(16000002, 1), (16000001, 2)]
+            self.slot_query = sql, args
+        else:
+            self.rows = [(16000002,)] if self.ready else []
+
+tab.mates = [{"id": 72, "slot": 1}, {"id": 71, "slot": 2}]
+tab.conn = Roster()
+tab.conn.ready = False
+win = gui.open_dialog(tab, THEME, pair, 5)
+check("window: no match until body is ready", win.recruit() is None)
+tab.conn.ready = True
+win.refresh()
+check("window: same sheet resolves the delayed card", win.recruit_id == 16000002)
+sql, args = getattr(tab.conn, "slot_query", ("", ()))
+check("window: active unique cards of this owner", args == (5,) and "set_aside = 0" in sql and
+      "m.charid = b.owner_charid" in sql and "HAVING COUNT(*) = 1" in sql)
+check("window: roster order", [r["id"] for r in win.data["recruits"]] == [16000002, 16000001])
+put(pair, two.replace("|WHM|75|", "|THF|75|"))
+win.refresh()
+check("window: changed job keeps selected body", win.recruit_id == 16000002 and "THF" in win.pick_var.get())
+check("window: job changes preserve slot order", [r["id"] for r in win.data["recruits"]] == [16000002, 16000001])
+win.pick.kw["_current"] = 1
+win.on_pick()
+put(pair, two)
+win.refresh()
+check("window: refreshing cannot replace a manual choice", win.recruit_id == 16000001)
+win.destroy()
+tab.conn.ready = False
+win = gui.open_dialog(tab, THEME, pair, 5)
+win.pick.kw["_current"] = 1
+win.on_pick()
+tab.conn.ready = True
+win.refresh(force=True)
+check("window: late mapping never overrides manual choice", win.recruit_id == 16000001)
+win.destroy()
+
 print("%d passed, %d failed" % (passed, failed))
 sys.exit(1 if failed else 0)

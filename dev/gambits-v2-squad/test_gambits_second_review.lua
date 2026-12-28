@@ -268,8 +268,9 @@ do
     local allyAt = sq:find('\n    alliance = {', 1, true) or (#sq + 1)
     local _, n = sq:sub(1, allyAt):gsub("cond = { 'ERASABLE' }, action = { 'spell', 'ERASE' }", '')
     local _, a = sq:sub(allyAt):gsub("cond = { 'ERASABLE' }, [^{}]-action = { 'spell', 'ERASE' }", '')
-    check(n == 4, 'all four Stock Erase rules use ERASABLE (' .. n .. ')')
-    check(a == 4 or allyAt > #sq, 'and the four of the Stock Alliance sets (' .. a .. ')')
+    -- (2026-12-26) six: the Stock Scholar (an optional job) has the two Erase rows of the Stock White Mage
+    check(n == 6, 'all six Stock Erase rules use ERASABLE (' .. n .. ')')
+    check(a == 6 or allyAt > #sq, 'and the six of the Stock Alliance sets (' .. a .. ')')
 end
 
 section('squad.cpp: a grip is never a second weapon (Discord Syfin, 2026-12-01)')

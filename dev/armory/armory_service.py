@@ -62,6 +62,11 @@ try:                                        # (2026-12-15) gear changes from the
 except Exception as _e:                     # (the rest of the armory keeps working without it)
     app_gear_hub = None
     print("app gear changes off:", _e, flush=True)
+try:
+    import app_stable_hub
+except ImportError as _e:
+    app_stable_hub = None
+    print("app stable off:", _e, flush=True)
 try:                                        # (2026-12-18) Gambits in the app: the add-on's own window as a page (the game answers)
     import app_gambits_hub
 except Exception as _e:
@@ -478,6 +483,7 @@ class Armory:
         self.tackle = tackle_hub.Tackle(folder, self.lock) if tackle_hub else None
         self.crystalboy = crystalboy_hub.CrystalBoy(folder, self.lock) if crystalboy_hub else None
         self.gear = app_gear_hub.AppGear(folder, self.lock) if app_gear_hub else None
+        self.stable = app_stable_hub.AppStable(folder, self.lock) if app_stable_hub else None
         self.gambits = app_gambits_hub.AppGambits(folder, self.lock) if app_gambits_hub else None
         self.tetra = None
         os.makedirs(os.path.join(folder, "cards"), exist_ok=True)
@@ -1301,6 +1307,25 @@ def make_handler(arm, static):
             key = self.headers.get("X-Armory-Phone", "")
             return h("phone|" + key) if KEY_RE.fullmatch(key or "") else None
 
+        def stable_view(self, name, wish=None):
+            if not arm.stable:
+                return self.reply(503, {"error": "The Hub hasn't enabled Chocobo Raising yet."})
+            phone = self.phone()
+            with arm.lock:
+                owner = phone and arm.owner_of_phone(phone)
+                char = owner and arm.own_character(owner, name)
+                if not owner:
+                    out = {"error": "This phone is not paired."}
+                elif not char:
+                    out = {"error": "Not one of your characters."}
+                else:
+                    hc = arm.cards[char.lower()]["card"].get("hardcore") or {}
+                    if hc.get("dead") or (hc.get("mode") == 6 and not hc.get("plus")):
+                        out = {"error": "That character cannot use the stable in the app."}
+                    else:
+                        out = arm.stable.phone(owner, char, wish)
+            return self.reply(200 if owner else 403, out)
+
         def body(self):
             size = int(self.headers.get("Content-Length") or 0)
             if size <= 0 or size > MAX_BODY:
@@ -1413,6 +1438,8 @@ def make_handler(arm, static):
                 if not owner:
                     return self.reply(403, {"error": "This phone is not paired. Pair it from the launcher's Characters page."})
                 return self.reply(200, arm.gambits.phone(owner, arm.owner_names(owner)))
+            if path == "/armory/api/stable":
+                return self.stable_view(qs.get("char", [""])[0])
             if path == "/armory/api/gear":
                 # (2026-12-15) what one character and its squad mates wear and could wear, as the game last wrote it,
                 # and the changes made in the app that wait for the game (app_gear_hub.py)
@@ -1515,6 +1542,16 @@ def make_handler(arm, static):
                 if not char:
                     return self.reply(200, {"error": "not one of your characters"})
                 return self.reply(200, arm.gambits.talk(owner, char, body))
+            if path == "/armory/api/stable/wish":
+                return self.stable_view(body.get("char"), body)
+            if path in ("/armory/api/stable/sheet", "/armory/api/stable/taken"):
+                if not arm.stable:
+                    return self.reply(503, {"error": "The Hub hasn't enabled Chocobo Raising yet."})
+                owner = self.owner()
+                if not owner:
+                    return self.reply(403, {"error": "no key"})
+                sync = arm.stable.sheet if path.endswith("/sheet") else arm.stable.taken
+                return self.reply(200, sync(owner, body))
             if path.startswith("/armory/api/gear/"):
                 # (2026-12-15) gear changes from the app: the launcher sends what the game wrote and takes the wishes
                 # (its key); the paired phone makes a wish. The game itself carries a wish out (app_gear_hub.py).

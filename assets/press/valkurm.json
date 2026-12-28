@@ -1,0 +1,50 @@
+{
+  "name": "Valkurm Dunes",
+  "standard": true, "takeover": "valkurm-2026-12",
+  "about": "White sand, old parties and a goblin train outside Selbina. Seven views cut from real FINAL FANTASY XI screenshots. Credits in assets/press/valkurm-credits.txt. Its song is \"{Raise} {please} (Launcher Instrumental)\" by J-NULL × NØX, made by JØ for this theme (2026-12-27) from the song on The Dunes. \"standard\": true makes it what players wear when nothing is picked on the Theme page (Hurami, 2026-12-27; Plume de Chocobo before that). No \"takeover\": a theme a player picked on purpose stays picked.",
+  "colours": {
+    "BG": "#081f29",
+    "PANEL": "#10333e",
+    "PANEL2": "#164553",
+    "FG": "#fff6df",
+    "DIM": "#b4d5d4",
+    "BORDER": "#ba9d68",
+    "LINE": "#32606a",
+    "OFF": "#799a9e",
+    "GOLD": "#ffda92",
+    "GOLD_LIT": "#fff3c7",
+    "GOLD_DIM": "#bc9857",
+    "PARCH": "#fff0ce",
+    "ACCENT": "#79e7dc",
+    "GREEN": "#91e9b1",
+    "RED": "#ff9d89",
+    "GREY": "#aac7c8"
+  },
+  "art": {
+    "folder": "valkurm-ui",
+    "ramp": [
+      [
+        0,
+        "#081f29"
+      ],
+      [
+        0.32,
+        "#0c4957"
+      ],
+      [
+        0.63,
+        "#399e9b"
+      ],
+      [
+        0.84,
+        "#f6d497"
+      ],
+      [
+        1,
+        "#fff8de"
+      ]
+    ],
+    "mix": 0.66
+  },
+  "sound": "valkurm_raise_please.mp3"
+}

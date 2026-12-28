@@ -31,9 +31,11 @@ void xi_tls_hangup(void *);
         )
         (work / "fox_config.h").write_text(
             """extern const char *test_host, *test_pin;
-extern int test_port;
+extern int test_port, test_data_port;
 #define FOX_HOST test_host
 #define FOX_PORT test_port
+#define FOX_DATA_PORT test_data_port
+#define FOX_CLIENT "30261204_0"
 #define FOX_PIN test_pin
 """, encoding="ascii"
         )

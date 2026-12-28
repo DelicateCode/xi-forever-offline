@@ -46,6 +46,29 @@ class Logic(unittest.TestCase):
         self.assertIsNone(g.read_input(self.ini, "gamepad.nothing"))
         self.assertIsNone(g.read_input(os.path.join(self.dir, "missing.ini"), g.STUTTER_KEY))
 
+    def test_disabled_scan_with_inline_comment_does_not_prompt(self):
+        for value in ("1 ; disabled", "1  # old pad"):
+            self.boot(value)
+            actual = g.read_input(self.ini, "gamepad.disableenumeration")
+            self.assertFalse(g.search_on({}, actual))
+            self.assertFalse(g.stutter_ask({}, actual, False))
+        for value in ("10", "1wrong", "", None):
+            self.assertTrue(g.search_on({}, value))
+
+    def test_disable_applies_to_repeated_flags_and_merged_input_sections(self):
+        from pathlib import Path
+        source = (BOOT % "0" + "\n[ashita.input]\nGamepad.DisableEnumeration=0 # dock\n"
+                  "gamepad.disableenumeration=0\n[other]\ngamepad.disableenumeration=0\n")
+        Path(self.ini).write_text(source)
+        disabled = g.turn_search_off({})
+        self.assertTrue(g.apply(self.ini, disabled)[0])
+        text = Path(self.ini).read_text()
+        self.assertIn("Gamepad.DisableEnumeration=1 # dock\ngamepad.disableenumeration=1", text)
+        self.assertIn("[other]\ngamepad.disableenumeration=0", text)
+        self.assertEqual(g.read_input(self.ini, g.STUTTER_KEY), "1")
+        self.assertFalse(g.apply(self.ini, disabled)[0])
+        self.assertEqual(Path(self.ini + ".before-gamepad").read_text(), source)
+
     def test_search_on(self):
         fresh = g.clean({})
         self.assertTrue(g.search_on(fresh, "0"))                 # a fresh install: the game's own setting, search on
