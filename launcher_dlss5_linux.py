@@ -1,4 +1,4 @@
-"""DLSS 5 on Linux / Steam Deck: Clarity's own installer steps (installer/Setup.ps1 of FFXI-DLSS5-Clarity v1.3.3) in Python.
+"""DLSS 5 on Linux / Steam Deck: Clarity's own installer steps (installer/Setup.ps1 of FFXI-DLSS5-Clarity v1.3.3, also right for 1.4's package) in Python.
 
 Setup.ps1 needs Windows PowerShell, which Linux doesn't have, and it can't run inside the game's Proton prefix either.
 On Linux the launcher runs the same Check / Install / Restore here instead, for the one layout this kit has: Ashita's

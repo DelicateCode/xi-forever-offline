@@ -32,8 +32,8 @@ do
     check(same(out, { 'a', 'B', 'c', 'end' }) and f:word() == 'k9', 'nothing changed')
     check(f:take('campst|1|0|wait|0|0|0') == nil, 'a line the server sends by itself goes through')
     check(#feed('dlt|9|10|1,+2', 'd|X', 'dend|10|2') == 0 and f.lost and f:word() == 'k0', 'a lost line: nothing is shown, the next ask is for everything')
-    feed('full|11|2', 'a', 'end')
-    check(f:word() == 'k0' and not f.lost, 'a whole answer with a lost line is not kept')
+    out = feed('full|11|2', 'a', 'end')
+    check(f:word() == 'k0' and f.lost and same(out, {}) and out ~= nil, 'a truncated whole answer never publishes its end')
     feed('full|12|2', 'a', 'b', 'end')
     check(#feed('dlt|5|13|1-2', 'dend|13|0') == 0 and f.lost, 'the changes to an answer it never had')
     feed('full|14|2', 'a', 'b', 'end')
@@ -123,6 +123,14 @@ do
     world.mates[5] = { name = 'Mate5', job = 'WHM', level = 5, set = 5 }
     run(32)
     check(W.text('Mate5') ~= nil, 'a new mate is there')
+    W.line('squadpanel:full|782|3')
+    W.line('squadpanel:1|Incomplete|WAR|60|MNK|30|auto|balanced|1|15')
+    W.line('squadpanel:cap3|paneldiff')
+    W.line('squadpanel:end')
+    W.frame()
+    check(W.text('Mate5') ~= nil and W.text('Incomplete') == nil, 'a missing line preserves the last complete roster')
+    run(20)
+    check(W.text('Mate5') ~= nil and W.text('Incomplete') == nil, 'the next complete answer starts cleanly')
     world.cap3 = 'perjob'
     run(40)
     check(asks[#asks] == '/say !squad panel', 'a server that no longer says it can: the plain ask: ' .. asks[#asks])
@@ -135,10 +143,11 @@ do
     local im = setmetatable({}, { __index = function() return function() return nil end end })
     package.loaded.imgui, package.loaded.common, package.loaded.panel_feed = im, true, F
     ashita = { events = { register = function(n, _, f) H[n] = f end }, time = { get_tick64 = function() return clock * 1000 end }, fs = {} }
-    local party = { GetMemberName = function() return 'Testchar' end, GetMemberServerId = function() return 1 end }
+    local name, typing, zoning = 'Testchar', false, 0
+    local party = { GetMemberName = function() return name end, GetMemberServerId = function() return 1 end }
     local any = setmetatable({}, { __index = function() return function() return 2 end end })
-    AshitaCore = { GetInstallPath = function() return os.tmpname() .. '/' end, GetChatManager = function() return { QueueCommand = function(_, _, c) out[#out + 1] = c end, IsInputOpen = function() return 0 end } end,
-        GetMemoryManager = function() return { GetParty = function() return party end, GetPlayer = function() return { GetLoginStatus = function() return 2 end, GetIsZoning = function() return 0 end } end } end,
+    AshitaCore = { GetInstallPath = function() return os.tmpname() .. '/' end, GetChatManager = function() return { QueueCommand = function(_, _, c) out[#out + 1] = c end, IsInputOpen = function() return typing end } end,
+        GetMemoryManager = function() return { GetParty = function() return party end, GetPlayer = function() return { GetLoginStatus = function() return 2 end, GetIsZoning = function() return zoning end } end } end,
         GetResourceManager = function() return any end }
     addon = {}
     local realPrint = print
@@ -164,6 +173,39 @@ do
     local sheets = {}
     for _, c in ipairs(out) do local s = c:match('^/say !squad sheet (%d+) exp') if s then sheets[s] = true end end
     check(sheets['1'] and sheets['5'], 'it still knows every mate')
+    local function frame(seconds) clock = clock + seconds; H.d3d_present() end
+    local n = #out
+    typing = true
+    frame(40)
+    typing, zoning = false, 1
+    frame(3)
+    check(#out == n, 'a queued panel request waits while zoning')
+    name, zoning = 'Secondchar', 0
+    frame(3)
+    check(#out == n + 1 and out[#out] == '/say !squad panel', 'a character change drops the queue and old delta key')
+    local function receive(s) H.text_in({ message = 'squadpanel:' .. s }) end
+    receive('1|First|WAR|30|MNK|15|auto|balanced|1|15')
+    receive('cap3|paneldiff')
+    receive('end')
+    n, typing = #out, true
+    frame(40)
+    receive('1|First|WAR|30|MNK|15|auto|balanced|1|15')
+    receive('end')
+    typing = false
+    frame(3)
+    check(#out == n + 1 and out[#out] == '/say !squad sheet 1 exp', 'another menu already supplied the queued panel')
+    H.text_in({ message = 'squadexp:1|WAR|30|MNK|15|30|10|2000' })
+    receive('1|Second|BLM|20|WHM|10|auto|balanced|1|15')
+    receive('end')
+    n = #out
+    frame(7)
+    check(#out == n + 1 and out[#out] == '/say !squad sheet 1 exp', 'the new recruit does not inherit the previous occupant’s EXP or retry timer')
+    typing = true
+    frame(40)
+    n, typing = #out, false
+    H.command({ command = { args = function() return { '/sqexp', 'hide' } end } })
+    frame(3)
+    check(#out == n, 'no pending request goes out with the box hidden')
 end
 
 failed = failed + STRICT_DONE()   -- (servermenu 1.88) what the strict ImGui watcher found (imstrict.lua)

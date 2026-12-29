@@ -120,7 +120,7 @@ local function stateCell(mate, wait, calling)
         if wait > 0 then
             K.imgui.SameLine(0, 6);
             K.colorText(C.faint, string.format('ready in %d:%02d', math.floor(wait / 60), wait % 60));
-            K.tooltip('The call/death timer: it can come again then, counted from its last call or its fall (no wait in towns). Iron, Steel, Silver and permadeath Randomized characters still wait 2 minutes after a fall, in towns too.');
+            K.tooltip('Classic squad mates: it can be called again then, counted from its last call or its fall (no wait in towns). New squadmates have no such wait: they travel to you (the Call/death timer).');
         end
     end
 end
@@ -139,7 +139,7 @@ local function callCell(mate, wait, calling)
         K.tooltip('Already called: waiting for it to arrive.');
     elseif wait > 0 then
         K.button('Call', 'sqcall' .. slot, 66, 0, 'busy');
-        K.tooltip('The call/death timer: it can come again then, counted from its last call or its fall (no wait in towns). Iron, Steel, Silver and permadeath Randomized characters still wait 2 minutes after a fall, in towns too.');
+        K.tooltip('Classic squad mates: it can be called again then, counted from its last call or its fall (no wait in towns). New squadmates have no such wait: they travel to you (the Call/death timer).');
     elseif K.button('Call', 'sqcall' .. slot, 66, 0) then
         K.enqueue('/say !squad call ' .. slot); K.ask(3);
         X.markCalling(slot);
@@ -178,7 +178,7 @@ function M.row(T, mate)
             local chat = K.chatManager();
             if chat then pcall(function() chat:QueueCommand(1, string.format('/trove bag %d', slot)); end); end
         end
-        K.tooltip('Opens ' .. mate.name .. '\'s bag in the XITrove window (needs the XITrove addon).');
+        K.tooltip('Opens ' .. mate.name .. '\'s bag in the Trove window (needs the Trove addon).');
     end
     T.col();
     if X.caps and X.caps.food1 then
@@ -251,17 +251,22 @@ function M.bar()
         { title = 'Squad options', popW = 380, tip = 'Idle emotes, towns, mounts and squad chatter.' });
 end
 
--- one row of the options pop-out: a label and two choices; lit = the choice the server said (nil: not told, none lit)
+-- one row of the options pop-out: a label and two choices; lit = the choice the server said (nil: not told, none lit; 3: no
+-- choice with realistic travel, the first one holds and neither can be pressed)
 local function choiceRow(label, id, a, b, lit, tip)
     local imgui = K.imgui;
     K.dimText(label); imgui.SameLine(K.px(110), 0);
     for i, c in ipairs({ a, b }) do
         if i > 1 then imgui.SameLine(0, 4); end
-        if K.button(c[1], id .. i, 0, 0, (lit ~= nil and lit == c[3]) and 'on' or nil) then
+        if lit == 3 then
+            K.button(c[1], id .. i, 0, 0, 'busy');
+            K.tooltip('Not with realistic travel: they always ' .. (id == 'sqtown' and 'come into towns with you.' or 'ride along with you.')
+                .. '\nTo leave them behind, dismiss them. Call them again and they make their way to you.');
+        elseif K.button(c[1], id .. i, 0, 0, (lit ~= nil and lit == c[3]) and 'on' or nil) then
             K.enqueue('/say ' .. c[2]);
             if c[4] then c[4](); end
         end
-        K.tooltip(tip .. '\nIn a macro:  /say ' .. c[2]);
+        if lit ~= 3 then K.tooltip(tip .. '\nIn a macro:  /say ' .. c[2]); end
     end
 end
 

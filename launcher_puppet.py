@@ -474,11 +474,24 @@ def part_rows(rec, ctx, element=0, text=""):
             continue
         el, cost = attach_element(item_id)
         name = part_name(item_id)
-        if (element and el != element) or (needle and needle not in name.lower()):
+        # An attachment and the inventory item traded to unlock it have different IDs.
+        if element and el != element:
+            continue
+        if needle and needle not in name.lower() and needle not in (str(item_id), str(ATTACH[item_id][2])):
             continue
         rows.append((item_id, name, el, cost, part_state(rec, ctx, item_id)))
     rows.sort(key=lambda r: (_RANK[r[4]], r[0]))
     return rows
+
+
+def part_preview(rec, row):
+    """Identify the exact variant and current capacity before taking an action."""
+    item_id, name, element, cost, _state = row
+    idx = element - 1
+    room = capacity(rec["frame"], rec["head"])[idx]
+    have = used(rec["attach"])[idx]
+    return (f"{name}   {ELEMENT_LABELS[idx]} {cost}   ({have}/{room} used)\n"
+            f"Attachment {item_id}   Trade item {ATTACH[item_id][2]}")
 
 
 def state_text(rec, row):

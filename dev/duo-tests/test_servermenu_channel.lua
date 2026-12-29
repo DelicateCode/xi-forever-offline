@@ -153,6 +153,32 @@ check(id9 == 0x1F0 and dwords * 4 == #b and dwords * 4 - 8 >= #textOf(p) + 1 and
 check(b[#b] == 0, 'padded with zeros: the text is NUL terminated')
 check(has(packets(W), '!squad panel') or W.sentAll():find('!squad panel', 1, true) == nil, 'the menu\'s own panel request after the click is not typed either')
 
+section('text waits in the chat line: what goes as the packet is sent, what is typed waits')
+W = boot(); open(W)
+answer(W, { 'squadpanel:chan|1', KYO, KAS, 'squadpanel:camp|0|0|0|0', 'squadpanel:end' })
+W.chat.sent, W.pm.sent, W.chat.input = {}, {}, true
+W.click('Set camp here##campset'); W.run(3)
+check(has(packets(W), '!squad camp') and #W.chat.sent == 0, 'the button works while the chat line is open, and nothing is typed')
+
+W = boot({ packetsFail = true }); open(W)
+answer(W, { 'squadpanel:chan|1', KYO, KAS, 'squadpanel:camp|0|0|0|0', 'squadpanel:end' })
+W.run(4); W.chat.sent, W.chat.input = {}, true
+W.click('Set camp here##campset'); W.run(4)
+check(#W.chat.sent == 0, 'the packet fails: not typed over your text')
+W.chat.input = false; W.run(4)
+check(W.sentAll():find('/say !squad camp', 1, true) ~= nil, '... typed once the chat line is closed')
+
+W = boot(); open(W)
+answer(W, { 'squadpanel:chan|1', KYO, KAS, 'squadpanel:camp|0|0|0|0', 'squadpanel:end' })
+W.run(4)
+W.chat.input = true
+W.click('Auto##tabAuto'); W.click('MY AUTO  OFF##myauto'); W.click('Squad##tabSquad'); W.run(4)
+W.chat.sent, W.pm.sent = {}, {}
+W.click('Set camp here##campset'); W.run(3)
+check(has(packets(W), '!squad camp') and #W.chat.sent == 0, 'add-on commands that wait for the chat line do not hold the buttons up')
+W.chat.input = false; W.run(20)
+check(W.sentAll():find('/addon load autobox', 1, true) ~= nil, '... and go once it is closed')
+
 section('a long line is cut at 120 characters and never overruns')
 W = boot(); open(W)
 answer(W, { 'squadpanel:chan|1', KYO, 'squadpanel:end' })

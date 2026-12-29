@@ -110,6 +110,38 @@ class TellTests(unittest.TestCase):
                 self.assertEqual(len(calls), 2)
                 self.assertIn("retry=" + cause, (sc.LOG_DIR / "sidecar.log").read_text(encoding="utf-8"))
 
+    def test_two_rejected_ai_echoes_do_not_return_as_examples(self):
+        sc.CONFIG["stub"] = False
+        sc.PROFILES["Kasumi"]["chat_examples"] = ["The first watch is mine.", "I guard the gate."]
+        answers = iter(["The first watch, is mine!", "Kasumi: I guard the gate."])
+        sc.call_ollama = lambda messages: next(answers)
+        sc.handle_line("TALK\tKasumi\tWhere should I stand?")
+        self.assertEqual(self.lines(), [])
+        self.assertNotIn("Kasumi", sc.LAST_REPLY)
+        self.assertIn("source=none reason=profile-copy", (sc.LOG_DIR / "sidecar.log").read_text(encoding="utf-8"))
+
+    def test_failed_retry_cannot_revive_the_rejected_line(self):
+        sc.CONFIG["stub"] = False
+        example = "The first watch is mine."
+        sc.PROFILES["Kasumi"]["chat_examples"] = [example]
+        answers = iter([example, None])
+        sc.call_ollama = lambda messages: next(answers)
+        sc.handle_chat("Leader", "Kasumi, where should I stand?")
+        self.assertEqual(self.lines(), [])
+
+    def test_other_fallback_survives_and_written_mode_can_reuse_lines(self):
+        sc.CONFIG["stub"] = False
+        sample = "The first watch is mine."
+        sc.PROFILES["Kasumi"]["chat_examples"] = [sample, "Aye."]
+        self.reply = sample
+        sc.handle_line("TALK\tKasumi\tWhere should I stand?")
+        self.assertEqual(self.lines(), [["TOLD", "Kasumi", "Aye."]])
+        sc.CONFIG["stub"] = True
+        sc.PROFILES["Kasumi"]["chat_examples"] = [sample]
+        for _ in range(2):
+            sc.handle_line("TALK\tKasumi\tWho is on watch?")
+        self.assertEqual(self.lines()[1:], [["TOLD", "Kasumi", sample]] * 2)
+
     def test_offline_fallback_is_identifiable_without_logging_chat(self):
         sc.CONFIG["stub"] = False
         calls = []

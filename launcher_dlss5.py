@@ -35,12 +35,16 @@ import zipfile
 IS_WINDOWS = os.name == "nt"
 
 REPO = "OpMoonRise2/FFXI-DLSS5-Clarity"
-VERSION = "1.3.3"
+VERSION = "1.4"
 ZIP_NAME = "FFXI-DLSS5-Clarity-%s.zip" % VERSION
 ZIP_URL = "https://github.com/%s/releases/download/v%s/%s" % (REPO, VERSION, ZIP_NAME)
 HOME_PAGE = "https://github.com/%s" % REPO
+ZIP_SHA256 = "27CB460D3F441BF1BB7490853E5F8445FDCAE31F1C301870B6F2918F1ED09E4A"     # as its release page names it
+# (2026-12-28, Vermillion: 404) Clarity's GitHub keeps only its newest release: 1.3.3 was gone once 1.4 was out. From 1.4
+# on, Setup.ps1, manifest.json, payload and Dependencies are one folder down.
+PACKAGE_SUB = "Files"
 
-# Clarity's tools/known-good.json at v1.3.3 (commit 731283b).
+# Clarity's tools/known-good.json at v1.3.3 (commit 731283b); 1.4 ships the same six files.
 KNOWN_GOOD = {
     "payload/d3d8.dll": "D03E2562178DB1FCF3493FC0A0B23A465E35C55D73ADB3EC095BE866CD662704",
     "payload/host64/winmm.dll": "2B5BE45C8BE3CA353F38E4EEFCD7EBD17C9A9ADF8AE612806FD0C6629A7CCDF7",
@@ -418,6 +422,8 @@ def download(dest_dir, progress=None):
     """Fetch the pinned release zip into dest_dir; returns its path."""
     os.makedirs(dest_dir, exist_ok=True)
     path = os.path.join(dest_dir, ZIP_NAME)
+    if os.path.isfile(path) and sha256(path) == ZIP_SHA256:     # still there from an earlier install
+        return path
     req = urllib.request.Request(ZIP_URL, headers={"User-Agent": "XI-Forever-Offline-launcher"})
     with urllib.request.urlopen(req, timeout=60) as r, open(path + ".part", "wb") as f:
         total = int(r.headers.get("Content-Length") or 0)
@@ -430,23 +436,35 @@ def download(dest_dir, progress=None):
             done += len(block)
             if progress:
                 progress(done, total)
+    if sha256(path + ".part") != ZIP_SHA256:
+        os.remove(path + ".part")
+        raise ValueError("The Clarity download isn't the tested file (cut off, or changed on its page). Try again.")
     os.replace(path + ".part", path)
     return path
 
 
 def unpack(zip_path, bootloader):
-    """Extract into <bootloader>/FFXI-DLSS5-Clarity-<ver>/ and check the pinned binaries."""
+    """Extract into <bootloader>/FFXI-DLSS5-Clarity-<ver>/ and check the pinned binaries; returns the folder that holds
+    Setup.ps1. The 1.4 zip names its files with backslashes, which only Windows' zipfile reads as folders."""
     top = "FFXI-DLSS5-Clarity-%s/" % VERSION
     target = os.path.join(bootloader, top.rstrip("/"))
     with zipfile.ZipFile(zip_path) as z:
-        for info in z.infolist():
-            name = info.filename.replace("\\", "/")
-            if not name.startswith(top) or ".." in name.split("/"):
+        infos = [(info, info.filename.replace("\\", "/")) for info in z.infolist()]
+        for info, name in infos:
+            if not name.startswith(top) or ".." in name.split("/") or ":" in name:
                 raise ValueError("Unexpected file in the Clarity zip: %s" % info.filename)
-        z.extractall(bootloader)
+        for info, name in infos:
+            full = os.path.join(bootloader, *[p for p in name.split("/") if p])
+            if name.endswith("/"):
+                os.makedirs(full, exist_ok=True)
+                continue
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with z.open(info) as src, open(full, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+    target = os.path.join(target, PACKAGE_SUB)
     for rel, want in KNOWN_GOOD.items():
-        got = sha256(os.path.join(target, *rel.split("/")))
-        if got != want:
+        full = os.path.join(target, *rel.split("/"))
+        if not os.path.isfile(full) or sha256(full) != want:
             raise ValueError("%s doesn't match Clarity's tested build. Not installing." % rel)
     return target
 
@@ -938,8 +956,11 @@ def repair_package(kit, state, log=print):
             changed.append(rel)
     if not changed:
         return []
-    zip_path = os.path.join(kit, "downloads", ZIP_NAME)
-    top = "FFXI-DLSS5-Clarity-%s/" % VERSION
+    version = str(state.get("version") or VERSION)      # the one that is installed, not the one Install would fetch now
+    zip_path = os.path.join(kit, "downloads", "FFXI-DLSS5-Clarity-%s.zip" % version)
+    top = "FFXI-DLSS5-Clarity-%s/" % version
+    if os.path.basename(os.path.normpath(package)) == PACKAGE_SUB:
+        top += PACKAGE_SUB + "/"
     left, accepted = [], []
     for rel in changed:
         name = str(rel).replace("\\", "/")
@@ -950,13 +971,13 @@ def repair_package(kit, state, log=print):
             continue
         try:
             with zipfile.ZipFile(zip_path) as z:
-                data = z.read(top + name)
+                data = z.read(next(i for i in z.infolist() if i.filename.replace("\\", "/") == top + name))
             if hashlib.sha256(data).hexdigest().upper() != str(files[rel]).upper():
                 raise ValueError("not the same")
             os.makedirs(os.path.dirname(full), exist_ok=True)
             with open(full, "wb") as f:
                 f.write(data)
-        except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+        except (OSError, KeyError, ValueError, StopIteration, zipfile.BadZipFile):
             left.append(rel)
     if accepted:
         keep = path + ".before-xifo"

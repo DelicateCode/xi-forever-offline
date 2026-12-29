@@ -106,7 +106,33 @@ class OfflineAshita(unittest.TestCase):
             self.log.write_text(text, encoding="utf-8")
             self.assertFalse(core.ashita_start_error(self.root, 1000))
 
+    def test_retail_targets_with_ashita_notes_are_rejected(self):
+        for target in ('"C:/PlayOnlineViewer/pol.exe" # retail', "pol.exe#note",
+                       r".\PlayOnlineViewer\polboot.exe. ", "'pol.exe' ; note", "polboot"):
+            self.profile(target)
+            with self.assertRaisesRegex(RuntimeError, "PlayOnline") as err:
+                core.check_offline_boot(self.root, core.DEFAULT_BOOT)
+            self.assertNotIn("DUMMY", str(err.exception))
+        self.profile('"C:/client #1/bootloader/pol.exe" # offline')
+        core.check_offline_boot(self.root, core.DEFAULT_BOOT)
+
+    def test_proton_checks_primary_and_extra_target_before_launch(self):
+        self.ctx["linux"] = client = Mock()
+        self.app.fix_shot_dir = Mock()
+        self.profile("PlayOnlineViewer/pol.exe # stale")
+        original = self.ini.read_bytes()
+        with self.assertRaisesRegex(RuntimeError, "PlayOnline"):
+            self.ctx["launch_ashita_linux"](self.app)
+        with self.assertRaisesRegex(RuntimeError, "PlayOnline"):
+            self.ctx["launch_extra"](self.app, self.ini.name, "extra.log")
+        client.start_game.assert_not_called()
+        client.apply_boot_lang.assert_not_called()
+        self.app.fix_shot_dir.assert_not_called()
+        self.assertEqual(self.ini.read_bytes(), original)
+
     def test_proton_exit_timeout_and_quick_close_prefer_current_display_error(self):
+        self.profile("xiloader.exe")
+
         def start(*args):
             self.log.write_text("DUMMY\n" + self.failure * 12, encoding="utf-8")
             return child

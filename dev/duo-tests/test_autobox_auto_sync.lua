@@ -118,11 +118,11 @@ local bitlib = { band = function(a, b) return a & b end, bor = function(a, b) re
 local current = nil
 local function session(dir, opts)
     opts = opts or {}
-    if current and not opts.crashed then
+    if current and not opts.crashed and not opts.concurrent then
         for i = #current.addons, 1, -1 do local a = current.addons[i] if a.handlers.unload then a.handlers.unload() end end
     end
     current = nil
-    G.osTime = G.osTime + 3600
+    if not opts.concurrent then G.osTime = G.osTime + 3600 end
     G.ready = false
     local W = newGame(dir)
     local function loadAddon(name, path, extra)
@@ -242,7 +242,7 @@ check(not engineOn(W), 'and autobox must not run your rules then: engine ' .. (e
 d = freshDir()
 W = session(d); W.click('MY AUTO  OFF##myauto'); W.run(15)
 W = session(d, { crashed = true })
-check(slurp(d .. 'config/addons/Gambits/autobox_loaded.flag') ~= nil and not W.engine, '(setup) the game crashed with AUTO on: autobox\'s flag file is left over, autobox is not loaded')
+check(slurp(d .. 'config/addons/Gambits/characters/Altair_2000/autobox_loaded.flag') ~= nil and not W.engine, '(setup) the game crashed with AUTO on: autobox\'s flag file is left over, autobox is not loaded')
 W.type('/addon load autobox'); W.run(6)
 check(menuOff(W) and not engineOn(W), 'autobox loaded later by hand after that crash: your rules stay off (a left-over flag is not taken for a running autobox)')
 
@@ -413,11 +413,19 @@ W = session(d, { startupEngine = true }); W.run(4)
 check(engineOn(W) and not owed(d), 'the Dualbox character (no AUTO history) starts ON and the menu leaves it')
 d = freshDir()
 W = session(d); W.click('MY AUTO  OFF##myauto'); W.run(15)
-W = session(d, { onSelect = function() spit(d .. 'config/addons/Gambits/autobox_loaded.flag', tostring(G.osTime)) end })
-W.type('/addon load autobox'); W.run(6)
--- (reported, not counted) the second window's autobox writes the same flag file: the main window takes it for its own
-io.write('KNOWN LIMITATION (E4, not counted): second window\'s autobox running, main window loads autobox by hand after AUTO was left on: ',
-    engineOn(W) and 'your rules run while the menu shows OFF (not fixed)' or 'off', '\n')
+local second = d .. 'config/addons/Gambits/characters/Bertha_2001/autobox_loaded.flag'
+W = session(d, { onSelect = function()
+    own(d, 'Bertha', 2001, true)
+    spit(second, tostring(G.osTime))
+    spit(d .. 'config/addons/Gambits/autobox_loaded.flag', tostring(G.osTime))
+end })
+check(owed(d) and sentCount(W, '/autobox off') == 0, 'E4: another window cannot acknowledge a pending off')
+W.type('/addon load autobox')
+check(not engineOn(W), 'E4: the saved on never becomes active while waiting for a menu tick')
+W.run(6)
+check(menuOff(W) and not engineOn(W) and saved(d) == 'false' and not owed(d), 'E4: main rules stay off on a manual load')
+W.type('/addon unload autobox')
+check(slurp(second) and savedOf(d, 'Bertha', 2001) == 'true', 'E4: unloading main leaves the second window untouched')
 
 section('a command the player types pauses the engine; one another addon sends does not (issue #26)')
 d = freshDir()
@@ -431,6 +439,41 @@ send('/ja "Provoke" <t>', false)
 check(T.E.player_chat_active(), 'a typed command still pauses the engine')
 W.run(2, true)
 check(not T.E.player_chat_active(), 'the pause after a typed command ends')
+
+section('E4: two running addon pairs with a common install and separate characters')
+do
+    local dir, main = keptThenLoad()
+    own(dir, 'Bertha', 2001, true)
+    G.name, G.sid = 'Bertha', 2001
+    local alt = session(dir, { concurrent = true, startupEngine = true })
+    local function together()
+        for i = 1, 24 + 16 * DELAY do
+            G.name, G.sid = 'Bertha', 2001
+            alt.frame(0.125)
+            G.name, G.sid = 'Altair', 2000
+            main.frame(0.125)
+        end
+    end
+    together()
+    check(owed(dir) and sentCount(main, '/autobox off') == 0, 'E4: another running engine cannot consume the main off')
+    main.type('/addon load autobox')
+    check(not engineOn(main), 'E4: manual load cannot run rules before the next frame')
+    together()
+    check(menuOff(main) and not engineOn(main) and not owed(dir) and saved(dir) == 'false', 'E4: main applies the pending off')
+    main.type('/autobox on')
+    together()
+    check(engineOn(main) and saved(dir) == 'true', 'E4: manual on still works')
+    main.type('/autobox off')
+    together()
+    check(not engineOn(main) and saved(dir) == 'false', 'E4: manual off still works')
+    main.type('/addon unload autobox')
+    together()
+    G.name, G.sid = 'Bertha', 2001
+    check(engineOn(alt) and saved(dir) == 'true' and sentCount(alt, '/autobox off') == 0, 'E4: second engine stays enabled')
+    alt.type('/addon unload autobox')
+    G.name, G.sid = 'Altair', 2000
+    current = main
+end
 
 io.write(string.format('\npassed %d, failed %d (dispatch delay %.2f s)\n', passed, failed, DELAY))
 for i = 1, run do rmtree(root .. 'install' .. i) end

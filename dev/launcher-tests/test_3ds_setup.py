@@ -503,6 +503,38 @@ class SetUp(Folders):
                 n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
             self.assertEqual(marker.read_bytes(), contents)
 
+    def test_normal_copy_repairs_skipped_sd_start_files_only(self):
+        n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
+        sd = Path(self.sd) / "3ds"
+        first, start = sd / "xinet/zones/z235.xz3", sd / "xizone/zone.xz3"
+        saved = sd / "xinet/xifo-device.bin"
+        saved.write_bytes(b"keep me")
+        first.write_bytes(b"x" * 200)
+        start.write_bytes(b"x" * 200)
+        # Simulate a successful sender that skipped both files because their sizes matched.
+        with mock.patch.object(n3ds, "run_events", return_value={"t": "done"}):
+            n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
+            self.assertEqual(first.read_bytes(), b"z" * 200)
+            self.assertEqual(start.read_bytes(), b"z" * 200)
+            first.unlink()
+            n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
+            self.assertEqual(first.read_bytes(), b"z" * 200)
+        self.assertEqual(len(self.made), 1)
+        self.assertEqual(saved.read_bytes(), b"keep me")
+
+    def test_sd_start_repair_rejects_bad_staging_and_retains_previous_copy(self):
+        n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
+        target = Path(self.sd) / "3ds/xizone/zone.xz3"
+        target.write_bytes(b"x" * 200)
+        marker = self.pending()
+        with mock.patch.object(n3ds, "run_events", return_value={"t": "done"}), \
+                mock.patch.object(n3ds.shutil, "copyfile", side_effect=lambda src, dst: dst.write_bytes(b"partial")):
+            with self.assertRaisesRegex(n3ds.N3dsError, "235"):
+                n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
+        self.assertEqual(target.read_bytes(), b"x" * 200)
+        self.assertTrue(marker.exists())
+        self.assertEqual(list(target.parent.iterdir()), [target])
+
     def test_same_size_skip_and_missing_cached_area_do_not_clear_wifi(self):
         n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
         marker = self.pending()

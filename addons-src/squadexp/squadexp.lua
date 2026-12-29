@@ -198,6 +198,19 @@ local function onPanel(payload)
     local caps = payload:match('^cap3|([%w_,]+)$');
     if caps then S.short = (',' .. caps .. ','):find(',paneldiff,', 1, true) ~= nil; return; end
     if payload == 'end' then
+        -- A menu refresh also satisfies a panel request still waiting behind chat input.
+        local old, valid = {}, {};
+        for _, m in ipairs(S.mates) do old[m.slot] = m; end
+        for _, m in ipairs(S.incoming or {}) do
+            local prev = old[m.slot];
+            if prev and prev.name == m.name and prev.main == m.main then valid[m.slot] = true; end
+        end
+        for slot in pairs(S.exp) do if not valid[slot] then S.exp[slot] = nil; end end
+        for slot in pairs(S.tried) do if not valid[slot] then S.tried[slot] = nil; end end
+        for i = #S.queue, 1, -1 do
+            local slot = tonumber(S.queue[i]:match('^/say !squad sheet (%d+) exp$'));
+            if not valid[slot] then table.remove(S.queue, i); end
+        end
         S.mates, S.incoming = S.incoming or {}, nil;
         S.lastPanel, S.waitUntil = math.max(S.lastPanel, now()), 0;
         return;
@@ -252,10 +265,17 @@ end
 
 -- ---------------------------------------------------------------- what to ask next
 local function tick(t)
-    if S.cfg.visible ~= 'true' or not inWorld() then return; end
+    if S.cfg.visible ~= 'true' or not inWorld() then
+        if #S.queue > 0 then
+            S.queue, S.tried, S.lastPanel, S.waitUntil = {}, {}, -1000, 0;
+        end
+        return;
+    end
     local who = identity();
     if S.who ~= who then   -- another character: another squad
         S.who, S.mates, S.exp, S.tried, S.lastPanel = who, {}, {}, {}, -1000;
+        S.queue, S.incoming, S.sheetIn, S.short, S.lastSheet = {}, nil, nil, false, -1000;
+        if S.feed then S.feed:drop(); end
     end
     if #S.queue > 0 then return; end
     if t - S.lastPanel > PANEL_EVERY then
@@ -716,6 +736,7 @@ ashita.events.register('text_in', 'squadexp_text_in', function (e)
         e.blocked = true;
         local payload = text:sub(at + 11);
         local lines = S.feed and S.feed:take(payload) or nil;
+        if S.feed and S.feed.lost then S.incoming, S.feed.lost = nil, false; end
         if lines == nil then onPanel(payload); return; end
         for _, line in ipairs(lines) do onPanel(line); end
         return;

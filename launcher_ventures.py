@@ -658,7 +658,7 @@ def put_away_held(conn, kit=HERE, log=print):
             in_trove = A.last_trove[0] if rest else 0
             conn.commit()
             done += 1
-            parts = ([f"{stored} crystal(s) to the Ephemeral Moogle"] if stored else []) + ([f"{in_trove} in XITrove"] if in_trove else []) \
+            parts = ([f"{stored} crystal(s) to the Ephemeral Moogle"] if stored else []) + ([f"{in_trove} in the Trove"] if in_trove else []) \
                 + ([f"{total - in_trove} in the delivery box"] if total - in_trove > 0 else [])
             if parts:
                 log(f"Ventures: {name}'s squad loot put away - " + ", ".join(parts) + ".")
@@ -929,7 +929,7 @@ class Relay:
                     n_now, n_held = sum(c for _, c in now_items), sum(c for _, c in held_items)
                     self.log(f"Ventures: {v['char']}'s squad brought home {n_now + n_held} item(s)"
                              + (f" - {n_now} in the delivery box" if n_now else "")
-                             + (f" - {n_held} wait for your next PLAY (Ephemeral Moogle, XITrove)" if n_held else "") + ".")
+                             + (f" - {n_held} wait for your next PLAY (Ephemeral Moogle, Trove)" if n_held else "") + ".")
         for v in again:
             finished[v["src"]].append(v["id"])
         if not handed:                                              # everything taken in: start in.txt afresh

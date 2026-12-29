@@ -34,6 +34,14 @@ The addon hides the exact generic client line `...A command error occurred.` fro
 
 Target, Condition 1, Condition 2, and Action pickers use the main Gambits window as their center, including when it is near the bottom of the screen. Condition pickers remain anchored across frames as their contents are measured.
 
+### Choosing whose stats to check
+
+Choose your action and target first. In either condition slot, **Self** checks your character. **Target** checks the recipient or enemy selected by the rule. The saved properties `hp_pct`, `hp_amount`, `mp_pct`, `mp_amount` and `tp` follow that target unless the condition supplies its own subject.
+
+For a weapon skill aimed at an enemy, choose **Self TP >= X** to check your TP. The starting value is 1,000. Reopen the condition to edit it. **Target TP** checks the enemy's TP, which can be unavailable. **Self TP minimum** uses the preset field `TP`. In Condition 1 it also sets the weapon skill's TP requirement. Existing sheets keep their original meaning.
+
+Search for **mechanic** to find Interrupt, Maneuver, Behind, Trick Attack position, Double Up, Enemy MP, Dispel and Convert. Hover over each entry for its requirements. Selecting a mechanic leaves its safety checks in place. For example, Convert requires explicit approval from the SafeConvert provider. After changing the action, recheck Condition 1 because action changes clear its mechanic.
+
 Open the addon with `/gambits`. Configure up to 14 ordered rows on your own character. Rows are saved per main job; the master ON/OFF state is per character. The action button itself shows a green fill for known spell and ability recasts. Player weapon skills, including Best Weapon Skill, fill with current TP and are solid green at 1,000 TP. Manual player commands take priority over addon-generated commands. Player consumables are not offered in the Gambit action picker.
 
 Historical named Trust sheets remain on disk, but Gambits no longer selects or runs them. Trust actions are server controlled.

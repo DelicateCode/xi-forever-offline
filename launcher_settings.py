@@ -100,6 +100,19 @@ S("event_new_year", "world", "Seasonal events", SWITCH, "New Year")
 LEVEL3_UNUSED = ("squad_keep_gear",)
 LEVEL3_UNUSED_NOTE = "Not used with Squad bags."
 
+
+def unused_settings(rates):
+    """The settings the server does not use right now, greyed on the Rules page: {key: why}. Their saved values stay."""
+    out = {}
+    if rates.get("xitrove") and rates.get("xitrove_squad_bags"):
+        out.update({key: LEVEL3_UNUSED_NOTE for key in LEVEL3_UNUSED})
+    # (2026-12-23, the owner) the call/death timer counts with Timed only
+    way = {"0": "No wait", "2": "Realistic"}.get(str(rates.get("main.SQUAD_TRAVEL", 1)).split(".")[0])
+    if way:
+        out["squad_call_cooldown"] = f"Not used with {way}."
+    return out
+
+
 # the switch beside a section's title turns the whole feature on or off
 MASTERS = {"Town crowds": "crowds", "Field parties": "crowds_field", "Bot players": "bots",
            "Auction house": "ah_sim", "Conquest": "conquest_sim"}
@@ -377,9 +390,10 @@ S("modern_stacks", "rules", "Comforts", SWITCH, "Modern item stacks",
   note="Before switching this off, empty or split your stacks of those items.")
 # (XITrove M3) off by default. The switch is a wish: main.XITROVE_ENABLED is written true only when the safety check of
 # that PLAY passes (launcher_trove.start_gate); it is not part of rate profiles or presets.
-S("xitrove", "rules", "Comforts", SWITCH, "XITrove account storage (test)",
-  tip="Storage for 1,000 item stacks, shared by the characters of your account (XITrove add-on, /trove). Checked at "
-      "every PLAY; when a check fails it stays off for that session and the log says why. Off = nothing is deleted: "
+S("xitrove", "rules", "Comforts", SWITCH, "Trove account storage",
+  tip="Storage shared by the characters of your account (/trove): 1,200 item stacks at nation rank 1 and "
+      "up to 3,000 at rank 10. Crafting materials and crystals have their own Craft tab with no limit, and you can craft "
+      "straight from storage under Recipes. Checked at every PLAY; when a check fails it stays off for that session and the log says why. Off = nothing is deleted: "
       "stored items wait until it is on again.",
   note="Use it on ONE PC per character. With \"play on another PC\", switch it on only on the PC that keeps the items.")
 S("port_window", "rules", "Comforts", SWITCH, "Port travel window",
@@ -504,12 +518,29 @@ S("main.TM_PRICE_RATE", "rules", "Tetra Master", RATE, "Card prices",
 # (2026-11-21, Hurami: moved from the Squad page's top line to the Rules page, in a Squad section)
 # (2026-12-19, the owner) one wait for calling and falling: "Call fallen mates anytime" (main.SQUAD_FALLEN_RECALL) is
 # folded into it (0 = no wait once the fight is over). The server key stays squad_config.lua call_cooldown_min.
+# (2026-12-23, the owner) three ways: No wait and Timed as before, Realistic (server: call_timer.lua, bot_travel.lua)
+S("main.SQUAD_TRAVEL", "rules", "Squad", CHOICE, "When you call",
+  options=(("0", "No wait"), ("1", "Timed"), ("2", "Realistic")),
+  tip="How squadmates and bot players come to you when you call or invite them, and after a fall. No wait: at once. "
+      "Timed: after the call/death timer below; at once in towns. Realistic: they really make the trip from where they "
+      "are, on foot, by chocobo, boat and airship, in towns too, with the travel you have yourself: your Home Points and "
+      "Survival Guides when fast travel is on, your outposts, your airship pass, and a white mage's Teleport from a town "
+      "when you hold the gate crystal. They sneak past monsters or go round them, and ask for your help when one bars "
+      "the only way. Far away with fast travel off this can take many minutes. Sent home, a squadmate logs out in a safe "
+      "place nearby. They always ride along with you and come into towns: the squad options to wait are for the other two. "
+      "With No wait and Timed nobody arrives while you fight; with Realistic they come when they get there, "
+      "fight or not. Wait for everybody before you start a battlefield, an Assault or a mission area: once it has begun "
+      "nobody can join you there. The Hardcore modes never get No wait.")
 S("squad_call_cooldown", "rules", "Squad", COUNT, "Call/death timer (min)", lo=0, hi=30, step=1,
-  tip="Minutes before a squadmate or bot player can come to you after you called it or it fell. A fallen one never "
-      "comes back while you, your party or your alliance fight; a Raise brings it back at once. A bot player you "
-      "invite in the field takes this long to arrive; one already in your area walks over with no wait. No wait in "
-      "towns, and entering a town ends every timer. 0 = no wait once the fight is over. Iron, Steel, Silver and "
-      "permadeath Randomized characters always wait 2 minutes after a fall, in towns too. 0-30.")
+  tip="Travel time when Timed is on: how long a squadmate or bot player takes to reach you in the field after you call "
+      "or invite it, or after it fell (counted from when it heads to its Home Point). A call is never refused: it is on its way and "
+      "arrives after this. Calling a fallen one sends it on its way at once: it heads to its Home Point and travels "
+      "back (not while it holds a Raise for \"get up\", nor from inside a battlefield or an instance with you). If you "
+      "do not call it, it waits for a Raise first. Nobody arrives while you, your party or your alliance fight; a "
+      "Raise brings a fallen one back at once. No travel time in towns, and members on their way arrive when you enter one; one already in your "
+      "area walks over. 0 = no delay (still not during a fight): a fallen one you call is back right away, or once the "
+      "fight is over. Iron, Steel, Silver and permadeath Randomized characters: at least 2 minutes after a fall, in "
+      "towns too. 0-30.")
 S("spell_scrolls", "rules", "Squad", SWITCH, "Spells from scrolls",
   tip="Spells of level 18 and up must be bought and given to your squad once (trade the scroll to a mate, or "
       "!squad give). Blue magic from 18 is learned from monsters you defeat with a squad Blue Mage out. "
@@ -526,7 +557,7 @@ S("squad_gear", "rules", "Squad", CHOICE, "Squad gear", keys=("squad_all_gear", 
       "mate, or with its Bag button in the Squads menu. Going back keeps the bags and what is in them, and the old outfits "
       "come back. Not for hardcore: while an Iron, Steel or Silver character is in the world, All gear counts as Gear you "
       "give.",
-  note="Squad bags is a preview, not finished: gear that is not in a mate's bag comes off. It switches on XITrove too.")
+  note="With Squad bags, gear that is not in a mate's bag comes off. It switches on Trove too.")
 S("squad_keep_gear", "rules", "Squad", SWITCH, "Keep gear you give",
   tip="Trading a piece to a mate (or !squad give) unlocks it for the whole squad and you keep yours. "
       "Off = the squad takes the piece (one-of-a-kind gear is always kept). Not for hardcore: while an Iron, Steel or "
@@ -560,9 +591,6 @@ for _name, _label, _tip in (
         ("maxSkills", "Skills at maximum", "Combat and magic skills are always at the cap for their level. Off = they skill up as they fight."),
         ("keepLevel", "Never lose a level", "When a squad mate falls it can lose experience, but never a level. Off = it can lose a level, "
          "as you can."),
-        ("callBack", "Call back after a fall", "A squad mate that fell comes back when you call it, after the fight and the "
-         "Call/death timer. Off = a Raise brings it back, or it "
-         "returns to its Home Point and waits there, as bot players do."),
         ("fastRest", "Fast resting", "They get HP and MP back faster while they rest. Off = they rest as slowly as a player."),
         ("noShare", "No share of gil and drops", "They take no part of the gil or the treasure. Off = they keep their share of the gil, "
          "and take drops they need if Bots pass all loot (World > Bot players) is off too. With Squad bags they never sell or throw "

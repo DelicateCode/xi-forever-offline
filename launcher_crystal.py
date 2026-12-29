@@ -300,7 +300,7 @@ class CrystalPage(tk.Frame):
         self.pal = pal = Palette()
         self.player = pages.player_install(app)
         self.logic = self.LOGIC(self, app) if self.LOGIC is not None else None    # the usual page, made but never shown
-        self.slab_h, self.disabled, self.rates = self.SLAB_H, set(), {}
+        self.slab_h, self.disabled, self.rates = self.SLAB_H, {}, {}
         self.cat, self.hover, self.photos, self.cache = 0, None, {}, {}
         self.t0 = self.now = 0.0
         self.anim = []                                   # light lines and sliders to draw each frame
@@ -862,7 +862,7 @@ class CrystalPage(tk.Frame):
             self.fit_label(label, tag)
         notes = [(entry["note"], pal.DIM)] if entry["note"] else []
         if unused:
-            notes.append((getattr(st, "LEVEL3_UNUSED_NOTE", ""), pal.GOLD))
+            notes.append((self.disabled[entry["key"]], pal.GOLD))
         if entry["key"] == "buff_range" and str(var.get()) == "extended":
             notes.append((getattr(st, "BUFF_RANGE_WARNING", ""), pal.GOLD))
         for words, colour in notes:
@@ -1276,7 +1276,7 @@ class CrystalPage(tk.Frame):
         widths = [self.f_bold.measure(text) + 24 for _v, text in options]
         right = lead + sum(widths) + 6
         self.choice(right, mid, holder, options, True, "content")
-        words = f"{rates['crowds_per_zone']} adventurers per town  ·  {rates['bots_online']} bot players online"
+        words = core.population_text(rates)
         if right + 14 + self.f[9].measure(words) <= self.L["sheet_w"]:
             s.create_text(right + 14, mid, text=words, anchor="w", fill=pal.DIM, font=self.f[9], tags="content")
             self.y = mid + 22
@@ -1629,11 +1629,11 @@ RULES = [
         ("Bags and storage", ["full_bags", "modern_stacks", "xitrove"]),
         ("Moogles", ["main.EPHEMERAL_MOOGLES", "main.PORTER_MOOGLES", "main.ANCESTRY_MOOGLES"])]),
     ("Squad", "Squadmates get their own characters on first call. Adjust their gear and behavior here.", [
-        ("Calling", ["squad_call_cooldown"]),
+        ("Calling", ["main.SQUAD_TRAVEL", "squad_call_cooldown"]),
         ("Gear and spells", ["squad_gear", "squad_keep_gear", "spell_scrolls"]),
         ("In the field", ["squad_aggro", "training_dummies", "main.QUIET_CHATTER", "main.SQUAD_ALLIANCES"]),
         (st.SQUAD_PERKS_SECTION, ["squad_perk_" + name for name in (
-            "supplies", "spells", "maxSkills", "keepLevel", "callBack", "fastRest", "noShare", "ownerMerits", "ownerProgress",
+            "supplies", "spells", "maxSkills", "keepLevel", "fastRest", "noShare", "ownerMerits", "ownerProgress",
             "jobAnywhere", "levelLimit", "noAfflictor")], st.SECTION_NOTES[st.SQUAD_PERKS_SECTION])]),
     ("Hobbies", "Fishing, chocobos and the card game.", [
         ("Fishing", ["map.FISHING_SKILL_MULTIPLIER", "map.FISHING_MINIGAME"]),
@@ -1671,8 +1671,7 @@ class CrystalRulesPage(CrystalPage):
 
     def prepare_sheet(self):
         self.rates = self.tab.collect()
-        level3 = bool(self.rates.get("xitrove")) and bool(self.rates.get("xitrove_squad_bags"))
-        self.disabled = set(getattr(st, "LEVEL3_UNUSED", ())) if level3 else set()
+        self.disabled = st.unused_settings(self.rates)
 
     def presets_part(self, width):
         s, pal = self.sheet, self.pal

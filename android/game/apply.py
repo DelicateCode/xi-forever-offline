@@ -12,6 +12,7 @@ The checkout is ff-on-anything/xi-on-anything at REVISION, untouched. The overla
   - lets the packager take the app's version and assets;
   - makes the game check the server's key when the Hub page asks it to (XIFO_LOGIN_PIN);
   - keeps the window mode chosen in the game (Windowed) for the next start (patches/windowed.patch);
+  - respects the Soft Keyboard button chosen in Config > Gamepad at the next mobile start;
   - adds My world on this phone: UnNamedKiller's XIFO Server from android/server, whose pages run a whole world
     on the phone, with what ties it to the game in this app (xifoserver.py).
 Every changed file is checked against the version this overlay was written for, and every edit must match
@@ -51,6 +52,7 @@ STARTER = MAIN + "java/com/rubymatrix/xionanything/BuildActivity.java"
 PACKAGER = "tools/build_android_apk.py"
 LOGIN = "host/signin/lsb_login.c"
 DISPLAY = "host/modern.c"
+HOST = "host/host64.c"
 # git blob ids at REVISION
 BLOBS = {
     MANIFEST: "ffd33426bec13b72f9a1ab5a4996bedfaf86f46e",
@@ -59,6 +61,7 @@ BLOBS = {
     PACKAGER: "935b1608aa19d7e5f7a44368e22a2df11decca0b",
     LOGIN: "cdbc278c4f342afbff7bbf2d8474ff3a100bd3f4",
     DISPLAY: "bcf58956207a536cdddd676fd84402cb034a7b82",
+    HOST: "28a580f90a780d3a8fd5bb78aee560dc6bb89f4c",
 }
 JAVA = ("Json.java", "Pin.java", "HubException.java", "HubHttp.java", "HubApi.java", "BackupCode.java",
         "Fetch.java", "GameFiles.java", "Addons.java", "Vault.java", "Look.java", "LocalWorld.java", "HubActivity.java")
@@ -493,14 +496,99 @@ def display(s):
     """The game's settings file (0034: 1 is a window) could lose the window mode: when its last line had no line
     end, the mode was written behind that line, and the next start went back to the old one. Also, the file is
     now left as it was when it cannot be read or replaced."""
-    return patched(s, (HERE / "patches/windowed.patch").read_bytes().decode("utf-8").replace("\r\n", "\n"))
+    s = patched(s, (HERE / "patches/windowed.patch").read_bytes().decode("utf-8").replace("\r\n", "\n"))
+    # On a mobile resize, scale_now() needs the OLD window and menu heights.
+    # Compare the fitted dimensions, not the requested width before shape clipping.
+    resize = """	if (w < 320 || h < 240 ||
+	    (w == g_win_w && h == g_win_h && menu_w == g_menu_w &&
+	     menu_h == g_menu_h))
+		return;
+	g_win_w = w, g_win_h = h;
+	if (menu_w > 0 && menu_h > 0)
+		menu_size(menu_w, menu_h, 1.0f, &g_menu_w,
+			  &g_menu_h); /* in the interface's shape */
+	else {
+		float scale = g_scale.n ? g_scale.v[list_at(&g_scale)] : 1.0f;
+		menu_size(w, h, scale, &g_menu_w, &g_menu_h);
+	}
+"""
+    s = replace(s, resize, """#ifdef FFXI_MOBILE
+	if (w < 320 || h < 240)
+		return;
+	int mw, mh;
+	if (menu_w > 0 && menu_h > 0)
+		menu_size(menu_w, menu_h, 1.0f, &mw, &mh);
+	else
+		menu_size(w, h, scale_now(), &mw, &mh);
+	if (w == g_win_w && h == g_win_h && mw == g_menu_w && mh == g_menu_h)
+		return;
+	g_win_w = w, g_win_h = h;
+	g_menu_w = mw, g_menu_h = mh;
+#else
+""" + resize + "#endif\n")
+    # Shape used to change only the output transform. The menu target kept its
+    # old width until the player also edited UI Scale or changed resolution.
+    select = '\t\tuser32_set_ui_aspect(v);\n\t\tg_host_touched = 1;\n'
+    s = replace(s, select, select + """
+#ifdef FFXI_MOBILE
+		/* Keep the existing scale, even a fitted height between list steps.
+		 * display_apply handles a compositor-supplied size (g_now_w). */
+		if (g_win_w >= 320 && g_win_h >= 240) {
+			float scale = g_menu_h >= 64 ? (float)g_win_h / g_menu_h : scale_now();
+			int w, h;
+			menu_size(g_win_w, g_win_h, scale, &w, &h);
+			if (w != g_menu_w || h != g_menu_h) {
+				g_menu_w = w;
+				g_menu_h = h;
+				save_display();
+				g_display_live = 1;
+			}
+			if (g_now_w)
+				g_display_live = 1;
+		}
+#endif
+""")
+    # Only an edit of the keyboard row opts in. A stock map also has a button in this slot.
+    save = '\treg_set_string(PAD_KEY, "padsin000", s);\n'
+    return replace(s, save, save + '\tif (f == 25)\n'
+                   '\t\treg_set_string(PAD_KEY, "XifoSoftKeyboardSet", "1");\n')
+
+
+def keyboard(s):
+    """Keep the original mobile default until the player edits this binding in the game."""
+    read = '\tif (!reg_get_string(KEY, "padsin000", v, sizeof v))\n\t\treturn;\n'
+    marker = ('\tint marked = reg_get_string(KEY, "XifoSoftKeyboardSet", v, sizeof v);\n'
+              '\tif (marked && !strcmp(v, "1"))\n\t\treturn;\n')
+    legacy = """
+	/* Before XifoSoftKeyboardSet, pad_set wrote 32 fields and moved R3
+	 * from function 2 to 25. Keep that choice on the first upgrade.
+	 * Stock, incomplete and conflicting maps keep the mobile default. */
+	if (!marked) {
+		const char *field_start = v;
+		int legacy_r3 = 1;
+		for (int i = 0; i < 32; ++i) {
+			char *end;
+			long code = strtol(field_start, &end, 10);
+			if (end == field_start || *end != (i == 31 ? 0 : ',') ||
+			    code < -36 || code > 36 || (i == 2 && code != -1) ||
+			    (i == 25) != (code == 13)) {
+				legacy_r3 = 0;
+				break;
+			}
+			field_start = end + 1;
+		}
+		if (legacy_r3)
+			return;
+	}
+"""
+    return replace(s, read, marker + read + legacy)
 
 
 def plan(root, cfg):
     """{path under root: bytes} for everything the overlay writes."""
     out = {}
     edits = {MANIFEST: manifest, ACTIVITY: activity, STARTER: starter, PACKAGER: lambda s: packager(s, cfg),
-             LOGIN: login, DISPLAY: display}
+             LOGIN: login, DISPLAY: display, HOST: keyboard}
     for name, edit in edits.items():
         data = (root / name).read_bytes()
         if blob(data) != BLOBS[name]:

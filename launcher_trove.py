@@ -468,7 +468,7 @@ def _foreign_text(mariadb_dir):
     return (f"A restore of the whole world is unfinished in the database folder {mariadb_dir}, and this launcher folder has no "
             "record of it. Another copy of the launcher that uses the same database is restoring it, or a restore it began was "
             "interrupted: finish it there (CHARACTERS, Whole database: Finish the interrupted restore). Nothing was changed. "
-            "Do not remove any file or folder there by hand: the XITrove operator recovery procedure (OPERATOR-RECOVERY.md) "
+            "Do not remove any file or folder there by hand: the Trove operator recovery procedure (OPERATOR-RECOVERY.md) "
             "says how such a state is recognised; python launcher_trove.py status shows what this folder sees.")
 
 
@@ -486,28 +486,28 @@ def require_not_restoring_elsewhere(q, kit=None, db=None):
         rows = q("SELECT @@datadir")
         datadir = str(rows[0][0])
     except Exception as e:
-        raise TroveRefusal("check", "XITrove's safety check could not be made: the database did not say where it keeps its data ("
+        raise TroveRefusal("check", "Trove's safety check could not be made: the database did not say where it keeps its data ("
                                     + (str(e).strip().splitlines()[-1][:120] if str(e).strip() else type(e).__name__)
                                     + "), so it is not known whether a restore of the whole world is under way. Nothing was changed.") from e
     if not datadir or datadir == "None":
-        raise TroveRefusal("check", "XITrove's safety check could not be made: the database did not say where it keeps its data. Nothing was changed.")
+        raise TroveRefusal("check", "Trove's safety check could not be made: the database did not say where it keeps its data. Nothing was changed.")
     mariadb_dir = os.path.dirname(os.path.normpath(datadir))
     if not os.path.isdir(mariadb_dir):
         try:
             uses_xitrove = schema_state(q) != "none"
         except Exception as e:
-            raise TroveRefusal("check", "XITrove's safety check could not be made: the database could not be asked whether it has "
-                                        f"XITrove's tables ({type(e).__name__}). Nothing was changed.") from e
+            raise TroveRefusal("check", "Trove's safety check could not be made: the database could not be asked whether it has "
+                                        f"Trove's tables ({type(e).__name__}). Nothing was changed.") from e
         if not uses_xitrove:
             return                                         # (no XITrove in this database: see above)
-        raise TroveRefusal("check", f"XITrove's safety check could not be made: the database keeps its data in {datadir}, which this "
+        raise TroveRefusal("check", f"Trove's safety check could not be made: the database keeps its data in {datadir}, which this "
                                     "computer cannot look at, so it cannot be established whether a restore of the whole world is "
-                                    "under way. For a database that uses XITrove this operation is only done when the database's "
+                                    "under way. For a database that uses Trove this operation is only done when the database's "
                                     "folder is on this computer. Nothing was changed.")
     try:
         state = guard_state(mariadb_dir, kit)
     except Exception as e:
-        raise TroveRefusal("check", f"XITrove's safety check could not be made: the database folder {mariadb_dir} could not be looked at "
+        raise TroveRefusal("check", f"Trove's safety check could not be made: the database folder {mariadb_dir} could not be looked at "
                                     f"({type(e).__name__}). Nothing was changed.") from e
     if state == "foreign":
         raise TroveRefusal("marked", _foreign_text(mariadb_dir))
@@ -533,18 +533,18 @@ def require_not_restoring_elsewhere(q, kit=None, db=None):
 # its first DELETE, on the caller's cursor, so the state judged is the state protected.
 # ---------------------------------------------------------------------------------------------------------------------
 REFUSALS = {
-    "stale": "{name} has stored or withdrawn items in XITrove since this copy was made (or the copy comes from a world "
+    "stale": "{name} has stored or withdrawn items in the Trove since this copy was made (or the copy comes from a world "
              "with another trove). Putting it here would bring back items that are now in the trove, or lose items "
              "taken out of it. Nothing was changed.",
-    "foreign": "{name}'s XITrove items are kept on another PC, and XITrove is switched on here. One character cannot "
-               "use two troves. On this PC, go to RULES and switch off XITrove account storage. If this message "
+    "foreign": "{name}'s Trove items are kept on another PC, and Trove is switched on here. One character cannot "
+               "use two troves. On this PC, go to RULES and switch off Trove account storage. If this message "
                "returns, close and reopen the launcher, then try again. Nothing was changed.",
     "identity": "The {name} in this file is not the {name} of this world (they were created at different times), and "
-                "this world's {name} has XITrove history. Nothing was changed.",
-    "locked": "The XITrove of {name}'s account is locked and has to be looked at first "
+                "this world's {name} has Trove history. Nothing was changed.",
+    "locked": "The Trove of {name}'s account is locked and has to be looked at first "
               "(python launcher_trove.py inspect). Nothing was changed.",
-    "check": "XITrove's safety check could not be made ({detail}). Nothing was changed.",
-    "schema": "This database has only some of XITrove's tables. Nothing was changed.",
+    "check": "Trove's safety check could not be made ({detail}). Nothing was changed.",
+    "schema": "This database has only some of Trove's tables. Nothing was changed.",
 }
 
 
@@ -680,27 +680,27 @@ def preflight(q, kit=None):
     try:
         state = schema_state(q)
         if state != "complete":
-            out["reasons"].append("XITrove's tables are missing (update the server first)." if state == "none"
-                                  else "Only some of XITrove's tables exist.")
+            out["reasons"].append("Trove's tables are missing (update the server first)." if state == "none"
+                                  else "Only some of Trove's tables exist.")
             return out
         checked = TABLES + tuple(t for t in OPTIONAL_TABLES if has_table(q, t))
         wrong = {t: e for t, e in engines(q, checked).items() if str(e).lower() != "innodb"}
         if wrong:
-            out["reasons"].append("XITrove's tables must be InnoDB: " + ", ".join(sorted(wrong)))
+            out["reasons"].append("Trove's tables must be InnoDB: " + ", ".join(sorted(wrong)))
             return out
         issues = fence_issues(q)
         out["foreign"] = sorted({i["name"] for i in issues if i["kind"] == "foreign"})
         out["restored"] = sorted({i["name"] for i in issues if i["kind"] == "restored"})
         out["locked"] = activity(q)["locked"]
         if out["foreign"]:
-            out["reasons"].append(f"{len(out['foreign'])} character(s) keep their XITrove items on another PC "
-                                  f"({', '.join(out['foreign'])}), so XITrove stays off on this PC.")
+            out["reasons"].append(f"{len(out['foreign'])} character(s) keep their Trove items on another PC "
+                                  f"({', '.join(out['foreign'])}), so Trove stays off on this PC.")
         if out["restored"]:
-            out["reasons"].append("The XITrove records of " + ", ".join(out["restored"]) + " do not match the "
-                                  "character(s). XITrove stays off; run: python launcher_trove.py inspect")
+            out["reasons"].append("The Trove records of " + ", ".join(out["restored"]) + " do not match the "
+                                  "character(s). Trove stays off; run: python launcher_trove.py inspect")
         out["enable"] = not issues
     except Exception as e:
-        out["reasons"].append(f"XITrove could not be checked ({str(e)[:120] or type(e).__name__}), so it stays off.")
+        out["reasons"].append(f"Trove could not be checked ({str(e)[:120] or type(e).__name__}), so it stays off.")
         out["enable"] = False
     return out
 
@@ -759,22 +759,22 @@ def start_gate(cfg, kit=None, rates=None, log=print, run=subprocess.run, running
     try:
         check = preflight(cli_runner(cfg, run=run), kit)
     except Exception as e:
-        log(f"XITrove could not be checked ({str(e)[:120] or type(e).__name__}), so it stays off for this session.")
+        log(f"Trove could not be checked ({str(e)[:120] or type(e).__name__}), so it stays off for this session.")
         return out
     for reason in check["reasons"]:
-        log("XITrove: " + reason)
+        log("Trove: " + reason)
     if check["start"] and check["locked"]:
         lifted = lift_deleted_locks(cfg, check["locked"], kit, log=log, run=run, running=running)
         check["locked"] = [(accid, state) for accid, state in check["locked"] if accid not in lifted]
     for accid, state in check["locked"]:
-        log(f"XITrove: the trove of account {accid} is locked ({state}); its items stay where they are. "
+        log(f"Trove: the trove of account {accid} is locked ({state}); its items stay where they are. "
             "Run: python launcher_trove.py inspect " + str(accid))
     if not check["start"]:
         out["start"] = False
         out["message"] = check["reasons"][0] if check["reasons"] else "A restore of the whole world was interrupted."
         return out
     out["xitrove_ok"] = bool(check["enable"])
-    log("XITrove: on for this session." if out["xitrove_ok"] else "XITrove: off for this session.")
+    log("Trove: on for this session." if out["xitrove_ok"] else "Trove: off for this session.")
     return out
 
 
@@ -816,11 +816,11 @@ def lift_deleted_locks(cfg, locked, kit=None, log=print, run=subprocess.run, run
             verified_unlock(cfg, accid, DELETED_LOCK_OPERATOR, kit, run=run, running=running,
                             why=f"the lock named character {gone['charid']} ({gone['name']}), deleted since")
             lifted.add(accid)
-            log(f"XITrove: the trove of account {accid} was locked because of a character deleted since; it is open again.")
+            log(f"Trove: the trove of account {accid} was locked because of a character deleted since; it is open again.")
         except TroveRefusal as e:
-            log(f"XITrove: the trove of account {accid} stays locked ({e}).")
+            log(f"Trove: the trove of account {accid} stays locked ({e}).")
         except Exception as e:
-            log(f"XITrove: the lock of account {accid} could not be checked ({str(e)[:120] or type(e).__name__}); it stays.")
+            log(f"Trove: the lock of account {accid} could not be checked ({str(e)[:120] or type(e).__name__}); it stays.")
     return lifted
 
 
@@ -845,18 +845,18 @@ def sync_addon(scripts, ashita_dir, on, log=print):
         present = bool(ashita_dir) and os.path.isfile(os.path.join(ashita_dir, "addons", ADDON_NAME, ADDON_NAME + ".lua"))
         if on and not loaded and present:
             scripts.set("addon", ADDON_NAME, True)
-            log("XITrove: its add-on now loads with the game (/trove).")
+            log("Trove: its add-on now loads with the game (/trove).")
             done = "added"
         if not on and loaded:
             scripts.set("addon", ADDON_NAME, False)
-            log("XITrove is off: its add-on no longer loads with the game.")
+            log("Trove is off: its add-on no longer loads with the game.")
             done = "removed"
         if on:
             for name in LOADS_AFTER:
                 if scripts.keep_after("addon", name, ADDON_NAME):
-                    log(f"XITrove: {name} now loads after it, so its chat window does not show XITrove's own lines.")
+                    log(f"Trove: {name} now loads after it, so its chat window does not show Trove's own lines.")
     except Exception as e:
-        log(f"XITrove: the add-on's load line could not be set ({str(e)[:120] or type(e).__name__}).")
+        log(f"Trove: the add-on's load line could not be set ({str(e)[:120] or type(e).__name__}).")
     return done
 
 
@@ -1251,7 +1251,7 @@ def read_manifest(dump_path):
     if not os.path.exists(dump_path):
         raise TroveRefusal("backup", "That backup file does not exist.")
     if not os.path.exists(path):
-        raise TroveRefusal("backup", "That backup has no manifest: it is incomplete, or older than XITrove's safe backups.")
+        raise TroveRefusal("backup", "That backup has no manifest: it is incomplete, or older than Trove's safe backups.")
     try:
         with open(path, encoding="utf-8") as handle:
             manifest = json.load(handle)
@@ -1349,14 +1349,14 @@ def _validate(q, manifest, live_has_activity):
         raise TroveRefusal("backup", "The backup lacks tables a world needs: " + ", ".join(missing))
     state = schema_state(q)
     if state == "partial":
-        raise TroveRefusal("backup", "The backup has only some of XITrove's tables.")
+        raise TroveRefusal("backup", "The backup has only some of Trove's tables.")
     must = list(ITEM_TABLES) + (list(TABLES) if state == "complete" else []) + [t for t in OPTIONAL_TABLES if t in have]
     wrong = [t for t in must if str(have.get(t, "")).lower() != "innodb"]
     if wrong:
         raise TroveRefusal("backup", "These tables of the backup are not InnoDB, so they are not part of its snapshot: " + ", ".join(wrong))
     if state == "none" and live_has_activity:
-        raise TroveRefusal("backup", "The backup is from before XITrove was used in this world, and this world has "
-                                     "XITrove items or history now. It cannot be restored.")
+        raise TroveRefusal("backup", "The backup is from before Trove was used in this world, and this world has "
+                                     "Trove items or history now. It cannot be restored.")
     found = summary(q)
     if manifest.get("summary") is not None and manifest["summary"] != found:
         raise TroveRefusal("backup", "The backup's content does not match its manifest.")
@@ -2077,7 +2077,7 @@ def _world_problems(cfg, journal, run):
     if epoch(q_live) != journal["new_epoch"]:
         problems.append("the world epoch is not the new one")
     if dict(summary(q_live), epoch=None) != dict(journal["summary"], epoch=None):
-        problems.append("XITrove's records are not those of the verified world")
+        problems.append("Trove's records are not those of the verified world")
     problems += _kept_problems(q_live, journal)
     return problems
 
@@ -2158,7 +2158,7 @@ def _unstartable_evidence(cfg, kit, mariadb_dir, data, dump_path, manifest):
                 "Database accounts and rights other than the game's own are NOT carried over; whether there were any could not be checked.",
                 "The new database's administrator accounts get the launcher's administrator password and nothing else; how they were set "
                 "up before could not be read.",
-                "What the world of before held that the backup does not (XITrove transfers, cancellations, everything played since "
+                "What the world of before held that the backup does not (Trove transfers, cancellations, everything played since "
                 "the backup) could not be counted.",
                 "The settings of the database of before could not be compared with the new one's.",
                 "The folder of before is kept unchanged as " + OLD_PREFIX + "<id>; it is never deleted automatically."]}
@@ -2305,7 +2305,7 @@ def _restore_world(cfg, dump_path, kit, confirm, log, run, running, operator, ho
             info = {"made": manifest.get("made"), "reason": manifest.get("reason"), "lost": lost,
                     "servers_were_running": bool(manifest.get("servers_running")), "backup": found,
                     "text": (f"This puts the whole world back to {str(manifest.get('made', '?')).replace('T', ' ')}. Everything done "
-                             f"since then is lost, including {sum(lost.get(op, 0) for op in TRANSFER_OPS)} XITrove transfer(s)"
+                             f"since then is lost, including {sum(lost.get(op, 0) for op in TRANSFER_OPS)} Trove transfer(s)"
                              + (f", {lost['merge']} merge(s) of stored stacks" if lost.get('merge') else "")
                              + (f", {_bag_changes(lost)} change(s) to squad mates' bags" if _bag_changes(lost) else "") + " and "
                              f"{lost['void']} cancellation(s).")}
@@ -2830,7 +2830,7 @@ def restore_dump(cfg, dump_path, kit=None, confirm=None, log=print, run=subproce
     try:
         busy = has_activity(cli_runner(cfg, run=run))
     except Exception as e:
-        raise TroveRefusal("check", f"XITrove's safety check could not be made ({str(e)[:160]}), so the database was not put back.") from e
+        raise TroveRefusal("check", f"Trove's safety check could not be made ({str(e)[:160]}), so the database was not put back.") from e
     if os.path.exists(manifest_path(dump_path)):
         kit_database = True
         try:
@@ -2843,8 +2843,8 @@ def restore_dump(cfg, dump_path, kit=None, confirm=None, log=print, run=subproce
         read_manifest(dump_path)             # still: only a complete file that is the one its manifest was written for
         return bool(legacy(cfg, dump_path)) if legacy is not None else False
     if busy:
-        raise TroveRefusal("backup", "That saved database was made without XITrove's safe backup (it has no manifest), and this "
-                                     "world has XITrove items or history. Putting it back could bring items back or lose them, "
+        raise TroveRefusal("backup", "That saved database was made without Trove's safe backup (it has no manifest), and this "
+                                     "world has Trove items or history. Putting it back could bring items back or lose them, "
                                      "so it was not put back.")
     return bool(legacy(cfg, dump_path)) if legacy is not None else False
 
@@ -2912,14 +2912,14 @@ REPLACEMENTS = {
               "Nothing was erased. Settle what is named above first (python launcher_trove.py status shows where things "
               "stand; dev/xitrove-docs/OPERATOR-RECOVERY.md, section 13), then start the world over again."),
     "restore": ("Putting the database back from this copy",
-                "A world with XITrove history is only put back with XITrove's own restore, from a backup made by the launcher "
+                "A world with Trove history is only put back with Trove's own restore, from a backup made by the launcher "
                 "(backups\\db-*.sql with its .manifest.json; CHARACTERS page, Whole database, makes one). It builds the world in a "
                 "new database folder, checks it and keeps the folder of before: python launcher_trove.py restore backups\\<file>.sql "
                 "(close the game first; the launcher keeps the database running). dev/xitrove-docs/OPERATOR-RECOVERY.md describes "
                 "it and what to do when it stops. Nothing was changed."),
     "update": ("This update",
                "An open world takes an update back by putting its database back in place, and that is not done for a world with "
-               "XITrove history, so the update is not started either. Nothing was changed. Update this world with the launcher's "
+               "Trove history, so the update is not started either. Nothing was changed. Update this world with the launcher's "
                "own window (UPDATE), which never puts a database back by itself."),
 }
 
@@ -2932,7 +2932,7 @@ def world_history(q):
     found = []
     state = schema_state(q)
     if state == "partial":
-        found.append("only some of XITrove's tables are there")
+        found.append("only some of Trove's tables are there")
     elif state == "complete":
         row = q("SELECT (SELECT COUNT(*) FROM warehouse_account), (SELECT COUNT(*) FROM warehouse_item), "
                 "(SELECT COUNT(*) FROM warehouse_char), (SELECT COUNT(*) FROM warehouse_log)")[0]
@@ -2970,13 +2970,13 @@ def require_no_history(cfg, kit=None, action="restore", run=subprocess.run):
         raise _replacement_refusal(e.code, action, str(e)) from e
     except Exception as e:
         said = str(e).strip().splitlines()[-1][:160] if str(e).strip() else type(e).__name__
-        raise _replacement_refusal("check", action, "it could not be established whether this world has XITrove history "
+        raise _replacement_refusal("check", action, "it could not be established whether this world has Trove history "
                                                      f"({said}), and without that answer the database is not replaced.") from e
     if action == "erase":
         return found
     if found:
-        raise _replacement_refusal("history", action, "this world has XITrove history (" + ", ".join(found) + "). That counts "
-                                   "whether or not XITrove is switched on now and whether or not anything is stored. This way of "
+        raise _replacement_refusal("history", action, "this world has Trove history (" + ", ".join(found) + "). That counts "
+                                   "whether or not Trove is switched on now and whether or not anything is stored. This way of "
                                    "replacing the database is not compatible with it: it does not check the result, gives the "
                                    "world no new epoch and keeps no way back.")
 
@@ -3002,11 +3002,11 @@ def require_replaceable(cfg, kit=None, action="restore", run=subprocess.run):
                                                          f"({type(e).__name__}).") from e
         if state != "free":
             raise _replacement_refusal("marked" if state == "foreign" else "restore", action,
-                                       f"the database folder {mariadb_dir} carries the mark of a whole-world restore of XITrove's "
+                                       f"the database folder {mariadb_dir} carries the mark of a whole-world restore of Trove's "
                                        "(python launcher_trove.py status shows what is there).")
         if folders:
             raise _replacement_refusal("previous", action,
-                                       f"folders of a whole-world restore of XITrove's lie in {mariadb_dir} (" + ", ".join(sorted(folders)[:3])
+                                       f"folders of a whole-world restore of Trove's lie in {mariadb_dir} (" + ", ".join(sorted(folders)[:3])
                                        + "); python launcher_trove.py status shows what they are.")
     return require_no_history(cfg, kit, action, run)
 
@@ -3065,7 +3065,7 @@ def start_over_backup(cfg, kit=None, history=(), log=print, run=subprocess.run, 
             break
     if path is None:
         raise TroveRefusal("backup", "No free name for the copy of the world was found in backups. Nothing was erased.")
-    log("Saving the whole world first with XITrove's backup (a few minutes)...")
+    log("Saving the whole world first with Trove's backup (a few minutes)...")
     try:
         dump_database(cfg, path, reason="before-erase", kit=kit, log=log, run=run, running=running)
         manifest = read_manifest(path)                     # (checked against the file, as the restore will)
@@ -3080,7 +3080,7 @@ def start_over_backup(cfg, kit=None, history=(), log=print, run=subprocess.run, 
     try:
         old = epoch(cli_runner(cfg, run=run))
     except Exception as e:
-        raise TroveRefusal("check", f"The world's XITrove epoch could not be read ({str(e)[:160]}). Nothing was erased.") from e
+        raise TroveRefusal("check", f"The world's Trove epoch could not be read ({str(e)[:160]}). Nothing was erased.") from e
     return {"dump": os.path.abspath(path), "file": name, "sha256": manifest["sha256"], "world_id": manifest["world_id"],
             "made": manifest.get("made"), "old_epoch": old, "history": list(history or ())}
 
@@ -3230,12 +3230,12 @@ def inspect(q, accid, kit=None):
 
 
 def report(info):
-    lines = [f"XITrove of account {info['accid']}"]
+    lines = [f"Trove of account {info['accid']}"]
     if info["present"] != "complete":
-        return "\n".join(lines + ["  This database has no (complete) XITrove tables."])
+        return "\n".join(lines + ["  This database has no (complete) Trove tables."])
     a = info["account"]
     if a is None:
-        lines.append("  This account has never used XITrove here (no warehouse_account row).")
+        lines.append("  This account has never used Trove here (no warehouse_account row).")
     else:
         lines.append(f"  lock: {a['lock'] or '(none)'}   {a['lock_detail']}" + (f"   since {a['locked_at']}" if a["locked_at"] else ""))
         b = info["binding"]
@@ -3286,7 +3286,7 @@ def verified_unlock(cfg, accid, operator, kit=None, run=subprocess.run, running=
     q = cli_runner(cfg, run=run)
     require_not_restoring_elsewhere(q, kit, cfg.get("db_name"))
     if schema_state(q) != "complete":
-        raise TroveRefusal("check", "This database has no (complete) XITrove tables.")
+        raise TroveRefusal("check", "This database has no (complete) Trove tables.")
     before = inspect(q, accid, kit)
     if before["account"] is None or not before["account"]["lock"]:
         raise TroveRefusal("check", "That account's trove is not locked.")
@@ -3361,19 +3361,19 @@ def _status(cfg, kit):
             print("  other folders of a restore:", ", ".join(other))
     held = busy(kit)
     print("backup / restore lock:", "free" if held is None else "HELD by " + _holder(held))
-    print("XITrove switch:", "on" if setting_on(kit) else "off")
+    print("Trove switch:", "on" if setting_on(kit) else "off")
     try:
         q = cli_runner(cfg)
         state = schema_state(q)
     except Exception as e:
         print(f"database: does not answer ({str(e).strip().splitlines()[-1][:120] if str(e).strip() else type(e).__name__})")
         return
-    print("XITrove tables:", state)
+    print("Trove tables:", state)
     if state == "complete":
         a = activity(q)
         print(f"accounts {a['accounts']}, stored stacks {a['items']}, log rows {a['log_rows']}, locked: {a['locked'] or 'none'}")
         check = preflight(q, kit)
-        print("preflight:", "passes" if check["enable"] else "XITrove would stay OFF")
+        print("preflight:", "passes" if check["enable"] else "Trove would stay OFF")
         for reason in check["reasons"]:
             print("  " + reason)
 

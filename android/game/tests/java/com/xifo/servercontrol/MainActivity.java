@@ -39,7 +39,7 @@ public class MainActivity extends android.app.Activity {
 
     /* what the page knows of the world */
     String state = "", fingerprint = "", addrModeNow = "";
-    boolean updating, serverBusy;
+    boolean updating, serverBusy, importing;
 
     /* the test's handles */
     final List<String[]> sent = new ArrayList<>();

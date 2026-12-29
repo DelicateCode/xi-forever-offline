@@ -4,6 +4,8 @@ family and spell lists, the status effect selector, tooltips); it never changes 
 every name when a Rule Set is saved.
 
 Sources (all read from a server checkout):
+  data/spells.yaml, data/abilities.yaml and generated spell, family and ability enums on current servers
+  (install PyYAML for these inputs). Older checkouts use the SQL and Lua sources below.
   sql/spell_list.sql                spell id, name, group, family, status_effect (a number or an @EFFECT_ variable)
   scripts/enum/magic.lua            xi.magic.spell (spell names) and xi.magic.spellFamily (family names)
   sql/item_basic.sql                whether a spell's scroll exists (item 4608 + spell id)
@@ -262,16 +264,41 @@ def parse_ja_jobs(lua_text, ja_names, job_names):
     return out
 
 
+def yaml_data(path, key):
+    import yaml
+    return yaml.load(read(path), Loader=getattr(yaml, 'CSafeLoader', yaml.SafeLoader))[key]
+
+
+def yaml_spells(path, family_names, effects):
+    ids = {name: num for num, names in family_names.items() for name in names}
+    groups = {'blue': GROUP_BLUE, 'trust': GROUP_TRUST, 'summoning': GROUP_SUMMONING, 'geomancy': GROUP_GEOMANCY}
+    for name, spell in yaml_data(path, 'spells').items():
+        family = spell.get('family')
+        effect = spell.get('status_effect')
+        effect = effect.upper() if effect else None
+        if effect and effect not in effects:
+            raise ValueError(f"spell {name} references unknown effect {effect}")
+        yield spell['id'], groups.get(spell.get('group'), 0), ids[family.upper()] if family else 0, effect
+
+
 def build(server):
     p = lambda *parts: os.path.join(server, *parts)
     effects = parse_effects(read(p("data", "status_effects.yaml")))
-    magic = read(p("scripts", "enum", "magic.lua"))
-    spell_names = parse_enum_table(magic, "xi.magic.spell")
-    family_names = parse_enum_table(magic, "xi.magic.spellFamily")
+    def enum(generated, legacy, key):
+        path = p("scripts", "enum", generated + ".codegen.lua")
+        if not os.path.isfile(path):
+            path = p("scripts", "enum", legacy + ".lua")
+        return parse_enum_table(read(path), key)
+
+    spell_names = enum("magic_spell", "magic", "xi.magic.spell")
+    family_names = enum("magic_spell_family", "magic", "xi.magic.spellFamily")
     items = parse_items(read(p("sql", "item_basic.sql")))
     tables = parse_spell_tables(p("scripts", "globals", "spells"))
     spells = {}
-    for sid, group, family, effect in parse_spells(read(p("sql", "spell_list.sql")), effects):
+    source = p("data", "spells.yaml")
+    rows = (yaml_spells(source, family_names, effects) if os.path.isfile(source)
+            else parse_spells(read(p("sql", "spell_list.sql")), effects))
+    for sid, group, family, effect in rows:
         if sid not in spell_names:
             continue
         fam = family_names.get(family, [None])[0] if family else None
@@ -290,7 +317,7 @@ def build(server):
             effect = tables[name]  # (spell_list.status_effect first; else the spell's parameter table)
         spells[name] = (fam if fam != "NONE" else None, effect, q)
 
-    ja_names = parse_enum_table(read(p("scripts", "enum", "job_ability.lua")), "xi.jobAbility")
+    ja_names = enum("job_ability", "job_ability", "xi.jobAbility")
     utils, tables = {}, {}
     udir = p("scripts", "globals", "job_utils")
     for fn in sorted(os.listdir(udir)):
@@ -301,7 +328,12 @@ def build(server):
                 tables.setdefault(ja, e)
     adir = p("scripts", "actions", "abilities")
     ja_effects = {}
-    for aid, name in parse_abilities(read(p("sql", "abilities.sql"))):
+    source = p("data", "abilities.yaml")
+    if os.path.isfile(source):
+        abilities = ((a['id'], key) for job in yaml_data(source, 'abilities').values() for key, a in job.items())
+    else:
+        abilities = parse_abilities(read(p("sql", "abilities.sql")))
+    for aid, name in abilities:
         path = os.path.join(adir, (name or "") + ".lua")
         if aid not in ja_names or not os.path.isfile(path):
             continue
@@ -329,8 +361,8 @@ def render(spells, effects, ja_effects, jas):
         "-- Gambits: spell families, status effects, the effect each spell / job ability gives, and each job ability's",
         "-- job, level and sub job / merit restrictions, for the editor's lists and tooltips only (the server checks every",
         "-- name on Save, and decides what a squad mate uses).",
-        "-- MADE BY dev/gambits-v2-squad/make_gambits_addon_data.py FROM the server's sql/spell_list.sql, sql/item_basic.sql,",
-        "-- sql/abilities.sql, scripts/enum/magic.lua, scripts/enum/job_ability.lua, scripts/enum/job.codegen.lua,",
+        "-- MADE BY dev/gambits-v2-squad/make_gambits_addon_data.py FROM the server's spell and ability definitions,",
+        "-- sql/item_basic.sql, scripts/enum spell, family, job ability and job tables,",
         "-- data/status_effects.yaml, modules/custom/lua/squad_ja_jobs_data.lua and the job ability scripts - do not edit",
         "-- by hand, run the script again.",
         "-- spells[NAME] = { FAMILY or false, e = status effect, q = 'x' never a squad mate's spell / 'b' blue magic }",

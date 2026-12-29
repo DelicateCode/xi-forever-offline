@@ -163,7 +163,14 @@ class Stepper(tk.Frame):
         self.entry.bind("<FocusOut>", self.typed)
         self._trace = variable.trace_add("write", lambda *a: self.show())
         self.bind("<Destroy>", self._forget, add="+")
+        self.enabled = True
         self.show()
+
+    def set_enabled(self, enabled):
+        self.enabled = bool(enabled)
+        self.entry.configure(state="normal" if self.enabled else "disabled")
+        for button in (self.minus, self.plus):
+            button.configure(fg=FG if self.enabled else OFF, cursor="hand2" if self.enabled else "arrow")
 
     def _forget(self, event=None):
         if event is not None and event.widget is not self:
@@ -206,6 +213,8 @@ class Stepper(tk.Frame):
             self.command()
 
     def nudge(self, direction):
+        if not self.enabled:
+            return
         self.winfo_toplevel().focus_set()
         self.store(step_value(self.stored(), self.step, direction, self.lo, self.hi))
 

@@ -529,19 +529,39 @@ def apply_boot_lang(boot_ini, lang):
     header = re.compile(r"(?im)^[ \t]*\[([^\]\r\n]+)\]")
     sections = {m[1].strip().lower() for m in header.finditer(text)}
     section, changed = "", []
+    viewer_start, viewer_key, saw_command = None, False, False
+    newline = "\r\n" if "\r\n" in text else "\n"
     for line in text.splitlines(keepends=True):
         marker = header.match(line)
         if marker:
             section = marker[1].strip().lower()
+            if section == "ashita.language" and viewer_start is None:
+                viewer_start = len(changed) + 1
         elif section == "ashita.boot" or (not section and "ashita.boot" not in sections):
+            if section and loader.match(line):
+                saw_command = True
             line = loader.sub(command, line)
         if section == "ashita.language" or (not section and "ashita.language" not in sections):
+            if section and re.match(r"(?i)^[ \t]*playonline[ \t]*=", line):
+                viewer_key = True
             line = viewer.sub(lambda m: m.group(1) + BOOT_LANG[lang], line)
         changed.append(line)
+    # Imported EU/JP profiles can lack the viewer key entirely. Setting --lang alone leaves
+    # Ashita free to open a different viewer. Leave custom values and unsectioned files alone.
+    if saw_command and lang != "US" and not viewer_key:
+        if viewer_start is None:
+            if not changed[-1].endswith(("\r", "\n")):
+                changed[-1] += newline
+            changed.append("[ashita.language]" + newline)
+            viewer_start = len(changed)
+        if not changed[viewer_start - 1].endswith(("\r", "\n")):
+            changed[viewer_start - 1] += newline
+        changed.insert(viewer_start, "playonline = " + BOOT_LANG[lang] + newline)
     new = "".join(changed)
     if new == text:
         return False
-    if not os.path.exists(boot_ini + BOOT_LANG_BACKUP):
+    # The generated Hub profile is disposable. A language backup would retain a visit ticket after logout.
+    if os.path.basename(boot_ini).lower() != "xiforever-coop.ini" and not os.path.exists(boot_ini + BOOT_LANG_BACKUP):
         shutil.copyfile(boot_ini, boot_ini + BOOT_LANG_BACKUP)
     with open(boot_ini, "w", encoding="utf-8", newline="") as handle:
         handle.write(new)
@@ -567,7 +587,7 @@ def pick_game_folder(path, lang="US", reg=None):
     folder itself, its SquareEnix folder or the PlayOnline folder above it. Raises ValueError when there is no game there."""
     path = os.path.normpath(path or "")
     ffxi = next((c for c in (path, os.path.join(path, "FINAL FANTASY XI"), os.path.join(path, "SquareEnix", "FINAL FANTASY XI"))
-                 if os.path.isfile(os.path.join(c, "FFXiMain.dll"))), None)
+                 if os.path.isfile(main_dll(c))), None)
     if ffxi is None:
         raise ValueError("No FINAL FANTASY XI there (FFXiMain.dll not found). Pick the FINAL FANTASY XI folder.")
     sibling = os.path.join(os.path.dirname(ffxi), "PlayOnlineViewer")
@@ -587,6 +607,12 @@ def folder_size(path):
             except OSError:
                 pass
     return total
+
+
+def _player_file(rel, is_game):
+    """Folders excluded from game updates because they belong to the player."""
+    first = rel.split(os.sep, 1)[0].lower()
+    return first in ("user", "screenshots") if is_game else first == "usr"
 
 
 def copy_install(ffxi_dir, viewer_dir, dest_root, log=print, free=None, kit=None):
@@ -613,6 +639,12 @@ def copy_install(ffxi_dir, viewer_dir, dest_root, log=print, free=None, kit=None
                 if is_game and os.path.normcase(os.path.normpath(rel)) in added:
                     continue
                 d = os.path.join(dst, rel)
+                if _player_file(rel, is_game):
+                    # Keep setup's first copy and resume behavior. A repeat must
+                    # never replace a profile or screenshot in the private copy.
+                    import launcher_gamefiles as gf
+                    if os.path.lexists(gf._on_disk(d)):
+                        continue
                 if is_game and os.path.isfile(os.path.join(backup, rel)):
                     d = os.path.join(backup, rel)          # an era file is in the game: refresh its saved original
                 stat = os.stat(s)
@@ -649,12 +681,26 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augus
           "November", "December")
 
 
+def main_dll(folder):
+    """Use the installed spelling. On a case-sensitive volume a release refresh
+    intentionally updates an existing ffximain.dll in place (launcher_gamefiles).
+    Search only this directory. Do not choose between ambiguous variants."""
+    path = os.path.join(folder, "FFXiMain.dll")
+    if os.path.isfile(path):
+        return path
+    try:
+        matches = [name for name in os.listdir(folder) if name.lower() == "ffximain.dll"]
+    except OSError:
+        return path
+    return os.path.join(folder, matches[0]) if len(matches) == 1 else path
+
+
 def game_build(ffxi_dir):
     """(year, month, day) FFXiMain.dll was built (its PE time stamp), or None."""
     import struct
     import datetime
     try:
-        with open(os.path.join(ffxi_dir, "FFXiMain.dll"), "rb") as handle:
+        with open(main_dll(ffxi_dir), "rb") as handle:
             head = handle.read(4096)
         pe = struct.unpack_from("<I", head, 0x3C)[0]
         if head[pe:pe + 4] != b"PE\0\0":
@@ -685,7 +731,7 @@ def retail_install(kit, cfg, reg=None):
     for lang in order:
         folder = rf"SOFTWARE\{LANG_KEY.get(lang, 'PlayOnlineUS')}\InstallFolder"
         ffxi, viewer = reg.get(folder, "0001"), reg.get(folder, "1000")
-        if ffxi and not _same(ffxi, copy_ffxi) and os.path.isfile(os.path.join(ffxi, "FFXiMain.dll")):
+        if ffxi and not _same(ffxi, copy_ffxi) and os.path.isfile(main_dll(ffxi)):
             return ffxi, (viewer if viewer and os.path.isdir(viewer) and not _same(viewer, cfg.get("pol_dir")) else None)
     return None
 
@@ -761,6 +807,12 @@ def refresh_copy(kit, cfg, retail_ffxi, retail_viewer=None, log=print, progress=
     def stale(src, dst):
         if not os.path.exists(dst):
             return True
+        # Steam and a restored copy can have the same length and file time
+        # for different builds. The game itself carries its build date.
+        if os.path.basename(src).lower() == "ffximain.dll":
+            new, current = game_build(os.path.dirname(src)), game_build(os.path.dirname(dst))
+            if new and (not current or new > current):
+                return True
         a, b = os.stat(src), os.stat(dst)
         return a.st_size != b.st_size or int(a.st_mtime) > int(b.st_mtime) + 2
 
@@ -793,8 +845,8 @@ def refresh_copy(kit, cfg, retail_ffxi, retail_viewer=None, log=print, progress=
         for name in files:
             src = os.path.join(root, name)
             rel = os.path.relpath(src, src_root)
-            if not (is_game and os.path.normcase(os.path.normpath(rel)) in added):
-                target = os.path.join(dst_root, rel)
+            if not _player_file(rel, is_game) and not (is_game and os.path.normcase(os.path.normpath(rel)) in added):
+                target = main_dll(dst_root) if is_game and rel.lower() == "ffximain.dll" else os.path.join(dst_root, rel)
                 if is_game and os.path.isfile(os.path.join(backup, rel)):
                     target = os.path.join(backup, rel)        # an era file is in the game: refresh its saved original
                 if stale(src, target):
@@ -805,9 +857,26 @@ def refresh_copy(kit, cfg, retail_ffxi, retail_viewer=None, log=print, progress=
                     tell(0.1 * (checked / total))
     log(f"Updating the game copy: {len(todo)} files to copy...")
     copy_step = max(1, (len(todo) + 99) // 100)
+    # PLAY checks FFXiMain's build. An interrupted update must not publish a
+    # current version while the matching game data is still being copied.
+    def is_main(pair):
+        return os.path.basename(pair[0]).lower() == "ffximain.dll"
+
+    todo.sort(key=is_main)
     for index, (src, target) in enumerate(todo, 1):
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        shutil.copy2(src, target)
+        if is_main((src, target)):
+            import tempfile
+            fd, stage = tempfile.mkstemp(dir=os.path.dirname(target), suffix=".tmp")
+            os.close(fd)
+            try:
+                shutil.copy2(src, stage)
+                os.replace(stage, target)
+            finally:
+                if os.path.exists(stage):
+                    os.remove(stage)
+        else:
+            shutil.copy2(src, target)
         if progress is not None and index % copy_step == 0 and index < len(todo):
             tell(0.1 + 0.9 * (index / len(todo)))
         if index % 200 == 0:
@@ -1058,7 +1127,7 @@ def install_from_release(kit, log=print, context=None, update=None):
     log("   Downloading FINAL FANTASY XI from XI: Forever Offline (about 7.5 GB; a stopped download carries on "
         "where it left off)...")
     (update or gf.update)(kit, paths["ffxi"], paths["viewer"], log=log, context=context)
-    if not os.path.isfile(os.path.join(paths["ffxi"], "FFXiMain.dll")):
+    if not os.path.isfile(main_dll(paths["ffxi"])):
         raise RuntimeError("the download finished, but FFXiMain.dll is missing from it")
     # (the release leaves out the folders a player's own install keeps settings and screenshots in: make them empty)
     for folder in (os.path.join(paths["ffxi"], "USER"), os.path.join(paths["ffxi"], "screenshots"),

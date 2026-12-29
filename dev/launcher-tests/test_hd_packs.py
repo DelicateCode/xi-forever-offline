@@ -12,6 +12,8 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from pathlib import Path
+from unittest import mock
 
 KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, KIT)
@@ -55,6 +57,44 @@ class HdPacks(unittest.TestCase):
             return handle.read()
 
     # ---------------------------------------------------------------- names
+    def _interrupted_reinstall(self, zipped):
+        dest = Path(self.dats("Pack", "ROM", "1", "1.DAT"))
+        dest.parent.mkdir(parents=True)
+        dest.write_bytes(b"working")
+        other = dest.with_name("1.DAT.part")
+        other.write_bytes(b"unrelated")
+        if zipped:
+            source = make_zip(os.path.join(self.tmp, "Pack.zip"), {"ROM/1/1.DAT": b"new"})
+        else:
+            source = os.path.join(self.tmp, "Pack")
+            data = Path(source, "ROM", "1", "1.DAT")
+            data.parent.mkdir(parents=True)
+            data.write_bytes(b"new")
+
+        def interrupted(src, out, *args):
+            if hasattr(out, "write"):
+                out.write(b"n")
+            else:
+                Path(out).write_bytes(b"n")
+            raise OSError("transfer interrupted")
+
+        with mock.patch.object(shutil, "copyfile", interrupted), mock.patch.object(shutil, "copyfileobj", interrupted):
+            with self.assertRaisesRegex(OSError, "transfer interrupted"):
+                hd.install(source, self.ashita, log=self.said.append, free=10**10)
+        self.assertEqual(dest.read_bytes(), b"working")
+        self.assertEqual(other.read_bytes(), b"unrelated")
+        self.assertEqual(set(dest.parent.iterdir()), {dest, other})
+        hd.install(source, self.ashita, log=self.said.append, free=10**10)
+        self.assertEqual(dest.read_bytes(), b"new")
+        self.assertEqual(other.read_bytes(), b"unrelated")
+        self.assertEqual(set(dest.parent.iterdir()), {dest, other})
+
+    def test_interrupted_folder_reinstall(self):
+        self._interrupted_reinstall(False)
+
+    def test_interrupted_zip_reinstall(self):
+        self._interrupted_reinstall(True)
+
     def test_nexus_file_names(self):
         self.assertEqual(hd.nexus_parts("NextHD Package-12-1-0-1648563600.zip"), ("NextHD Package", 12))
         self.assertEqual(hd.nexus_parts("AshenbubsHD Prime - November 2021-1-1-2111-1636901722.rar"), ("AshenbubsHD Prime - November 2021", 1))

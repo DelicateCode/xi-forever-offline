@@ -38,6 +38,7 @@ class MeritsDialog(tk.Toplevel):
         self.recruit_id, self.group, self.timer = None, "hp", None
         mate = getattr(tab, "mate", None)
         self.squad_tab = tab
+        self.mapped_bodies = set()
         self.card_id = mate["id"] if mate else None
         if mate:
             self.recruit_id = 0  # Wait for a unique body. Never substitute a different mate.
@@ -108,18 +109,21 @@ class MeritsDialog(tk.Toplevel):
         data = rm.view(self.server_dir, self.owner_id)
         if not data["complete"] and self.data["recruits"]:
             return                      # (caught half written: what is shown stays until the next look)
-        key = repr(data)
-        if self.recruit_id == 0 and self.card_id:
-            # A changed job can be registered after the dialog opens. Once the
-            # user picks a recruit, never override their selection on a refresh.
-            self.recruit_id = sq.merit_body_id(getattr(self.squad_tab, "conn", None),
-                                               self.owner_id, self.card_id) or 0
-            force = force or bool(self.recruit_id)
+        conn = getattr(self.squad_tab, "conn", None)
+        # Card assignment and roster order can change without a new sheet.
+        # Follow this card until the user explicitly selects a recruit.
+        if self.card_id:
+            self.recruit_id = sq.merit_body_id(conn, self.owner_id, self.card_id) or 0
+        if self.mapped_bodies or getattr(self.squad_tab, "mates", None):
+            slots = sq.merit_slots(conn, self.owner_id)
+            # A released card can leave its last sheet on disk. Hide that
+            # sheet until the body returns. Older worlds have no mappings.
+            self.mapped_bodies.update(slots)
+            data["recruits"] = [r for r in data["recruits"] if r["id"] not in self.mapped_bodies or r["id"] in slots]
+            data["recruits"].sort(key=lambda r: slots.get(r["id"], float("inf")))
+        key = self.recruit_id, repr(data)
         if key == self.shown and not force:
             return
-        conn = getattr(self.squad_tab, "conn", None) if getattr(self.squad_tab, "mates", None) else None
-        slots = sq.merit_slots(conn, self.owner_id)
-        data["recruits"].sort(key=lambda r: slots.get(r["id"], float("inf")))
         self.data, self.shown = data, key
         self.draw()
 
@@ -194,6 +198,7 @@ class MeritsDialog(tk.Toplevel):
     def on_pick(self):
         i = self.pick.current()
         if 0 <= i < len(self.data["recruits"]):
+            self.card_id = None
             self.recruit_id = self.data["recruits"][i]["id"]
             self.msg.config(text="")
             self.draw()
@@ -210,6 +215,14 @@ class MeritsDialog(tk.Toplevel):
             if not messagebox.askyesno("Lower a merit", "Lower %s's %s by one?\n\nThe merit points are NOT given back, as in the "
                                        "game's own merit menu." % (r["name"], merit["label"]), parent=self):
                 return
+        # The roster can change between the last redraw and a button click,
+        # including while the confirmation dialog is open.
+        conn = getattr(self.squad_tab, "conn", None)
+        detached = r["id"] in self.mapped_bodies and r["id"] not in sq.merit_slots(conn, self.owner_id)
+        if detached or self.recruit_id != r["id"] or (self.card_id and sq.merit_body_id(conn, self.owner_id, self.card_id) != r["id"]):
+            self.refresh(force=True)
+            self.msg.config(text="The selected squadmate changed. Check the selection and try again.", fg=self.t["GOLD"])
+            return
         wish_id, why = rm.wish(self.server_dir, r["id"], self.owner_id, merit["id"], delta)
         if wish_id is None:
             self.msg.config(text=why, fg=self.t["GOLD"])

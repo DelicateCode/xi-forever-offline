@@ -65,10 +65,15 @@ def tail(path, limit):
     with open(path, "rb") as f:
         if size <= limit:
             return f.read(), False
-        f.seek(size - limit)
+        f.seek(size - limit - 1)
+        aligned = f.read(1) == b"\n"
         data = f.read()
+    if aligned:
+        return data, True
+    # Do not emit the middle of a line. Its beginning can include the flag
+    # that marks a later value as a login to redact.
     newline = data.find(b"\n")
-    return (data[newline + 1:] if 0 <= newline < 4096 else data), True
+    return (data[newline + 1:] if newline >= 0 else b""), True
 
 
 def newest_crash(server_dir):
@@ -252,6 +257,50 @@ def make_bundle(kit, server_dir, logs_dir=None, out_dir=None, now=None, ashita_d
     return path, notes
 
 
+def _ashita_settings(cfg):
+    """Configured launch directives only. Include no script text, overlay names or paths."""
+    import launcher_core as core
+    import launcher_hd as hd
+    ashita = cfg.get("ashita_dir")
+    boot = cfg.get("ashita_boot") or core.DEFAULT_BOOT
+    if not isinstance(ashita, (str, os.PathLike)) or not ashita or not isinstance(boot, str):
+        return []
+    if not re.fullmatch(r"[\w .()-]+\.ini", boot, re.I):
+        return []
+    path = os.path.join(ashita, "config", "boot", boot)
+    notes = []
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as f:
+            ini = f.read(1024 * 1024)
+        pivot = "on" if core.polplugin_on(path, "pivot") else "off"
+        notes.append(f"Ashita profile: XIPivot {pivot}, configured overlays {len(hd.read_overlays(ashita))}.")
+        section = re.search(r"(?ims)^\[ashita\.boot\][^\n]*\n(.*?)(?=^\[|\Z)", ini)
+        script = section and re.search(r"(?im)^[ \t]*script[ \t]*=[ \t]*([\w .()-]+\.txt)[ \t]*$", section[1])
+        if script:
+            manager = core.ScriptManager(ashita, boot, script[1])
+            plugins, addons = manager.enabled("plugin"), manager.enabled("addon")
+            names = [label for label, enabled in (("TrueFPS plugin", "truefps" in plugins),
+                                                   ("fps add-on", "fps" in addons),
+                                                   ("FFXIPort", "ffxiport" in addons),
+                                                   ("Port", "port" in addons)) if enabled]
+            if names:
+                notes.append("Ashita startup requests: " + ", ".join(names) + ".")
+    except (OSError, ValueError):
+        pass
+    return notes
+
+
+def _disconnect_note(data, client):
+    """Retain the first explicit 4001 marker before zip pressure cuts the latest session log."""
+    match = re.search(rb"\bFFXI-4001\b", data, re.I)
+    if not match:
+        return []
+    line = data[data.rfind(b"\n", 0, match.start()) + 1:match.start()]
+    clock = re.match(rb"^\s*\[?(?:\d{4}-\d\d-\d\d[ T])?((?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d)\b", line)
+    when = " at " + clock[1].decode("ascii") if clock else ""
+    return [f"{client} log sample: first FFXI-4001 marker{when}."]
+
+
 def setup_lines(kit, cfg):
     """(2026-12-27, Dexee) What a client problem is asked about first, as plain words for about.txt. Never the files behind
     it: config.json holds the database's password and the game login, and the others hold folder names."""
@@ -262,7 +311,8 @@ def setup_lines(kit, cfg):
             "Game: " + ("downloaded by the launcher" if cfg.get("game_own_install") else
                         "the launcher's copy of an installed game" if cfg.get("game_copy") else "the player's own installed game"),
             "Shaders: " + (", ".join(core.shaders_on(kit)) or "off"),
-            "DLSS 5: " + ("not installed" if dlss5 is None else "on" if dlss5 else "installed, off")]
+            "DLSS 5: " + ("not installed" if dlss5 is None else "on" if dlss5 else "installed, off"),
+            *_ashita_settings(cfg)]
 
 
 def add_database_log(archive, add, mariadb_dir):
@@ -358,6 +408,8 @@ def add_vanacore(archive, add, vanacore_dir):
         except OSError as e:
             notes.append(f"vanacore/logs/{rel}: could not be read ({e.__class__.__name__})")
             continue
+        if full == found[0][1]:
+            notes += _disconnect_note(data, "VanaCore")
         if not add(archive, "vanacore/logs/" + rel, blank_login(data)):
             continue
         room -= len(data)
@@ -385,6 +437,8 @@ def add_ashita(archive, add, ashita_dir):
             data, _cut = tail(full, FILE_TAIL)
         except OSError:
             continue
+        if full == logs[0]:
+            notes += _disconnect_note(data, "Ashita")
         if add(archive, "ashita/logs/" + os.path.basename(full), blank_login(data)):
             count += 1
     notes.append(f"ashita: {count} session log(s), the newest" if logs else "ashita: no session logs in Ashita\\logs")

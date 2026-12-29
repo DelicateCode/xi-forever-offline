@@ -763,7 +763,7 @@ H.alno = function(f)
 end
 
 -- (server glue) the Squad options' states, in the !squad panel answer and after their own commands: town|<0 come in, 1 wait
--- outside, 2 never chosen>, mount|<0 ride along, 1 wait>, chat|<0 off, 1 on>
+-- outside, 2 never chosen>, mount|<0 ride along, 1 wait>, chat|<0 off, 1 on>; town, mount: 3 no choice (realistic travel)
 H.town = function(f) P.data.options.town = num(f[1]); end
 H.mount = function(f) P.data.options.mount = num(f[1]); end
 H.chat = function(f) P.data.options.chat = num(f[1]); end

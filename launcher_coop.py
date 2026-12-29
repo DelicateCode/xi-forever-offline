@@ -2041,6 +2041,12 @@ def visit_command(command, address, login, password, fingerprint=None):
     # Preserve quotes around unrelated arguments. An old address or login must
     # never be copied behind the temporary visit arguments.
     text = str(command or "")
+    # As with the region updater, a quoted value can contain spaces and either comment mark.
+    # Drop the home's inline note before looking for flags, including incomplete examples in the note.
+    for part in re.finditer(r'"(?:\\.|[^"\\])*"|(?:^|[ \t]+)[;#]', text):
+        if not part.group().startswith('"'):
+            text = text[:part.start()]
+            break
     tokens = list(re.finditer(r'(?:[^\s"]+|"(?:\\.|[^"\\])*")+', text))
     out, end = [], 0
     for token in tokens:
@@ -2054,7 +2060,13 @@ def visit_command(command, address, login, password, fingerprint=None):
         part = tokens[i].group()
         i += 1
         flag, equal, value = part.partition("=")
-        if flag.strip('"').lower() not in ("--server", "--user", "--username", "--pass", "--password", "--fingerprint"):
+        # A home override must not redirect a Hub visit to a local port or reload local credentials.
+        option = flag.strip('"').lower()
+        if option in ("--hairpin", "--trust"):
+            continue
+        if option not in ("--server", "--user", "--username", "--pass", "--password", "--fingerprint",
+                          "--otp", "--otp-code", "--email", "--json", "--json-file",
+                          "--authport", "--dataport", "--viewport", "--profileport"):
             out.append(part)
             continue
         # Accept both --flag=value and hand-edited --flag = value forms.
@@ -2099,7 +2111,20 @@ def write_visit_boot(ashita_dir, base_boot, host):
         command = visit_command(match.group(2), host.get("game_address") or host["address"], host["login"], password, host.get("fingerprint"))
         return match.group(1) + command
 
-    text, count = re.subn(r"(?im)^([ \t]*command[ \t]*=[ \t]*)([^\r\n]*)", swap, text)
+    # Plugin commands do not select a game server. Never replace one with a visitor login.
+    # Keep older profiles with the boot command above the first section working.
+    header = re.compile(r"(?im)^[ \t]*\[([^\]\r\n]+)\]")
+    explicit = any(m[1].strip().lower() == "ashita.boot" for m in header.finditer(text))
+    active, count, lines = not explicit, 0, []
+    for line in text.splitlines(keepends=True):
+        marker = header.match(line)
+        if marker:
+            active = marker[1].strip().lower() == "ashita.boot"
+        elif active:
+            line, used = re.subn(r"(?i)^([ \t]*command[ \t]*=[ \t]*)([^\r\n]*)", swap, line)
+            count += used
+        lines.append(line)
+    text = "".join(lines)
     if count == 0:
         raise CoopError("Your Ashita boot file has no 'command' line to point at your friend's world.")
     if count != 1:

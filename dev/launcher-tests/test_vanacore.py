@@ -133,6 +133,35 @@ class CharacterCards(Base):
         self.assertEqual(sections["ffxi"]["autologin.character"], "3")
 
 
+class ControllerHandoff(Base):
+    def test_controller_disable_overrides_every_old_mode_but_preserves_other_sections(self):
+        from pathlib import Path
+        settings = Path(self.vc) / "vanacore.ini"
+        settings.write_text("[ffxi]\ngamepad.mode=old\ngamepad.mode=stale\n[FFXI]\nGamepad.Mode=on\n"
+                            "gamepad.buttons=old\ngamepad.guid=usb\nkeep=mine\n"
+                            "[plugin]\ngamepad.mode=custom\n[client]\nautologin=1\nautologin.character=3\n")
+        profile = Path(self.ashita) / "config" / "boot" / "xiforever.ini"
+        profile.write_text(BOOT + "padmode000=0,0,0,0,0,0 ; disabled\npadsin000=-1 # untouched\n")
+        with patch.object(vc, "join_folders", return_value=([], [])):
+            for _ in range(2):
+                vc.prepare(self.kit, self.ashita, profile.name, self.cfg)
+                ini = vc.read_sections(settings)
+                self.assertEqual(ini["ffxi"]["gamepad.mode"], "0,0,0,0,0,0")
+                self.assertNotIn("gamepad.buttons", ini["ffxi"])
+                self.assertNotIn("gamepad.guid", ini["ffxi"])
+                self.assertEqual(ini["ffxi"]["keep"], "mine")
+                self.assertEqual(ini["plugin"]["gamepad.mode"], "custom")
+                self.assertEqual(ini["client"]["autologin.character"], "3")
+                self.assertEqual(settings.read_text().lower().count("gamepad.mode="), 2)
+
+    def test_editing_an_unrelated_setting_never_clears_the_pad(self):
+        from pathlib import Path
+        settings = Path(self.vc) / "vanacore.ini"
+        settings.write_text("[ffxi]\ngamepad.mode=manual\n")
+        vc.set_ini(settings, {"client": {"autoclose": "1"}})
+        self.assertEqual(vc.read_sections(settings)["ffxi"]["gamepad.mode"], "manual")
+
+
 class MapPacks(Base):
     def test_pivot_notice_follows_the_boot_switch_without_loading_an_ashita_polplugin(self):
         path = os.path.join(self.ashita, "config", "boot", "xiforever.ini")

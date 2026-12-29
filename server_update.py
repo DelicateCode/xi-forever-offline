@@ -231,7 +231,7 @@ def confirm_restore(info, accept=None, ask=None):
         answer = ask(info)
         if answer is not None:             # (None: there was nobody to answer - e.g. no real keyboard behind stdin)
             return bool(answer)
-    say(f"!! The database was NOT put back, because XITrove transfers or cancellations would be lost and nobody agreed "
+    say(f"!! The database was NOT put back, because Trove transfers or cancellations would be lost and nobody agreed "
         f"to that. To agree, run: python server_update.py undo --restore-db --accept-loss {key}")
     return False
 

@@ -1,5 +1,6 @@
 """Logic for the XI: Forever Offline launcher (no GUI code here, so it can be tested on its own)."""
 import json, os, re, shutil, subprocess, sys
+from contextlib import contextmanager
 try:                                   # (2026-11-25) certificate checks that skip Windows' stale intermediates
     import launcher_tls
     launcher_tls.install()
@@ -95,7 +96,7 @@ def _run(cmd):
     # stopped at PLAY ("NoneType object has no attribute lower"). Only plain names are looked for in the output.
     return subprocess.run(cmd, capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW)
 
-def _windows_pids(image_name, kernel=None):
+def _windows_pids(image_name, kernel=None, *, parent=None):
     """The ids of the running copies of ONE program ([] when it does not run), or None when Windows could not say.
     (2026-12-27) Asked inside the launcher (Windows' Toolhelp snapshot): tasklist.exe, started every 2 seconds while the
     game runs, kept showing up in Task Manager.
@@ -128,7 +129,7 @@ def _windows_pids(image_name, kernel=None):
             if not more:
                 return None
             while more:
-                if entry.szExeFile.lower() == wanted:
+                if entry.szExeFile.lower() == wanted and (parent is None or entry.th32ParentProcessID == parent):
                     pids.append(int(entry.th32ProcessID))
                 more = kernel.Process32NextW(snap, ctypes.byref(entry))
             # a list that broke off early is no answer: "the game is closed" would stop the servers
@@ -531,7 +532,7 @@ def loader_log_since(since, appdata=None):
         names = [n for n in os.listdir(folder) if n.lower().startswith("xiloader-") and n.lower().endswith(".log")]
     except OSError:
         return "", ""
-    best, best_time = "", since - 5
+    best, best_time = "", since
     for name in names:
         path = os.path.join(folder, name)
         try:
@@ -722,13 +723,15 @@ def check_offline_boot(ashita_dir, boot):
                     in_boot = bool(re.match(r"^\[\s*ashita\.boot\s*\]", key, re.I))
                 elif in_boot and key.strip().lower() == "file":
                     # Some custom loaders are called bootloader\pol.exe. Leave those alone.
-                    target = value.partition(";")[0].strip().strip('"').strip()
+                    # Ashita accepts both kinds of inline note, including after quoted targets.
+                    marked = re.match(r'''^\s*(?:"([^"]*)"|'([^']*)'|([^;#]*))''', value)
+                    target = next((s.strip() for s in marked.groups() if s is not None), "")
                     if not target:
                         break
                     found = True
-                    parts = ntpath.normpath(target).lower().split("\\")
+                    parts = [s.rstrip(" .") for s in ntpath.normpath(target).lower().split("\\")]
                     viewer = len(parts) == 1 or parts[-2] == "playonlineviewer"
-                    if viewer and parts[-1] in ("pol.exe", "polboot.exe"):
+                    if viewer and parts[-1] in ("pol", "pol.exe", "polboot", "polboot.exe"):
                         raise RuntimeError("The selected Ashita boot profile points to PlayOnline. Offline PLAY needs "
                                            "xiloader.exe. Check the file setting under [ashita.boot] in the offline "
                                            "profile. Do not sign in or share the profile, which contains your login.")
@@ -738,6 +741,114 @@ def check_offline_boot(ashita_dir, boot):
     except OSError:
         raise RuntimeError("The selected Ashita boot profile is missing or unreadable. Check the offline profile in "
                            "Ashita's config/boot folder. Offline PLAY does not need a PlayOnline sign-in.") from None
+
+
+@contextmanager
+def _loader_file(folder, suffix, contents):
+    """Close before Ashita/xiloader reads the file on Windows. Clean up on cancellation and errors too."""
+    import tempfile
+    handle = tempfile.NamedTemporaryFile(dir=folder, prefix="xifo-", suffix=suffix, delete=False)
+    try:
+        with handle:
+            handle.write(contents)
+        yield handle.name
+    finally:
+        try:
+            os.remove(handle.name)
+        except FileNotFoundError:
+            pass  # Already removed after the loader confirmed it read this login.
+
+
+class LoginHandoff:
+    """Windows can identify our child in the loader log. A Wine PID need not match its host PID."""
+    path = None
+    pid = parent = None
+
+    def track(self, path):
+        import time
+        if IS_WINDOWS:
+            self.path = path
+            self.started = time.time()
+            self.deadline = time.monotonic() + 120
+
+    def check(self):
+        """Try early removal for two minutes. Missing evidence keeps normal exit/error cleanup."""
+        if not self.path:
+            return
+        import time
+        if time.monotonic() > self.deadline:
+            self.path = None
+            return
+        if not self.pid and self.parent:
+            children = _windows_pids("xiloader", parent=self.parent)
+            if children and len(children) == 1:
+                self.pid = children[0]
+        if not self.pid or not os.environ.get("APPDATA"):
+            return
+        try:
+            # Phoenix xiloader names logs by date, time and PID. This banner follows Config::load.
+            log, text = loader_log_since(self.started)
+            if (log and os.path.basename(log).lower().endswith(f"-{self.pid}.log")
+                    and os.path.getmtime(log) >= self.started
+                    and ("LandSandBoat Boot Loader" in text or "Profile loaded." in text)):
+                os.remove(self.path)
+                self.path = None
+        except OSError:
+            pass
+
+
+@contextmanager
+def loader_password(folder, password, handoff=None):
+    """The bundled loader supports a JSON password. Keep an existing account's value exactly as set."""
+    if not password.startswith("-"):
+        yield ["--pass", password]
+        return
+    import tempfile
+    # Keep the password out of the Ashita profile and out of the command line. On Windows use the user's
+    # local application data directory. On Wine the containing folder must be visible inside the prefix.
+    parent = (os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) if IS_WINDOWS else folder
+    with tempfile.TemporaryDirectory(dir=parent, prefix="xifo-login-") as private:
+        if os.name == "posix" and os.stat(private).st_mode & 0o077:
+            raise RuntimeError("The game folder cannot store a private login file.")
+        with _loader_file(private, ".json", json.dumps({"password": password}).encode("ascii")) as path:
+            if handoff is not None:
+                handoff.track(path)
+            yield ["--json", path]
+
+
+@contextmanager
+def local_loader_profile(ashita_dir, boot, cfg, handoff=None):
+    """Use a temporary copy only for a matching local setup profile. Never edit a saved login or a visit."""
+    password = cfg.get("game_pass") or ""
+    if boot != DEFAULT_BOOT or not password.startswith("-"):
+        yield boot
+        return
+    folder = os.path.join(ashita_dir, "config", "boot")
+    with open(os.path.join(folder, boot), "rb") as handle:
+        original = handle.read()
+    text = original.decode("utf-8", "surrogateescape")
+    sections = list(re.finditer(r"(?im)^[ \t]*\[ashita\.boot\][ \t]*\r?$", text.removeprefix("\ufeff")))
+    if len(sections) != 1:
+        yield boot
+        return
+    start = sections[0].end() + int(text.startswith("\ufeff"))
+    section = re.split(r"(?m)^[ \t]*\[", text[start:], maxsplit=1)[0]
+    prefix = "--server 127.0.0.1 --user " + str(cfg.get("game_user")) + " "
+    login = prefix + "--pass " + password
+    command = re.search(r"(?im)^[ \t]*command[ \t]*=[ \t]*(" + re.escape(login) + r")(?=\s|$)", section)
+    loader = re.search(r"(?im)^[ \t]*file[ \t]*=[ \t]*\.\\{1,2}bootloader\\{1,2}xiloader\.exe\s*$", section)
+    if not loader or not command or command[1] != login:
+        yield boot
+        return
+    with loader_password(folder, password, handoff) as (_, path):
+        # Forward slashes work on Windows without INI escaping. Wine maps the host root to Z:.
+        path = path.replace("\\", "/") if IS_WINDOWS else "Z:" + path
+        if any(c in path for c in '#;"\r\n'):
+            raise RuntimeError("Ashita cannot read this folder name. Use a game folder without quotes, # or ;.")
+        line = prefix + '--json "' + path + '"'
+        copy = text[:start + command.start(1)] + line + text[start + command.end(1):]
+        with _loader_file(folder, ".ini", copy.encode("utf-8", "surrogateescape")) as profile:
+            yield os.path.basename(profile)
 
 
 def sync_loader(cfg):
@@ -1349,6 +1460,9 @@ RATE_FIELDS = [
     # (2026-12-14) the master switch of alliances, a test feature (server: squad.lua xi.squad.alliancesOn); off = the squad as
     # before them. An older server without the key ignores it
     ("main.SQUAD_ALLIANCES",            "main.lua", "SQUAD_ALLIANCES",             "Alliances (test): up to three parties (1 = on)", 0, 0, 1, "int"),
+    # (2026-12-23, the owner) how squadmates and bot players come when called (server: modules/custom/lua/call_timer.lua): at once,
+    # after the call/death timer (as before), or on foot from where they are. An older server without the key ignores it
+    ("main.SQUAD_TRAVEL",               "main.lua", "SQUAD_TRAVEL",                "Squadmates come when called (0 = no wait, 1 = timed, 2 = realistic)", 1, 0, 2, "int"),
     # (2026-12-27, Hurami: off by default) Ranyxia's Besieged (server: scripts/globals/siege.lua, xi.besieged.isOn); an older
     # server without the key ignores it
     ("main.BESIEGED",                   "main.lua", "BESIEGED",                    "Besieged: armies march on Al Zahbi (1 = on)", 0, 0, 1, "int"),
@@ -1422,7 +1536,9 @@ RATE_DEFAULTS.update({"buff_range": "retail"})   # map.lua TRUST_AOE_RANGE (newe
 # their own: sharedGear (Squad gear) and unseen (squad_aggro).
 # (alliances) the server's alliance entry waivers (member.lua M.WAIVERS) follow these switches: all off = "Normal rules",
 # anything else = the "Squadmate comforts" values (a GM sets one apart with !recruit perk).
-SQUAD_PERKS = ("supplies", "spells", "maxSkills", "keepLevel", "callBack", "fastRest", "noShare", "ownerMerits",
+# (2026-12-20, the owner) "Call back after a fall" (callBack) is retired: calling a fallen member releases it for everyone
+# now. A squad_perk_callBack left in rates.json or a saved build is never read, and perks_config.lua no longer names it.
+SQUAD_PERKS = ("supplies", "spells", "maxSkills", "keepLevel", "fastRest", "noShare", "ownerMerits",
                "ownerProgress", "jobAnywhere", "levelLimit", "noAfflictor")
 SQUAD_PERK_KEYS = {"squad_perk_" + name: name for name in SQUAD_PERKS}
 RATE_DEFAULTS.update({key: True for key in SQUAD_PERK_KEYS})
@@ -1461,7 +1577,7 @@ RATE_DEFAULTS.update({"event_harvest": True, "event_starlight": True, "event_egg
 RATE_DEFAULTS.update({"events": "date"})   # seasonal events: "date" (their own dates), "on" (all year), "off" (events_mode.lua)
 RATE_DEFAULTS.update({"modern_stacks": True})   # item stacks as in today's game (12 / 99); off = Phoenix's era stacks (stack_mode.py)
 RATE_DEFAULTS.update({"full_bags": True})   # every bag (inventory, Mog Safe, Satchel, Sack, Case, Wardrobes) at 80 from the start (crystalboy_quests.lua)
-RATE_DEFAULTS.update({"squad_call_cooldown": 5})   # the call/death timer: minutes before a squadmate or bot player can come after its call or its fall (squad_config.lua call_cooldown_min)
+RATE_DEFAULTS.update({"squad_call_cooldown": 5})   # the call/death timer: a squadmate's or bot player's travel time to you after a call or a fall (squad_config.lua call_cooldown_min)
 FALLEN_RECALL_MERGED = "fallen_recall_merged"   # (2026-12-19) every rates.json this launcher writes says the Q8 move has run (fallen_recall_was_on)
 RATE_DEFAULTS[FALLEN_RECALL_MERGED] = True
 RATE_DEFAULTS.update({"squad_chat": True, "squad_chat_written": False})   # squad mates answer in party chat with the local AI (squad-chat/squad_chat.py)
@@ -1508,6 +1624,13 @@ def world_of(rates):
         if all(bool(rates.get(k, RATE_DEFAULTS.get(k))) == v for k, v in switches.items()):
             return key
     return "custom"
+
+
+def population_text(rates):
+    """Describe configured limits. The live roster can be smaller or switched off."""
+    town = f"{rates['crowds_per_zone']} per town" if rates.get("crowds", True) else "Town crowds off"
+    bots = f"Bot limit {rates['bots_online']}" if rates.get("bots", True) else "Bots off"
+    return f"{town}  ·  {bots}"
 
 
 def population_of(rates):
@@ -1702,8 +1825,9 @@ def clean_events(value):
 
 
 def clean_call_cooldown(value):
-    """The call/death timer: minutes before a squadmate or bot player can come to you after its last call or its fall,
-    0-30 (anything else falls back to 5). Written as squad_config.lua call_cooldown_min."""
+    """The call/death timer: minutes a squadmate or bot player takes to travel to you after a call or a fall (2026-12-19:
+    travel time, never a wait before calling), 0-30 (anything else falls back to 5). Written as squad_config.lua
+    call_cooldown_min."""
     try:
         return max(0, min(30, int(round(float(str(value).strip().replace(",", "."))))))
     except ValueError:
@@ -1783,11 +1907,29 @@ def plays_era_classic(saved):
             and saved.get("main.HOMEPOINT_TELEPORT") == 0)
 
 
+def _world_switches(data):
+    """Respect explicit off values in hand-edited rates and shared world profiles."""
+    out = dict(data)
+    for key in (*WORLD_SWITCHES["quiet"], "squad_chat_written"):
+        value = out.get(key)
+        if isinstance(value, str) and value.strip().lower() in ("0", "false", "off", "no"):
+            out[key] = False
+    return out
+
+
 def load_rates(here):
     rates = dict(RATE_DEFAULTS)
     try:
         with open(rates_path(here), "r", encoding="utf-8-sig") as f:
             saved = json.load(f)
+        if not isinstance(saved, dict):
+            return rates
+        saved = _world_switches(saved)
+        try:
+            version = int(saved.get("defaults_version", 1) or 1)
+        except (TypeError, ValueError, OverflowError):
+            # A malformed version must not discard the saved world switches and population.
+            version = RATE_DEFAULTS["defaults_version"]
         for field in RATE_FIELDS:
             if field[0] in saved:
                 rates[field[0]] = clean_rate(field, saved[field[0]])
@@ -1797,11 +1939,11 @@ def load_rates(here):
                 rates[flag] = bool(saved[flag])
         if "ah_sim" not in saved:
             rates["ah_sim"] = False     # (an older rates.json without the key had it off: the v3 default is for new installs)
-        if int(saved.get("defaults_version", 1) or 1) < 3 and "main.ANCESTRY_MOOGLES" not in saved:
+        if version < 3 and "main.ANCESTRY_MOOGLES" not in saved:
             rates["main.ANCESTRY_MOOGLES"] = 0   # (new in v0.3.5: on for a new install, off for one that was already there)
-        if int(saved.get("defaults_version", 1) or 1) < 4 and rates.get("map.BASE_SPEED") == 50:
+        if version < 4 and rates.get("map.BASE_SPEED") == 50:
             rates["map.BASE_SPEED"] = 40   # (2026-11-28, the user: run speed 40, the Aht Urhgan era, as Phoenix) the old default moves once
-        if int(saved.get("defaults_version", 1) or 1) < 5:
+        if version < 5:
             # (2026-12-04) Era+ became the default; what this install never saved keeps the default it had
             for key, value in V4_DEFAULTS.items():
                 if key not in saved:
@@ -1810,7 +1952,7 @@ def load_rates(here):
             rates["main.HELM_SKILLS"] = 0   # (2026-12-23, Hurami: on by default) Era Classic is the game as it was: off there
         if "main.PORTER_MOOGLES" not in saved and plays_era_classic(saved):
             rates["main.PORTER_MOOGLES"] = 0   # (2026-12-23) the same for the Porter Moogles: off in Era Classic, as its Ephemeral Moogles are
-        if int(saved.get("defaults_version", 1) or 1) < 2:
+        if version < 2:
             # launcher 1.3.1: era exp tables and the conquest simulator are on by default; switch them on once for older settings
             rates["era_exp"], rates["conquest_sim"] = True, True
         rates["claim_shield"] = False  # the claim shield stays off on this solo server (its switch was removed)
@@ -1850,6 +1992,8 @@ def load_rates(here):
             rates["squad_call_cooldown"] = clean_call_cooldown(saved["squad_call_cooldown"])
         if fallen_recall_was_on(saved):
             rates["squad_call_cooldown"] = 0     # (Q8) the comfort they had: no wait once the fight is over
+        if "main.SQUAD_TRAVEL" not in saved and "squad_call_cooldown" in rates and rates["squad_call_cooldown"] == 0:
+            rates["main.SQUAD_TRAVEL"] = 0       # (2026-12-23) a timer of 0 was "No wait" before it had a name
         if "full_bags" in saved:
             rates["full_bags"] = bool(saved["full_bags"])
         if "modern_stacks" in saved:
@@ -1862,7 +2006,7 @@ def load_rates(here):
         if saved.get("training_dummies_explicit") is True and "training_dummies" in saved:
             rates["training_dummies"] = bool(saved["training_dummies"])
             rates["training_dummies_explicit"] = True
-        elif int(saved.get("defaults_version", 1) or 1) >= 3 and "training_dummies" in saved:
+        elif version >= 3 and "training_dummies" in saved:
             rates["training_dummies"] = bool(saved["training_dummies"])     # (v3: off by default; a saved value counts)
         elif "training_dummies" in saved:
             rates["training_dummies"] = True    # (an install from before v3 keeps the dummies it had by default)
@@ -1951,7 +2095,7 @@ def parse_profile(text):
         raise ValueError("not a rate profile")
     fields = {f[0]: f for f in RATE_FIELDS}
     rates = {}
-    for key, value in raw.items():
+    for key, value in _world_switches(raw).items():
         if key not in RATE_DEFAULTS or key in PROFILE_SKIP:
             continue
         default = RATE_DEFAULTS[key]
@@ -2004,7 +2148,7 @@ def apply_preset(rates, name):
     for key, default in (("crowds_chat", True), ("crowds_chat_amount", "normal"), ("crowds_chat_ai", True),
                          ("crowds_field", True), ("crowds_field_parties", 1),
                          ("bots", True), ("bots_roster", 300), ("bots_online", 180), ("bots_growth", "realistic"), ("buff_range", "retail"),
-                         ("squad_aggro", False), ("main.SQUAD_ALLIANCES", 0), ("squad_chat_written", False), ("squad_chat", True), ("bots_head_start", False), ("bots_head_start_done", False),
+                         ("squad_aggro", False), ("main.SQUAD_ALLIANCES", 0), ("main.SQUAD_TRAVEL", 1), ("squad_chat_written", False), ("squad_chat", True), ("bots_head_start", False), ("bots_head_start_done", False),
                          ("squad_call_cooldown", 5), ("full_bags", True), ("modern_stacks", True), ("spell_scrolls", False), ("squad_keep_gear", False), ("training_dummies", False), ("training_dummies_explicit", False), ("bots_pass_loot", True), ("squad_all_gear", False),
                          ("xitrove", False),      # (a preset never switches XITrove on or off: it keeps what this PC has)
                          ("xitrove_squad_bags", False),
@@ -2514,6 +2658,13 @@ def borderless_size(fallback, *, fullscreen=False):
         except (OSError, subprocess.SubprocessError):
             pass
     return fallback
+
+
+def refresh_display_size(choices, current):
+    """Resolve automatic dimensions again on the worker, using the last size if detection fails."""
+    fallback = current["screen_w"], current["screen_h"]
+    size = borderless_size(fallback, fullscreen=choices["window_mode"] == 0)
+    return display_graphics(choices, size)
 
 
 def display_graphics(choices, size):

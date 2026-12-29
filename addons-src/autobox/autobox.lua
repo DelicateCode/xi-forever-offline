@@ -208,19 +208,14 @@ function E.migrate_root(base, new)
     S.rootMigrated = 'Could not move config/addons/TitanGambits to config/addons/Gambits (' .. tostring(err) .. '); still using the old folder. Close anything using it and reload Gambits.';
     return old .. '/';
 end
--- (2026-11-19) the server menu (servermenu) only sends /autobox commands while this addon is loaded: it looks for this
--- flag file. Written at load, removed at unload.
-function E.loaded_flag(on)
+-- Announce only the character whose switches this window has actually read.
+function E.loaded_flag(identity)
     pcall(function()
-        local base = AshitaCore:GetInstallPath();
-        if type(base) ~= 'string' or base == '' then return; end
-        if not base:match('[/\\]$') then base = base .. '/'; end
-        local path = base .. 'config/addons/Gambits/autobox_loaded.flag';
-        if on then
+        if S.loadedPath then os.remove(S.loadedPath); S.loadedPath=nil; end
+        if identity then
+            local path = E.root() .. 'characters/' .. identity .. '/autobox_loaded.flag';
             local f = io.open(path, 'w');
-            if f then f:write(tostring(os.time())); f:close(); end
-        else
-            os.remove(path);
+            if f then f:write(tostring(os.time())); f:close(); S.loadedPath=path; end
         end
     end);
 end
@@ -3843,6 +3838,19 @@ function E.default_profile(job)
     for _,r in ipairs(rules) do r._order=nil; end
     return {Version=4,Job=job,Enabled=true,Rules=rules,WeaponSkills={},BlueSet={}};
 end
+-- Keep the condition picker, setter and saved profiles on the same vocabulary.
+local MECHANICS={
+    {'interrupt','Interrupt','Requires combat and a verified enemy cast.'},
+    {'maneuver','Maneuver','Requires combat, no Overload and fewer than three maneuvers.'},
+    {'behind','Behind','Requires verified positioning for Sneak Attack.'},
+    {'trick_position','Trick Attack position','Requires verified positioning for Trick Attack.'},
+    {'double_up','Double Up','Requires a verified roll total within the safe limit.'},
+    {'enemy_mp','Enemy MP','Requires a verified enemy MP pool.'},
+    {'dispel','Dispel','Requires a verified dispellable buff on the target.'},
+    {'convert','Convert','Requires sufficient MP and explicit SafeConvert approval.'},
+};
+local MECHANIC_BY_ID={};
+for _,option in ipairs(MECHANICS) do MECHANIC_BY_ID[option[1]]=option; end
 function E.profile_validate(profile,job)
     if type(profile)~='table' or type(profile.Rules)~='table' then return nil,'Profile must contain Rules = { ... }'; end
     local ruleCount=0;
@@ -3880,7 +3888,7 @@ function E.profile_validate(profile,job)
         if c.TextValue~=nil and type(c.TextValue)~='string' then return 'Invalid TextValue in '..id..' '..label; end
         if c.ValueText~=nil and type(c.ValueText)~='string' then return 'Invalid ValueText in '..id..' '..label; end
         if c.Value~=nil and type(c.Value)~='number' and type(c.Value)~='string' then return 'Invalid Value in '..id..' '..label; end
-        if c.Mechanic~=nil and not E.contains({'interrupt','convert','behind','trick_position','double_up','enemy_mp','dispel','maneuver'},c.Mechanic) then
+        if c.Mechanic~=nil and not MECHANIC_BY_ID[c.Mechanic] then
             return 'Unknown mechanic in '..id..' '..label;
         end
         for _,key in ipairs({'SelfHPBelow','SelfHPAbove','SelfMPBelow','SelfMPAbove','TargetHPBelow','TargetHPAbove','TargetMPBelow','TargetMPAbove'}) do
@@ -4067,6 +4075,26 @@ function E.actor_switch_load(ctx,force)
         end
     end
     if not value then S.switchError=readError or err; return false,S.switchError; end
+    if S.switchPath~=path then
+        -- The menu may have requested OFF before this addon was loaded.
+        -- Honor it before the first action and acknowledge only a saved OFF.
+        local base=E.call(AshitaCore,'GetInstallPath');
+        if type(base)=='string' and base~='' then
+            if not base:match('[/\\]$') then base=base..'/'; end
+            local name=ctx.self.name:gsub('[^%w_]','_');
+            local owed=base..'config/addons/servermenu/autobox_off_owed_'..name..'.flag';
+            if E.readfile(owed) then
+                if value.Player then
+                    value.Player=false;
+                    local ok,data=E.writefile(path,value,'Local master switches for this player and owned Trusts.');
+                    if not ok then S.switchError=tostring(data); return false,S.switchError; end
+                    txt=data;
+                end
+                os.remove(owed);
+            end
+        end
+        E.loaded_flag(identity);
+    end
     S.switchPath=path; S.switchText=txt; S.switches=value; S.switchError=nil;
     return true;
 end
@@ -5700,12 +5728,15 @@ function E.rule_condition_text(rule)
     add('Self TP <',rule.SelfTPBelow,''); add('Self TP >=',rule.SelfTPAbove,'');
     add('Target HP <',rule.TargetHPBelow,'%'); add('Target HP >',rule.TargetHPAbove,'%');
     add('Target MP <',rule.TargetMPBelow,'%'); add('Target MP >',rule.TargetMPAbove,'%');
-    add('Missing HP >=',rule.MinMissingHP,'');
-    add('TP >=',rule.TP,'');
+    add('Target missing HP >=',rule.MinMissingHP,'');
+    add('Self TP minimum >=',rule.TP,'');
     add('Pet HP <',rule.PetHPBelow,'%'); add('Pet TP >=',rule.PetTPAbove,'');
     add('Distance <=',rule.Range,'');
     if rule.Pet then parts[#parts+1]='Pet '..tostring(rule.Pet); end
-    if rule.Mechanic then parts[#parts+1]=tostring(rule.Mechanic); end
+    if rule.Mechanic then
+        local option=MECHANIC_BY_ID[rule.Mechanic];
+        parts[#parts+1]=option and option[2] or tostring(rule.Mechanic);
+    end
     if #parts==0 then return rule.Combat=='idle' and 'Idle' or (rule.Combat=='combat' and 'In Battle' or 'Always'); end
     return table.concat(parts,' + ');
 end
@@ -7707,8 +7738,9 @@ function E.set_condition(rule,kind,value)
     elseif kind=='pet-idle' then rule.Pet='idle';
     elseif kind=='pet-hp-lt' then rule.Pet='present'; rule.PetHPBelow=value or 40;
     elseif kind=='pet-tp-ge' then rule.Pet='present'; rule.PetTPAbove=value or 1000;
-    elseif kind=='interrupt' then rule.Mechanic='interrupt'; rule.Combat='combat';
-    elseif kind=='maneuver' then rule.Mechanic='maneuver'; rule.Combat='combat';
+    elseif MECHANIC_BY_ID[kind] then
+        rule.Mechanic=kind;
+        if kind=='interrupt' or kind=='maneuver' then rule.Combat='combat'; end
     elseif kind=='distance' then rule.Property='distance'; rule.Operator='<='; rule.Value=value or 15;
     elseif kind=='mana-target' then rule.ManaTarget=true;
     elseif kind=='two-handed' then rule.TwoHanded=true;
@@ -7842,7 +7874,7 @@ function E.condition_value_controls(index,rule,slot)
     local numeric={{'SelfHPBelow','Self HP <','%'},{'SelfHPAbove','Self HP >','%'},{'SelfMPBelow','Self MP <','%'},
         {'SelfMPAbove','Self MP >','%'},{'SelfTPAbove','Self TP >=',''},{'SelfTPBelow','Self TP <',''},
         {'TargetHPBelow','Target HP <','%'},{'TargetHPAbove','Target HP >','%'},{'TargetMPBelow','Target MP <','%'},
-        {'TargetMPAbove','Target MP >','%'},{'TP','TP >=',''},{'MinMissingHP','Missing HP >=',''},
+        {'TargetMPAbove','Target MP >','%'},{'TP','Self TP minimum >=',''},{'MinMissingHP','Target missing HP >=',''},
         {'PetHPBelow','Pet HP <','%'},{'PetTPAbove','Pet TP >=',''},{'Range','Distance <=',''},
         {'MissingBuffExpireThreshold','Buff expires <=','s'}};
     for _,entry in ipairs(numeric) do
@@ -7883,16 +7915,16 @@ function E.status_picker(index,rule)
         local conditionCtx=E.editor_catalog_context();
         if E.picker_child_begin('##status-picker-scroll-'..index,420,340) then
             local properties={
-                {'always','Always','any',nil},{'hp_pct','HP %','<',40},{'hp_amount','HP Amount','<',500},
-                {'mp_pct','MP %','<',30},{'mp_amount','MP Amount','<',100},{'tp','TP','>=',1000},
-                {'alive','Alive','yes',nil},{'dead','Dead','yes',nil},{'engaged','Engaged','yes',nil},
-                {'idle','Idle','yes',nil},{'in_battle','In Battle','yes',nil},{'casting','Casting','yes',nil},
+                {'always','Always','any',nil},{'hp_pct','Target HP %','<',40},{'hp_amount','Target HP Amount','<',500},
+                {'mp_pct','Target MP %','<',30},{'mp_amount','Target MP Amount','<',100},{'tp','Target TP','>=',1000},
+                {'alive','Target Alive','yes',nil},{'dead','Target Dead','yes',nil},{'engaged','Target Engaged','yes',nil},
+                {'idle','Target Idle','yes',nil},{'in_battle','In Battle','yes',nil},{'casting','Casting','yes',nil},
                 {'casting_magic','Casting Magic','yes',nil},{'specific_spell','Casting Specific Spell','yes',nil,'Fire'},
                 {'readying_tp_move','Readying TP Move','yes',nil},{'specific_tp_move','Readying Specific TP Move','yes',nil,'Goblin Rush'},
                 {'has_hate','Has Hate','yes',nil},{'top_enmity','Top Enmity','yes',nil},{'targeting_actor','Foe Targeting This Actor','yes',nil},
                 {'distance','Distance','<=',10},{'melee_range','In Melee Range','yes',nil},{'ranged_range','In Ranged Range','yes',nil},
                 {'preferred_ranged_distance','Preferred Ranged Distance','>=',15},{'outside_melee_range','Outside Melee Range','yes',nil},
-                {'has_mp','Has MP','yes',nil},{'status_remaining','Buff Remaining','<',30},{'status_count','Status Count','>=',1},
+                {'has_mp','Target Has MP','yes',nil},{'status_remaining','Buff Remaining','<',30},{'status_count','Status Count','>=',1},
                 {'party_count','Party Count','>=',2},{'matching_allies','Matching Allies','>=',2},{'matching_alliance','Matching Alliance Members','>=',2},
                 {'role_present','Role Present','yes',nil,'healer'},{'job_present','Job Present','yes',nil,'WHM'},
                 {'healer_present','Healer Present','yes',nil},{'tank_present','Tank Present','yes',nil},
@@ -7992,7 +8024,7 @@ function E.condition_picker(index,rule,slot)
         local conditionCtx=E.editor_catalog_context();
         local needle=E.picker_search_text('condition',pickerKey,'Search','Search conditions by name.');
         S.ui.conditionPickerNeedle=needle;
-        if imgui.TextWrapped then imgui.TextWrapped('Search to find advanced conditions. Conditions needing an unavailable adapter remain hidden; /autobox capabilities shows adapters.'); end
+        if imgui.TextWrapped then imgui.TextWrapped('Self checks your character. Target checks the selected recipient or enemy. Search for advanced conditions. Mechanics need verified data. See /autobox capabilities.'); end
         if E.picker_child_begin('##condition-picker-scroll-'..pickerKey,460,360) then
             local chooseProperty=function(label,property,op,value,textValue)
                 if not E.property_supported(property,conditionCtx) then return false; end
@@ -8013,9 +8045,9 @@ function E.condition_picker(index,rule,slot)
                 end
                 return false;
             end;
-            local chooseLegacy=function(label,kind,value)
+            local chooseLegacy=function(label,kind,value,help)
                 if not E.picker_matches(needle,label,kind,value) then return false; end
-                if E.help_selectable(label..'##condition-legacy-'..kind..'-'..tostring(value)..'-'..pickerKey,false,'Condition: '..tostring(label)..'.') then
+                if E.help_selectable(label..'##condition-legacy-'..kind..'-'..tostring(value)..'-'..pickerKey,false,help or ('Condition: '..tostring(label)..'.')) then
                     E.notify_save(E.edit_condition_slot(index,slot,function(c) E.set_condition(c,kind,value); end));
                     E.popup_close();
                     return true;
@@ -8040,17 +8072,31 @@ function E.condition_picker(index,rule,slot)
             E.picker_section_header('General',true);
             chooseProperty('Always','always','any',nil);
             chooseProperty('In Battle','in_battle','yes',nil);
-            chooseProperty('Engaged','engaged','yes',nil);
-            chooseProperty('Idle','idle','yes',nil);
-            chooseProperty('Alive','alive','yes',nil);
-            chooseProperty('Dead','dead','yes',nil);
+            chooseProperty('Target Engaged','engaged','yes',nil);
+            chooseProperty('Target Idle','idle','yes',nil);
+            chooseProperty('Target Alive','alive','yes',nil);
+            chooseProperty('Target Dead','dead','yes',nil);
+
+            E.picker_section_header('Self HP / MP / TP');
+            chooseLegacy('Self HP < X%','self-hp-lt',50);
+            chooseLegacy('Self HP > X%','self-hp-gt',80);
+            chooseLegacy('Self MP < X%','self-mp-lt',30);
+            chooseLegacy('Self MP > X%','self-mp-gt',30);
+            chooseLegacy('Self TP >= X','self-tp-ge',1000);
+            chooseLegacy('Self TP < X','self-tp-lt',1000);
+            chooseLegacy('Self TP minimum','tp-ge',1000,'Checks your TP. In Condition 1 this also sets the weapon skill minimum.');
 
             E.picker_section_header('Selected Target HP / MP / TP');
             for _,entry in ipairs({
                 {'Target HP %','hp_pct','<',40},{'Target MP %','mp_pct','<',30},
-                {'Target TP','tp','>=',1000},{'Has MP','has_mp','yes',nil},{'No MP','has_mp','no',nil},
+                {'Target TP','tp','>=',1000},{'Target Has MP','has_mp','yes',nil},{'Target Has No MP','has_mp','no',nil},
             }) do chooseProperty(entry[1],entry[2],entry[3],entry[4]); end
-            chooseLegacy('Missing HP >= X','missing-hp',100);
+            chooseLegacy('Target missing HP >= X','missing-hp',100);
+
+            E.picker_section_header('Mechanics');
+            for _,option in ipairs(MECHANICS) do
+                chooseLegacy('Mechanic - '..option[2],option[1],nil,option[3]);
+            end
 
             E.picker_section_header('Status / Buff');
             chooseStatus('Has Status: X','target-has','Poison');
@@ -9189,7 +9235,6 @@ ashita.events.register('load','gambits_load',E.guarded('load',function()
     E.reset_runtime('Startup');
     if S.rootMigrated then E.log(S.rootMigrated,true); end
     E.log('Loaded '..tostring(addon.version)..' (formerly Gambits). /autobox opens it; your sheets are still under config/addons/Gambits.',true);
-    E.loaded_flag(true);
 end));
 ashita.events.register('unload','gambits_unload',function()
     E.loaded_flag(false);

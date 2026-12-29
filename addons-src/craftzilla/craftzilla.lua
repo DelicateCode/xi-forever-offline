@@ -30,7 +30,7 @@ The XIFO app's art/make_biscuit.cjs produces Biscuit's sprite sheet and motion.l
 addon.name    = 'craftzilla';
 addon.author  = 'XI: Forever Offline';
 addon.version = '1.1.0';
-addon.desc    = 'Craftzilla: Biscuit crafts for you with the materials in your bags and in XITrove. Auto-craft, auto-rebuy, the real crafting odds.';
+addon.desc    = 'Craftzilla: Biscuit crafts for you with the materials in your bags and in the Trove. Auto-craft, auto-rebuy, the real crafting odds.';
 addon.link    = 'https://xiforever.com';
 
 require('common');
@@ -51,6 +51,7 @@ end
 local gfx = part('gfx');
 local R = part('rules');
 local D = part('data');
+local esc = part('xifo_escape'); -- Escape closes the window (the choice is in the Squads menu's Options)
 
 local function has(name) return type(imgui[name]) == 'function'; end
 local function G(name) return rawget(_G, name); end
@@ -344,7 +345,7 @@ local WHY = {
     skill = 'That recipe is more than 15 levels above your skill.',
     rare = 'You already have that Rare item.',
     materials = 'The materials ran out.',
-    trove = 'XITrove did not hand the materials out. Try again in a moment.',
+    trove = 'The Trove did not hand the materials out. Try again in a moment.',
     gil = 'The gil ran out.',
     full = 'Your inventory is full.',
     busy = 'The game is using one of the materials right now (a trade, a synthesis). Nothing was used.',
@@ -921,7 +922,7 @@ local function bench(x, y, w)
         itemIcon(id, x + px(2), y + px(3), px(26));
         local tw = w - px(36) - (source and px(84) or 0);
         gfx.text(x + px(34), y + px(2), gfx.col(mine >= n and C.ink or C.bad), gfx.fit(itemName(id), px(13), tw, true), px(13), true);
-        local sub = 'have ' .. mine .. (stored > 0 and (' (' .. stored .. ' in XITrove)') or '') .. ' / need ' .. n;
+        local sub = 'have ' .. mine .. (stored > 0 and (' (' .. stored .. ' in the Trove)') or '') .. ' / need ' .. n;
         if source then sub = sub .. '  -  ' .. commas(price) .. ' gil (' .. (source == 'ah' and 'auction' or 'shop') .. ')';
         else sub = sub .. (Z.world.ah and '  -  not sold' or '  -  not sold in shops'); end
         gfx.text(x + px(34), y + px(18), gfx.col(C.dim), gfx.fit(sub, px(11), tw), px(11));
@@ -1103,6 +1104,7 @@ local function render()
     local colours, vars = pushStyle();
     local flags = (G('ImGuiWindowFlags_AlwaysVerticalScrollbar') or 16384) + (G('ImGuiWindowFlags_NoCollapse') or 32);
     local shown = imgui.Begin('Craftzilla###xifo_craftzilla', Z.open, flags);
+    esc.window(imgui, 'craftzilla', Z.open);
     local ok, err = pcall(function()
         if not shown then return; end
         gfx.sweep();
@@ -1203,7 +1205,10 @@ ashita.events.register('command', 'craftzilla_command', function(e)
     end
 end);
 
+esc.register('craftzilla');
+
 ashita.events.register('d3d_present', 'craftzilla_present', function()
+    esc.frame();
     local ok, err = pcall(tick);
     if not ok and Z.lastError ~= err then
         Z.lastError = err;

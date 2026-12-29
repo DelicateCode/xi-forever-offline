@@ -207,6 +207,7 @@ local function drawZonePicker(width)
 
     imgui.SetNextItemWidth(width)
     D.rows.guarded(imgui.BeginCombo('##port_map_zone', S.zone and (D.catalog.zoneName(S.zone)) or 'Choose a zone'), function ()
+        if D.popupOpen ~= nil then D.popupOpen() end
         imgui.SetNextItemWidth(s(190))
         imgui.InputTextWithHint('##port_map_zone_find', 'Find a zone', S.zoneFilter, 32)
 
@@ -234,6 +235,7 @@ local function drawZonePicker(width)
         D.fits(s(100))
         imgui.SetNextItemWidth(s(100))
         D.rows.guarded(imgui.BeginCombo('##port_map_floor', string.format('Map %d of %d', at, #floors)), function ()
+            if D.popupOpen ~= nil then D.popupOpen() end
             for i, f in ipairs(floors) do
                 if imgui.Selectable(string.format('Map %d##port_map_floor_%d', i, f), f == S.floor) then
                     V.open(S.zone, f)
@@ -245,6 +247,7 @@ end
 
 local function drawLayers()
     D.rows.guarded(imgui.BeginPopup('##port_map_layers'), function ()
+        if D.popupOpen ~= nil then D.popupOpen() end
         local function switch(layer)
             S.layerBuf[1] = D.pref(layer.pref) ~= false
 

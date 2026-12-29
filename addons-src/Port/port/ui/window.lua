@@ -70,7 +70,7 @@ function W.init(deps)
     D.maps    = D.maps or require('port.maps')
     D.mapview = D.mapview or require('port.ui.mapview')
     D.barbutton = D.barbutton or require('port.ui.barbutton')
-    D.mapview.init({ maps = D.maps, catalog = D.catalog, zone = D.zone, theme = D.theme, rows = D.rows, pref = W.pref, setPref = W.setPref, fits = W.sameLineIfFits })
+    D.mapview.init({ maps = D.maps, catalog = D.catalog, zone = D.zone, theme = D.theme, rows = D.rows, pref = W.pref, setPref = W.setPref, fits = W.sameLineIfFits, popupOpen = W.popupOpen })
 
     -- rc.2: the settings library switched to another character's file (or to
     -- the logged-out defaults): drop the previous character's runtime state.
@@ -209,6 +209,13 @@ function W.footerModel(tab, list)
         reason   = reason,
         command  = command,
     }
+end
+
+-- 1.4.1: first thing inside an open list or pop-up: Escape closes it before the window (port/xifo_escape.lua)
+function W.popupOpen()
+    if D.escape ~= nil then
+        D.escape.popup(imgui)
+    end
 end
 
 function W.isOpen()
@@ -443,6 +450,7 @@ W.BUTTON_TIPS = {
 -- Options popover: UI scale and the Port button.
 local function drawOptions()
     D.rows.guarded(imgui.BeginPopup('##port_options'), function ()
+        W.popupOpen()
         local th    = D.theme
         local scale = tonumber(pref('scale')) or 100
 
@@ -547,6 +555,7 @@ local function drawExpansionFilter()
     imgui.SetNextItemWidth(width)
 
     D.rows.guarded(imgui.BeginCombo('##port_expansion', W.expansionLabel(current)), function ()
+        W.popupOpen()
         for _, key in ipairs(W.EXPANSIONS) do
             if imgui.Selectable(W.expansionLabel(key) .. '##port_exp_' .. key, key == current) then
                 setPref('expansion', key)
@@ -1158,6 +1167,10 @@ function W.render(now)
 
         local visible = imgui.Begin('Port', S.open, ImGuiWindowFlags_None)
         began = true
+
+        if D.escape ~= nil then
+            D.escape.window(imgui, 'port', S.open) -- 1.4.1
+        end
 
         if visible then
             drawHeader(now)

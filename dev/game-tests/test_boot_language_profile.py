@@ -69,6 +69,45 @@ class BootLanguage(unittest.TestCase):
                    '[ashita.boot]\ncommand=--extra "a # b" --hide --lang EU ; use --lang US\n[ASHITA.LANGUAGE]\nplayonline=3\n',
                    "EU")
 
+    def test_missing_viewer_section_added_after_import(self):
+        self.check("[ashita.boot]\ncommand=--hide\n[plugin]\nplayonline=2",
+                   "[ashita.boot]\ncommand=--hide --lang EU\n[plugin]\nplayonline=2\n"
+                   "[ashita.language]\nplayonline = 3\n", "EU")
+
+    def test_missing_viewer_key_added_in_existing_section(self):
+        self.check("[Ashita.Language]\nother=1\n[ashita.boot]\ncommand=--hide\n",
+                   "[Ashita.Language]\nplayonline = 1\nother=1\n[ashita.boot]\ncommand=--hide --lang JP\n", "JP")
+
+    def test_repeated_sections_do_not_create_duplicate_keys(self):
+        self.check("[ashita.boot]\ncommand=--lang EU\n[ashita.language]\nother=1\n[ashita.language]\nplayonline=3\n",
+                   "[ashita.boot]\ncommand=--lang EU\n[ashita.language]\nother=1\n[ashita.language]\nplayonline=3\n",
+                   "EU")
+
+    def test_proton_extra_window_gets_same_region_before_start(self):
+        import ast
+        import os
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        import launcher_core as core
+        import launcher_linux as linux
+        root = self.boot.parent
+        path = root / "config" / "boot" / "extra.ini"
+        path.parent.mkdir(parents=True)
+        path.write_text("[ashita.boot]\nfile=xiloader.exe\ncommand=--lang EU\n")
+        src = Path(__file__).resolve().parents[2] / "launcher_gui.pyw"
+        app = next(n for n in ast.parse(src.read_text(encoding="utf-8-sig")).body
+                   if isinstance(n, ast.ClassDef) and n.name == "App")
+        fn = next(n for n in app.body if getattr(n, "name", "") == "launch_extra")
+        start = Mock(side_effect=lambda *_: self.assertIn("--lang JP", path.read_text()))
+        client = SimpleNamespace(apply_boot_lang=linux.apply_boot_lang, game_lang=linux.game_lang, start_game=start)
+        ctx = dict(os=os, core=core, HERE=root, LOGS=root, linux=client)
+        exec(compile(ast.Module([fn], []), str(src), "exec"), ctx)
+        obj = SimpleNamespace(cfg={"pol_lang": "JP"}, ashita=root, fix_shot_dir=Mock(), logfiles=[])
+        self.addCleanup(lambda: [f.close() for f in obj.logfiles])
+        ctx["launch_extra"](obj, path.name, "extra.log")
+        start.assert_called_once()
+        self.assertIn("playonline = 1", path.read_text())
+
     def test_unknown_language_and_correct_default_are_untouched(self):
         text = "command = --hide\nplayonline = 2\n"
         self.check(text, text, None)

@@ -398,6 +398,66 @@ public final class PlayTests {
         handed("second");
     }
 
+    private static void importingAnotherWorld() {
+        fresh();
+        button.performClick();
+        nameBox().setText("Solo");
+        question().press(true);
+        page.answer(PLAYERS, 0);
+        question().press(true);
+        same("account-password Solo", sent(), "the first world's account");
+        ok(!play.beforeImport(), "an outstanding sign-in cannot cross an import");
+        page.answer("{\"ok\": true}", 0);
+        handed("Solo");
+        int before = page.sent.size();
+        ok(play.beforeImport(), "start import");
+        page.importing = true;
+        play.update();
+        ok(!button.isEnabled(), "PLAY waits while the tools are replacing the database");
+        button.performClick();
+        same(before, page.sent.size(), "no command to a half-loaded world");
+        ok(!kept().containsKey(PlayHere.READY) && !kept().containsKey(PlayHere.ACCOUNT),
+                "the old login and consent are gone before any callback");
+        // An import can report a database update failure after loading the world.
+        page.importing = false;
+        play.update();
+        same(View.GONE, account.getVisibility(), "the old world's name disappears");
+        ok(!kept().containsKey(PlayHere.READY), "a login on another world grants no permission here");
+        button.performClick();
+        same(before, page.sent.size(), "no automatic password change after an import");
+        same("", nameBox().getText().toString(), "no default new player over imported characters");
+        nameBox().setText("Sool");
+        question().press(true);
+        page.answer(PLAYERS, 0);
+        same("accounts", sent(), "a typo does not create an empty account");
+        question().press(false);
+        button.performClick();
+        nameBox().setText("solo");
+        question().press(true);
+        page.answer(PLAYERS, 0);
+        same("Play as Solo?", question().title.toString(), "even the same name must be confirmed again");
+        same("accounts", sent(), "wait for the owner");
+        question().press(true);
+        same("account-password Solo", sent(), "use the existing login");
+        page.answer("{\"ok\": true}", 0);
+        handed("Solo");
+        ok(play.beforeImport(), "a subsequent import starts");
+        play.imported(true);
+        button.performClick();
+        nameBox().setText("NewOne");
+        question().press(true);
+        page.answer(PLAYERS, 0);
+        question().press(true);
+        same("account-add NewOne", sent(), "explicit new account still works");
+        page.answer("{\"ok\": true}", 0);
+        handed("NewOne");
+        ok(play.beforeImport(), "import a world with no players");
+        play.imported(false);
+        button.performClick();
+        same("player", nameBox().getText().toString(), "a world without players still offers the default");
+        question().press(false);
+    }
+
     private static void whichVersionsThePhoneBuilds() {
         fresh();
         play.channel("release", "v0.5.8");       // before the Updates card is there: nothing to set
@@ -488,6 +548,7 @@ public final class PlayTests {
         namesAndAnswersThatAreNotUsable();
         whenTheWorldIsNotReady();
         changingTheAccount();
+        importingAnotherWorld();
         whichVersionsThePhoneBuilds();
         passwordsAreNeverShown();
         System.out.println("my world on this phone: " + checks + " checks pass");

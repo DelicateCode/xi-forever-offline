@@ -1793,7 +1793,7 @@ function M.check_draft(d, cat)
         end
 
         if r.kind == 'item' and not M.item_target_ok(r.name, r.target) then
-            local e = S.items and S.items.by and S.items.by[r.name or ''] or nil
+            local e = M.item_targets(r.name)
             if e and not e.self then
                 return 'rule ' .. i .. ': ' .. e.label .. ' is used on ' .. (e.enemy and 'an enemy: choose the target Enemy' or 'a party member: choose a party target')
             end
@@ -2503,7 +2503,17 @@ end
 function M.read_mates(on_mates, on_fail, quiet)
     -- (0.4.19) "m1": you and the bots of your party are listed too, with a kind and a presence (server cap members1)
     return read_request(M.cap('members1') and { 'mates', 'm1' } or { 'mates' }, function(items)
+        local previous = M.mate()
         S.mates = parse_mates(items)
+        local current = M.mate()
+        -- A slot survives a recall, replacement or job change. Its list of
+        -- usable weapon skills does not. Legacy settings may have unsaved edits.
+        if previous and (not current or previous.id ~= current.id or previous.kind ~= current.kind
+                or previous.out ~= current.out or previous.presence ~= current.presence
+                or M.catalog_key(previous) ~= M.catalog_key(current)) then
+            if M.cap('wsonly1') then S.ws = nil end
+            S.wp = nil
+        end
         S.liveUnsure, S.liveFailed, S.liveAt = nil, nil, now() -- (what each mate runs is the server's word of this moment)
         S.ammo = nil -- (0.4.35) so is the ammunition list
         S.items = nil -- (0.4.34) the unlocked items are asked for again (one may have been unlocked meanwhile)
@@ -3292,6 +3302,7 @@ function M.switch_mate(slot)
 
     local kept = M.keep_unsaved()
     S.mateSlot, S.selectedSet, S.draft, S.sel, S.checks, S.confirmOpen, S.confirmDelete, S.ws = slot, nil, nil, nil, {}, nil, nil, nil
+    S.wp = nil -- The next mate may have a different job and different preferred skills.
     S.browse = nil -- (0.4.6) another mate: back to its own job's sets
     S.stockAuto = nil -- (0.4.23) the Stock set opens by itself once per mate picked
     local m = M.mate()
@@ -6812,8 +6823,20 @@ end
 
 -- (0.4.34) the targets an item allows: the Classic list = itself only; an unlocked one = what the server said
 M.ENEMY_TARGETS = { TARGET = true, TRIGGER_SELF_ACTION_TARGET = true, ENEMY_ADD = true }
-function M.item_target_ok(name, target)
+-- The server sends a list of available supplies. When the last bottle is
+-- spent a stored rule still needs its target. Never add stock to the picker.
+M.ANIMA_NAMES = { BOTTLE_OF_PSYCHOANIMA = true, BOTTLE_OF_HYSTEROANIMA = true, BOTTLE_OF_TERROANIMA = true }
+function M.item_targets(name)
     local e = S.items and S.items.by and S.items.by[name or ''] or nil
+    if e == nil and M.cap('items2') and M.ANIMA_NAMES[name] then
+        return { label = M.pretty(name), enemy = true, self = false, party = false }
+    end
+
+    return e
+end
+
+function M.item_target_ok(name, target)
+    local e = M.item_targets(name)
     if e == nil then
         -- (0.4.45, 2026-12-15, Discord Jaymz) the list is asked for again at every refresh of the mates, and only when a Use
         -- item list is drawn: an Anima on the enemy was refused while it was away. Not known here: the server decides.
@@ -6913,7 +6936,9 @@ function M.ws_load(slot)
 end
 
 function M.ws_list(slot)
+    local request = S.ws
     read_request({ 'wsl', tostring(slot) }, function(items)
+        if S.ws ~= request then return true end
         local list, why = M.parse_wsl(items)
         if list == nil then
             return false, why
@@ -6930,7 +6955,7 @@ function M.ws_list(slot)
 
         return true
     end, function(why, kind, job)
-        if S.ws and S.ws.slot == slot then
+        if S.ws and S.ws == request and S.ws.slot == slot then
             S.ws.list, S.ws.listWhy = nil, (job and job.code == 'notout') and 'notout' or why
         end
     end)
@@ -8586,23 +8611,52 @@ local function combo(id, current, values, labelOf, tipOf, colorOf, previewOf)
     end
 
     if g.BeginCombo(id, previewOf and previewOf(current) or label(current)) then
-        for i, v in ipairs(values) do
-            local color = colorOf and colorOf(v)
-            local picked = false
-            with_colors(color and { { 'ImGuiCol_Text', color } } or {}, function()
-                picked = g.Selectable(label(v) .. '##' .. tostring(i), v == current)
-            end)
-            if picked then
-                current = v
-            end
+        if M.UI.esc then
+            M.UI.esc.popup(g) -- (0.4.72) Escape closes the list first
+        end
 
-            local tip = tipOf and tipOf(v)
-            if tip then
-                tooltip(tip)
+        -- A hotbar can intercept clicks on the bottom of a long popup.
+        -- Keep filtering inside the popup and allow Enter only for one match.
+        local query, submit, matches, last = '', false, 0, nil
+        if g.InputText and (id == '##gsq-ws' or id == '##gsq-name' or id == '##gsq-ws-ws' or id == '##gsq-wp-add') then
+            if not S.choiceSearch or S.choiceSearch.id ~= id or S.choiceSearch.slot ~= S.mateSlot
+                or (g.IsWindowAppearing and g.IsWindowAppearing()) then
+                S.choiceSearch = { id = id, slot = S.mateSlot, buf = { '' } }
+            end
+            local buf = S.choiceSearch.buf
+            submit = g.InputText('Find##gsq-search', buf, 64, rawget(_G, 'ImGuiInputTextFlags_EnterReturnsTrue') or 32)
+            query = buf[1]:lower():match('^%s*(.-)%s*$')
+            tooltip('Type part of a name. Press Enter when one result remains, or click a row.')
+        end
+        for i, v in ipairs(values) do
+            local text = label(v)
+            if query == '' or text:lower():find(query, 1, true) then
+                matches, last = matches + 1, v
+                local color = colorOf and colorOf(v)
+                local picked = false
+                with_colors(color and { { 'ImGuiCol_Text', color } } or {}, function()
+                    picked = g.Selectable(text .. '##' .. tostring(i), v == current)
+                end)
+                if picked then
+                    current = v
+                end
+
+                local tip = tipOf and tipOf(v)
+                if tip then
+                    tooltip(tip)
+                end
             end
         end
 
+        if query ~= '' and matches == 0 then
+            g.TextUnformatted('No matches')
+        elseif submit and query ~= '' and matches == 1 then
+            current = last
+            if g.CloseCurrentPopup then g.CloseCurrentPopup() end
+        end
         g.EndCombo()
+    elseif S.choiceSearch and S.choiceSearch.id == id then
+        S.choiceSearch = nil
     end
 
     return current
@@ -11066,7 +11120,7 @@ local function name_picker(r, cat, labelW)
         local before = r.name
         r.name = combo('##gsq-item', r.name, names, function(v) return labels[v or ''] or (v and M.pretty(v) or '(choose)') end)
         if r.name ~= before and not M.item_target_ok(r.name, r.target) then
-            local e = S.items and S.items.by and S.items.by[r.name or ''] or nil
+            local e = M.item_targets(r.name)
             r.target = (e and not e.self and e.enemy) and 'TARGET' or 'SELF'
         end
 
@@ -11170,7 +11224,9 @@ local function name_picker(r, cat, labelW)
         width(fill_w(s(260), s(110)))
         r.name = combo('##gsq-ws', r.name or 'BEST', names, function(v) return labels[v or ''] or (v and M.pretty(v) or '(choose)') end)
         tooltip('Best: closes with the weapon skill that makes the best skillchain when one is open, else uses the one that does the most damage, which can open a skillchain. Your own character uses the one that needs the highest skill. '
-            .. 'Named weapon skills are listed while the mate is out (they depend on its weapon).')
+            .. (M.kind_of(mate) == 'me'
+                and 'Your Gambits use weapon skills on the server. LuAshitacast cannot see a client command for those swaps. Use the skill manually if you need a gear swap.'
+                or 'Named weapon skills are listed while the mate is out (they depend on its weapon).'))
         return
     end
 
@@ -11471,6 +11527,7 @@ end
 -- Wake to act, Also out of combat, Refresh early (tick boxes on one line)
 local function rf_ticks(r, cat, labelW, label)
     local g = imgui()
+    local planSupport = M.plan_path() and M.kind_of(M.mate()) ~= 'me'
     if g.SetCursorPosX then
         g.SetCursorPosX(labelW)
     end
@@ -11482,9 +11539,8 @@ local function rf_ticks(r, cat, labelW, label)
             r.wake = wake[1] or nil
         end
 
-        tooltip('While this mate rests in a fight (Squads menu: Rest in fights), only rules with Wake to act are used. '
-            .. 'When one of them acts (e.g. a Cure for a member below 40% HP), the mate stands up for that action and then rests again; '
-            .. 'its other rules wait until the rest is over.')
+        tooltip('Let this rule stand a resting squadmate up during a fight. Raise can already wake a squadmate.'
+            .. (planSupport and ' In a plan, support spells such as cures for low HP can also wake the caster with this box off.' or ''))
         same(s(12))
     end
 
@@ -11503,8 +11559,8 @@ local function rf_ticks(r, cat, labelW, label)
                 r.ooc = ooc[1] or nil
             end
 
-            tooltip('The rule runs in fights as usual and also between fights. Between fights it works like an "Out of combat" '
-                .. 'rule: on the mate itself or the party, spells and job abilities only, once you have stood still a few seconds.')
+            tooltip('Allow this rule between fights too. Eligible support spells can already run between fights, even with the box off.'
+                .. (planSupport and ' In a plan that includes cures triggered by low HP.' or ''))
             same(s(12))
         end
     end
@@ -14026,20 +14082,21 @@ function M.parse_wp(items)
 end
 
 local function wp_request(words, slot, done, failWhat)
+    local request = S.wp
     read_request(words, function(items)
         local d, why = M.parse_wp(items)
         if d == nil or d.slot ~= slot then
             return false, why or 'the answer was for another mate'
         end
 
-        S.wp = { slot = slot, data = d }
+        if S.wp == request then S.wp = { slot = slot, data = d } end
         if done then
             done(d)
         end
 
         return true
     end, function(why)
-        if S.wp and S.wp.slot == slot then
+        if S.wp and S.wp == request and S.wp.slot == slot then
             S.wp.loading = false
             if failWhat == nil then
                 S.wp.error = why

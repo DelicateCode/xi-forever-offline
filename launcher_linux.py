@@ -392,6 +392,30 @@ def discord_socket_paths(env=None, exists=os.path.exists):
     return [path for path in found if exists(path)]
 
 
+def proton_game_share(kit, share_parent=False):
+    """Give pressure-vessel the resolved game directory on secondary Linux mounts.
+
+    A setup needing S: to start one level higher may opt in to sharing sibling folders with
+    proton_share_game_parent. Never expand to a mount root. Colons would add extra shares.
+    """
+    import posixpath
+    path = os.path.realpath(kit)
+    if ":" in path or "\n" in path or "\r" in path:
+        return None
+    below_drive = r"/(?:mnt/[^/]+|(?:run/)?media/[^/]+/[^/]+)/.+"
+    parent = posixpath.dirname(path)
+    # An admin-mounted /media/<volume>/<kit> has no username component.
+    # Require a real mount there to distinguish /media/<user>/<volume>.
+    if not re.fullmatch(below_drive, path) and not (
+            re.fullmatch(r"/media/[^/]+", parent) and os.path.ismount(parent)):
+        return None
+    if os.path.ismount(path):
+        return None
+    if share_parent is True and re.fullmatch(below_drive, parent) and not os.path.ismount(parent):
+        return parent
+    return path
+
+
 def game_env(kit, cfg, base=None):
     """The environment for umu: our prefix, our Proton, umu's runtime inside the install folder."""
     env = dict(os.environ if base is None else base)
@@ -409,9 +433,6 @@ def game_env(kit, cfg, base=None):
         "STORE": "none",
         "PROTON_NO_D8VK": "1",
         "UMU_FOLDERS_PATH": os.path.join(proton_root(kit), "runtime"),
-        # the whole install folder (game copy, Ashita, prefix) must be visible inside the runtime's container, also
-        # when it is on an SD card or a second drive
-        "STEAM_COMPAT_LIBRARY_PATHS": os.path.abspath(kit),
         "WINEDEBUG": env.get("WINEDEBUG", "-all"),
         # Microsoft's own C++ runtime first when it is in the prefix (ensure_vc_runtime puts it there), Wine's own
         # otherwise. (2026-11-27, Xcthol: Wine's msvcp140 has no _Xregex_error, so the add-on host stopped every add-on)
@@ -427,6 +448,21 @@ def game_env(kit, cfg, base=None):
     # (2026-12-10, Zadagast) the Discord app's socket, visible inside the container (see DISCORD_SOCKET_DIRS); what is
     # shared already (the environment, or proton_env below) stays
     shared = [p for p in env.get("PRESSURE_VESSEL_FILESYSTEMS_RW", "").split(":") if p]
+    # Keep libraries supplied by Steam (e.g. the player's game on a second
+    # disk), and include a linked kit's real location as well as its alias.
+    # Library paths use the same colon delimiter as pressure-vessel.
+    libraries = [p for p in env.get("STEAM_COMPAT_LIBRARY_PATHS", "").split(":") if p]
+    resolved = os.path.realpath(kit)
+    if not os.path.ismount(resolved):
+        for path in (os.path.abspath(kit), resolved):
+            if not any(c in path for c in ":\n\r") and path not in libraries:
+                libraries.append(path)
+    if libraries:
+        env["STEAM_COMPAT_LIBRARY_PATHS"] = ":".join(libraries)
+    # Some Steam runtimes do not make STEAM_COMPAT_LIBRARY_PATHS visible to Wine.
+    game = proton_game_share(kit, cfg.get("proton_share_game_parent"))
+    if game and game not in shared:
+        shared.append(game)
     shared += [p for p in discord_socket_paths(env) if p not in shared]
     if shared:
         env["PRESSURE_VESSEL_FILESYSTEMS_RW"] = ":".join(shared)
@@ -802,6 +838,8 @@ def deck_defaults(kit, boot_ini):
 def find_game_parts(folder):
     """Given the folder a player picked (SquareEnix, FINAL FANTASY XI or the folder above SquareEnix), returns
     (ffxi, viewer) or (None, None). Looks one or two levels down, letter case ignored."""
+    from launcher_game import main_dll
+
     def child(parent, name):
         try:
             for entry in os.listdir(parent):
@@ -822,11 +860,11 @@ def find_game_parts(folder):
                 if deeper:
                     candidates.append(deeper)
     for base in candidates:
-        if os.path.isfile(os.path.join(base, "FFXiMain.dll")):          # the FFXI folder itself
+        if os.path.isfile(main_dll(base)):          # the FFXI folder itself
             viewer = child(os.path.dirname(base), "PlayOnlineViewer")
             return base, viewer
         ffxi = child(base, "FINAL FANTASY XI")
-        if ffxi and os.path.isfile(os.path.join(ffxi, "FFXiMain.dll")):
+        if ffxi and os.path.isfile(main_dll(ffxi)):
             return ffxi, child(base, "PlayOnlineViewer")
     return None, None
 

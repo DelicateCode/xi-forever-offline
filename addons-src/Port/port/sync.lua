@@ -47,6 +47,7 @@ local S = {
     startupNextAt = nil, -- 7A: earliest next attempt after a refusal
     answered   = false, -- the server answered a sync since load/login
     want       = false, -- a completed zone change still needs a re-sync
+    interrupted = false, -- a pre-zone request expired while the player was loading
     wantSince  = nil,
     retryAt    = nil,
     retryUsed  = false,
@@ -91,6 +92,7 @@ function C.request(origin, t)
     -- Any request queued now is sent after the current zone change (sends
     -- are held while zoning), so it covers a pending zone re-sync.
     S.want = false
+    S.interrupted = false
 
     -- 7A: the first request queued in a session, of any origin, is the
     -- session's initial sync; no separate startup request follows it.
@@ -132,6 +134,18 @@ function C.onSyncState(state, result)
         S.counts.invalid = S.counts.invalid + 1
         model.setStatus('The last sync reply was invalid; showing the previous data.', true, t)
     elseif state == 'timeout' then
+        -- A pre-zone request cannot describe the new zone. Replace it once
+        -- on confirmed arrival, preserving the retry for a real outage.
+        if S.want or zone.inProgress() then
+            if zone.inProgress() then
+                S.interrupted = true
+                S.want = false
+            end
+            S.origin, S.retryAt, S.refusedOpen = nil, nil, false
+            S.lastAction = 'pre-zone sync superseded by zone refresh'
+            return
+        end
+
         S.counts.timeout = S.counts.timeout + 1
 
         if S.refusedOpen and S.refusedCount <= C.REFUSED_MAX then
@@ -140,10 +154,6 @@ function C.onSyncState(state, result)
             S.refusedOpen = false
             S.retryAt     = t + C.REFUSED_RESEND_MS
             S.lastAction  = 'the game refused the sync command; sending it again'
-        elseif S.want then
-            -- Sent before a zone change completed; the pending zone re-sync
-            -- replaces it, so the retry is not used here.
-            S.lastAction = 'timeout ignored (zone re-sync pending)'
         elseif not S.retryUsed then
             S.retryUsed = true
             S.retryAt   = t + C.RETRY_DELAY_MS
@@ -174,6 +184,8 @@ end
 
 -- zone.handlers.onComplete is routed here.
 function C.onZoneComplete(info, t)
+    local interrupted = S.interrupted
+    S.interrupted = false
     if info.logout then
         S.lastAction = 'login completed; the initial sync follows once ready'
         return
@@ -187,7 +199,7 @@ function C.onZoneComplete(info, t)
         return
     end
 
-    if not S.answered then
+    if not S.answered and not interrupted then
         -- 7A: the session's first request was already SENT before this zone
         -- change completed: its reply may describe the old zone, so one
         -- re-sync follows it (the usual "sent after wantSince" rule).
@@ -219,6 +231,7 @@ end
 
 -- Logout or character switch: the old character's state must go.
 function C.resetSession()
+    S.interrupted = false
     S.origin    = nil
     S.answered  = false
     S.want      = false

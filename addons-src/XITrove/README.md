@@ -1,9 +1,9 @@
-# XITrove
+# Trove
 
 Account-wide item storage for XI: Forever Offline. The storage lives on the server; this addon is its window.
 
 **Status: development build (M2).** Not for characters you care about yet: the launcher switch and the backup and
-restore protection are not part of this build, and the server keeps XITrove switched off unless it is turned on by hand.
+restore protection are not part of this build, and the server keeps Trove switched off unless it is turned on by hand.
 
 ## Using it
 
@@ -11,15 +11,15 @@ restore protection are not part of this build, and the server keeps XITrove swit
 |---|---|
 | `/trove` | show or hide the window |
 | `/trove refresh` | ask the server again |
-| `/trove button` | XITrove's own small Trove button on or off (0.6.0; 0.6.1: it looks like the Squads launcher, in its theme) |
+| `/trove button` | Trove's own small Trove button on or off (0.6.0; 0.6.1: it looks like the Squads launcher, in its theme) |
 
 (0.6.1) When the server's limit on add-on packets drops a deposit (it allows one every 200 ms, and the Squads menu uses
-the same packet), the server confirms it never received it and XITrove sends the very same request again by itself, at
+the same packet), the server confirms it never received it and Trove sends the very same request again by itself, at
 most twice; Store all waits for it and goes on. A lost chat line, or a transfer noted before a restart, still waits for
 you (Send again / Cancel), as before.
 
 (0.6.2) **Store all**, **Store everything** and **Withdraw all** send up to 12 stacks in one request (a server from
-before this answers that it cannot, and XITrove goes on one stack at a time). On the server each stack is still its own
+before this answers that it cannot, and Trove goes on one stack at a time). On the server each stack is still its own
 transfer with its own request id, so a lost answer, a resend or a cancellation works exactly as for one stack. A squad
 bag still moves one stack per request.
 
@@ -59,7 +59,8 @@ press **Craft**: one craft every 30 seconds, as by hand. You can walk, change ar
 ends it after the craft under way. Skill-ups, breaks and lost materials follow the world's own rules.
 Materials are taken from Craft first, then the Trove, then your inventory. Equipment a recipe uses up is named, and only
 plain pieces are used: nothing worn, signed, augmented or in your bazaar. The result goes to Craft (a material) or the Trove,
-or to your inventory when you untick it. Guild support, the support of rings and gear and key items count as in the game.
+or to your inventory when you untick it. Guild support, rings, crafting gear and key items count as in the game, and (0.9.0, with a server that has it) so does food:
+success, high quality, skill-ups and the materials a break loses, also what advanced guild support saves. The odds shown follow.
 
 (0.7.0) The part below the lists grows with what it asks (Store all, Merge stacks), so its buttons are in view.
 
@@ -88,13 +89,13 @@ and category instead, so it is no longer blank or under "Other". Servers from be
 - **Theme:** Classic, Squad or Crimson, the same three as the Squads menu and Gambits. The theme you pick in any of
   them is used by all of them for that character.
 - Characters on the same account share one trove. A second account (dualbox) has its own.
-- **Buttons** (0.6.0): the Squads | Gambits launcher of the Squads menu gets a **Trove** half while XITrove is loaded
-  (Options there: Show Trove shortcut). XITrove can also have a small button of its own: tick **Own button** in the
+- **Buttons** (0.6.0): the Squads | Gambits launcher of the Squads menu gets a **Trove** half while Trove is loaded
+  (Options there: Show Trove shortcut). Trove can also have a small button of its own: tick **Own button** in the
   window or type `/trove button`; drag it to move it. Both are lit while the window is shown.
 - **Room grows with your nation rank** (servers from 2026-12-16 on): the trove holds 1200 stacks at rank 1 and 200 more
   per rank, 3000 at rank 10; a squad mate's bag holds 150 at first and 500 at rank 10. The highest rank your account
   ever reached counts, in any nation: changing nation or starting a character over never takes room away. Stacks above
-  the size are never lost; only new ones wait.- In combat you can look, but not move items.
+  the size are never lost; only new ones wait.- In combat you can look and **use** items (0.9.0), but not move, sell or discard them.
 - While you visit a friend's world, your trove stays at home.
 
 ## What it does and does not do
@@ -123,15 +124,15 @@ and category instead, so it is no longer blank or under "Other". Servers from be
 | `recipes.lua` | recipes, what can be made, and a run of crafts (no game or ImGui code: tested on its own) |
 | `recipes_ui.lua` | the Recipes view of the window |
 | `recipelist.lua` | the server's recipes, made by `dev/make_xitrove_recipes.py` |
-| `icons.lua` | the game's item pictures and XITrove's own, made once and kept |
+| `icons.lua` | the game's item pictures and Trove's own, made once and kept |
 | `icons/` | the crafts' pictures, made by `dev/make_xitrove_craft_icons.py` |
-| `theme.lua` | pushes the theme for XITrove's own window |
-| `xifo_ui.lua` | the shared look of the XI: Forever Offline windows: XITrove's own identical copy of the file in the Squads menu and Gambits, so XITrove loads alone |
+| `theme.lua` | pushes the theme for Trove's own window |
+| `xifo_ui.lua` | the shared look of the XI: Forever Offline windows: Trove's own identical copy of the file in the Squads menu and Gambits, so Trove loads alone |
 
 ## Credits
 
 The palettes are those of FFXIPort 1.2.0 (`ffxiport/ui/theme.lua`, Copyright (C) 2026 wildthing, GPL-3.0-only), as
-the Squads menu and Gambits use them (`xifo_ui.lua`). XITrove is part of XI: Forever Offline and is distributed under the kit's licence.
+the Squads menu and Gambits use them (`xifo_ui.lua`). Trove is part of XI: Forever Offline and is distributed under the kit's licence.
 
 ## Protocol 2 (M3)
 
@@ -144,8 +145,8 @@ The addon then asks the server who it is again and repeats nothing by itself; a 
 was and never sent again. An addon and a server of different protocol versions answer each other with "version", and
 nothing is moved.
 
-The launcher copies this addon into Ashita but never loads it. Switch XITrove on on the launcher's RULES page first,
-then load the addon (Addons page, or `/addon load XITrove`).
+The launcher copies this addon into Ashita but never loads it. Switch Trove on on the launcher's RULES page first,
+then load the addon (XITrove on the Addons page, or `/addon load XITrove`).
 
 ## Merge stacks
 
@@ -186,6 +187,16 @@ the mate must be away.
 (0.8.5) **From one squad mate straight to another.** Move takes a stack from a mate's bag to another mate's bag in one
 step, also while they are called (it needs a server with this change; an older one says to go by the Trove). A piece the
 first one wears comes off. The details name the bag a stack lies in, and a refusal names the squad mate's bag.
+
+(0.9.0) **Use.** Select a medicine, food or another item you use on yourself in the Trove tab and press **Use**: the server takes
+one out and starts the game's own item use, with its cast time and its checks. It needs a free inventory slot; if you are
+interrupted the item stays in your inventory. What the game would refuse (a Hi-Potion at full HP) stays in the Trove. It works in
+combat too. A **Rare** item can be used once per kind and fight, whether the first came from the Trove or from your bags: the
+fight is over when nothing has been after you for ten seconds. Not in a Mog House.
+
+(0.9.0) **Discard.** **Discard 1** and **Discard all** throw away the selected item, **Discard picked** everything you picked
+(Ctrl+click, Shift+click), from the Trove tab or Craft. You are always asked first, with a list of what goes. It is gone for
+good. Not in combat, and not from a squad mate's bag.
 
 (0.8.6) **What an item is, on hover.** Point at an item in any of the lists (your inventory, the Trove, crafting materials, a
 squad mate's bag), in the details, in the sale table or in Recipes (the result, each material, and what high quality gives) to

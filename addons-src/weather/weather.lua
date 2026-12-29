@@ -27,7 +27,7 @@ XIFO app (src/weather, assets/weather). The app's art/make_biscuit.cjs produces 
 
 addon.name    = 'weather';
 addon.author  = 'XI: Forever Offline';
-addon.version = '1.1';
+addon.version = '1.2';
 addon.desc    = "Vana'diel weather with Biscuit the newsdog: a pixel TV map, the live weather where you are, 5-day forecasts and a Weather Hunt.";
 addon.link    = 'https://xiforever.com';
 
@@ -48,6 +48,7 @@ local function part(name)
 end
 local gfx = part('gfx');
 local D = part('data');
+local esc = part('xifo_escape'); -- Escape closes the window (the choice is in the Squads menu's Options)
 
 local function has(name) return type(imgui[name]) == 'function'; end
 local function G(name) return rawget(_G, name); end
@@ -1081,6 +1082,7 @@ local function render()
     local colours, vars = pushStyle();
     local flags = (G('ImGuiWindowFlags_AlwaysVerticalScrollbar') or 16384) + (G('ImGuiWindowFlags_NoCollapse') or 32);
     local shown = imgui.Begin("Vana'diel Weather###xifo_weather", W.open, flags);
+    esc.window(imgui, 'weather', W.open);
     local ok, err = pcall(function()
         if not shown then return; end
         gfx.sweep();
@@ -1247,7 +1249,10 @@ ashita.events.register('command', 'weather_command', function(e)
     end
 end);
 
+esc.register('weather');
+
 ashita.events.register('d3d_present', 'weather_present', function()
+    esc.frame();
     if W.open[1] then render(); end
     if W.cfg.button then button(); end
 end);

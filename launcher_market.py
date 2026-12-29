@@ -325,7 +325,7 @@ def apply(cur, charid, name, orders, deliver, item_name, fees, hardcore=0, unsol
             continue
         from_trove = o["bag"] == TROVE_BAG
         if from_trove and trove is None:
-            lines.append(f"Not listed: {what} - XITrove is switched off in the launcher.")
+            lines.append(f"Not listed: {what} - Trove is switched off in the launcher.")
             continue
         if not from_trove and o["bag"] not in BAG_IDS:
             lines.append(f"Not listed: {what} - the launcher doesn't know the bag \"{o['bag']}\".")
@@ -340,7 +340,7 @@ def apply(cur, charid, name, orders, deliver, item_name, fees, hardcore=0, unsol
             need = size if stack else 1
             if from_trove:
                 if int(trove["count"](item) or 0) < need:
-                    lines.append(f"Not listed: {what} - not enough left in your XITrove.")
+                    lines.append(f"Not listed: {what} - not enough left in your Trove.")
                     break
                 fee = listing_fee(price, stack, fees)
                 gil = _gil(cur, charid)
@@ -352,7 +352,7 @@ def apply(cur, charid, name, orders, deliver, item_name, fees, hardcore=0, unsol
                 if took < need:                   # (the trove changed under us: what was taken goes back, nothing is listed)
                     if took:
                         trove["put"](item, took, f"r{oi * 12 + k}.")
-                    lines.append(f"Not listed: {what} - not enough left in your XITrove.")
+                    lines.append(f"Not listed: {what} - not enough left in your Trove.")
                     break
                 _set_gil(cur, charid, gil - fee)
                 cur.execute("INSERT INTO auction_house (itemid, stack, seller, seller_name, date, price, buyer_name, sale, sell_date) "

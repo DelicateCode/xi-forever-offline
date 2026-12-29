@@ -206,6 +206,43 @@ class VanaCoreBundle(unittest.TestCase):
         self.assertNotIn("server-log/map-server.log", files)
         self.assertIn("left out", about)
 
+    def test_first_explicit_disconnect_is_retained_even_under_zip_pressure(self):
+        self.install()
+        self.starts(VANACORE)
+        first = b"[2026-12-26 17:42:11] FFXI-4001 --pass secret\n"
+        noise = random.Random(55)
+        rest = b"".join(noise.randbytes(100).hex().encode() + b"\n" for _ in range(2500))
+        self.put("VanaCore/logs/session.log", first + rest + b"17:43:00 FFXI-4001\n")
+        self.put("Ashita/logs/latest.txt", b"server 54001 FFXI-40011\n")
+        self.put("Ashita/logs/old.txt", first, -1)
+        with patch.object(reports, "ZIP_LIMIT", 180000):
+            files, about = self.bundle(ON)
+        self.assertNotIn(b"17:42:11", files["vanacore/logs/session.log"])
+        self.assertIn("VanaCore log sample: first FFXI-4001 marker at 17:42:11.", about)
+        self.assertNotIn("Ashita log sample:", about)
+        self.assertNotIn("secret", about)
+
+    def test_tail_keeps_a_complete_first_line_and_discards_a_partial_login(self):
+        path = self.kit / "logs/launcher.log"
+        line = b"00:12:23 FFXI-4001\n"
+        path.write_bytes(b"previous\n" + line)
+        self.assertEqual(reports.tail(path, len(line)), (line, True))
+        path.write_bytes(b"--pass " + b"x" * 6000 + b" hidden\n" + line)
+        self.assertEqual(reports.tail(path, 5000), (line, True))
+
+    def test_support_profile_never_exports_names_or_script_text(self):
+        cfg = {"ashita_dir": str(self.kit / "Ashita"), "ashita_boot": "test.ini"}
+        self.put("Ashita/config/boot/test.ini", b"[ashita.boot]\nscript=test.txt\n[ashita.polplugins]\npivot=1\n")
+        self.put("Ashita/config/pivot/pivot.ini", b"[overlays]\n0=SecretPack\n1=Personal\n3=Missing\n")
+        self.put("Ashita/scripts/test.txt", b"/load TrueFPS\n/addon load fps\n#/addon load Port\n/echo Secret\n")
+        setup = "\n".join(reports.setup_lines(self.kit, cfg))
+        self.assertIn("XIPivot on, configured overlays 2", setup)
+        self.assertIn("TrueFPS plugin, fps add-on", setup)
+        for private in ("Secret", "Personal", "Port", "test.txt", str(self.kit)):
+            self.assertNotIn(private, setup)
+        self.assertEqual(reports._ashita_settings(dict(cfg, ashita_boot="../test.ini")), [])
+        self.assertEqual((self.kit / "Ashita/scripts/test.txt").read_bytes().count(b"/echo Secret"), 1)
+
     def test_login_is_blanked(self):
         out = reports.blank_login(b'run --user nick --pass "a b" --lang EU\npassword = hunter2\n{"password": "x y", "a": 1}\nbypass --passive 3')
         self.assertEqual(out, b'run --user *** --pass *** --lang EU\npassword = ***\n{"password": ***, "a": 1}\nbypass --passive 3')

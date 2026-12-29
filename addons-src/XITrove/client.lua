@@ -133,11 +133,12 @@ end
 -- a record read back from disk is checked like any other input
 local function valid_record(r, char, scope)
     if type(r) ~= 'table' or r.v ~= 2 or r.char ~= char or type(scope) ~= 'string' or r.scope ~= scope or type(r.reqid) ~= 'string' or not string.match(r.reqid, '^[%w_%-]+$')
-        or #r.reqid > 32 or (r.op ~= 'put' and r.op ~= 'take' and r.op ~= 'merge' and r.op ~= 'move' and r.op ~= 'list' and r.op ~= 'putm' and r.op ~= 'takem' and r.op ~= 'fill')
+        or #r.reqid > 32 or (r.op ~= 'put' and r.op ~= 'take' and r.op ~= 'merge' and r.op ~= 'move' and r.op ~= 'list' and r.op ~= 'putm' and r.op ~= 'takem' and r.op ~= 'fill' and r.op ~= 'use' and r.op ~= 'toss')
         or type(r.args) ~= 'table'
         or ((r.op == 'merge' or r.op == 'fill') and #r.args ~= 1) or (r.op == 'move' and #r.args ~= 6)
         or ((r.op == 'putm' or r.op == 'takem') and (#r.args < 3 or #r.args > 2 + C.MULTI_MAX or #r.reqid > 29))
-        or (r.op ~= 'merge' and r.op ~= 'fill' and r.op ~= 'move' and r.op ~= 'putm' and r.op ~= 'takem' and (#r.args < 4 or #r.args > 6)) then
+        or (r.op == 'use' and (#r.args ~= 3 or r.qty ~= 1)) or (r.op == 'toss' and #r.args ~= 4)
+        or (r.op ~= 'merge' and r.op ~= 'fill' and r.op ~= 'move' and r.op ~= 'putm' and r.op ~= 'takem' and r.op ~= 'use' and (#r.args < 4 or #r.args > 6)) then
         return false
     end
 
@@ -899,6 +900,8 @@ function C.new(deps)
         end
     end
 
+    local OUT = { take = true, list = true, use = true, toss = true } -- requests that take from a stored row
+
     -- A transfer that the server has carried out, applied to the picture of the whole trove at once (the reading that
     -- follows confirms or corrects it): a withdrawal leaves `left` in its row, a deposit made row `row`.
     local function catalog_note(p, r)
@@ -907,7 +910,7 @@ function C.new(deps)
         end
 
         local rows = S.cat.rows
-        if p.op == 'take' or p.op == 'list' then
+        if OUT[p.op] then
             for i, row in ipairs(rows) do
                 if row.id == r.row then
                     if (r.left or 0) > 0 then
@@ -964,7 +967,7 @@ function C.new(deps)
         end
 
         -- (squad bags) only a deposit or withdrawal of the place the list shows; a move is read again
-        if (p.bag or 0) ~= S.bag or (p.op ~= 'put' and p.op ~= 'take' and p.op ~= 'list') then
+        if (p.bag or 0) ~= S.bag or (p.op ~= 'put' and not OUT[p.op]) then
             return false
         end
 
@@ -977,7 +980,7 @@ function C.new(deps)
         end
 
         local rows, used = cat.rows, 0
-        if p.op == 'take' or p.op == 'list' then
+        if OUT[p.op] then
             local at
             for i, row in ipairs(rows) do
                 if row.id == r.row then
@@ -1073,7 +1076,7 @@ function C.new(deps)
         local p = S.pending
         clear_pending()
         S.sel, S.confirm = nil, nil
-        if S.batch ~= nil and p.op == (S.batch.ah and 'list' or (S.batch.take and 'take' or 'put')) then
+        if S.batch ~= nil and p.op == (S.batch.ah and 'list' or (S.batch.toss and 'toss' or (S.batch.take and 'take' or 'put'))) then
             if S.batch.ah and S.batch.slots[S.batch.next - 1] ~= nil then
                 S.batch.slots[S.batch.next - 1].done = true
             end
@@ -1094,8 +1097,19 @@ function C.new(deps)
                 or string.format('Moved %s materials from the Trove to Craft', type(r) == 'table' and tostring(r.qty) or 'the'), 'ok')
             S.status.text = S.status.text .. (confirmedLater and ' (confirmed by the server).' or '.')
             refresh_craft()
+        elseif p.op == 'use' then
+            if type(r) == 'table' and r.started == true then
+                say('Using ' .. name_of(p.itemId) .. '.', 'ok')
+            elseif type(r) == 'table' and r.replay == true then
+                -- (the same request sent again: it was carried out the first time, whose answer got lost)
+                say(name_of(p.itemId) .. ' left the Trove. If it was not used, it is in your inventory.', 'warn')
+            else
+                -- (the use did not begin, or that is not known: a late answer names the withdrawal only)
+                say(name_of(p.itemId) .. (confirmedLater and ' left the Trove (confirmed by the server). If it was not used, it is in your inventory.'
+                    or ' could not be used just now. It is in your inventory.'), 'warn')
+            end
         else
-            say(describe(p, p.op == 'put' and 'Stored' or (p.op == 'move' and 'Moved' or (p.op == 'list' and 'Put up on the auction house:' or 'Withdrew')))
+            say(describe(p, p.op == 'toss' and 'Discarded' or p.op == 'put' and 'Stored' or (p.op == 'move' and 'Moved' or (p.op == 'list' and 'Put up on the auction house:' or 'Withdrew')))
                 .. (confirmedLater and ' (confirmed by the server)' or ''), 'ok')
         end
 
@@ -1137,6 +1151,11 @@ function C.new(deps)
         clear_pending()
         S.armed = nil
         say(P.refusal(p, code), 'bad')
+        if p ~= nil and (p.op == 'use' or p.op == 'toss') and code == 'badreq' then
+            S[p.op .. 'Off'] = true -- (a server from before this: not offered again this session)
+            say(p.op == 'use' and 'This server cannot use items straight from the Trove yet.' or 'This server cannot discard from the Trove yet.', 'bad')
+        end
+
         if p ~= nil and p.op == 'merge' and (code == 'badreq' or code == 'nomerge') then
             -- this server cannot merge (it is older, or its database is): not offered again in this session
             S.mergeOff = code
@@ -1353,7 +1372,7 @@ function C.new(deps)
             if r.ok and r.found then
                 -- (a merge has no quantity of its own to compare: the request id and the kind of request name it)
                 -- (0.7.0: the move of all materials is logged as a move of row 0)
-                if r.reqid == p.reqid and (r.op == p.op or (p.op == 'fill' and r.op == 'move' and r.row == 0)) and (p.op == 'merge' or p.op == 'fill' or r.qty == p.qty) and (p.op ~= 'take' or r.row == p.row) then
+                if r.reqid == p.reqid and (r.op == p.op or (p.op == 'fill' and r.op == 'move' and r.row == 0) or (p.op == 'use' and r.op == 'take')) and (p.op == 'merge' or p.op == 'fill' or r.qty == p.qty) and ((p.op ~= 'take' and p.op ~= 'use' and p.op ~= 'toss') or r.row == p.row) then
                     resolved_done(r, true)
                 else
                     p.state = 'conflict'
@@ -1465,7 +1484,7 @@ function C.new(deps)
         S.pending = record
         if not save_pending() then
             S.pending = nil
-            say('XITrove could not write its recovery note, so nothing was sent.', 'bad')
+            say('Trove could not write its recovery note, so nothing was sent.', 'bad')
             return false
         end
 
@@ -1477,7 +1496,7 @@ function C.new(deps)
             local n = #(C.parts(record) or {})
             say(string.format('%s %d stacks...', record.op == 'putm' and 'Storing' or 'Withdrawing', n), 'muted')
         else
-            say((record.op == 'put' and 'Storing ' or (record.op == 'move' and 'Moving ' or (record.op == 'list' and 'Putting up ' or 'Withdrawing '))) .. record.qty .. ' x ' .. name_of(record.itemId) .. '...', 'muted')
+            say((record.op == 'use' and 'Using ' or record.op == 'toss' and 'Discarding ' or record.op == 'put' and 'Storing ' or (record.op == 'move' and 'Moving ' or (record.op == 'list' and 'Putting up ' or 'Withdrawing '))) .. record.qty .. ' x ' .. name_of(record.itemId) .. '...', 'muted')
         end
         send_transfer()
         return true
@@ -1485,7 +1504,8 @@ function C.new(deps)
 
     -- why a transfer cannot start now (nil = it can). ignorePending: for sending the pending transfer itself again.
     -- ignoreBatch: for the next deposit of Store all itself (nothing else may start while it runs).
-    local function blocked(ignorePending, ignoreBatch)
+    -- toUse: for using an item straight from the trove, which a fight does not stop.
+    local function blocked(ignorePending, ignoreBatch, toUse)
         if S.char == nil then
             return 'Log in first.'
         elseif S.avail ~= nil then
@@ -1493,13 +1513,13 @@ function C.new(deps)
         elseif S.pending ~= nil and not ignorePending then
             return 'A transfer is still being checked.'
         elseif (S.batch ~= nil or S.mergeAfter ~= nil) and not ignoreBatch then
-            return (S.batch ~= nil and S.batch.ah) and 'Putting items up on the auction house...'
+            return (S.batch ~= nil and S.batch.toss) and 'Discarding...' or (S.batch ~= nil and S.batch.ah) and 'Putting items up on the auction house...'
                 or ((S.batch ~= nil and S.batch.take) and 'Withdraw all is under way.' or 'Store all is under way.')
         elseif S.info == nil or not S.scopeFresh then
             return 'Waiting for the server...' -- (it has not said yet which world and character this is)
         elseif S.info.locked ~= '' then
             return P.message(S.info.locked)
-        elseif not S.info.canTransfer then
+        elseif not S.info.canTransfer and not (toUse and S.info.block == 'combat') then
             return P.message(S.info.block ~= '' and S.info.block or 'state')
         elseif S.paused then
             return 'Changing area...'
@@ -1661,7 +1681,7 @@ function C.new(deps)
     end
 
     function M.select_row(row)
-        S.confirm, S.armed, S.mergeAsk, S.sellAsk, S.fillAsk = nil, nil, nil, nil, nil
+        S.confirm, S.armed, S.mergeAsk, S.sellAsk, S.fillAsk, S.tossAsk = nil, nil, nil, nil, nil, nil
         if type(row) ~= 'table' or type(row.id) ~= 'number' then
             S.sel = nil
             return
@@ -1742,7 +1762,7 @@ function C.new(deps)
     end
 
     function M.clear_selection()
-        S.sel, S.confirm, S.armed, S.sellAsk = nil, nil, nil, nil
+        S.sel, S.confirm, S.armed, S.sellAsk, S.tossAsk = nil, nil, nil, nil, nil
         drop_selection_reads(nil)
     end
 
@@ -2047,6 +2067,161 @@ function C.new(deps)
         end
 
         return start_take(S.sel)
+    end
+
+    -- ------------------------------------------------------------ Use (2026-12-28, Xombie)
+    -- One of the selected item, used at once on yourself: the server takes it out into the inventory and starts the game's
+    -- own item use. Allowed in a fight; a Rare item once per kind and fight (the server counts, and says no).
+    -- -> 'off' (no button) | 'ok' | 'refused', and the reason
+    function M.check_use()
+        local sel = S.sel
+        if S.useOff or S.bag ~= 0 or sel == nil or sel.side ~= 'trove' or type(deps.is_usable) ~= 'function' then
+            return 'off'
+        end
+
+        local ok, usable = pcall(deps.is_usable, sel.itemId)
+        if not ok or usable ~= true then
+            return 'off'
+        end
+
+        local why = blocked(false, false, true)
+        if why then
+            return 'refused', why
+        end
+
+        local v = sel.view
+        if v ~= nil and (v.corrupt or v.unknown or v.policy ~= '') then
+            return 'refused', P.message(v.corrupt and 'corrupt' or (v.unknown and 'unknown' or v.policy))
+        end
+
+        return 'ok'
+    end
+
+    function M.use()
+        local verdict, text = M.check_use()
+        if verdict ~= 'ok' then
+            say(text or P.message('nouse'), 'bad')
+            return false
+        end
+
+        local sel, id = S.sel, new_reqid()
+        S.armed = nil
+        return begin_transfer({ reqid = id, op = 'use', itemId = sel.itemId, qty = 1, row = sel.row, slot = 0, bag = 0, args = { id, sel.row, sel.itemId } })
+    end
+
+    -- ------------------------------------------------------------ Discard (2026-12-28, Pyke)
+    -- Throws stored things away, for good, after a question that lists what goes. Out of combat; never from a squad bag.
+    --   S.tossAsk = { at = place, lines = { { itemId, qty, rare, ex }... }, slots = { { row, count, itemId }... }, total, skipped }
+    -- which: 'one' (one piece of the selected row), 'all' (every stack of the selected item) or a list of picked rows
+    function M.toss_plan(which)
+        local cat, sel = S.cat, S.sel
+        if not (cat.on and cat.loaded and not cat.loading and not cat.failed and cat.build == nil) or busy_with('cat') then
+            return nil
+        end
+
+        local picked
+        if type(which) == 'table' then
+            picked = {}
+            for _, id in ipairs(which) do
+                picked[id] = true
+            end
+        elseif sel == nil or sel.side ~= 'trove' then
+            return nil
+        end
+
+        local plan, byItem = { at = S.bag, lines = {}, slots = {}, total = 0, skipped = 0 }, {}
+        for _, row in ipairs(cat.rows) do
+            local mine
+            if picked ~= nil then
+                mine = picked[row.id]
+            elseif which == 'one' then
+                mine = row.id == sel.row and row.itemId == sel.itemId
+            else
+                mine = row.itemId == sel.itemId
+            end
+
+            if mine and (row.unknown or row.corrupt) then
+                plan.skipped = plan.skipped + 1
+            elseif mine then
+                local n, line = which == 'one' and 1 or row.qty, byItem[row.itemId]
+                if line == nil then
+                    local ok, flags = pcall(deps.item_flags or function() end, row.itemId)
+                    flags = ok and tonumber(flags) or 0
+                    line = { itemId = row.itemId, qty = 0, rare = math.floor(flags / 0x8000) % 2 == 1, ex = math.floor(flags / 0x4000) % 2 == 1 }
+                    byItem[row.itemId], plan.lines[#plan.lines + 1] = line, line
+                end
+
+                line.qty, plan.total = line.qty + n, plan.total + n
+                plan.slots[#plan.slots + 1] = { row = row.id, count = n, itemId = row.itemId }
+            end
+        end
+
+        return plan
+    end
+
+    -- -> 'off' (no button) | 'none' | 'ok', and the reason
+    function M.check_toss(which)
+        if S.tossOff or (S.bag ~= 0 and not in_craft()) then
+            return 'off'
+        end
+
+        local plan = M.toss_plan(which)
+        if plan == nil then
+            return 'none', 'The list is still being read.'
+        elseif #plan.slots == 0 then
+            return 'none', P.message('unknown')
+        end
+
+        return 'ok', nil, plan
+    end
+
+    -- the press: only the question
+    function M.toss(which)
+        local why = blocked()
+        if why then
+            say(why, 'bad')
+            return false
+        end
+
+        local verdict, text, plan = M.check_toss(which)
+        if verdict ~= 'ok' then
+            say(text or P.message('badreq'), 'bad')
+            return false
+        end
+
+        S.confirm, S.armed, S.mergeAsk, S.allAsk, S.takeAsk, S.fillAsk, S.sellAsk = nil, nil, nil, nil, nil, nil, nil
+        S.tossAsk = plan
+        return true
+    end
+
+    function M.cancel_toss()
+        S.tossAsk = nil
+    end
+
+    -- the player's yes: exactly the rows and numbers the question named, one request after the other. A row that changed
+    -- meanwhile holds fewer (refused), or more (the rest stays); the first refusal stops the rest.
+    function M.confirm_toss()
+        local plan = S.tossAsk
+        S.tossAsk = nil
+        if plan == nil then
+            return false
+        end
+
+        local why = blocked()
+        if why == nil and S.bag ~= plan.at then
+            why = 'The list shows another place now. Nothing was discarded.'
+        end
+
+        if why then
+            say(why, 'bad')
+            return false
+        end
+
+        S.sel, S.confirm, S.armed = nil, nil, nil
+        S.batch = { toss = true, itemId = #plan.lines == 1 and plan.lines[1].itemId or nil, slots = plan.slots, next = 1, stored = 0, qty = 0,
+                    skipped = plan.skipped, bag = plan.at, merge = false }
+        M.toss_step()
+        return true
     end
 
     -- ------------------------------------------------------------ Merge Stacks
@@ -2428,6 +2603,11 @@ function C.new(deps)
                 .. (b.skipped > 0 and string.format('; %d stack%s stayed (signed, or with data of its own)', b.skipped, b.skipped == 1 and '' or 's') or '') .. '.'
         end
 
+        if b.toss then
+            return string.format('Discarded %d x %s', b.qty, b.itemId ~= nil and name_of(b.itemId) or 'items')
+                .. (b.skipped > 0 and string.format('; %d stack%s stayed (not readable)', b.skipped, b.skipped == 1 and '' or 's') or '') .. '.'
+        end
+
         local n = (b.done or 0) + #b.slots -- (after Store all read the inventory again: the stored ones and what was left)
         local text = string.format('%s %d of %d stack%s (%d x %s)', b.take and 'Withdrew' or 'Stored', b.stored, n, n == 1 and '' or 's',
             b.qty, b.itemId and name_of(b.itemId) or 'items')
@@ -2444,7 +2624,7 @@ function C.new(deps)
     -- (0.6.3) the whole run for "/trove perf": stacks, requests, seconds from the start to the end
     run_done = function(b, stopped)
         if b ~= nil and b.startedAt ~= nil then
-            M.D.lastRun = { what = b.picked and (b.take and 'withdraw of picked' or 'store of picked') or (b.ah and 'auction listing' or (b.take and 'Withdraw all' or 'Store all')),
+            M.D.lastRun = { what = b.picked and (b.take and 'withdraw of picked' or 'store of picked') or (b.ah and 'auction listing' or b.toss and 'discard' or (b.take and 'Withdraw all' or 'Store all')),
                             stacks = b.stored, requests = b.requests or 0, seconds = now() - b.startedAt, stopped = stopped and true or false }
         end
     end
@@ -2456,7 +2636,7 @@ function C.new(deps)
         run_done(b, true)
         if b ~= nil then
             say((b.picked and (b.take and 'Withdrawing the picked stacks' or 'Storing the picked stacks')
-                or (b.ah and 'Auction listing' or (b.take and 'Withdraw all' or 'Store all'))) .. ' stopped. ' .. batch_text(b) .. (reason and (' ' .. reason) or ''), 'bad')
+                or (b.ah and 'Auction listing' or b.toss and 'Discarding' or (b.take and 'Withdraw all' or 'Store all'))) .. ' stopped. ' .. batch_text(b) .. (reason and (' ' .. reason) or ''), 'bad')
         end
     end
 
@@ -2572,6 +2752,25 @@ function C.new(deps)
 
             S.batch, S.sel = nil, nil
             say(batch_text(b) .. ' They sell as your own listings; the gil comes when they do.', 'ok')
+            return
+        end
+
+        if b.toss then
+            if b.next <= #b.slots then
+                local row = b.slots[b.next]
+                b.next = b.next + 1
+                local id = new_reqid()
+                if begin_transfer({ reqid = id, op = 'toss', itemId = row.itemId, qty = row.count, row = row.row, slot = 0, bag = b.bag,
+                                    args = { id, row.row, row.itemId, row.count } }) then
+                    return
+                end
+
+                return batch_stop()
+            end
+
+            S.batch, S.sel = nil, nil
+            run_done(b)
+            say(batch_text(b), 'ok')
             return
         end
 
@@ -2809,6 +3008,8 @@ function C.new(deps)
         step_batch()
         return true
     end
+
+    M.toss_step = function() step_batch() end
 
     -- (0.6.3, owner 2026-12-16: "like a spreadsheet: shift click to mark several, ctrl click for separate items, then
     -- drag them all") the stacks the player picked go over as one run, as Store everything / Withdraw all would move
@@ -3396,7 +3597,7 @@ function C.new(deps)
             return false
         end
 
-        local why = blocked(true, auto == true) -- (0.6.1: a resend by itself belongs to the Store all under way)
+        local why = blocked(true, auto == true, p.op == 'use') -- (0.6.1: a resend by itself belongs to the Store all under way)
         if why then
             say(why, 'bad')
             p.resendAt = nil
@@ -3575,7 +3776,7 @@ function C.new(deps)
         end
 
         S.bag = slot
-        S.sel, S.confirm, S.armed, S.mergeAsk, S.fillAsk, S.allAsk, S.takeAsk, S.sellAsk = nil, nil, nil, nil, nil, nil, nil, nil
+        S.sel, S.confirm, S.armed, S.mergeAsk, S.fillAsk, S.allAsk, S.takeAsk, S.sellAsk, S.tossAsk = nil, nil, nil, nil, nil, nil, nil, nil, nil
         S.rows, S.more, S.pageRev, S.pages, S.pageLoaded = {}, false, nil, { 0 }, false
         S.cat.rows, S.cat.loaded, S.cat.loading, S.cat.failed, S.cat.build, S.cat.rev, S.cat.got = {}, false, false, false, nil, nil, 0
         S.noDirect = {}
@@ -3769,6 +3970,11 @@ function C.new(deps)
     end
 
     function M.tick()
+        -- Between zone packets the party can briefly vanish. Treating that
+        -- as a login would reset the pause and resume transfers too early.
+        if S.paused then
+            return
+        end
         local t = now()
         local okName, name = pcall(deps.character)
         name = (okName and type(name) == 'string' and name ~= '') and name or nil
@@ -4077,6 +4283,15 @@ function C.new(deps)
             T.area = now()
             S.resumeAt = now() + cfg.settle
             S.scopeFresh = false -- a new area can be another world: the server names itself again before anything else
+            -- A prepared line may have been waiting for chat to close. Only
+            -- queued jobs wait for info; a ready line bypasses that check.
+            -- Rebuild it after confirmation, or discard it with the old scope.
+            local cur = S.cur
+            if cur and cur.state == 'ready' then
+                cur.state = nil
+                table.insert(S.queue, 1, cur)
+                S.cur = nil
+            end
             if S.open or S.pending ~= nil then
                 refresh_info()
             end

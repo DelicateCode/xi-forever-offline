@@ -1167,7 +1167,7 @@ def maybe_run_crosstalk() -> None:
 
 
 def normalise_line(text: str) -> str:
-    return re.sub(r"[^a-z0-9 ]+", " ", str(text or "").lower()).strip()
+    return re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).strip()
 
 
 def said_recently(name: str, memory: dict, reply: str) -> bool:
@@ -1182,9 +1182,9 @@ def said_recently(name: str, memory: dict, reply: str) -> bool:
     return any(normalise_line(text) == key for text in own[-12:])
 
 
-def fresh_example(profile: dict, name: str, memory: dict) -> str:
+def fresh_example(profile: dict, name: str, memory: dict, rejected=()) -> str:
     examples = [strip_reply(item, name) for item in (profile.get("chat_examples") or [])]
-    examples = [item for item in examples if item]
+    examples = [item for item in examples if item and normalise_line(item) not in rejected]
     unused = [item for item in examples if not said_recently(name, memory, item)]
     pool = unused or examples
     return random.choice(pool) if pool else ""
@@ -1465,9 +1465,14 @@ def respond(
                     return "profile-copy"
         return ""
 
+    # A second unusable answer can fall back to a voice sample. Never put a rejected
+    # line back in the draw, even if the retry fails for a different reason.
+    rejected = set()
     raw = call_ollama(messages)
     reply = strip_reply(raw, mate_name)
     reason = unusable(reply, raw)
+    if reason and reply and not written:
+        rejected.add(normalise_line(reply))
     if reason in ("repeated", "profile-copy") or (reason == "empty" and not written and not event):
         # One content retry. Do not double the timeout when the provider is unavailable.
         log(f"{trace} retry={reason}")
@@ -1479,8 +1484,10 @@ def respond(
         reason = unusable(candidate, retry_raw)
         if not reason:
             reply = candidate
+        elif candidate and not written:
+            rejected.add(normalise_line(candidate))
     if reason:
-        fresh = fresh_example(profile, mate_name, memory)
+        fresh = fresh_example(profile, mate_name, memory, rejected)
         if fresh:
             reply, source = fresh, "example"
         else:

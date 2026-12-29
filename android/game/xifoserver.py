@@ -27,7 +27,7 @@ KIT = HERE.parents[1]
 SOURCE = "android/server/"
 AUTHOR = "UnNamedKiller"
 VERSION, CODE = "1.18", 25      # XIFO Server's own version and versionCode (app/AndroidManifest.xml)
-REVISION = 2                    # raise with every change here to the phone setup script
+REVISION = 4                    # raise with every change here to the phone setup script
 TOOLS = CODE * 100 + REVISION   # what the phone tools call themselves: above every XIFO Server versionCode
 PACKAGE = "com/xifo/servercontrol/"
 PAGES = "com.xifo.servercontrol.MainActivity"
@@ -214,6 +214,17 @@ def main_activity(s):
     s = replace(s, '    void updateButtons() {\n        boolean running = "running".equals(state) || "partial".equals(state);\n',
                 '    void updateButtons() {\n        boolean running = "running".equals(state) || "partial".equals(state);\n'
                 '        if (playHere != null) {\n            playHere.update();\n        }\n')
+    # The database may change even when the tools never report success.
+    s = replace(s, '        importing = true;\n',
+                '        if (!playHere.beforeImport()) return;\n'
+                '        importing = true;\n'
+                '        playHere.update();\n')
+    s = replace(s, '                importing = false;\n',
+                '                importing = false;\n'
+                '                playHere.update();\n')
+    imported_accounts = '                        String acc = between(l, "accounts=", " ");\n'
+    s = replace(s, imported_accounts, imported_accounts
+                + '                        playHere.imported(!"0".equals(acc));\n')
     s = replace(s, '        u.addView(autoUpdateSwitch);\n',
                 '        u.addView(autoUpdateSwitch);\n        playHere.addChannel(u);\n')
     s = replace(s, '                autoUpdateSwitch.setChecked(o.optBoolean("auto"));\n',
@@ -304,6 +315,15 @@ def resources(kit=KIT):
 COMMON_OLD = "XIFO_REPO_API=https://api.github.com/repos/Hurami89/xi-forever-offline-server\n"
 COMMON_NEW = COMMON_OLD + r'''XIFO_REPO_URL=https://github.com/Hurami89/xi-forever-offline-server
 XIFO_CHANNEL_FILE=/root/.xifo-channel             # "dev": build the newest work. Anything else: released versions
+
+# xifo-run starts one xi_map per distinct nonzero zoneport. One survivor
+# must not enable Play for characters assigned to a missing instance.
+map_count_ok() {
+    local need have
+    need=$(xi_mysql xidb -N -e "SELECT COUNT(DISTINCT zoneport) FROM zone_settings WHERE zoneport <> 0;" 2>/dev/null) || return 1
+    have=$(pgrep -x -c xi_map) || return 1
+    [[ "$need" =~ ^[1-9][0-9]*$ && "$have" == "$need" ]]
+}
 
 # (XIFO Hub) Which code this phone builds: "release", the newest released version (the one PC players have, so
 # friends who join match), or "dev", the newest work on GitHub (for testers).
@@ -531,6 +551,47 @@ RULES_EDITS = (
 )
 
 
+def startup_checks(s):
+    """Require the same five programs and database for Start, status and Play."""
+    programs = "xi_connect xi_search xi_profile xi_world xi_map"
+    s = replace(s, 'missing=""\nfor s in xi_connect xi_search xi_world xi_map; do',
+                f'missing=""\nfor s in {programs}; do')
+    probe = '''missing_services() {
+    local name
+    for name in PROGRAMS; do
+        pgrep -x "$name" >/dev/null || printf ' %s' "$name"
+    done
+    db_running || printf ' database'
+}
+'''.replace("PROGRAMS", programs)
+    already = 'if pgrep -x xi_map >/dev/null; then\n    if [ "$bg" = 1 ]; then\n'
+    s = replace(s, already, probe + already + '''        dead=$(missing_services)
+        if [ -z "$dead" ] && ! map_count_ok; then
+            dead=" xi_map (check the zone ports)"
+        fi
+        if [ -n "$dead" ]; then
+            echo "XIFO_FAILED the world is partly running. Missing:$dead. Check Logs, then stop and restart it."
+            exit 1
+        fi
+''')
+    s = replace(s, '''dead=""
+for s in xi_connect xi_world xi_map; do
+    pgrep -x "$s" >/dev/null || dead="$dead $s"
+done
+''', 'dead=$(missing_services)\n')
+    # Keep real process flags (even one remaining map counts as a running
+    # service for Stop), but only offer Play with the expected map count.
+    status = '        XIFO_PROCS="$procs" XIFO_DB="$db" '
+    s = replace(s, status, """        map_ok=0
+        if [ "$db" = 1 ] && [[ "$procs" == *"xi_map=1 "* ]] && map_count_ok; then
+            map_ok=1
+        fi
+""" + '        XIFO_MAPS_OK="$map_ok" ' + status.lstrip())
+    # The start can still finish after the UI stops polling. Leave the wake lock in place.
+    return replace(s, 'echo "XIFO_STARTED still loading after 150 seconds; check the logs"',
+                   'echo "Still loading after 150 seconds. Check status and Logs before playing."')
+
+
 def phone_setup(kit=KIT, edited=True):
     """The setup script the app carries: UnNamedKiller's template with its helper files put in, as his own packager
     (server/make_setup.py) does, then this app's changes. edited=False: exactly what XIFO Server VERSION carries."""
@@ -539,6 +600,7 @@ def phone_setup(kit=KIT, edited=True):
         if s.count(mark) != 1:
             raise ValueError(f"XIFO Server's setup template changed near {mark}")
     if edited:
+        s = startup_checks(s)
         s = replace(s, COMMON_OLD, COMMON_NEW)
         s = replace(s, SOURCE_OLD, SOURCE_NEW)
         s = replace(s, KIT_OLD, KIT_NEW)
@@ -560,6 +622,10 @@ def phone_setup(kit=KIT, edited=True):
         if edited and name == "xifo_rules.py":
             for old, new in RULES_EDITS:
                 part = replace(part, old, new)
+        if edited and name == "xifoctl.lua":
+            part = replace(part, "state = (all and any) and 'running'",
+                           "state = (all and any and os.getenv('XIFO_DB') == '1' "
+                           "and os.getenv('XIFO_MAPS_OK') == '1') and 'running'")
         s = s.replace(mark, part)
     if not edited and digest(s.encode("utf-8")) != SCRIPT_AS_SENT:
         raise ValueError("The setup script is not put together the way XIFO Server's own packager does it")

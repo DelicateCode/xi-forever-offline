@@ -326,7 +326,7 @@ PEARL_SETUP = r"""
     local memory = AshitaCore:GetMemoryManager()
     memory.GetPlayer = function() return { GetLoginStatus = function() return 2 end } end
     memory.GetInventory = function() return { GetContainerItem = function(self, bag, index)
-        if bag == 0 and index == 9 then return ITEM end end } end
+        if bag == (ITEM_BAG or 0) and index == 9 then return ITEM end end } end
     AshitaCore.GetMemoryManager = function() return memory end
     function login(slot)
         events.load()
@@ -453,6 +453,23 @@ class PearlTests(unittest.TestCase):
         self.assertEqual(list(self.lua.eval("printed").values()), ["214 <Hurami2> manual", "214 <Hurami> second"])
         self.assertEqual([l["text"] for l in self.room.lines if l["screen"] == "Hurami2" and l["kind"] == "say"],
                          ["first", "second", "manual"])
+
+    def test_pearl_worn_from_the_mog_satchel(self):
+        self.lua.execute(r"""
+            function reply(text)
+                assert(pkt(0x017, string.rep('\0',4) .. '\6\0\0\0Hurami' .. string.rep('\0',9) .. text .. '\0'))
+            end
+            ITEM_BAG = 5
+            -- the equip packet names the bag
+            pkt(0x0E0, string.rep('\0',4) .. string.char(1, 9, 0, 0)); assert(not send(5,'wrong bag'))
+            pkt(0x0E0, string.rep('\0',4) .. string.char(1, 9, 5, 0)); assert(send(5,'from the satchel'))
+            -- so does the server's reply, for either linkshell
+            reply('stinkslot:0|0|37');   assert(not send(5,'not worn'))
+            reply('stinkslot:1|9|37');   assert(not send(5,'inventory'))
+            reply('stinkslot:2|9|37|5'); assert(not send(5,'other shell')); assert(send(27,'after a reload'))
+        """)
+        self.bridge.send_waiting()
+        self.assertEqual([l["text"] for l in self.room.lines if l["kind"] == "say"], ["from the satchel", "after a reload"])
 
     def test_lookalikes_pending_slot_changes_and_zoning(self):
         self.lua.execute(r"""

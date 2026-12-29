@@ -86,7 +86,7 @@ local function slotInfo(b, slot)
     return byte % 16, math.floor(byte / 16)
 end
 
-function M.new(s, gfx, scene, assets, trainer, names)
+function M.new(s, gfx, scene, assets, trainer, names, esc)
     local X, Y, W, k
     local function text(x, y, str, color, size, bold, w, align)
         size = size or 14
@@ -525,6 +525,7 @@ function M.new(s, gfx, scene, assets, trainer, names)
         end
         local flags = (ImGuiWindowFlags_AlwaysVerticalScrollbar or 16384) + (ImGuiWindowFlags_NoCollapse or 32)
         local visible = imgui.Begin('Chocobo Raising###xifo_chocobo', s.open, flags)
+        if esc then esc.window(imgui, 'chocobo', s.open) end
         local ok, err = pcall(function()
             if not visible then return end
             gfx.begin(s.now)

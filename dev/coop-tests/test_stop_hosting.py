@@ -1,5 +1,6 @@
 """Regression for Stop hosting -> Turn co-op off before the next PLAY. No Tk or live worlds."""
 import ast
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -121,6 +122,50 @@ class StopHosting(unittest.TestCase):
             exec(code, {"self": app})
         self.tab.settings.update(zoneip_set="", zoneip_pending="")
         exec(code, {"self": app})
+
+    def start_without_tab(self):
+        source = ROOT / "launcher_gui.pyw"
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        launch = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "launch"
+                      and any(isinstance(k, ast.Attribute) and k.attr == "before_servers" for k in ast.walk(n)))
+        check = next(n for n in launch.body if isinstance(n, ast.If)
+                     and any(isinstance(k, ast.Attribute) and k.attr == "before_servers" for k in ast.walk(n)))
+        app = SimpleNamespace(coop_tab=None, say=lambda _: None)
+        code = compile(ast.Module(body=[check], type_ignores=[]), str(source), "exec")
+        exec(code, {"self": app, "cfg": self.tab.cfg, "os": os, "HERE": self.kit})
+
+    def test_disabled_coop_without_tab_restores_private_route_and_lua(self):
+        self.tab.cfg["server_dir"] = str(self.kit)
+        folder = self.kit / "modules" / "custom" / "lua"
+        folder.mkdir(parents=True)
+        self.start_without_tab()
+        self.assertEqual(co.zone_address({}), "127.0.0.1")
+        self.assertFalse(co.load_settings(self.kit)["zoneip_set"])
+        self.assertIn("hosting = false", (folder / "coop_config.lua").read_text())
+        self.connect.reset_mock()
+        self.start_without_tab()
+        self.connect.assert_not_called()
+
+    def test_missing_tab_fails_safely_if_an_interrupted_move_cannot_be_reset(self):
+        self.tab.settings.update(zoneip_set="", zoneip_pending=self.address)
+        co.save_settings(self.kit, self.tab.settings)
+        with patch.object(co, "set_zone_address", side_effect=OSError("blocked")):
+            with self.assertRaisesRegex(RuntimeError, "private zone address"):
+                self.start_without_tab()
+        self.assertEqual(co.load_settings(self.kit)["zoneip_pending"], self.address)
+        self.assertEqual(co.zone_address({}), self.address)
+
+    def test_missing_tab_does_not_open_an_unattended_host(self):
+        self.tab.settings.update(enabled=True, hosting=True)
+        co.save_settings(self.kit, self.tab.settings)
+        with self.assertRaisesRegex(RuntimeError, "Co-op page"):
+            self.start_without_tab()
+        self.connect.assert_not_called()
+
+    def test_missing_tab_leaves_unrelated_manual_routes_alone(self):
+        self.sql("UPDATE zone_settings SET zoneip = '198.51.100.7'")
+        self.start_without_tab()
+        self.assertEqual(co.zone_address({}), "198.51.100.7")
 
     def test_dedicated_start_stops_on_recorded_or_requested_route_failure(self):
         source = ROOT / "launcher_world.py"

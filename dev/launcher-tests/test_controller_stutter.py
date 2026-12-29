@@ -69,6 +69,17 @@ class Logic(unittest.TestCase):
         self.assertFalse(g.apply(self.ini, disabled)[0])
         self.assertEqual(Path(self.ini + ".before-gamepad").read_text(), source)
 
+    def test_all_live_flags_must_agree_before_suppressing_the_prompt(self):
+        from pathlib import Path
+        for first, last in (("1", "0"), ("0", "1"), ("1 ; disabled", "0 # stale")):
+            base = BOOT % first
+            Path(self.ini).write_text(base + "\n[Ashita.Input]\nGamepad.DisableEnumeration=" + last + "\n")
+            self.assertTrue(g.stutter_ask({}, g.read_input(self.ini, g.STUTTER_KEY), False))
+            self.assertFalse(g.stutter_ask({}, g.read_input(self.ini, g.STUTTER_KEY), True))
+        Path(self.ini).write_text(BOOT % "1" + "\n[ASHITA.INPUT]\ngamepad.disableenumeration=1 # off\n"
+                                  "[plugin]\ngamepad.disableenumeration=0\n")
+        self.assertFalse(g.stutter_ask({}, g.read_input(self.ini, g.STUTTER_KEY), False))
+
     def test_search_on(self):
         fresh = g.clean({})
         self.assertTrue(g.search_on(fresh, "0"))                 # a fresh install: the game's own setting, search on

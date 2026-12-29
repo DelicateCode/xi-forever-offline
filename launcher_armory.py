@@ -1028,7 +1028,7 @@ def where_text(count):
     """ "in the delivery box" / "3 in the Mog Safe, 2 in the delivery box" for `count` items of the last deliver()."""
     put = sum(last_put.values())
     box = max(0, count - put - last_trove[0])
-    parts = ([f"{last_trove[0]} in XITrove"] if last_trove[0] else []) + ([put_away_text()] if put else [])
+    parts = ([f"{last_trove[0]} in the Trove"] if last_trove[0] else []) + ([put_away_text()] if put else [])
     if box:
         parts.append(f"{box} in the delivery box" if parts else "in the delivery box")
     return ", ".join(parts) if parts else "in the delivery box"
@@ -1336,7 +1336,7 @@ def _main(argv):
                     finally:
                         conn.close()
                 except Exception as e:
-                    print(f"XITrove: the app's stacks were not mended ({e})", file=sys.stderr)
+                    print(f"Trove: the app's stacks were not mended ({e})", file=sys.stderr)
             if not data.get("paired"):
                 return 0
             n = fish(cfg)

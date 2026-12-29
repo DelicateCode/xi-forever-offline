@@ -41,16 +41,53 @@ keys = [k for e in st.SETTINGS for k in e["keys"]]
 ok(OLD not in keys and OLD not in st.covered_keys(), "the pages no longer show Call fallen mates anytime")
 entry = next(e for e in st.SETTINGS if e["key"] == "squad_call_cooldown")
 ok(entry["label"] == "Call/death timer (min)" and entry["lo"] == 0 and entry["hi"] == 30, "the timer is called Call/death timer, 0-30")
-for words in ("fell", "Raise", "fight", "bot player", "towns", "entering a town ends every timer", "walks over with no wait",
-              "0 = no wait once the fight is over", "Iron, Steel, Silver and permadeath Randomized", "2 minutes", "in towns too"):
+# (2026-12-19, the owner) travel time: a call is never refused, nobody arrives in a fight, towns bring those on their way
+for words in ("Travel time", "fell", "Raise", "fight", "bot player", "never refused", "No travel time in towns",
+              "on their way arrive when you enter one", "walks over", "0 = no delay", "Iron, Steel, Silver and permadeath Randomized",
+              "2 minutes", "in towns too"):
     ok(words in entry["tip"], "the tip says: " + words)
+# (2026-12-20, the owner) "Call back after a fall" retired: calling a fallen member sends it on its way at once, for everyone
+for words in ("Calling a fallen one sends it on its way at once", "do not call it, it waits for a Raise first", "holds a Raise",
+              "a fallen one you call is back right away, or once the fight is over", "battlefield or an instance"):
+    ok(words in entry["tip"], "the tip says: " + words)
+ok("Call back after a fall" not in [e["label"] for e in st.SETTINGS] and "squad_perk_callBack" not in keys,
+   "the perk Call back after a fall is gone from the pages")
 ok(all(ord(c) < 128 for c in entry["tip"] + entry["label"]), "label and tip are plain ASCII")
 ok(OLD not in [f[0] for f in core.RATE_FIELDS] and OLD not in core.RATE_DEFAULTS, "the launcher no longer writes the key")
 ok(core.FALLEN_RECALL_MERGED in st.INTERNAL and core.FALLEN_RECALL_MERGED in core.PROFILE_SKIP,
    "the migration's record is internal and never shared in a profile")
 ok(st.missing_keys(dict(core.RATE_DEFAULTS)) == [], "every default key still has a place on the pages")
 calling = [keys for (_t, _d, groups) in crystal.RULES for (name, keys, *_n) in groups if name == "Calling"]
-ok(calling == [["squad_call_cooldown"]], "the Calling section keeps the timer without the old Trust Raise switch")
+ok(calling == [["main.SQUAD_TRAVEL", "squad_call_cooldown"]], "the Calling section: how they come, and the timer")
+# (2026-12-23, the owner) No wait / Timed / Realistic
+TRAVEL = "main.SQUAD_TRAVEL"
+way = next(e for e in st.SETTINGS if e["key"] == TRAVEL)
+ok([t for _v, t in way["options"]] == ["No wait", "Timed", "Realistic"] and all(ord(c) < 128 for c in way["tip"]), "the three ways")
+ok(core.RATE_DEFAULTS[TRAVEL] == 1 and load({})[0][TRAVEL] == 1, "Timed is the default, also for a world saved before the choice")
+ok(load({"squad_call_cooldown": 0})[0][TRAVEL] == 0, "a timer of 0 from before the choice reads No wait")
+ok(load({"squad_call_cooldown": 0, TRAVEL: 1})[0][TRAVEL] == 1, "... once chosen, the choice stays")
+ok(load({"squad_call_cooldown": 0, TRAVEL: 2})[0][TRAVEL] == 2, "... Realistic too")
+ok(core.apply_preset({TRAVEL: 2}, "Era+")[TRAVEL] == 2, "a preset keeps it")
+# (2026-12-23, the owner) the timer is greyed unless it counts: with Timed only
+for pick, why in ((0, "Not used with No wait."), (1, None), (2, "Not used with Realistic.")):
+    for value in (pick, str(pick), float(pick)):
+        ok(st.unused_settings({TRAVEL: value}).get("squad_call_cooldown") == why, "the timer greyed for %r: %s" % (value, why))
+ok(st.unused_settings({}) == {}, "nothing is greyed with the defaults")
+ok(st.unused_settings({"xitrove": True, "xitrove_squad_bags": True}) == {"squad_keep_gear": st.LEVEL3_UNUSED_NOTE},
+   "Squad bags greys its own as before")
+for mode in list(hardcore.MODES):
+    for pick, want in ((0, 1), (1, 1), (2, 2)):
+        ok(int(hardcore.session_rates(KIT, dict(core.RATE_DEFAULTS, **{TRAVEL: pick}), mode)[TRAVEL]) == want,
+           "mode %s: %s is %s" % (mode, pick, want))
+server = tempfile.mkdtemp(prefix="cdtravel-")
+os.makedirs(os.path.join(server, "settings", "default"))
+for name in ("main", "map", "login"):
+    with open(os.path.join(server, "settings", "default", name + ".lua"), "w", encoding="utf-8") as f:
+        f.write("xi = xi or {}\nxi.settings = xi.settings or {}\nxi.settings.%s =\n{\n    SQUAD_TRAVEL = 1,\n}\n" % name)
+core.apply_rates(server, dict(core.RATE_DEFAULTS, **{TRAVEL: 2}))
+with open(os.path.join(server, "settings", "main.lua"), encoding="utf-8") as f:
+    ok(re.search(r"SQUAD_TRAVEL\s*=\s*2\b", f.read()) is not None, "the server's main.lua gets it")
+shutil.rmtree(server, ignore_errors=True)
 for name in ("Era+", "Era Classic", "Easy mode"):
     try:
         preset = presets.preset(name)

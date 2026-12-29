@@ -2,7 +2,7 @@
 -- /chocobo toggles the window. Also show, hide, refresh and size 1.5 to 3.
 -- The home world handles every request using its own raising system.
 addon.name = 'chocobo'
-addon.version = '1.2.0'
+addon.version = '1.2.1'
 addon.author = 'XI: Forever Offline'
 addon.desc = 'Chocobo Raising with Biscuit. Open /chocobo for care, supplies, training, breeding, whistle registration and retirement.'
 addon.link = 'https://xiforever.com'
@@ -12,10 +12,11 @@ local root = addon.path or debug.getinfo(1, 'S').source:sub(2):gsub('[^\\/]*$', 
 if not root:match('[\\/]$') then root = root .. '\\' end
 local function part(name) return dofile(root .. name .. '.lua') end
 local gfx = part('gfx')
+local esc = part('xifo_escape') -- Escape closes the window (the choice is in the Squads menu's Options)
 local stable = part('stable').new(function(command)
     AshitaCore:GetChatManager():QueueCommand(1, command)
 end, part('supplies'))
-local window = part('window').new(stable, gfx, part('scene'), root .. 'assets\\', part('trainer'), part('names'))
+local window = part('window').new(stable, gfx, part('scene'), root .. 'assets\\', part('trainer'), part('names'), esc)
 
 local function character()
     local party = AshitaCore:GetMemoryManager():GetParty()
@@ -62,7 +63,10 @@ ashita.events.register('text_in', 'chocobo_text', function(e)
     if stable.receive(e.message or e.message_modified) then e.blocked = true end
 end)
 
+esc.register('chocobo')
+
 local function present()
+    esc.frame()
     local now = os.clock()
     if stable.open[1] or stable.pending then
         local ok, who = pcall(character)

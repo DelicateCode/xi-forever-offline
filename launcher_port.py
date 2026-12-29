@@ -16,7 +16,27 @@ KEY = "port_window"
 ADDON = "Port"
 OLD = "FFXIPort"
 SCRIPTS = ("xiforever.txt", "phoenixsolo.txt", "dualbox.txt")
-_OLD_LINE = re.compile(rb"(?im)^([^\r\n]*/addon[ \t]+load[ \t]+)" + OLD.encode() + rb"(?=[ \t]*\r?$)")
+_PORT_LINE = re.compile(rb"([ \t]*(?:#[ \t]*)?/addon[ \t]+load[ \t]+)(FFXIPort|Port)([ \t]*(?:\r?\n)?)", re.I)
+
+
+def _migrated_script(raw):
+    """Keep one active load in its original place. Leave disabled lines disabled."""
+    bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+    lines = raw[len(bom):].splitlines(keepends=True)
+    migrating = any((m := _PORT_LINE.fullmatch(line)) and m[2].lower() == b"ffxiport"
+                    and not m[1].lstrip().startswith(b"#") for line in lines)
+    kept, active = [], False
+    for line in lines:
+        match = _PORT_LINE.fullmatch(line)
+        if match:
+            if migrating and not match[1].lstrip().startswith(b"#"):
+                if active:
+                    continue
+                active = True
+            if match[2].lower() == b"ffxiport":
+                line = match[1] + b"Port" + match[3]
+        kept.append(line)
+    return bom + b"".join(kept)
 
 
 def _rename_lines(ashita, log):
@@ -28,8 +48,8 @@ def _rename_lines(ashita, log):
                 raw = handle.read()
         except OSError:
             continue
-        new, count = _OLD_LINE.subn(lambda m: m.group(1) + ADDON.encode(), raw)
-        if count:
+        new = _migrated_script(raw)
+        if new != raw:
             with open(path + ".tmp", "wb") as handle:
                 handle.write(new)
             os.replace(path + ".tmp", path)
@@ -56,13 +76,19 @@ def sync(kit, ashita, boot_name, on, log=print):
     scripts = core.ScriptManager(ashita, boot_name)
     scripts.prepare()
     on = bool(on) or OLD.lower() in scripts.enabled("addon")
-    _rename_lines(ashita, log)
+    there = os.path.isfile(os.path.join(ashita, "addons", ADDON, ADDON + ".lua"))
+    if not there:
+        # A failed add-on refresh must not retire the sole working installation.
+        if os.path.isdir(os.path.join(ashita, "addons", OLD)) or OLD.lower() in scripts.enabled("addon"):
+            log("Port was not installed. Keeping FFXIPort until the next successful refresh.")
+            return on
+    else:
+        _rename_lines(ashita, log)
     try:
         _move_old(kit, ashita, log)
     except OSError as e:
         log(f"Port: the old {OLD} folder could not be moved ({e}) - tried again at the next PLAY.")
     loaded = ADDON.lower() in scripts.enabled("addon")
-    there = os.path.isfile(os.path.join(ashita, "addons", ADDON, ADDON + ".lua"))
     if on and not loaded and there:
         scripts.set("addon", ADDON, True)
         log("Port: the travel window now loads with the game (/port).")

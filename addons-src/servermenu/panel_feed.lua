@@ -11,7 +11,7 @@ and gets a short one back as the whole answer it stands for:
       nil    an ordinary line: read it as always
       {...}  read these lines instead (none while a short answer is still coming in)
   feed:word()                           -- "k<number>": the answer this add-on holds, for "!squad panel all k<number>"
-  feed.lost                             -- true after a short answer it could not use: ask again (word() is "k0" then)
+  feed.lost                             -- true after a broken numbered answer: discard pending rows and ask with k0
 ]]
 local F = {};
 local Feed = {};
@@ -94,8 +94,13 @@ function Feed:take(payload)
 
     if c and not c.base then   -- (a whole answer is coming in: read as always, and kept)
         if payload == 'end' then
-            if #c.lines == c.count then self.id, self.lines = c.id, c.lines; end
             self.coming = nil;
+            if #c.lines ~= c.count then
+                -- Suppress the terminator so callers never publish an incomplete roster.
+                self.lost = true;
+                return {};
+            end
+            self.id, self.lines = c.id, c.lines;
         else
             c.lines[#c.lines + 1] = payload;
         end

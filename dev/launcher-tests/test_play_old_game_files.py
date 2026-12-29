@@ -103,6 +103,35 @@ class PlayOldGame(unittest.TestCase):
         app = self.app(OLD, None)
         self.assertTrue(app.waits)
 
+    def test_play_rechecks_changed_build_or_new_folder_only(self):
+        # Stop before any launch work. A prior supported build must not skip
+        # version checks after Steam replaces it or the folder is changed.
+        start = methods(["start"], {"IS_WINDOWS": False})["start"]
+        app = self.app(NEW, NEW)
+        app.running, app.visit, app.coop_tab = False, None, None
+        app.rates_tab = mock.Mock()
+        app.rates_tab.collect.side_effect = RuntimeError("after age check")
+        old = {"build": OLD, "too_old": True, "copy": True, "retail_ok": False}
+        with mock.patch.object(gf, "update_pending", return_value=False), \
+                mock.patch.object(lg, "game_build", return_value=NEW) as build, \
+                mock.patch.object(lg, "game_check", return_value=old) as check, \
+                mock.patch.object(app, "offer_game_files", return_value=True):
+            with self.assertRaisesRegex(RuntimeError, "after age check"):
+                start(app)
+            check.assert_not_called()
+            build.return_value = OLD
+            start(app)
+            self.assertEqual(check.call_count, 1)
+            app.cfg["ffxi_client_dir"] = "other-install"
+            start(app)
+            self.assertEqual(check.call_count, 2)
+
+    def test_old_client_refresh_is_retryable(self):
+        app = self.app(NEW, NEW)
+        sync = methods(["refresh_game_copy"], {"threading": types.SimpleNamespace(Thread=Started)})["refresh_game_copy"]
+        sync(app, ("retail", None))
+        self.assertFalse(app.age_checked)
+
     def test_new_game_is_never_asked(self):
         app = self.app(NEW, OLD)
         self.assertFalse(app.waits)

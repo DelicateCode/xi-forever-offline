@@ -4,6 +4,11 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 
 ## Next update
 
+### Launcher and app
+• DLSS 5 installs again: the launcher now gets Clarity 1.4, since the version it asked for is gone from Clarity's page. Already have DLSS 5? It keeps working, and there is nothing to do. Thanks Vermillion.
+
+## v0.5.10 · 28 December 2026
+
 ### Besieged
 • Defend Al Zahbi alongside the five Serpent Generals, rescue prisoners and recover the Astral Candescence in Mamook, Halvung or Arrapago Reef. The Siege Officer by the Whitegate entrance lets you adjust the next battle. Thanks Ranyxia.
 • Besieged is off until you turn it on in the launcher: RULES > Content & quests. In a world of level 75 the armies stay at that era's strength, and a knock-out while you defend the city does not count for Hardcore.
@@ -55,15 +60,68 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • Auto gear for Summoners counts the accuracy a piece gives the avatar.
 • Ask a Thief to Steal without a target, and it goes for the one awake monster attacking your party. With more than one, it still needs you to pick.
 • The merits window lists your squad in slot order and keeps the mate you picked when its job changes.
+• The merits window shows the new job's merits at once when a mate changes job or level.
+• A Steal without a named target ends for good when that monster stops being a fair one: claimed by others, asleep, or a second one attacking. The mate no longer goes back for it later.
+• Squadmates look for a monster that is awake before one your Sleep or Lullaby is holding, also when they already had it as their target.
+• A mate that was knocked out while pulling starts afresh after Raise and rests first.
+• A squad member's skill caps count its merits: 292 / 292, with the split when you hover.
+• Spells your squad shares reach a mate as soon as its level allows them, also after Level Sync or when your own level goes up.
+• A melee mate set to Behind walks in until its weapon reaches the monster.
+• A Thief mate uses Trick Attack on the first turn against a new monster.
+• A puller whose Provoke was refused steps closer and tries again.
+• Beastmaster mates and bots wait for Pet Food to be equipped before they use Reward.
+• A tank at camp waits for the monster being pulled, and helps at once when the monsters turn on your healer. Alliance members at a mark wait for the pull too.
+• Mates rest on the right floor when you move camp up or down, and stand up when you switch camp rest off.
+• A recruit keeps its own armor on when a replacement can't be given or equipped.
+• An avatar order that can't be done no longer cancels a release you just gave.
+• Gambits: rules that use an Anima bottle keep their enemy target when your bag has none left.
+• Trade a mate several copies of a new spell and the squad uses one. The others stay with you.
+• A Thief mate lines up again when the tank moves, so Trick Attack goes to the tank.
+• A Beastmaster's pet that couldn't take an order is asked again a second later, not after ten.
+• Called mates are ignored by monsters and pass on drops from the moment they appear, if you set them that way. A bot you release loses both.
+• Gambits: the weapon skill list is read again when a mate changes job or level, or when another mate takes its slot.
+• The merits window stays with the mate you picked when your squad changes, and never spends points on another one.
+• A mate that wears your linkpearl shows in the Linkshell menu again after you call it back or it changes zones.
+• Give a mate a pearl from another linkshell and it puts on that one, also when you wear both.
+• A Thief mate told to Steal stays on the monster it set out for, and stops when that monster is gone.
+• Mates leave a sleeping monster for the awake one your plan picked, and leave links alone while the puller is still bringing them in.
+• A puller that was held up on the way out no longer runs after its old target. It waits until your healer is ready.
+• Gambits: type part of a name to find a spell, ability or weapon skill. Press Enter when one is left.
+• A mate's skill list no longer shows two caps after you lower a merit, and never shows the skills of the mate that had the slot before.
+• Squad menu and Squad EXP: an answer that arrives incomplete no longer replaces your squad list, and nothing is asked while you change zones.
 • With Alliances on, a White Mage bot hunting on its own hits its monster again instead of only standing there.
+• Choose how squadmates come when you call: RULES > Squad > When you call. No wait brings them at once. Timed, the default, turns the call/death timer into travel time in the field, and they come at once in towns. Realistic sends them on the real trip, on foot, by chocobo, boat or airship. Thanks SprinklesAK.
+• A call is no longer refused because of the timer. Call a fallen mate and it sets off from its Home Point.
+• Bots you invite come along into Assault, Nyzul Isle and mission instances. Thanks SprinklesAK.
+• Buttons in the Squads menu work while you have unsent text in the chat line. Thanks SprinklesAK.
+• When a bot that leads a party joins your alliance, only the members you picked come along. Thanks SprinklesAK.
+• Auto gear also takes off a fishing rod a mate is already wearing. Thanks wildcabbagepatch.
 
 ### Battles
+• New characters get experience from the rabbits, worms and other easy monsters outside the starter cities again, and /check names them right.
 • An avatar called by an enemy uses its big attack once, not a second time when it changes target.
+• Blue Magic follows the era: Metallic Body, Warm-Up, Amplification and Zephyr Mantle take 7 seconds to cast.
 • Dynamis-Bastok: four monsters by the bridge stand next to their statues, not far away or on another floor.
 • Dynamis: a squadmate whose clearance is back within the 30 seconds stays in, and nobody is handed a second hourglass while the old one can't be taken away.
+• Dynamis: throwing away an old hourglass no longer sends you out, and a warning from an earlier visit no longer cuts your 30 seconds short.
 • Dragoon's Evasion (C-) and Parrying (C) follow the 75 era. At level 75 their caps go from 250 to 220 and from 240 to 225; your trained skill is kept. Dragoon monsters dodge a little less too. Thanks Dexee.
+• Gravity lowers evasion by 10, not 20. Thanks SprinklesAK.
 
 ### Quests and items
+• Mog House Storage: part of a stack goes onto the stack you pick, also when Storage is full.
+• Distant Beliefs: the sewer in Tavnazian Safehold opens at the first try, and every ladder in Phomiuna Aqueducts can be used.
+• Lioumere moves again when you fight it a second time.
+• Ryoma, Verctissa, Comitiolus, Magephaud and Stray Cloud in Norg talk about their quests first, not small talk.
+• 20 in Pirate Years: Kagetora and Ensetsu in Port Bastok give you the next lead at the first talk.
+• Dodmos in Kazham, Rahi Fohlatti in Rabao and Lacia in Mhaura offer or replace the mini tuning fork at the first talk.
+• Class Reunion, Carbuncle Debacle and Tuning Out: the people you need in Windurst answer at the first talk.
+• The Moonlit Path: picking a reward you can't have no longer uses up your Whisper of the Moon.
+• The Holy Crest, Knight Stalker and A Boy's Dream: the people you need in San d'Oria and the Bostaunieux Oubliette answer at the first talk.
+• New Year, 1 to 15 January (Japan time): the sheep speak with the game's own lines and have their real names. A La Theine Cabbage wins a New Year's Gift most of the time, and a blessing lasts up to a minute.
+• Admiral's Shield and other shields that only Paladins and Dark Knights can wear here no longer list Warrior in the game's item text.
+• Throwing away part of a stack while the recycle bin is full no longer leaves that stack stuck.
+• Eperdur in Northern San d'Oria starts and ends his quests at the first talk, without his greeting in the way.
+• A party of bots keeps the temporary items it finds in extra treasure caskets.
 • Dark Knight's Blade of Evil starts when you walk into Beadeaux from Pashhow Marshlands with a Dark Knight squadmate.
 • Iron, Steel and Silver characters get the second scroll for Teleport-Holla, Teleport-Vahzl and Teleport-Yhoat too, for the squad. Already finished the quest? It comes the next time you change areas.
 • Throwing away part of a stack throws away only that part.
@@ -85,6 +143,13 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • The launcher opens in Valkurm Dunes: real screenshots of the beach, the parties, the boat and the goblin train, with its own buttons and a goblin running along while your world loads. Its song is an instrumental of "{Raise} {please}", made for it by J-NULL and NØX.
 • Everyone gets it once with this update, also if you picked another theme. Want yours back? Pick it again in OPTIONS > Theme and it stays. Plume de Chocobo and, until 31 December, Starlight are there too.
 
+### Trove and add-on windows
+• XITrove is now simply called Trove. Your items, settings and add-on folder stay as they are. Thanks wildcabbagepatch.
+• Trove has Use and Discard buttons. Discard always asks first and can't be undone. Neither works everywhere: Use needs a free inventory slot and doesn't work in a Mog House, and Discard doesn't work in combat.
+• Recipes in Trove count your food, advanced guild support and crafting gear in the odds.
+• Escape closes the window you clicked last: Squads, Gambits, Trove, Port, Craftzilla, Ventures, Chocobo Raising, Weather, Squad Trade and World Monitor. Switch it off in Squads > Options > Close windows with Escape. Thanks wildcabbagepatch.
+• StinkShell works when you wear its pearl from the Mog Satchel, Sack or Case. Thanks SprinklesAK.
+
 ### Launcher and app
 • PLAY after START WORLD uses the Graphics page as it is now, and VanaCore follows the launcher's window mode and size.
 • Craftzilla in XIFO shows what still has to be sent and what waits for your world to start, and never sends the same crafts twice.
@@ -100,6 +165,30 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • XITrove: Stop stays in view during a long sale, and the count shows how many pieces are listed.
 • The Graphics page keeps a change you made when you close the launcher without pressing PLAY.
 • PLAY stops with a clear message when the Ashita profile would open PlayOnline, not the game.
+• A game password that begins with a minus sign works, and new ones never start with it.
+• A visit to The Hub or a friend's world never uses your own profile's ports or saved login.
+• After hosting, PLAY puts your world back to private even when the Co-op page could not open.
+• PlayStation controllers: switching between a direct connection and Steam Input keeps your button choices.
+• European and Japanese games: the launcher adds the PlayOnline language when your profile has none.
+• PLAY ERA uses the era's stack sizes in your game as well as in your world, and your normal setting stays as it was.
+• Port no longer reports a timeout when changing zones takes long, and its old version is replaced only once the new one is there.
+• 3DS setup checks the first area on your SD card and puts it right when it is wrong.
+• Updating the launcher's copy of your game, or running setup again, keeps the macros, screenshots and PlayOnline login of that copy.
+• XITrove waits while you change zones, and checks which world you are in before it sends a deposit.
+• PLAY looks at your game's version again when Steam updated it or you picked another folder, and a game update that was cut off is offered again.
+• An HD pack that stops halfway through installing keeps the files you had.
+• PLAY no longer stops for a port Windows lists as reserved when the port works.
+• Port copes with two zone changes right after each other.
+• Linux: setup finds a game whose main file has its name in small letters, and games on more kinds of drives.
+• Linux: Start GM game and a visit to a friend's world use the right size after you undock.
+• XIFO Hub on Android: Interface Shape works at the first change, and PLAY waits until every part of the phone's world runs. Update the phone tools once.
+• XIFO Hub on Android: the menus keep their size when the screen size changes, and a Soft Keyboard button you set in an older version stays.
+• Automaton attachments can be searched by number, with their cost and the room left shown.
+• XIFO Hub on Android: after you bring a world over, PLAY asks which account is yours, so it can't start an empty one by mistake.
+• When Windows blocks the map server's port, PLAY says so before the world starts.
+• Autobox: both condition slots offer your own HP, MP and TP, and all eight mechanics. With two game windows open, MY AUTO off stays off in the window you switched it off in.
+• Linux: the game starts from a second drive again, and the screen size is read once more right before it opens.
+• XIFO Hub on Android: a Soft Keyboard button you pick stays picked, and the phone's world counts as ready only when all of it runs. Update the phone tools once.
 • When Ashita can't attach itself to the game, the launcher says so and what to try. Thanks Dexee.
 • If a game start fails at DirectX, the launcher also says when Shaders or DLSS 5 are on, so you know what to try first. Thanks Dexee.
 • Playing your own installed game? PLAY now says when PlayOnline's settings in Windows are broken and which one it is. Thanks Dexee.

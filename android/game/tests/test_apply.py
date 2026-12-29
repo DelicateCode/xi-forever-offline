@@ -163,12 +163,16 @@ class Overlay(unittest.TestCase):
             written, sent = (package / name).read_text("utf-8"), (source / name).read_text("utf-8")
             self.assertEqual(written == sent, name not in xifoserver.EDITS, name)
         pages = (package / "MainActivity.java").read_text("utf-8")
-        for hook in ("playHere = new PlayHere(this, c);", "playHere.update();", "playHere.addChannel(u);",
+        for hook in ("playHere = new PlayHere(this, c);", "playHere.addChannel(u);",
                      'playHere.channel(o.optString("channel", ""), o.optString("current", ""));', f"return {xifoserver.TOOLS};",
                      '"fixed", "local" };', 'setIp("local".equals(mode) ? PlayHere.HOST : mode);',
                      '"xifo/fonts/Selawik.ttf"', '"xifo/fonts/Cinzel-Bold.ttf"', "by UnNamedKiller, in XIFO Hub",
                      "root.setFitsSystemWindows(true);", "sv.setFitsSystemWindows(true);",
                      '"  2. XIFO Hub may send commands to Termux"', "playHere.zone = zone;"):
+            self.assertEqual(pages.count(hook), 1, hook)
+        # the buttons, and both ends of a world import
+        self.assertEqual(pages.count("playHere.update();"), 3)
+        for hook in ("if (!playHere.beforeImport()) return;", 'playHere.imported(!"0".equals(acc));'):
             self.assertEqual(pages.count(hook), 1, hook)
         # Android's settings list the app as XIFO Hub, and a problem report goes to the project
         for gone in ("for XIFO Server", "Allow XIFO Server", "XIFO Server to install", "XIFO Server may", "chat with Claude"):

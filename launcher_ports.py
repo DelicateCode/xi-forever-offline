@@ -5,7 +5,8 @@ wait_until_free).
 When a server stops on start because its port is taken, PLAY writes into logs/launcher.log which port it was and what
 holds it: the program, its process number and the connection. On Windows, Linux and macOS the game's default ports
 (54001-54003, 54230, 54231, 51220, 51240) lie inside the range the system hands out to ordinary outgoing connections,
-so any program's connection can sit on one of them for a while. Nothing is changed or stopped here: it only looks.
+so any program's connection can sit on one of them for a while. On Windows an apparently free map port gets a brief
+local UDP bind check. No data is sent, no settings changed and no programs stopped.
 
   Linux    /proc/net/{tcp,tcp6,udp,udp6} and /proc/<pid>/fd (no administrator rights; another user's program shows
            its user, not its name)
@@ -514,11 +515,35 @@ def snapshot_excluded(run=_run):
     return lambda proto: excluded_ranges(proto, run=once)
 
 
+def _windows_map_bind(port):
+    """Return an empty string on success, an explanation on denial, or None if unknown.
+    Close immediately on every path. No traffic leaves the machine."""
+    import socket
+    if not 0 < port <= 65535:
+        return None
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            try:
+                probe.bind(("0.0.0.0", port))
+                return ""
+            except OSError as exc:
+                code = getattr(exc, "winerror", None) or exc.errno
+                if code == 10013:
+                    return "Windows denied the local UDP bind (10013). Check Windows port exclusions or local security policy."
+                if code == 10048:
+                    return "Windows reports that this UDP port is already in use (10048). Wait for it to become free."
+    except OSError:
+        pass  # Could not create the probe. Let the real server try.
+    return None
+
+
 def check_ports(server_dir="", servers=None, find=None, excluded=None, own_pid=None, path_of=None, windows=None):
     """Every game port of this install (settings/network.lua) that something holds now, for the servers about to start:
     [{"proto", "port", "what", "servers", "rows": [row + "kind", "path"], "reserved": (start, end) or None}].
     [] when all are free. Connections that just closed and IPv6 sockets that leave IPv4 alone are left out. A port that
     cannot be looked at raises CheckFailed (naming it): PLAY then goes on without the check."""
+    # Use this only on Windows with the real system snapshot. Stand-in checks must never open a socket.
+    probe_map = IS_WINDOWS and windows is not False and find is None and excluded is None
     find = find or snapshot_finder()
     path_of = path_of or program_path
     own_pid = os.getpid() if own_pid is None else own_pid
@@ -554,6 +579,10 @@ def check_ports(server_dir="", servers=None, find=None, excluded=None, own_pid=N
         reserved = next(((a, b) for a, b, *_rest in spans_cache[proto] if a <= port <= b), None)
         if busy or reserved:
             found.append(dict(entry, rows=busy, reserved=reserved))
+        elif probe_map and proto == "UDP" and "xi_map" in entry["servers"]:
+            reason = _windows_map_bind(port)
+            if reason:
+                found.append(dict(entry, rows=[], reserved=None, bind_error=reason))
     return found
 
 
@@ -584,6 +613,9 @@ def window_text(found, world=False):
     parts = []
     for item in found:
         parts.append(f"## Port {item['port']} ({item['what']}, {item['proto']})")
+        if item.get("bind_error"):
+            parts.append(item["bind_error"])
+            parts.append("Router port forwarding cannot fix a local bind failure.")
         seen = set()
         for row in item["rows"]:
             key = (row.get("pid"), row.get("program"))
@@ -604,7 +636,7 @@ def window_text(found, world=False):
                      "port, the log says which program holds it.")
         return "\n".join(parts).replace(", then press Try again", "").replace(" (press Try again then)", "") \
             .replace(": press Try again then", "").replace("; then press Try again", "")
-    parts.append("The game's servers cannot start while another program holds one of these ports. Try again checks "
+    parts.append("The game's servers need all these ports available. Try again checks "
                  "them all again. Stop ends PLAY (nothing has been started).")
     return "\n".join(parts)
 
@@ -613,6 +645,9 @@ def log_lines(found):
     """The same, for launcher.log (one line per holder, with the connection)."""
     lines = []
     for item in found:
+        if item.get("bind_error"):
+            lines.append(f"Port {item['proto']} {item['port']} ({item['what']}): " + item["bind_error"])
+            continue
         lines.append(f"Port {item['proto']} {item['port']} ({item['what']}, for {', '.join(item['servers'])}) is in use:")
         for row in item["rows"]:
             lines.append(f"    {describe(row)} [{row['kind']}]" + (f" {row['path']}" if row.get("path") else ""))
@@ -626,7 +661,24 @@ def wait_until_free(server_dir="", ask=None, log=print, servers=None, check=None
     the check could not be made. With ask (the window: ask(text) -> 'retry', or anything else for Stop) it asks until
     one of those; without one (a world with nobody to answer) it logs the plain
     message as a warning and goes on. False only for Stop. Never raises."""
-    check = check or (lambda: check_ports(server_dir, servers=servers))
+    def for_start():
+        found = check_ports(server_dir, servers=servers)
+        # The Windows exclusion snapshot may be out of date by the time
+        # we ask. Only an actual successful IPv4 bind can clear a bare map
+        # reservation. Leave all process holders and unrelated ports alone.
+        if IS_WINDOWS:
+            blocked = []
+            for item in found:
+                if (item.get("reserved") and not item["rows"] and item["proto"] == "UDP"
+                        and item["servers"] == ["xi_map"] and not item.get("bind_error")
+                        and _windows_map_bind(item["port"]) == ""):
+                    log(f"Port UDP {item['port']} was listed as reserved, but the map bind check succeeded.")
+                else:
+                    blocked.append(item)
+            return blocked
+        return found
+
+    check = check or for_start
     try:
         found = check()
     except Exception as e:
@@ -662,6 +714,9 @@ def box_hint(text, server_dir="", find=holders):
                     continue
                 lines.append(f"Port {port} ({what}) is held by {describe(row)}")
         if not lines:
+            if IS_WINDOWS and name == "xi_map" and "forbidden by its access permissions" in str(text).lower():
+                return (f"\n\nWindows denied the map server's local bind on {proto} {port}. Check Windows port "
+                        "exclusions and local security policy. Router port forwarding cannot fix this.")
             return ""
         return ("\n\n" + "\n".join(lines[:4]) + "\n\nThat is another program's connection that the system happened to "
                 "give one of the game's ports. Closing that program (or waiting a minute) frees it.")

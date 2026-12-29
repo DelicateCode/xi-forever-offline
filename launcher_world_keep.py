@@ -399,7 +399,7 @@ def _erase_world(cfg, kit, server_dir, log, run, backup, setup, history=None, ru
         raise KeepError("The server's SQL files were not found, so the world was not started over.")
     record = None
     if history:
-        log("This world has used XITrove (" + ", ".join(history) + "): everything stored in it goes with the rest.")
+        log("This world has used Trove (" + ", ".join(history) + "): everything stored in it goes with the rest.")
         try:
             record = trove.start_over_backup(cfg, kit, history, log=log, run=run, running=running)
         except trove.TroveRefusal as e:
@@ -475,7 +475,7 @@ def _erase_world(cfg, kit, server_dir, log, run, backup, setup, history=None, ru
             _remove(os.path.join(folder, stray))
     _set_aside_crystalboy_claims(cfg, folder, log)
     if record is not None:
-        log(f"The world was started over, its XITrove with it. Your logins are kept; the old world is saved as "
+        log(f"The world was started over, its Trove with it. Your logins are kept; the old world is saved as "
             f"backups\\{record['file']} (to put it back: python launcher_trove.py restore backups\\{record['file']}).")
     else:
         log(f"The world was started over. Your logins are kept; the old world is saved as {os.path.basename(copy)}.")
@@ -951,7 +951,7 @@ def apply(kit, cfg, state, log=print, run=subprocess.run, connect=None, fetch=No
             _xitrove(cfg, kit, "update", run)
         except KeepError as e:
             clear_state(kit)
-            leave_alone(kit, state, "this world cannot take an update back (XITrove)")
+            leave_alone(kit, state, "this world cannot take an update back (Trove)")
             raise KeepError(f"Not updated to {what}: {e}")
     places = {"server": (cfg.get("server_dir"), ("settings/network.lua",)), "kit": (kit, ())}
     need = SPARE_BYTES + sum(snapshot_bytes(path, *places[key]) + 2 * os.path.getsize(path) for key, path in packages.items())
@@ -1170,7 +1170,7 @@ class Keeper:
                 try:
                     _xitrove(self.cfg, self.kit, "update", self.run)
                 except KeepError as e:
-                    leave_alone(self.kit, found, "this world cannot take an update back (XITrove)")
+                    leave_alone(self.kit, found, "this world cannot take an update back (Trove)")
                     raise KeepError(f"Not updated to {tags(found)}: {e}")
             self.say(f"A new release is out ({tags(found)}): downloading it...")
             cache = download(self.kit, found, self.get(), log=self.say)

@@ -203,6 +203,7 @@ local function world(opts)
     function im.ArrowButton(id) return im.Button(id, { 0, 0 }) end   -- (servermenu 1.83a: a row's up / down)
     function im.EndTabBar() L.same = false; W.curBar = nil end
     function im.Selectable(label, selected, flags) W.offered[#W.offered + 1] = tostring(label)
+        if label:match('^##gpi') then W.gearRows[label] = { worn = selected, start = #W.texts } end
         W.selFlags[tostring(label)] = flags or 0; L.last = label   -- (servermenu 1.82b: the flags of a row's selectable)
         -- (servermenu 1.83a) a selectable that is a control of its own (a tactic in the list, a party header) is clicked as a button
         for key in pairs(W.clicks) do
@@ -230,6 +231,7 @@ local function world(opts)
     function im.EndDisabled() W.disabled = (W.disabled or 0) - 1 end
     function im.InputText(id, buf) place(L.itemW or 100, id); L.last = id
         if W.inputs[id] then buf[1] = W.inputs[id]; if W.inputsChange then W.inputs[id] = nil; return true end end return false end
+    function im.InputTextWithHint(id, _, buf, size) return im.InputText(id, buf, size) end
     -- (1.82) a number box: W.ints[id] = the value it shows; W.typeInt[id] = a value typed into it this frame (returns true
     -- like ImGui while typing); W.enterOn = the box Enter is pressed in (IsItemDeactivatedAfterEdit), W.activeOn = the box
     -- that still has the keyboard
@@ -327,6 +329,7 @@ local function world(opts)
         W.clock = W.clock + (dt or 0.05)
         W.over, W.texts, W.tips, W.buttons, W.items, W.first, W.cells, W.combos, W.sizes, W.at, W.look, W.rects, W.wins = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
         W.offered = {}   -- (1.38) the labels a list offered this frame (only drawn while it is open)
+        W.gearRows = {}
         W.tables, W.headers, W.selFlags = {}, {}, {}   -- (servermenu 1.82b) the tables drawn this frame
         W.tabItems, W.comboOrder, W.tabBars = {}, {}, 0   -- (servermenu 1.83a) the tabs and combos drawn this frame
         print = function(...) W.prints[#W.prints + 1] = table.concat({ ... }, ' ') end
@@ -653,14 +656,19 @@ do
     check(W.said('/say !squad gearlist 1 5', from) == 1, 'a click on Body asks the server for its gear')
     for k = 1, 5 do W.line(string.format('squadpanel:gl|1|5|%d|%d|haste_belt', 13000 + k, 70 - k)) end
     W.line('squadpanel:gle|1|5|5'); W.frame()
-    check(W.text('Gear: Body') and W.button('Lv68 Haste Belt 13002  (worn)##gpi1_13002_2') and W.button('Lv69 Haste Belt 13001##gpi1_13001_1'), 'the list, with the piece that is worn marked')
+    -- Gear uses a Selectable followed by separate level, name and stat columns.
+    local worn, other = W.gearRows['##gpi1_13002_2'], W.gearRows['##gpi1_13001_1']
+    check(W.text('Gear: Body') and worn and worn.worn and other and not other.worn
+          and W.texts[worn.start + 1].text == 'Lv68' and W.texts[worn.start + 2].text == 'Haste Belt 13002  (worn)'
+          and W.texts[other.start + 1].text == 'Lv69' and W.texts[other.start + 2].text == 'Haste Belt 13001',
+          'the list, with the piece that is worn marked')
     local lookups = W.lookups
     W.frame(); W.frame(); W.frame()
     check(W.lookups == lookups, 'item names are asked from the game once, not every frame')
     W.click('##slot1_4'); W.line('squadpanel:gle|1|4|0'); W.frame()
     from = #W.sent + 1
     W.click('##slot1_5')
-    check(W.said('gearlist', from) == 0 and W.button('##gpi1_13001_1'), 'back to Body: the list is still there, the server is not asked again')
+    check(W.said('gearlist', from) == 0 and W.gearRows['##gpi1_13001_1'], 'back to Body: the list is still there, the server is not asked again')
     W.click('Reload##gpreload1')
     check(W.said('/say !squad gearlist 1 5', from) == 1, 'Reload asks again')
     for k = 1, 5 do W.line(string.format('squadpanel:gl|1|5|%d|%d|haste_belt', 13000 + k, 70 - k)) end
@@ -681,17 +689,19 @@ do
     check(listed == 5, 'late lines into a list taken from the kept ones do not double it (' .. listed .. ' shown)')
     W.inputs['##sm_gearfilter'] = '13004'; W.frame(); W.frame()
     local shown = 0
-    for _, b in ipairs(W.buttons) do if has(b, '##gpi1_') then shown = shown + 1 end end
-    check(shown == 1 and W.button('##gpi1_13004_4'), 'the filter leaves the pieces whose name has the letters (1 of 5)')
+    for _ in pairs(W.gearRows) do shown = shown + 1 end
+    check(shown == 1 and W.gearRows['##gpi1_13004_1'], 'the filter leaves the pieces whose name has the letters (1 of 5)')
     W.inputs['##sm_gearfilter'] = 'zzz'; W.frame(); W.frame()
     check(W.text('No piece in this list has "zzz"'), 'no match: said so')
     W.inputs['##sm_gearfilter'] = ''; W.frame(); W.frame()
     from = #W.sent + 1
     W.click('##gpi1_13002_2')
-    check(W.said('equip', from) == 0, 'the worn piece is not put on a second time')
+    check(W.said('equip', from) == 0 and not W.button('Save##gdsave1'), 'the worn piece is not put on a second time')
     W.click('##gpi1_13001_1')
+    check(W.said('equip', from) == 0 and W.button('Save##gdsave1'), 'the choice stays in the draft until Save')
+    W.click('Save##gdsave1')
     check(W.said('/say !squad equip 1 13001 body', from) == 1 and W.said('/say !squad sheet 1', from) >= 1 and W.said('/say !squad panel', from) >= 1,
-          'a click puts the piece on (!squad equip), then the sheet and the squad list are read again')
+          'Save puts the piece on (!squad equip), then the sheet and the squad list are read again')
     feedSheet(W, 1, { worn = { [5] = 13001 } }); feed(W); W.frame()
     check(W.text('Gear changed: Mate1 shows it when called again.') and W.button('Apply##gearapply1'), 'the Gear view says that it shows at the next call, with Apply next to it')
     W.command('/menu squad'); W.frame()
@@ -709,10 +719,14 @@ do
     check(plain, 'slots that do not show on a character (neck, back ...) cannot be picked in Look')
     from = #W.sent + 1
     W.click('##gpi1_13003_3')
-    check(W.said('/say !squad lockstyle 1 13003 body', from) == 1 and W.said('equip', from) == 0, 'a click in Look only changes the look (!squad lockstyle), never the gear')
+    check(W.said('lockstyle', from) == 0 and W.button('Save##gdsave1'), 'the look stays in the draft until Save')
+    W.click('Save##gdsave1')
+    check(W.said('/say !squad lockstyle 1 13003 body', from) == 1 and W.said('equip', from) == 0, 'Save in Look only changes the look (!squad lockstyle), never the gear')
     W.click('Equipment##gvgear1')
     from = #W.sent + 1
     W.click('Take off##gpoff1')
+    check(W.said('unequip', from) == 0 and W.button('Save##gdsave1'), 'Take off waits for Save')
+    W.click('Save##gdsave1')
     check(W.said('/say !squad unequip 1 body', from) == 1, 'Take off: !squad unequip')
     -- another mate, in the same window
     from = #W.sent + 1
@@ -818,7 +832,10 @@ for _, slotLine in ipairs({ false, true }) do
     W.line('squadpanel:gle|3|5|3'); W.frame()
     from = #W.sent + 1
     W.click('##gpi3_13001_1')
-    check(W.said('/say !squad equip 3 13001 body', from) == 1, kind .. ': and a piece clicked then goes to slot 3, the mate in the window')
+    check(W.said('equip', from) == 0 and W.button('Save##gdsave3'), kind .. ': the draft belongs to Mate3')
+    W.click('Save##gdsave3')
+    check(W.said('/say !squad equip 3 13001 body', from) == 1 and W.said('/say !squad equip ', from) == 1,
+          kind .. ': Save equips only slot 3, the mate in the window')
     -- out of order: after Mate3's answer another late one for Mate1
     feedSheet(W, 3, { worn = { [5] = 13001 }, slotLine = slotLine }); feedSheet(W, 1, { worn = { [5] = 13002 }, slotLine = slotLine }); W.frame()
     check(W.shownMate() == 'Mate3' and W.cell('##slot3_5', 'Haste Belt 13001') and not W.cell('##slot3_5', 'Haste Belt 13002'), kind .. ': a late Mate1 answer after Mate3\'s changes nothing')
@@ -1111,10 +1128,12 @@ for _, name in ipairs({ 'classic', 'squad', 'crimson' }) do
     end
     check(fill == 1 and lines == 4, name .. ': the selected row has the theme\'s row tint and a thin line around it (1 fill, 4 bars: ' .. fill .. ', ' .. lines .. '), no other row has')
     check(same(m.c.rowFill, { Ux.THEMES[name].rowSel[1], Ux.THEMES[name].rowSel[2], Ux.THEMES[name].rowSel[3], 0.42 }), name .. ': that tint is the palette\'s own rowSel, lighter')
-    check(W.button('(worn)##gpi1_13002_2') and same(W.look['Lv68 Haste Belt 13002  (worn)##gpi1_13002_2'], m.c.on) and W.cell('##slot1_5', 'Haste Belt 13002'),
-          name .. ': the piece that is worn is still marked in the list (green), and the selected row still reads its item')
+    local row = W.gearRows['##gpi1_13002_2']
+    check(row and row.worn and same(W.texts[row.start + 2].color, m.c.gold) and W.cell('##slot1_5', 'Haste Belt 13002'),
+          name .. ': the worn list entry uses the theme gold and the selected slot still reads its item')
     from = #W.sent + 1
     W.click('##gpi1_13001_1')
+    W.click('Save##gdsave1')
     check(W.said('/say !squad equip 1 13001 body', from) == 1, name .. ': equipping is the same command as before (!squad equip 1 13001 body)')
     W.close()
 end

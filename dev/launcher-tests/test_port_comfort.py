@@ -97,6 +97,36 @@ class PortComfort(unittest.TestCase):
         self.assertEqual(list(tp.load_state(self.kit)), ["chains"])
         self.assertFalse(self.play(False), "once: switched off later, it stays off")
 
+    def test_failed_refresh_does_not_retire_the_last_working_port(self):
+        self.old_install()
+        before = self.lines()
+        self.assertTrue(self.play(False))
+        self.assertEqual(self.lines(), before)
+        self.assertTrue(os.path.isfile(os.path.join(self.ash, "addons", "FFXIPort", "FFXIPort.lua")))
+        self.assertIn("ffxiport", tp.load_state(self.kit))
+        self.put(os.path.join(self.ash, "addons", "Port", "Port.lua"), "new")
+        self.assertTrue(self.play(False))
+        self.assertEqual(self.lines().count("/addon load Port"), 1)
+        self.assertNotIn("ffxiport", tp.load_state(self.kit))
+
+    def test_takeover_does_not_load_both_copies_or_edit_echoes(self):
+        self.old_install("/addon load FFXIPort\n/addon load port\n/addon load FFXIPort")
+        self.put(os.path.join(self.ash, "addons", "Port", "Port.lua"), "new")
+        self.assertTrue(self.play(False))
+        self.assertEqual(self.lines(), ["/load addons", "/addon load servermenu", "/addon load Port", ""])
+        self.assertFalse(self.play(False))
+        self.assertEqual(self.lines(), ["/load addons", "/addon load servermenu", ""])
+
+    def test_takeover_preserves_comments_bom_spacing_and_line_endings(self):
+        raw = (b"\xef\xbb\xbf/ADDON LOAD Port\r\n/addon  load FFXIPort\r\n# /addon load FFXIPort\n"
+               b"/echo /addon load FFXIPort\n/addon load FFXIPortExtra")
+        expected = (b"\xef\xbb\xbf/ADDON LOAD Port\r\n# /addon load Port\n"
+                    b"/echo /addon load FFXIPort\n/addon load FFXIPortExtra")
+        self.assertEqual(port._migrated_script(raw), expected)
+        self.assertEqual(port._migrated_script(expected), expected)
+        unrelated = b"/addon load Port\n/addon unload Port\n/addon load Port\n"
+        self.assertEqual(port._migrated_script(unrelated), unrelated)
+
     def test_an_installed_ffxiport_not_in_use_stays_off(self):
         self.old_install("# /addon load FFXIPort")
         self.ship()

@@ -51,8 +51,49 @@ class T(unittest.TestCase):
         with zipfile.ZipFile(z, "w") as f: f.writestr("evil/../x.txt", "x")
         self.assertRaises(ValueError, d.unpack, z, t)
         with zipfile.ZipFile(z, "w") as f:
-            for rel in d.KNOWN_GOOD: f.writestr("FFXI-DLSS5-Clarity-%s/%s" % (d.VERSION, rel), "not it")
+            for rel in d.KNOWN_GOOD: f.writestr("FFXI-DLSS5-Clarity-%s/Files/%s" % (d.VERSION, rel), "not it")
         self.assertRaises(ValueError, d.unpack, z, t)
+    def test_unpack_backslashes(self):
+        """(2026-12-28) Clarity 1.4: backslash names in the zip, Setup.ps1 and the rest under Files\\."""
+        import hashlib
+        from unittest import mock
+        t = tempfile.mkdtemp(); z = os.path.join(t, "x.zip"); good = {}
+        with zipfile.ZipFile(z, "w") as f:
+            for rel in d.KNOWN_GOOD:
+                info = zipfile.ZipInfo("x")
+                info.filename = ("FFXI-DLSS5-Clarity-%s/Files/%s" % (d.VERSION, rel)).replace("/", "\\")
+                f.writestr(info, rel); good[rel] = hashlib.sha256(rel.encode()).hexdigest().upper()
+        with mock.patch.object(d, "KNOWN_GOOD", good):
+            package = d.unpack(z, t)
+        self.assertEqual(package, os.path.join(t, "FFXI-DLSS5-Clarity-%s" % d.VERSION, "Files"))
+        self.assertTrue(os.path.isfile(os.path.join(package, "payload", "host64", "winmm.dll")))
+    def test_download_checks_the_zip(self):
+        import hashlib, io
+        from unittest import mock
+        t = tempfile.mkdtemp()
+        answer = lambda data: mock.Mock(return_value=mock.MagicMock(
+            __enter__=lambda s: mock.Mock(headers={"Content-Length": str(len(data))}, read=io.BytesIO(data).read)))
+        with mock.patch.object(d.urllib.request, "urlopen", answer(b"something else")):
+            self.assertRaises(ValueError, d.download, t)
+        self.assertEqual(os.listdir(t), [])
+        with mock.patch.object(d, "ZIP_SHA256", hashlib.sha256(b"right").hexdigest().upper()):
+            with mock.patch.object(d.urllib.request, "urlopen", answer(b"right")):
+                path = d.download(t)
+            with mock.patch.object(d.urllib.request, "urlopen", side_effect=AssertionError("already there")):
+                self.assertEqual(d.download(t), path)
+    def test_repair_reads_the_installed_version(self):
+        """An install made with 1.3.3 (nothing under Files) is repaired from its own zip, one made with 1.4 from that one."""
+        for version, sub, sep in (("1.3.3", "", "/"), (d.VERSION, "Files", "\\")):
+            kit = tempfile.mkdtemp(); os.makedirs(os.path.join(kit, "downloads"))
+            top = "FFXI-DLSS5-Clarity-" + version
+            package = os.path.join(tempfile.mkdtemp(), top, *([sub] if sub else [])); os.makedirs(package)
+            good = os.path.join(kit, "good"); open(good, "wb").write(b"tool")
+            json.dump({"Files": {"payload\\a.dll": d.sha256(good)}}, open(os.path.join(package, "manifest.json"), "w"))
+            with zipfile.ZipFile(os.path.join(kit, "downloads", top + ".zip"), "w") as f:
+                info = zipfile.ZipInfo("x"); info.filename = sep.join([top] + ([sub] if sub else []) + ["payload", "a.dll"])
+                f.writestr(info, b"tool")
+            self.assertEqual(d.repair_package(kit, {"package": package, "version": version}, log=lambda *_: None), [])
+            self.assertEqual(open(os.path.join(package, "payload", "a.dll"), "rb").read(), b"tool")
 class G(unittest.TestCase):
     def test_graphics(self):
         ok = {"bg_w": 4096, "bg_h": 4096, "screen_w": 2560, "screen_h": 1440}

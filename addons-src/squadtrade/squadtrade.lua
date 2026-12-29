@@ -27,7 +27,7 @@ Settings and the given list: config/addons/squadtrade/<character>.cfg
 
 addon.name    = 'squadtrade';
 addon.author  = 'XI: Forever Offline';
-addon.version = '1.41';   -- (1.41) reads servermenu's short answers too (panel_feed.lua); (1.4) Spells: a mate that is out is read from its own sheet (the spells it really knows), as servermenu's Profile; (1.3.3) learned list read whenever it comes, any line prefix, optional id line, /sqtrade spells; (1.3.2) learned list: wrapped lines, shortened names, asked on every open, learns seen anywhere; (1.3.1) !squad spells read through timestamps, asked once, not every 8 s; (1.3) a Spells view: missing spells a mate can have at their level, and Give scroll; (1.2) pieces the squad already has cannot be ticked or given again (Equip still puts them on); (1.1) every bag, worn pieces too, nothing moved first; (1.0.1) BeginChild takes child flags
+addon.version = '1.42';   -- (1.42) Escape closes the window; (1.41) reads servermenu's short answers too (panel_feed.lua); (1.4) Spells: a mate that is out is read from its own sheet (the spells it really knows), as servermenu's Profile; (1.3.3) learned list read whenever it comes, any line prefix, optional id line, /sqtrade spells; (1.3.2) learned list: wrapped lines, shortened names, asked on every open, learns seen anywhere; (1.3.1) !squad spells read through timestamps, asked once, not every 8 s; (1.3) a Spells view: missing spells a mate can have at their level, and Give scroll; (1.2) pieces the squad already has cannot be ticked or given again (Equip still puts them on); (1.1) every bag, worn pieces too, nothing moved first; (1.0.1) BeginChild takes child flags
 addon.desc    = 'Give gear from any of your bags to your squad mates, from one window.';
 addon.link    = '';
 
@@ -45,6 +45,13 @@ do
     if ok then ffi = mod; end
     local ok2, mod2 = pcall(require, 'd3d8');
     if ok2 then d3d8 = mod2; end
+end
+
+-- Escape closes the window (xifo_escape.lua; the choice is in the Squads menu's Options); without the file nothing changes
+local esc;
+do
+    local ok, mod = pcall(require, 'xifo_escape');
+    esc = (ok and type(mod) == 'table') and mod or setmetatable({}, { __index = function() return function() end; end });
 end
 
 local function G(name) return rawget(_G, name); end
@@ -919,6 +926,7 @@ end
 local function combo(id, labels, current)
     local chosen = nil;
     if imgui.BeginCombo(id, labels[current] or '?') then
+        esc.popup(imgui);
         for i, label in ipairs(labels) do
             if imgui.Selectable(label .. '##' .. id .. i, i == current) then chosen = i; end
         end
@@ -1251,7 +1259,9 @@ local function drawWindow()
 
     local fs = imgui.GetFontSize();
     imgui.SetNextWindowSize({ fs * 42, fs * 34 }, G('ImGuiCond_FirstUseEver') or 4);
-    if not imgui.Begin('Squad Trade###squadtrade', S.open, 0) then
+    local shown = imgui.Begin('Squad Trade###squadtrade', S.open, 0);
+    esc.window(imgui, 'squadtrade', S.open);
+    if not shown then
         imgui.End();
         return;
     end
@@ -1423,7 +1433,10 @@ ashita.events.register('load', 'squadtrade_load', function()
     checkCharacter();
 end);
 
+esc.register('squadtrade');
+
 ashita.events.register('d3d_present', 'squadtrade_present', function()
+    esc.frame();
     local ok, err = pcall(function()
         local t = now();
         if checkCharacter() == nil then return; end
@@ -1484,6 +1497,10 @@ ashita.events.register('text_in', 'squadtrade_text_in', function(e)
     if at then
         local payload = text:sub(at + 11);
         local lines = S.feed and S.feed:take(payload) or nil;
+        if S.feed and S.feed.lost then
+            S.incoming, S.incomingCaps, S.incomingChannel = nil, nil, nil;
+            S.feed.lost = false;
+        end
         if lines == nil then onPanel(payload); end
         for _, line in ipairs(lines or {}) do onPanel(line); end
         -- Only our own ask is hidden here, and only when no one has hidden it already: servermenu hides these lines

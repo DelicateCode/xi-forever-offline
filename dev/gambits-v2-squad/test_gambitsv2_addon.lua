@@ -385,8 +385,8 @@ section('shell: loading, events, commands, window, themes, no globals')
 local evNames = {}
 for ev, list in pairs(events) do for name in pairs(list) do evNames[#evNames + 1] = ev .. ':' .. name end end
 table.sort(evNames)
-check(table.concat(evNames, ' ') == 'command:gv2_command d3d_present:gv2_present load:gv2_load packet_in:gv2_packet_in text_in:gv2_text_in unload:gv2_unload',
-      'registers exactly its six events, all named gv2_*: ' .. table.concat(evNames, ' '))
+check(table.concat(evNames, ' ') == 'command:gv2_command d3d_present:gv2_present key:gv2_escape_key key_data:gv2_escape_key_data key_state:gv2_escape_key_state load:gv2_load packet_in:gv2_packet_in text_in:gv2_text_in unload:gv2_unload',
+      'registers exactly its nine events (0.4.72: three for Escape), all named gv2_*: ' .. table.concat(evNames, ' '))
 local newGlobals = {}
 for k in pairs(_G) do if not globalsBefore[k] then newGlobals[#newGlobals + 1] = tostring(k) end end
 check(#newGlobals == 1 and newGlobals[1] == 'GambitsV2', 'defines one global, GambitsV2: ' .. table.concat(newGlobals, ', '))

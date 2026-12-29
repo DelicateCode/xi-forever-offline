@@ -195,7 +195,7 @@ do
 
     check(P.message('visitor') == 'Your trove stays in your home world while you are visiting.', 'the visitor text')
     check(P.message('combat') == 'You cannot transfer items while in combat.', 'the combat text')
-    check(P.message('full') == 'Your XITrove storage is full.', 'full')
+    check(P.message('full') == 'Your Trove is full.', 'full')
     check(P.message('invfull') == 'Your inventory is full.', 'invfull')
 -- (0.8.2) a called squad mate's own bags: its own state, not "dismiss it first"
 check(string.find(P.message('rcombat'), 'fighting', 1, true) ~= nil and string.find(P.message('rbusy'), 'busy', 1, true) ~= nil,

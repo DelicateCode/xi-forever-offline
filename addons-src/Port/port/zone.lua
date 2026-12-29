@@ -65,7 +65,9 @@ local function readZoning()
         return AshitaCore:GetMemoryManager():GetPlayer():GetIsZoning()
     end)
 
-    if ok and type(z) == 'number' then
+    if ok and type(z) == 'boolean' then
+        return z
+    elseif ok and type(z) == 'number' then
         return z ~= 0
     end
 
@@ -144,7 +146,7 @@ function Z.onPacket(e, t)
             local ep = S.episode
 
             -- The same packet also follows every later inventory change: only an open zone-in counts.
-            if ep ~= nil and ep.loading and type(data) == 'string' and string.byte(data, 0x04 + 1) == 1 then
+            if ep ~= nil and ep.loading and not ep.loaded and type(data) == 'string' and string.byte(data, 0x04 + 1) == 1 then
                 ep.loaded   = true
                 ep.loadedAt = t
             end
@@ -154,6 +156,11 @@ function Z.onPacket(e, t)
 
         if e.id == 0x000B then
             local kind = (type(data) == 'string' and #data > 0x04) and struct.unpack('b', data, 0x04 + 1) or nil
+            -- Leaving again during the settle period invalidates the previous
+            -- arrival and its inventory. Wait for the new destination instead.
+            if S.episode and S.episode.arrived then
+                S.episode = nil
+            end
             local ep   = startEpisode(t, 'leave')
 
             if kind == 1 then

@@ -119,6 +119,69 @@ class VisitBoot(unittest.TestCase):
                     self.create(text)
                 self.assertEqual(self.visit.read_bytes(), b"old visit")
 
+    def test_private_ports_json_and_hairpin_never_follow_a_visit(self):
+        original = ('command = --server 127.0.0.1 --user home --pass fixture --authport=1234 --viewport 2345 '
+                    '--profileport = 3456 --dataport 4567 --json-file "home only.json" --otp-code local '
+                    '--hairpin --trust --hide --lang EU')
+        text = self.create(original)
+        self.assertIn("--server 192.0.2.42", text)
+        self.assertIn("--hide --lang EU", text)
+        for key in ("--user home", "port", "hairpin", "trust", "fixture", "json", "otp", "local"):
+            self.assertNotIn(key, text)
+        self.assertIn(original, self.home.read_text())
+
+    def test_inline_notes_are_not_loader_arguments(self):
+        for note in ("; use default --authport", "# custom config via --json-file",
+                     '; example --server "unclosed', "# --user guest --pass example"):
+            original = "command = --hide " + note
+            text = self.create(original)
+            self.assertIn("--hide\n", text)
+            self.assertNotIn(note, text)
+            self.assertIn(original, self.home.read_text())
+
+    def test_quoted_note_markers_preserve_values_before_real_comments(self):
+        for quoted in ('"a # b"', '"a ; b"', '"a \\" ; still in quotes"'):
+            text = self.create('command = --extra ' + quoted + ' --lang EU\t# private --authport')
+            self.assertIn('--extra ' + quoted + ' --lang EU', text)
+            self.assertNotIn("private", text)
+
+    def test_comment_cannot_supply_a_missing_value(self):
+        for command in ("command = --authport ; port", "command = --json-file # notes"):
+            with self.assertRaises(co.CoopError):
+                self.create(command)
+            self.assertEqual(self.visit.read_bytes(), b"old visit")
+
+    def test_only_active_boot_command_gets_the_visit_ticket(self):
+        self.home.write_text("[plugin]\ncommand = ping --server info\n [ Ashita.Boot ]\n"
+                             "command = --server home --user tester --pass fixture\n"
+                             "[other]\ncommand = keep\n")
+        original = self.home.read_bytes()
+        co.write_visit_boot(self.root, self.home.name, self.host)
+        result = self.visit.read_text()
+        self.assertIn("[plugin]\ncommand = ping --server info", result)
+        self.assertIn("[other]\ncommand = keep", result)
+        self.assertEqual(result.count(self.host["ticket"]), 1)
+        self.assertEqual(original, self.home.read_bytes())
+
+    def test_language_selection_does_not_archive_a_one_time_visit(self):
+        import launcher_game
+        self.create("command=--lang JP")
+        self.assertTrue(launcher_game.apply_boot_lang(str(self.visit), "EU"))
+        self.assertIn("--lang EU", self.visit.read_text())
+        self.assertFalse(Path(str(self.visit) + launcher_game.BOOT_LANG_BACKUP).exists())
+        self.assertIn("--lang JP", self.home.read_text())
+
+    def test_foreign_command_alone_is_not_a_login(self):
+        self.home.write_text("[plugin]\ncommand = test\n[ashita.boot]\nfile=xiloader.exe\n")
+        with self.assertRaises(co.CoopError):
+            co.write_visit_boot(self.root, self.home.name, self.host)
+        self.assertEqual(self.visit.read_bytes(), b"old visit")
+
+    def test_active_profile_ambiguity_still_fails_before_write(self):
+        with self.assertRaises(co.CoopError):
+            self.create("command = --server home\n[plugin]\ncommand = keep\n[Ashita.Boot]\ncommand = --hide")
+        self.assertEqual(self.visit.read_bytes(), b"old visit")
+
     def test_failed_replace_keeps_the_last_complete_profile(self):
         with patch.object(co.os, "replace", side_effect=PermissionError("busy")):
             with self.assertRaises(PermissionError):

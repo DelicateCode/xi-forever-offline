@@ -17,7 +17,7 @@ Settings: config/addons/worldmonitor/settings.lua
 
 addon.name    = 'worldmonitor';
 addon.author  = 'XI: Forever Offline (World monitor by kenny-wong)';
-addon.version = '1.0.0';
+addon.version = '1.0.1';
 addon.desc    = 'World monitor in game (/wm): bot players, NMs and timers, server, local AI and commands. Off by default.';
 addon.link    = 'https://github.com/kenny-wong/xifo-world-monitor';
 
@@ -27,6 +27,7 @@ local socket   = require('socket');
 local json     = require('json');
 local settings = require('settings');
 local bit      = require('bit');
+local esc      = require('xifo_escape'); -- Escape closes the window (the choice is in the Squads menu's Options)
 
 local HOST, PORT = '127.0.0.1', 8870;
 local PAGE = ('http://%s:%d/'):fmt(HOST, PORT);
@@ -251,6 +252,7 @@ local function tab_nms()
     filter_box(); imgui.SameLine();
     imgui.PushItemWidth(150);
     if imgui.BeginCombo('##wm_nm_mode', nm_show[nm_mode[1] + 1]) then
+        esc.popup(imgui);
         for i, label in ipairs(nm_show) do
             if imgui.Selectable(label, nm_mode[1] == i - 1) then nm_mode[1] = i - 1; end
         end
@@ -382,7 +384,9 @@ local function draw()
     imgui.SetNextWindowPos({ cfg.x, cfg.y }, ImGuiCond_FirstUseEver);
     imgui.SetNextWindowSize({ cfg.w, cfg.h }, ImGuiCond_FirstUseEver);
     local open = { true };
-    if imgui.Begin('World monitor###worldmonitor', open, ImGuiWindowFlags_NoCollapse) then
+    local visible = imgui.Begin('World monitor###worldmonitor', open, ImGuiWindowFlags_NoCollapse);
+    esc.window(imgui, 'worldmonitor', open);
+    if visible then
         local px, py = two(imgui.GetWindowPos());
         local sw, sh = two(imgui.GetWindowSize());
         if px and sw and (px ~= cfg.x or py ~= cfg.y or sw ~= cfg.w or sh ~= cfg.h) then
@@ -424,7 +428,10 @@ ashita.events.register('unload', 'worldmonitor_unload', function ()
     if S.cfg then settings.save(); end
 end);
 
+esc.register('worldmonitor');
+
 ashita.events.register('d3d_present', 'worldmonitor_present', function ()
+    esc.frame();
     pump();
     if S.cfg and S.cfg.shown then draw(); end
     if S.moved and now() - S.moved > 2 then S.moved = nil; settings.save(); end

@@ -339,6 +339,10 @@ local function combo(id, current, options, width)
 
     local picked
     if g().BeginCombo('##' .. id, label) then
+        if A.esc then
+            A.esc.popup(g()) -- Escape closes the list first
+        end
+
         scoped(function() g().EndCombo() end, function()
             for _, o in ipairs(options) do
                 if g().Selectable(o.label .. '##' .. id .. o.key, o.key == current) then
@@ -418,7 +422,7 @@ end
 -- may a drag begin now? (the same conditions under which a transfer button can be pressed at all)
 local function drag_allowed()
     local S = A.client.S
-    return S.pending == nil and S.mergeAsk == nil and S.fillAsk == nil and S.confirm == nil and S.allAsk == nil and S.takeAsk == nil and S.sellAsk == nil and S.avail == nil and A.client.blocked() == nil
+    return S.pending == nil and S.mergeAsk == nil and S.fillAsk == nil and S.confirm == nil and S.allAsk == nil and S.takeAsk == nil and S.sellAsk == nil and S.tossAsk == nil and S.avail == nil and A.client.blocked() == nil
 end
 
 local function start_drag(side, stack)
@@ -445,6 +449,13 @@ end
 -- Dragging any picked stack drags them all: dropped on the other list, they go over as one run (several stacks per
 -- request), through the client's store_picked / withdraw_picked - the same checks as Store all / Withdraw all.
 U.pick = { inv = nil, trove = nil } -- per list: { keys = { [stack key] = true }, n, anchor = stack key, at = the bag or place shown }
+
+-- Escape (xifo_escape): ends the picking in both lists; false when nothing was picked
+function U.drop_picks()
+    local had = U.pick.inv ~= nil or U.pick.trove ~= nil
+    U.pick.inv, U.pick.trove = nil, nil
+    return had
+end
 
 -- the modifier keys held now (Ashita's ImGui: GetIO().KeyCtrl / KeyShift); both false where ImGui does not say
 local function mods()
@@ -1868,6 +1879,8 @@ local function batch_progress(b, waiting)
         end
 
         progress = string.format('Auction house: %d of %d pieces listed.', b.qty, total)
+    elseif b.toss then
+        progress = string.format('Discarding: %d of %d stacks...', b.stored, #b.slots)
     else
         progress = string.format('%s all: %d of %d stacks...', b.take and 'Withdrawing' or 'Storing', b.stored, (b.done or 0) + #b.slots)
     end
@@ -1908,7 +1921,7 @@ local function details(invEntries, troveEntries)
         colored(c().gold, p.op == 'merge' and 'Merging stacks'
             or (p.op == 'fill' and 'Moving the materials from the Trove tab to Craft')
             or (parts ~= nil and string.format('%s %d stacks (%d in all)', p.op == 'putm' and 'Storing' or 'Withdrawing', #parts, p.qty or 0))
-              or ((p.op == 'list' and 'Listing ' or p.op == 'put' and 'Storing ' or p.op == 'move' and 'Moving ' or 'Withdrawing ') .. p.qty .. ' x ' .. name_of(p.itemId)))
+              or ((p.op == 'use' and 'Using ' or p.op == 'toss' and 'Discarding ' or p.op == 'list' and 'Listing ' or p.op == 'put' and 'Storing ' or p.op == 'move' and 'Moving ' or 'Withdrawing ') .. p.qty .. ' x ' .. name_of(p.itemId)))
         if p.state == 'absent' and p.resendAt ~= nil then
             -- (0.6.1) the server never received it: the client sends the same request again by itself in a moment
             colored(c().muted, 'The server did not receive it; sending it again...')
@@ -1936,6 +1949,44 @@ local function details(invEntries, troveEntries)
         local b = S.batch
         if b ~= nil and A.client.stop_batch then
             batch_progress(b, true)
+        end
+
+        return
+    end
+
+    -- (2026-12-28, Pyke) Discard was pressed: one question that names everything that goes
+    local toss = S.tossAsk
+    if toss ~= nil then
+        local names, rare, ex = {}, false, false
+        for i, line in ipairs(toss.lines) do
+            rare, ex = rare or line.rare, ex or line.ex
+            if i <= 12 then
+                names[i] = name_of(line.itemId) .. ' x ' .. line.qty
+            end
+        end
+
+        if #toss.lines > 12 then
+            names[#names + 1] = string.format('and %d more kinds', #toss.lines - 12)
+        end
+
+        wrapped(c().bad, 'Discard ' .. table.concat(names, ', ') .. '?')
+        wrapped(c().secondary, 'They are gone for good. This cannot be undone.')
+        if rare or ex then
+            wrapped(c().gold, 'There are ' .. (rare and ex and 'Rare and Exclusive' or (rare and 'Rare' or 'Exclusive')) .. ' items among them.')
+        end
+
+        if button(string.format('Discard %d item%s##xt-toss-yes', toss.total, toss.total == 1 and '' or 's'), A.client.blocked() == nil, nil, s(130)) then
+            U.pick.trove = nil
+            A.client.confirm_toss()
+        end
+
+        same()
+        if button('Cancel##xt-toss-no', true) then
+            A.client.cancel_toss()
+        end
+
+        if A.client.blocked() then
+            wrapped(c().muted, A.client.blocked())
         end
 
         return
@@ -2071,6 +2122,16 @@ local function details(invEntries, troveEntries)
             tip(ahText or 'Puts them up on the auction house as your own listings. You see the prices first.')
         end
 
+        local tossPicked = A.client.check_toss and A.client.check_toss(ids) or 'off' -- (it goes through the list: once a frame)
+        if tossPicked ~= 'off' then
+            same()
+            if button('Discard picked##xt-pick-toss', can and tossPicked == 'ok', nil, s(116)) then
+                A.client.toss(ids)
+            end
+
+            tip('Throws them all away. You are asked first.')
+        end
+
         same()
         if button('Clear##xt-pick-clear', true) then
             U.pick.trove = nil
@@ -2193,7 +2254,22 @@ local function details(invEntries, troveEntries)
         quantity(sel, most)
         local verdict, text = A.client.check_withdraw()
         same(s(12))
-        if button('Withdraw##xt-take', why == nil and (verdict == 'ok' or verdict == 'ahead'), primary(), s(96)) then
+        -- (2026-12-28, Xombie) Use: one of it, at once, also in a fight
+        local useVerdict, useText = 'off', nil
+        if A.client.check_use then
+            useVerdict, useText = A.client.check_use()
+        end
+
+        if useVerdict ~= 'off' then
+            if button('Use##xt-use', useVerdict == 'ok', primary(), s(56)) then
+                A.client.use()
+            end
+
+            tip(useText or 'Uses one on yourself, straight from the Trove. It needs a free inventory slot. Works in a fight too; a Rare item once per fight.')
+            same()
+        end
+
+        if button('Withdraw##xt-take', why == nil and (verdict == 'ok' or verdict == 'ahead'), useVerdict == 'off' and primary() or nil, s(96)) then
             A.client.withdraw()
         end
 
@@ -2220,6 +2296,28 @@ local function details(invEntries, troveEntries)
                 end
 
                 tip((in_craft() and 'Puts this material' or 'Puts every stack of this item') .. ' up on the auction house as your own listings. You see the prices first. Ctrl+click or Shift+click picks several items to sell together.')
+            end
+        end
+
+        -- (2026-12-28, Pyke) throw it away: one piece, or every stack of it, after a question
+        if A.client.check_toss and A.client.check_toss('all') ~= 'off' then
+            local canToss, _, plan = A.client.check_toss('all')
+            if sel.count > 1 or (plan ~= nil and #plan.slots > 1) then
+                if button('Discard 1##xt-toss-one', why == nil and canToss == 'ok', nil, s(80)) then
+                    A.client.toss('one')
+                end
+
+                tip('Throws one of them away. You are asked first.')
+                same()
+            end
+
+            if button('Discard all##xt-toss-all', why == nil and canToss == 'ok', nil, s(90)) then
+                A.client.toss('all')
+            end
+
+            tip(plan ~= nil and plan.total > 0 and string.format('Throws away all you keep here of this item (%d in all). You are asked first.', plan.total) or 'Throws this item away. You are asked first.')
+            if A.client.move and S.bagsOff == nil and S.bags ~= nil and not in_craft() then
+                same()
             end
         end
 
@@ -2261,6 +2359,10 @@ local function details(invEntries, troveEntries)
         end
 
         local reason = why or ((verdict ~= 'ok' and verdict ~= 'ahead') and text or nil)
+        if why ~= nil and useVerdict == 'ok' then
+            reason = 'In combat you can only use items from the Trove.'
+        end
+
         if reason then
             wrapped(c().muted, reason)
         end
@@ -2424,7 +2526,7 @@ function U.draw()
     local w, h = avail()
     local statusH = s(24)
     -- the details take the room they need: one line while nothing is selected, three while something is
-    local busyDetails = S.sel ~= nil or S.fillAsk ~= nil or S.pending ~= nil or S.mergeAsk ~= nil or U.drag ~= nil or S.allAsk ~= nil or S.takeAsk ~= nil or S.batch ~= nil or picks('trove') ~= nil
+    local busyDetails = S.sel ~= nil or S.fillAsk ~= nil or S.pending ~= nil or S.mergeAsk ~= nil or U.drag ~= nil or S.tossAsk ~= nil or S.allAsk ~= nil or S.takeAsk ~= nil or S.batch ~= nil or picks('trove') ~= nil
     local detailH = busyDetails and s(84) or s(34)
     -- (0.7.0, Discord Miraglyth 2026-12-18: "I have to scroll down every time") a question with its prices and buttons is
     -- taller than three lines: as tall as it was when last drawn, the lists keep their smallest height. Not during a

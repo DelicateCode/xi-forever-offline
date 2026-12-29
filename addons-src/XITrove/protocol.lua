@@ -19,7 +19,7 @@ local P = {}
 
 P.VERSION   = 2
 P.PREFIX    = 'XT1'
-P.SCOPED    = { put = true, take = true, stat = true, void = true, rows = true, merge = true, list = true, -- requests that must carry the scope
+P.SCOPED    = { put = true, take = true, stat = true, void = true, rows = true, merge = true, list = true, use = true, toss = true, -- requests that must carry the scope
                 putm = true, takem = true, statm = true, voidm = true, -- (0.6.2) several stacks in one request
                 brows = true, bput = true, btake = true, bmove = true,
                 cputm = true, ctakem = true, cfill = true, -- (0.7.0) the craft storage
@@ -53,7 +53,7 @@ end
 -- the place a request `op` is about, when the list shows `bag` (0: it names no place, or the trove)
 function P.place_of(op, bag)
     bag = tonumber(bag) or 0
-    return (P.BAG_OPS[op] ~= nil or (bag == P.CRAFT and (P.CRAFT_OPS[op] ~= nil or op == 'list'))) and bag or 0
+    return (P.BAG_OPS[op] ~= nil or (bag == P.CRAFT and (P.CRAFT_OPS[op] ~= nil or op == 'list' or op == 'toss'))) and bag or 0
 end
 
 -- the mate's slot of a bag number (12 -> 12, 112 -> 12) and whether it is the squad bag beside an enlisted mate
@@ -154,8 +154,8 @@ function P.wire(op, args, bag)
         return 'cfill', args
     elseif bag == P.CRAFT and P.CRAFT_OPS[op] ~= nil then
         return P.CRAFT_OPS[op], args -- (the same words, another name)
-    elseif bag == P.CRAFT and op == 'list' then
-        local out = {} -- (up on the auction house from the craft storage: the same words, then the place)
+    elseif bag == P.CRAFT and (op == 'list' or op == 'toss') then
+        local out = {} -- (up on the auction house, or thrown away, from the craft storage: the same words, then the place)
         for i, a in ipairs(args or {}) do
             out[i] = a
         end
@@ -620,7 +620,7 @@ local function transfer(lines)
     -- (a transfer with a squad bag is answered as bput / btake / bmove: in the client's words put / take / move)
     local r = { ok = true, op = P.BAG_BACK[f[1]] or f[1], reqid = f[2], row = num(f[3]), slot = num(f[4], 0, 80), qty = num(f[5]), left = num(f[6]),
                 rev = num(f[7]), replay = bit(f[8]) }
-    if (r.op ~= 'put' and r.op ~= 'take' and r.op ~= 'move' and r.op ~= 'list') or not P.valid_reqid(r.reqid) or r.row == nil or r.slot == nil or r.qty == nil
+    if (r.op ~= 'put' and r.op ~= 'take' and r.op ~= 'move' and r.op ~= 'list' and r.op ~= 'use' and r.op ~= 'toss') or not P.valid_reqid(r.reqid) or r.row == nil or r.slot == nil or r.qty == nil
         or r.left == nil or r.rev == nil or r.replay == nil then
         return nil
     end
@@ -628,7 +628,27 @@ local function transfer(lines)
     return r
 end
 
-decode.put, decode.take, decode.move = transfer, transfer, transfer
+decode.put, decode.take, decode.move, decode.toss = transfer, transfer, transfer, transfer
+
+-- (2026-12-28) one of an item used straight from the trove:
+--   ok|use|reqid|row|slot|1|left|rev|replay  then  used|1 or 0   (0: it is in the inventory, but the use did not begin)
+decode.use = function(lines)
+    if #lines ~= 2 or lines[2].kind ~= 'used' or #lines[2].fields ~= 1 then
+        return nil
+    end
+
+    local r = transfer({ lines[1] })
+    if r == nil or r.op ~= 'use' or r.qty ~= 1 then
+        return nil
+    end
+
+    r.started = bit(lines[2].fields[1])
+    if r.started == nil then
+        return nil
+    end
+
+    return r
+end
 
 -- (2026-12-14) the auction house from the trove
 --   aprice|itemId|single|stack|stack size|listable 0/1      (suggested prices; 0 = no sale known)
@@ -778,7 +798,7 @@ decode.stat = function(lines)
                 left = num(f[7]), rev = num(f[8]) }
     r.op = P.BAG_BACK[r.op] or r.op -- (a transfer with a squad bag, in the client's words)
     if not P.valid_reqid(r.reqid) or r.found == nil or r.row == nil or r.slot == nil or r.qty == nil or r.left == nil or r.rev == nil
-        or (r.found and r.op ~= 'put' and r.op ~= 'take' and r.op ~= 'merge' and r.op ~= 'move' and r.op ~= 'list') then
+        or (r.found and r.op ~= 'put' and r.op ~= 'take' and r.op ~= 'merge' and r.op ~= 'move' and r.op ~= 'list' and r.op ~= 'toss') then
         return nil
     end
 
@@ -991,13 +1011,13 @@ P.MESSAGES = {
     state      = 'You cannot transfer items right now (finish what your character is doing first).',
     busy       = 'That item, or your character, is busy. Try again in a moment.',
     visitor    = 'Your trove stays in your home world while you are visiting.',
-    disabled   = 'XITrove is not switched on in this world.',
-    halted     = 'XITrove has stopped itself on the server to keep your items safe. Log in again later.',
-    account    = 'This character\'s account cannot use XITrove.',
+    disabled   = 'Trove is not switched on in this world.',
+    halted     = 'Trove has stopped itself on the server to keep your items safe. Log in again later.',
+    account    = 'This character\'s account cannot use Trove.',
     owner      = 'This trove belongs to an earlier account with the same number, so it is closed.',
     restored   = 'Your trove is closed: a character of this account does not match the trove\'s records (was it restored from a backup?).',
     foreign    = 'Your trove is closed: a character of this account carries trove records from another world.',
-    full       = 'Your XITrove storage is full.',
+    full       = 'Your Trove is full.',
     invfull    = 'Your inventory is full.',
     rare       = 'You already carry that Rare item.',
     ex         = 'Exclusive items cannot be stored.',
@@ -1028,6 +1048,9 @@ P.MESSAGES = {
     noauction  = 'That item cannot be put up on the auction house (it is not sold there, or it carries data of its own). It stays in your trove.',
     price      = 'There is no price for that item yet. Nothing was put up.',
     toomany    = 'That is more than 99 listings at once. Nothing was put up.',
+    nouse      = 'That item cannot be used from here. Nothing left the Trove.',
+    noeffect   = 'You cannot use that now. Nothing left the Trove.',
+    rareused   = 'Already used in this fight. You can use another one after the fight.',
     nothing    = 'There is nothing to merge: no stored stacks can be joined into fewer.',
     nomerge    = 'This world cannot merge stacks yet (its database has to be updated first). Nothing was changed.',
     nobags     = 'Squad bags are not used in this world. Nothing was moved.',
@@ -1041,7 +1064,7 @@ P.MESSAGES = {
     norecruit  = 'That squad mate\'s own bags cannot be reached now. Nothing was moved.',
     notcraft   = 'Only crafting materials and crystals go here, unsigned ones. Use the Trove tab for everything else.',
     nocraft    = 'This world has no craft storage yet (its database has to be updated first). Nothing was moved.',
-    version    = 'This XITrove addon and the server speak different versions. Update both.',
+    version    = 'This Trove addon and the server speak different versions. Update both.',
     toolong    = 'The server\'s answer did not fit. Nothing was moved.',
     internal   = 'The server had a problem with that request.',
     server     = 'The server had a problem with that request.',

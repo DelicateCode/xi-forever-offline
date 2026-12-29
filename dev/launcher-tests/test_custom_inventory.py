@@ -22,6 +22,10 @@ class CustomInventory(unittest.TestCase):
         self.addCleanup(self.db.close)
         self.db.execute("CREATE TABLE item_basic (itemid INTEGER PRIMARY KEY)")
         self.db.execute("CREATE TABLE item_equipment (itemId INTEGER PRIMARY KEY)")
+        self.db.execute("CREATE TABLE item_weapon (itemId INTEGER PRIMARY KEY)")
+        self.weapons = tuple(range(23030, 23034))
+        for table in ("item_equipment", "item_weapon"):
+            self.db.executemany(f"INSERT INTO {table} VALUES (?)", [(n,) for n in self.weapons])
         self.wearables = (23867, 23868, 23869, 23875, 25723, 25725)
         self.db.executemany("INSERT INTO item_equipment VALUES (?)", [(n,) for n in (*self.wearables, *range(23876, 23891))])
         self.db.execute("CREATE TABLE char_inventory (itemId INTEGER, location INTEGER, slot INTEGER)")
@@ -155,6 +159,32 @@ class CustomInventory(unittest.TestCase):
             self.assertEqual(self.db.total_changes, before)
             self.db.executemany("INSERT INTO item_equipment VALUES (?)", [(first,), (second,)])
             self.assertIsNone(self.check_inventory())
+
+    def test_two_custom_weapons_with_missing_subrows_are_detected_without_changing_inventory(self):
+        self.db.executemany("INSERT INTO item_basic VALUES (?)", [(n,) for n in self.ids])
+        for table in ("item_equipment", "item_weapon"):
+            for first, second in (self.weapons[:2], self.weapons[2:]):
+                with self.subTest(table=table, first=first, second=second):
+                    self.db.execute("DELETE FROM char_inventory")
+                    self.db.execute(f"DELETE FROM {table} WHERE itemId IN (?, ?)", (first, second))
+                    self.assertIsNone(self.check_inventory())
+                    self.db.executemany("INSERT INTO char_inventory VALUES (?, ?, ?)", [(first, 0, 1), (second, 5, 2)])
+                    before = self.db.total_changes
+                    with patch.object(setup, "restore_pankration_rings") as repair:
+                        problem = self.check_inventory()
+                    repair.assert_not_called()
+                    self.assertEqual(self.db.total_changes, before)
+                    for n in (first, second):
+                        self.assertIn(str(n), problem)
+                    self.db.executemany(f"INSERT INTO {table} VALUES (?)", [(first,), (second,)])
+                    self.assertIsNone(self.check_inventory())
+
+    def test_weapon_gaps_never_flag_other_inventory(self):
+        self.db.executemany("INSERT INTO item_basic VALUES (?)", [(n,) for n in self.ids])
+        self.db.execute("DELETE FROM item_weapon")
+        self.db.executemany("INSERT INTO char_inventory VALUES (?, 0, ?)", [(23867, 1), (8110, 2), (9999, 3)])
+        self.assertIsNone(self.check_inventory())
+        self.assertIn("char_inventory", self.calls[-1])
 
     def test_restore_pending_and_unavailable_database(self):
         self.assertIsNone(self.check_inventory(pending={}))

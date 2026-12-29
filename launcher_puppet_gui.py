@@ -387,7 +387,7 @@ class PartPicker(tk.Toplevel):
 
         top = tk.Frame(self, bg=BG)
         top.pack(fill="x", padx=10, pady=(10, 4))
-        tk.Label(top, text="Search:", bg=BG, fg=FG).pack(side="left")
+        tk.Label(top, text="Name or ID:", bg=BG, fg=FG).pack(side="left")
         self.search = tk.StringVar()
         entry = tk.Entry(top, textvariable=self.search, bg=T["PANEL"], fg=FG, insertbackground=FG, relief="flat")
         entry.pack(side="left", fill="x", expand=True, padx=6)
@@ -406,7 +406,8 @@ class PartPicker(tk.Toplevel):
         preview.pack(fill="x", padx=10, pady=(6, 0))
         self.preview_icon = page.icon_canvas(preview)
         self.preview_icon.pack(side="left")
-        self.preview_name = tk.Label(preview, text="Pick an attachment to see its picture.", bg=BG, fg=DIM, anchor="w")
+        self.preview_name = tk.Label(preview, text="Pick an attachment to see its picture.", bg=BG, fg=DIM,
+                                     anchor="w", height=2, justify="left")
         self.preview_name.pack(side="left", padx=8)
         # (a fixed height: the list below must not move under the mouse when these words change)
         self.info = tk.Label(self, text="", bg=BG, fg=FG, wraplength=520, justify="left", anchor="nw", height=3)
@@ -464,8 +465,8 @@ class PartPicker(tk.Toplevel):
             self.preview_name.configure(text="Pick an attachment to see its picture.", fg=self.T["DIM"])
             self.page.icon_into(self.preview_icon, 0)
             return
-        item_id, name, element, cost, _state = row
-        self.preview_name.configure(text=f"{name}   ({pp.ELEMENT_LABELS[element - 1]} {cost})", fg=self.T["FG"])
+        item_id, _name, element, _cost, _state = row
+        self.preview_name.configure(text=pp.part_preview(self.page.rec, row), fg=self.T["FG"])
         self.page.icon_into(self.preview_icon, pp.ATTACH[item_id][2], element)
         who = self.page.tab.mate["name"] if self.page.tab.mate else "her"
         self.info.configure(text=words or pp.why_text(self.page.rec, row, who))

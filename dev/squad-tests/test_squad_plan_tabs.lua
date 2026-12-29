@@ -161,6 +161,13 @@ do
     W.line('squadpanel:town|2'); W.line('squadpanel:mount|1'); W.line('squadpanel:chat|0'); W.frame(); W.frame()
     check(W.look['Come in##sqtown1'] == W.look['Wait outside##sqtown2'] and W.look['Wait##sqmount2'] ~= W.look['Ride along##sqmount1']
           and W.look['Off##sqchat2'] ~= W.look['On##sqchat1'], 'town 2 lights neither; mount wait and chat off lit')
+    -- realistic travel: no choice, nothing is sent
+    W.line('squadpanel:town|3'); W.line('squadpanel:mount|3'); W.frame(); W.frame()
+    from = #W.sent
+    for _, b in ipairs({ '##sqtown1', '##sqtown2', '##sqmount1', '##sqmount2' }) do W.click(b, 2) end
+    check(not sentSince(W, from, '/say !squad town') and not sentSince(W, from, '/say !squad mount'), 'town 3 and mount 3: greyed, a click sends nothing')
+    W.click('##sqchat1', 2)
+    check(sentSince(W, from, '/say !squad chat on'), '... the other rows still work')
     W.popups = {}; W.openCombos = {}
     W.click('##smarrange', 0)
     W.frame()

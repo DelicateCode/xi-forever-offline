@@ -552,5 +552,50 @@ win.refresh(force=True)
 check("window: late mapping never overrides manual choice", win.recruit_id == 16000001)
 win.destroy()
 
+# The body and slot mapping can change between two identical merit sheet writes.
+import sqlite3
+db = sqlite3.connect(":memory:")
+db.executescript("""
+    CREATE TABLE squad_body(owner_charid INTEGER, mate_id INTEGER, body_charid INTEGER, set_aside INTEGER);
+    CREATE TABLE squad_mate(id INTEGER, charid INTEGER, slot INTEGER);
+    INSERT INTO squad_mate VALUES(71,5,1),(72,5,2);
+    INSERT INTO squad_body VALUES(5,71,16000001,0),(5,72,16000002,0),(6,72,88,0);
+""")
+tab.conn = db
+win = gui.open_dialog(tab, THEME, pair, 5)
+button(win, "Others").invoke()
+db.execute("UPDATE squad_mate SET slot = 3 - slot")
+win.refresh()
+check("slot changes alone refresh the picker", [r["id"] for r in win.data["recruits"]] == [16000002, 16000001])
+check("slot change keeps the same card", win.recruit_id == 16000002)
+before = rm.read_wishes(pair)
+db.execute("UPDATE squad_body SET set_aside=1 WHERE owner_charid=5 AND mate_id=72")
+button(win, "+").invoke()
+check("a released body cannot receive a stale click", rm.read_wishes(pair) == before)
+win.refresh()
+check("detached card waits for new body", win.recruit() is None and not button(win, "+"))
+db.execute("INSERT INTO squad_body VALUES(5,72,16000003,0)")
+win.refresh()
+check("new body waits for its own sheet", win.recruit_id == 16000003 and win.recruit() is None)
+put(pair, two.replace("16000002", "16000003").replace("|WHM|75|", "|PUP|75|"))
+win.refresh()
+check("replaced body follows the original card", win.recruit_id == 16000003 and "PUP" in win.pick_var.get())
+win.pick.kw["_current"] = 1
+win.on_pick()
+db.execute("UPDATE squad_mate SET slot = 3 - slot")
+win.refresh(force=True)
+check("manual selection survives another reorder", win.recruit_id == 16000001 and "Humef" in win.pick_var.get())
+db.execute("UPDATE squad_body SET set_aside=1 WHERE owner_charid=5 AND mate_id=71")
+before = rm.read_wishes(pair)
+button(win, "+").invoke()
+check("a detached manual choice cannot receive a wish", rm.read_wishes(pair) == before)
+win.refresh()
+check("a detached manual choice cannot fall back to another card", win.recruit() is None)
+db.execute("UPDATE squad_body SET set_aside=0 WHERE owner_charid=5 AND mate_id=71")
+win.refresh()
+check("returning manual recruit restores the choice", win.recruit_id == 16000001 and win.recruit() is not None)
+win.destroy()
+db.close()
+
 print("%d passed, %d failed" % (passed, failed))
 sys.exit(1 if failed else 0)

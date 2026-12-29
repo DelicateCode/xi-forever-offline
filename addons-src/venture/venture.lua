@@ -55,6 +55,7 @@ local function part(name)
 end
 local gfx = part('gfx');
 local ART = part('art');
+local esc = part('xifo_escape'); -- Escape closes the window (the choice is in the Squads menu's Options)
 local Stage = part('stage')(gfx, ART, ASSETS);
 
 local function configDir()
@@ -786,7 +787,7 @@ local function report(x, y, w, v)
             rows[#rows + 1] = { item = it[1], spans = { { tostring(it[3] or ('item ' .. tostring(it[1]))) .. ((it[2] or 1) > 1 and (' x' .. tostring(it[2])) or '') } } };
         end
         local last = v.applied and 'Already in your game (EXP and gil). Some items wait for the next PLAY, depending on your storage settings.'
-            or 'Arrives in your game through the launcher. Items may go to the Ephemeral Moogle, XITrove or the delivery box.';
+            or 'Arrives in your game through the launcher. Items may go to the Ephemeral Moogle, the Trove or the delivery box.';
         local icon = px(20);
         local ph = px(8);
         for _, r in ipairs(rows) do
@@ -1321,6 +1322,7 @@ local function render()
     if has('PushStyleVar') and G('ImGuiStyleVar_WindowPadding') ~= nil and pcall(imgui.PushStyleVar, G('ImGuiStyleVar_WindowPadding'), { PAD, PAD }) then vars = 1; end
     local flags = (G('ImGuiWindowFlags_AlwaysVerticalScrollbar') or 16384) + (G('ImGuiWindowFlags_NoCollapse') or 32);
     local shown = imgui.Begin('Ventures###xifo_venture', V.open, flags);
+    esc.window(imgui, 'venture', V.open);
     local ok, err = pcall(function()
         advanceReplay(shown and V.open[1]);
         if not shown then return; end
@@ -1527,7 +1529,10 @@ ashita.events.register('command', 'venture_command', function(e)
     end
 end);
 
+esc.register('venture');
+
 ashita.events.register('d3d_present', 'venture_present', function()
+    esc.frame();
     -- who is playing: the window opens on that character's squad (until you pick another)
     local name = myName();
     if name and name ~= V.me then

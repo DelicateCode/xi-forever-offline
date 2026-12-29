@@ -232,6 +232,7 @@ function Y.popup(id, body, opts)
     K.U.pop(imgui, token);
     if not okB then error(open, 0); end
     if not open then return false; end
+    K.U.esc.popup(imgui);   -- (1.94) Escape closes it
     P.within(function()
         titleLine(opts.title, opts.sub);
         body();
@@ -275,6 +276,7 @@ function Y.dropdown(id, preview, width, body, opts)
     end
     local first = not dropOpen[id];
     dropOpen[id] = true;
+    K.U.esc.popup(imgui);   -- (1.94)
     P.within(function()
         titleLine(opts.title, opts.sub);
         body(first);

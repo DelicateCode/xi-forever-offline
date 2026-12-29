@@ -125,7 +125,7 @@ class Settings(unittest.TestCase):
         self.assertIn("xitrove_squad_bags", core.PROFILE_SKIP)                                        # never in a shared profile
         self.assertIs(core.apply_preset(rates, "Relaxed solo")["xitrove_squad_bags"], True)           # a preset keeps it
         import launcher_settings
-        # (2026-12-13) Squad bags is one of the three answers of "Squad gear", shown to every install, marked as a preview
+        # (2026-12-13) Squad bags is one of the three answers of "Squad gear", shown to every install (2026-12-28: no longer marked as a preview)
         entry = [e for e in launcher_settings.SETTINGS if "xitrove_squad_bags" in e["keys"]]
         self.assertEqual([e["key"] for e in entry], ["squad_gear"])
         entry = entry[0]
@@ -134,12 +134,17 @@ class Settings(unittest.TestCase):
         shown = lambda **kw: any(e["key"] == "squad_gear" for e in launcher_settings.section_entries("rules", "Squad", **kw))
         self.assertTrue(shown(player=False))
         self.assertTrue(shown(player=True))
-        for words in ("preview, not finished", "comes off", "keeps the bags", "ONLY what is in it", "switches on XITrove"):
+        for words in ("comes off", "keeps the bags", "ONLY what is in it", "switches on Trove"):
             self.assertIn(words.lower(), (entry["tip"] + " " + entry["note"]).lower())
         # D10: the settings the server does not use with Squad bags exist, and the Rules page greys them
         self.assertEqual(set(launcher_settings.LEVEL3_UNUSED), {"squad_keep_gear"})
         for key in launcher_settings.LEVEL3_UNUSED:
             self.assertEqual(len([e for e in launcher_settings.SETTINGS if e["key"] == key]), 1)
+        self.assertNotIn("preview", (entry["tip"] + " " + entry["note"]).lower())
+        self.assertNotIn("(test)", [e for e in launcher_settings.SETTINGS if e["key"] == "xitrove"][0]["label"])
+        trove = [e for e in launcher_settings.SETTINGS if e["key"] == "xitrove"][0]
+        for words in ("1,200", "3,000", "no limit", "Recipes"):
+            self.assertIn(words, trove["tip"])
         self.assertIn("not used with squad bags", launcher_settings.LEVEL3_UNUSED_NOTE.lower())
         with open(os.path.join(os.path.dirname(launcher_settings.__file__), "launcher_pages.py"), encoding="utf-8") as handle:
             self.assertIn("LEVEL3_UNUSED", handle.read())

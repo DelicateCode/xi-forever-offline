@@ -15,7 +15,7 @@ local function noop() end
 S = { actionsOpen = { true }, sheetOpen = { true }, sheetSlot = 1 }
 X = { sheetIsFor = function(d, slot) return d.slot == slot end, sheetShown = function() return S.profile end,
       windowColors = noop, pushFont = noop, popFont = noop, vars = noop }
-U, C = { push = noop, pop = noop }, {}
+U, C = { push = noop, pop = noop, esc = { window = noop, popup = noop } }, {}
 imgui = { Begin = function() return true end, End = noop, SameLine = noop }
 has, G, scaleWindow, newLine, gap = noop, noop, noop, noop, noop
 px, contentWidth, now = function(n) return n end, function() return 330 end, function() return 10 end

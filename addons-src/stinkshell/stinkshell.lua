@@ -38,7 +38,8 @@ command.
 
 addon.name    = 'stinkshell';
 addon.author  = 'XI: Forever Offline';
-addon.version = '3.2';   -- (3.2, 2026-12-24) the panel never reads a line as a printf format: a '%' in it could end the game
+addon.version = '3.3';   -- (3.3, 2026-12-28) a pearl worn from the Mog Satchel counts too
+                         -- (3.2, 2026-12-24) the panel never reads a line as a printf format: a '%' in it could end the game
                          -- (3.1, 2026-12-23, Darkroot) the ignore list takes website, app and Discord names
 addon.desc    = 'Equip the green Stinkshell pearl in LS1 or LS2 for public chat with Discord, the app and the web.';
 addon.link    = 'https://xiforever.com';
@@ -76,7 +77,7 @@ local S = {
     offset = 0,             -- how far into in.txt we have read
     lastRead = -1000,
     scroll = false,
-    slots = {},             -- server-confirmed inventory index for each LS slot
+    slots = {},             -- server-confirmed { bag, index } for each LS slot
     echoes = {},            -- native lines the game already displayed locally
     waiting = false,        -- the launcher has not answered yet
     startedAt = os.clock(),
@@ -226,9 +227,9 @@ end
 -- The server confirms the world-local group. Check the actual item again for every send,
 -- including the service mark, colour, rank and packed linkshell name (Exdata::Linkshell).
 local STINK_MARK = string.char(0x54, 0x53, 0xF0, 0xF0, 3, 0xB5, 0x42, 0x4E, 0x2D, 0x32, 0x05, 0x30, 0xCF);
-local function worn(index)
-    if not index or index < 1 or index > 80 then return false; end
-    local item = AshitaCore:GetMemoryManager():GetInventory():GetContainerItem(0, index);
+local function worn(slot)
+    if not slot or slot.index < 1 or slot.index > 80 then return false; end
+    local item = AshitaCore:GetMemoryManager():GetInventory():GetContainerItem(slot.bag, slot.index);
     if not item or item.Id ~= 515 or item.Flags ~= 0x13 then return false; end
     local extra = item.Extra;
     if type(extra) ~= 'string' or extra:sub(5, 17) ~= STINK_MARK then return false; end
@@ -740,8 +741,8 @@ local function request(action)
     queue('/say ' .. text);
 end
 
--- 0x0E0 confirms equipped inventory positions. The private server response also
--- restores the right slot if this addon loaded after the inventory arrived.
+-- 0x0E0 confirms the bag and position of each worn linkshell (a pearl can be worn from the Mog Satchel).
+-- The private server response also restores the right slot if this addon loaded after the inventory arrived.
 ashita.events.register('packet_in', 'stinkshell_packet_in', function(e)
     if e.blocked or e.injected or type(e.data) ~= 'string' then return; end
     local data = e.data;
@@ -753,11 +754,12 @@ ashita.events.register('packet_in', 'stinkshell_packet_in', function(e)
         local link, index, bag = data:byte(5, 7);
         if link == 1 or link == 2 then
             if link == S.pending then S.pending = nil; end
-            S.slots[link] = bag == 0 and index or nil;
+            S.slots[link] = index and { bag = bag or 0, index = index } or nil;
         end
     elseif e.id == 0x017 and data:byte(5) == 6 then
         local body = data:sub(24):match('^[^%z]*');
-        local link, index, id = body:match('^stinkslot:([012])|(%d+)|(%d+)$');
+        -- The server names the bag only when it is not the inventory.
+        local link, index, id, bag = body:match('^stinkslot:([012])|(%d+)|(%d+)|?(%d*)$');
         if not link then return; end
         e.blocked = true;
         local sender = data:sub(9, 23):match('^[^%z]*');
@@ -765,7 +767,7 @@ ashita.events.register('packet_in', 'stinkshell_packet_in', function(e)
         S.login, S.readyAt, S.attempts = S.name, nil, 0;
         S.group = tonumber(id);
         S.slots = {};
-        if link ~= '0' and tonumber(link) ~= S.pending then S.slots[tonumber(link)] = tonumber(index); end
+        if link ~= '0' and tonumber(link) ~= S.pending then S.slots[tonumber(link)] = { bag = tonumber(bag) or 0, index = tonumber(index) }; end
     end
 end);
 

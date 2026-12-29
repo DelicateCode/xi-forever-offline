@@ -151,6 +151,29 @@ class SetupInForce(unittest.TestCase):
         rec, _ctx = self.rec(mate(level=1), free=True)
         self.assertEqual(rec["frame"], "valoredge")
 
+    def test_distinguish_inhibitors_with_one_fire_free(self):
+        rec, ctx = self.rec(free=True, later=True)
+        rec.update(frame="harlequin", head="harlequin", attach=[8452, 8453])
+        for part, trade, name, cost, state in ((8451, 2240, "Inhibitor", 1, "fits"),
+                                               (8459, 9065, "Inhibitor II", 2, "cap")):
+            for number in (part, trade):
+                rows = pp.part_rows(rec, ctx, text=str(number))
+                self.assertEqual(rows, [(part, name, 1, cost, state)])
+                self.assertEqual(pp.part_preview(rec, rows[0]),
+                                 f"{name}   Fire {cost}   (4/5 used)\nAttachment {part}   Trade item {trade}")
+                self.assertEqual(pp.part_rows(rec, ctx, element=2, text=str(number)), [])
+        self.assertEqual(pp.part_rows(rec, dict(ctx, later=False), text="9065"), [])
+        self.assertIsNone(pp.fit_reason("harlequin", "harlequin", rec["attach"], 8451))
+        self.assertIn("it needs 2", pp.fit_reason("harlequin", "harlequin", rec["attach"], 8459))
+        self.assertEqual(rec["attach"], [8452, 8453])
+
+    def test_equipped_preview_counts_the_selected_part_once(self):
+        rec, ctx = self.rec(free=True, later=True)
+        rec.update(frame="harlequin", head="harlequin", attach=[8451])
+        row, = pp.part_rows(rec, ctx, text="2240")
+        self.assertEqual(row[4], "on")
+        self.assertIn("Fire 1   (1/5 used)", pp.part_preview(rec, row))
+
     def test_rows_to_add_from(self):
         rec, ctx = self.rec()
         rows = pp.part_rows(rec, ctx)

@@ -7,7 +7,9 @@ f:close()
 local start = assert(src:find('local holding = X.probing();', 1, true))
 local stop = assert(src:find('local chatLine = S.queue[pick]', start, true))
 local send = assert(loadstring([[
-    local S, t, probing = ...
+    local S, t, probing, writing = ...
+    local function chatManager() return nil end
+    local function typing() return writing == true end -- (text in the chat line)
     local X = { probing = function() return probing end }
     local function isRefresh(command) return command == '/say !squad panel' end
 ]] .. src:sub(start, stop - 1) .. [[
@@ -23,8 +25,8 @@ local function item(command, at, click)
 end
 
 local checks = 0
-local function expect(q, t, result, reason, probing)
-    assert(send({ queue = q }, t, probing) == result, reason)
+local function expect(q, t, result, reason, probing, writing)
+    assert(send({ queue = q }, t, probing, writing) == result, reason)
     checks = checks + 1
 end
 
@@ -40,4 +42,5 @@ expect({ item(reset, 0), item(call, 0, 1) }, 1, reset, 'a click cannot overtake 
 expect({ item(order, 0.8), item(panel, 0) }, 0.1, panel, 'keep the edit delay without Call all')
 expect({ item(call, 0, 1), item(order, 0.8) }, 1, call, 'edits after a call stay after it')
 expect({ item(order, 0.8), item('/say !squad call 1', 0, 1) }, 0.1, '/say !squad call 1', 'single calls remain independent')
+expect({ item('/addon load Gambits', 0, 1), item(call, 0, 2) }, 1, call, 'text in the chat line: an add-on command waits, the call does not', nil, true)
 print(string.format('test_squad_call_queue: %d passed', checks))

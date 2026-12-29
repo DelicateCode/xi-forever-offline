@@ -2185,5 +2185,54 @@ do
     end
 end
 
+section('(0.9.0) Use and Discard')
+do
+    local function shown(use, toss, sel)
+        local c, m = client({ sel = sel or { side = 'trove', row = 1, itemId = 4116, count = 3, qty = 3 } }), mock()
+        c.check_use = function() return use end
+        c.check_toss = function() return toss, nil, { slots = { 1 }, lines = {}, total = 3 } end
+        c.use = function() c.calls[#c.calls + 1] = { name = 'use' } end
+        c.toss = function(which) c.calls[#c.calls + 1] = { name = 'toss', arg = which } end
+        c.cancel_toss = function() c.calls[#c.calls + 1] = { name = 'cancel_toss' } end
+        c.confirm_toss = function() c.calls[#c.calls + 1] = { name = 'confirm_toss' } end
+        return c, m
+    end
+
+    local c, m = shown('ok', 'ok')
+    local ok, err = frame(c, m)
+    check(ok and m.balanced(), 'drawn: ' .. tostring(err))
+    check(m.button('Use##') and m.button('Withdraw##') and m.button('Discard 1##') and m.button('Discard all##'), 'the buttons')
+    for label, want in pairs({ ['Use##xt-use'] = 'use', ['Discard 1##xt-toss-one'] = 'one', ['Discard all##xt-toss-all'] = 'all' }) do
+        c, m = shown('ok', 'ok')
+        m.click = label
+        frame(c, m)
+        local call = c.calls[#c.calls]
+        check(call and (call.name == want or call.arg == want), 'pressed ' .. label)
+    end
+
+    c, m = shown('off', 'off')
+    frame(c, m)
+    check(not m.button('Use##') and not m.button('Discard') and m.button('Withdraw##'), 'an older server: neither')
+    c, m = shown('ok', 'ok', { side = 'trove', row = 1, itemId = 4155, count = 1, qty = 1 })
+    frame(c, m)
+    check(not m.button('Discard 1##') and m.button('Discard all##'), 'a single piece: one button is enough')
+
+    c, m = shown('ok', 'ok')
+    c.blockedText = P.message('combat')
+    m.click = 'Use##xt-use'
+    frame(c, m)
+    check(c.called('use') and m.has('In combat you can only use items from the Trove.'), 'in a fight')
+
+    local ask = { total = 13, skipped = 0, slots = { 1, 2 }, lines = { { itemId = 4155, qty = 1, rare = true }, { itemId = 900, qty = 12 } } }
+    for label, want in pairs({ ['Discard 13 items##xt-toss-yes'] = 'confirm_toss', ['Cancel##xt-toss-no'] = 'cancel_toss' }) do
+        c, m = shown('ok', 'ok')
+        c.S.tossAsk, m.click = ask, label
+        ok, err = frame(c, m)
+        check(ok and m.balanced() and c.called(want), want .. ': ' .. tostring(err))
+        check(m.has('Discard item4155 x 1, item900 x 12?') and m.has('cannot be undone') and m.has('There are Rare items among them.'), 'the question names everything')
+        check(not m.button('Withdraw##'), 'nothing else to press')
+    end
+end
+
 print(string.format('ui: %d checks, %d failures', checks, failures))
 os.exit(failures == 0 and 0 or 1)

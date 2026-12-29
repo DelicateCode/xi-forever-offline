@@ -91,6 +91,70 @@ class Values(unittest.TestCase):
         self.assertEqual(len(set(b for b in start.values() if b != g.NONE)), 12)   # every button used once
 
 
+class PlayStationInput(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import ast
+        from pathlib import Path
+        src = Path(KIT) / "launcher_gui.pyw"
+        tab = next(n for n in ast.parse(src.read_text(encoding="utf-8-sig")).body
+                   if isinstance(n, ast.ClassDef) and n.name == "ControllerTab")
+        methods = [n for n in tab.body if getattr(n, "name", "") in {"steam_changed", "button_changed", "reset_buttons"}]
+        cls.ctx = {"gp": g}
+        exec(compile(ast.Module(methods, []), str(src), "exec"), cls.ctx)
+
+    def tab(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        page = SimpleNamespace(chosen={7: 2, 8: 9, 25: 13, 9: 12, 6: -1}, steam=Mock(), layout_changed=Mock())
+        page.collect = lambda: g.clean({"type": "ps5", "steam_input": page.steam.get(), "buttons": page.chosen})
+        return page
+
+    def toggle(self, page, steam):
+        page.steam.get.return_value = steam
+        self.ctx["steam_changed"](page)
+        return page.collect()["buttons"]
+
+    def test_all_shared_buttons_stay_on_the_same_physical_controls(self):
+        direct = {i: g.DINPUT[key] for i, key in enumerate(g.BUTTON_KEYS)}
+        mapped = g.playstation_layout_buttons(direct, True)
+        self.assertEqual(mapped, {i: g.XINPUT[key] for i, key in enumerate(g.BUTTON_KEYS)})
+        self.assertEqual(g.playstation_layout_buttons(mapped, False), direct)
+
+    def test_direct_ps_and_touchpad_are_unbound_and_restored_when_toggling_back(self):
+        page = self.tab()
+        original = dict(page.chosen)
+        self.assertEqual(self.toggle(page, True), {7: 0, 8: 14, 25: -1, 9: -1, 6: -1})
+        self.assertEqual(self.toggle(page, False), original)
+
+    def test_manual_steam_binding_wins_over_old_direct_only_setting(self):
+        from unittest.mock import Mock
+        page = self.tab()
+        self.toggle(page, True)
+        page.names = {11: "R1"}
+        page.action_vars = {25: Mock()}
+        page.action_vars[25].get.return_value = "R1"
+        self.ctx["button_changed"](page, 25)
+        self.assertEqual(self.toggle(page, False)[25], g.DINPUT["r1"])
+
+    def test_saved_steam_mode_restores_direct_only_buttons_after_restart(self):
+        page = self.tab()
+        self.toggle(page, True)
+        with tempfile.TemporaryDirectory() as kit:
+            g.save(kit, dict(page.collect(), direct_only=page.direct_only))
+            saved = g.load(kit)
+        next_page = self.tab()
+        next_page.chosen = saved["buttons"]
+        next_page.direct_only = saved["direct_only"]
+        self.assertEqual(self.toggle(next_page, False), self.tab().chosen)
+
+    def test_reset_forgets_unavailable_assignments(self):
+        page = self.tab()
+        self.toggle(page, True)
+        self.ctx["reset_buttons"](page)
+        self.assertEqual(self.toggle(page, False), {})
+
+
 class BootFile(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()

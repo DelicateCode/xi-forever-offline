@@ -557,6 +557,21 @@ def check_space(source, ashita, free=None):
             f"{have / (1 << 30):.1f} GB is free. Free some space and try again.")
 
 
+def _copy_texture(src, dst):
+    """Publish a complete file, even on reinstall over an active overlay."""
+    out = tempfile.NamedTemporaryFile(dir=os.path.dirname(dst), suffix=".part", delete=False)
+    try:
+        with out:
+            shutil.copyfileobj(src, out, 1 << 20)
+        os.replace(out.name, dst)
+    except BaseException:
+        try:
+            os.remove(out.name)
+        except OSError:
+            pass
+        raise
+
+
 def _take(items, target, era, move_files):
     """Puts the files of one pack into its folder. items: [(full source path, path below the pack's root)].
     Files the era set replaces are left out. Returns (bytes, files, left out)."""
@@ -575,7 +590,8 @@ def _take(items, target, era, move_files):
         if move_files:
             os.replace(src, dst)
         else:
-            shutil.copyfile(src, dst)
+            with open(src, "rb") as data:
+                _copy_texture(data, dst)
         total += os.path.getsize(dst)
         files += 1
     return total, files, left
@@ -629,9 +645,8 @@ def install(source, ashita, kit=None, log=print, run=None, tools=None, free=None
                         continue
                     dst = os.path.join(target, *rel.split("/"))
                     os.makedirs(os.path.dirname(dst), exist_ok=True)
-                    with archive.open(infos[path]) as src, open(dst + ".part", "wb") as out:
-                        shutil.copyfileobj(src, out, 1 << 20)
-                    os.replace(dst + ".part", dst)
+                    with archive.open(infos[path]) as src:
+                        _copy_texture(src, dst)
                     total += infos[path].file_size
                     files += 1
                 _note(target, source, total, files, left)

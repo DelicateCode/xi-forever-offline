@@ -442,6 +442,58 @@ def copy_data(kit, python, root, on_event, procs=None):
     check_cached_tool(kit, "data", "card3ds.py")
     run_events(python + [os.path.join(folder, "tools", "card3ds.py"), "send", card_dir(kit), "--to", root,
                          "--json"], on_event, procs)
+    _verify_sd_start(kit, root, on_event, procs)
+
+
+def _verify_sd_start(kit, root, on_event, procs):
+    """The card sender skips equal sizes. Verify both generated startup files even on a normal SD copy."""
+    import tempfile
+
+    def digest(path):
+        with path.open("rb") as handle:
+            return hashlib.file_digest(handle, "sha256").digest()
+
+    def check_running():
+        if getattr(procs, "stopped", False):
+            raise N3dsError(STOPPED)
+
+    source = Path(card_dir(kit)) / "3ds"
+    card = Path(root) / "3ds"
+    first = Path("xinet/zones/z235.xz3")
+    start = Path("xizone/zone.xz3")
+    try:
+        check_running()
+        for base in (source, card):
+            for folder in (base, base / "xinet", base / "xinet/zones", base / "xizone"):
+                _plain(folder, True)
+        for rel in (first, start):
+            if _plain(source / rel).st_size < 68:
+                raise N3dsError("The PC copy of zone 235 is incomplete.")
+        expected = digest(source / first)
+        if digest(source / start) != expected:
+            raise N3dsError("The PC copies of zone 235 changed during transfer.")
+        for rel in (first, start):
+            check_running()
+            target = card / rel
+            if os.path.lexists(target):
+                info = _plain(target)
+                if digest(target) == expected:
+                    continue
+                if info.st_nlink > 1:
+                    raise N3dsError("Cannot replace a linked SD copy of zone 235.")
+            # Leave a previous copy intact until the entire replacement is ready.
+            with tempfile.TemporaryDirectory(dir=target.parent) as stage:
+                candidate = Path(stage) / target.name
+                shutil.copyfile(source / rel, candidate)
+                if digest(candidate) != expected:
+                    raise N3dsError("Zone 235 changed during transfer. Check both drives and retry.")
+                check_running()
+                os.replace(candidate, target)
+            if digest(target) != expected:
+                raise N3dsError("Could not verify zone 235 on the SD card.")
+            on_event({"t": "note", "text": f"Restored the SD copy of 3ds/{rel.as_posix()}."})
+    except OSError as exc:
+        raise N3dsError("Could not verify or restore zone 235. Check both drives and free space on the SD card.") from exc
 
 
 def release_tools(kit):

@@ -58,12 +58,12 @@ class MarketTrove(unittest.TestCase):
                                          {"item": 640, "stack": 0, "price": 300, "bag": "XITrove"}]})
         L.apply_reports(conn, [rep], lambda s: None, news=news, trove=True)
         self.assertEqual(news[0][2], "Listed Distilled Water (stack) for 3,000 gil (fee 19).")
-        self.assertEqual(news[1][2], "Not listed: Copper Ore - not enough left in your XITrove.")     # copper ore only in the bags
+        self.assertEqual(news[1][2], "Not listed: Copper Ore - not enough left in your Trove.")     # copper ore only in the bags
         self.assertEqual(q(conn, "SELECT COUNT(*) FROM warehouse_item WHERE itemid = 4509"), [(0,)])
         off = world()
         news = []
         L.apply_reports(off, [self.rep("t-3", {"sells": [{"item": 4509, "price": 300, "bag": "XITrove"}]})], lambda s: None, news=news)
-        self.assertIn("XITrove is switched off", news[0][2])
+        self.assertIn("Trove is switched off", news[0][2])
         self.assertEqual(q(off, "SELECT COUNT(*) FROM auction_house WHERE seller = 1 AND itemid = 4509"), [(0,)])
 
     def test_unknown_bag(self):

@@ -92,7 +92,7 @@ class AppTrove(unittest.TestCase):
         after = conn.execute("SELECT IFNULL(SUM(quantity), 0) FROM warehouse_item WHERE itemid = 640 AND owner = '' AND signature = ''").fetchone()[0]
         self.assertEqual(after - before, 11)              # the catch (3) and what was made (8): both, though the same item
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM delivery_box WHERE itemid = 640").fetchone()[0], 0)
-        self.assertTrue(any("8 in XITrove" in line for line in said), said)
+        self.assertTrue(any("8 in the Trove" in line for line in said), said)
         # switched off: the Mog House storage and the delivery box, as before
         conn = world()
         rep["id"] = "t-6"

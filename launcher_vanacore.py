@@ -121,6 +121,19 @@ def set_ini(path, values):
     if os.path.exists(path):
         with open(path, encoding="utf-8-sig", errors="replace") as handle:
             lines = handle.read().splitlines()
+    # The controller page owns only the gamepad settings passed in [ffxi]. An imported
+    # second [ffxi] section can otherwise restore an old enabled pad after the first was disabled.
+    pads = {k for k in values.get("ffxi", {}) if k.startswith("gamepad.")}
+    if pads:
+        kept, inside = [], False
+        for line in lines:
+            header = re.match(r"^\s*\[([^\]]+)\]", line)
+            if header:
+                inside = header[1].strip().lower() == "ffxi"
+            if inside and "=" in line and line.split("=", 1)[0].strip().lower() in pads:
+                continue
+            kept.append(line)
+        lines = kept
     for section, keys in values.items():
         start = next((i for i, line in enumerate(lines) if line.strip().lower() == "[" + section + "]"), None)
         if start is None:
@@ -403,7 +416,7 @@ def prepare(kit, ashita, boot, cfg=None, *, card_slot=None):
     reg, ffxi = ini.get("ffxi.registry", {}), {}
     for key, name in (("padmode000", "gamepad.mode"), ("padsin000", "gamepad.buttons"), ("padexsin000", "gamepad.buttons_ex"),
                       ("padguid000", "gamepad.guid")):
-        value = reg.get(key, "")
+        value = re.split(r"[;#]", reg.get(key, ""), 1)[0].strip()
         ffxi[name] = value if value not in ("", "-1") else None
     # Boot files can contain end-of-line comments. VanaCore accepts the same numeric modes.
     display = {k: re.split(r"[;#]", reg.get(k, ""), 1)[0].strip() for k in ("0001", "0002", "0034", "0037", "0038")}

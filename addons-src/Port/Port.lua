@@ -19,7 +19,7 @@
 
 addon.name    = 'Port';
 addon.author  = 'wildthing';
-addon.version = '1.4.0';
+addon.version = '1.4.1';
 addon.desc    = 'Port - travel, favourites, quiet chat.';
 addon.link    = '';
 
@@ -40,6 +40,7 @@ local chatlog  = require('port.chatlog');
 local echo     = require('port.echo');
 local maps     = require('port.maps');      -- 1.4.0: the game's own maps beside the list
 local presence = require('port.presence');  -- 1.4.0: the button beside Squads, Gambits and Trove
+local escape   = require('port.xifo_escape'); -- 1.4.1: Escape closes the window (the choice is in the Squads menu's Options)
 local shared   = require('port.shared_ui'); -- 1.3.0: the character's theme, shared with the Squads menu and Gambits
 
 syncctl.init(protocol, model, zone);
@@ -50,7 +51,7 @@ rows.init({ catalog = catalog, model = model, zone = zone, theme = theme, config
 window.init({
     catalog = catalog, model = model, config = config, syncctl = syncctl,
     protocol = protocol, zone = zone, theme = theme, rows = rows, travel = travel, shared = shared, maps = maps,
-    presence = presence,
+    presence = presence, escape = escape,
 });
 presence.init({
     dir     = shared.folder,
@@ -965,7 +966,10 @@ local function step(label, fn, t)
     end
 end
 
+escape.register('port'); -- 1.4.1: the key events
+
 ashita.events.register('d3d_present', 'port_present', function ()
+    escape.frame();
     local t = protocol.now();
 
     step('Zone', zone.tick, t);       -- zone state first, so the send gate is current

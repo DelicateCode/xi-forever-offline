@@ -26,6 +26,7 @@ local MINUTES = 5
 local JOBS = { 'PLD', 'WHM', 'NIN', 'BLM', 'RDM', 'THF', 'WAR', 'MNK', 'BRD', 'RNG', 'SAM', 'DRG', 'SMN', 'BLU', 'COR', 'PUP', 'DRK' }
 local CAPS4 = 'alliance1,alliance2,alliance3,alliance4,alliance5,alliance6,alliance7,plans1,friends1'
 
+local zoningPolls = 0
 local function server(W, opts)
     opts = opts or {}
     local srv = { out = {}, got = {}, id = 0, held = nil, fight = false, st = nil }
@@ -86,6 +87,7 @@ local function server(W, opts)
         srv.held = { id = srv.id, page = key, lines = lines }
     end
     local function take(command, how)
+        if W.zoning == 1 and has(command, '!squad panel') then zoningPolls = zoningPolls + 1 end
         srv.got[#srv.got + 1] = { at = W.clock, command = command, how = how }
         local words = {}
         for w in command:gsub('^/say ', ''):gmatch('%S+') do words[#words + 1] = w end
@@ -222,6 +224,7 @@ T.zoning = situation('(h) zoning every minute, menu open on Squad', function(W) 
     local minute = math.floor(W.clock / 60)
     if s >= 34 and W.zoneMinute ~= minute then W.zoneMinute = minute; W.zone = W.zone == 100 and 101 or 100 end
 end })
+assert(zoningPolls == 0, 'no squad panel requests while zoning')
 T.fight = situation('(i) a fight (the squad list changes), menu open on Squad', function(W, srv) W.command('/menu squad'); srv.fight = true end)
 
 -- the numbers of 1.83e (before it, in the same five minutes: Plan parts 34 plan asks each, the Squad tab 20 squad asks, the closed

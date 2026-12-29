@@ -164,6 +164,16 @@ check(problems(rule('PARTY', { 'HAS_MP', 5 })):find('takes no value', 1, true) a
       'and are checked like the others')
 check(problems(rule('TARGET', { 'JA_ON_COOLDOWN', 'PROVOKE' })) == '', 'JA_ON_COOLDOWN with a job ability name is valid')
 check(problems(rule('TARGET', { 'JA_ON_COOLDOWN', 'NOT_AN_ABILITY' })):find('unknown job ability', 1, true), 'an unknown job ability is refused')
+do
+    local generated, old = xi.jobAbility, xi.ja
+    xi.jobAbility, xi.ja = { PROVOKE = 35 }, { OBSOLETE = 1 }
+    check(problems(rule('TARGET', { 'JA_ON_COOLDOWN', 'PROVOKE' })) == '', 'generated names win over legacy names')
+    check(problems(rule('TARGET', { 'JA_ON_COOLDOWN', 'OBSOLETE' })):find('unknown job ability', 1, true), 'legacy extras are excluded')
+    xi.jobAbility, xi.ja = nil, { PROVOKE = 35 }
+    check(problems(rule('TARGET', { 'JA_ON_COOLDOWN', 'PROVOKE' })) == '', 'legacy-only worlds keep known names')
+    check(problems(rule('TARGET', { 'JA_ON_COOLDOWN', 'TYPO' })):find('unknown job ability', 1, true), 'legacy-only worlds reject typos')
+    xi.jobAbility, xi.ja = generated, old
+end
 check(problems(rule('TARGET', { 'JA_ON_COOLDOWN', 35 })):find('needs a job ability name', 1, true), 'a number (an id) is refused: names only')
 check(problems(rule('TARGET', { 'SUB_ANIMATION', 1 })):find('cannot be used', 1, true) and problems(rule('TARGET', { 'VAL_URIEL_CHECK' })):find('cannot be used', 1, true),
       'SUB_ANIMATION and VAL_URIEL_CHECK stay refused')
@@ -432,9 +442,11 @@ if SERVER_ROOT then
           and C:find('PMember->health.tp < 1000', 1, true), 'source: openers are not counted as closers; a closer needs 1000 TP')
     local _, plainTrue = C:gsub('executedAnyAction = true;', '')
     check(plainTrue == 2, 'source: only the two cosmetic ANIM_STRING actions still count as executed without a result (' .. plainTrue .. ')')
-    check(C:find('HasRecast(xi::RecastType::Ability, static_cast<xi::Recast>(PAbility->getID()), 0s)', 1, true)
-          and C:find('predicate.condition_arg != 0 ? ability::GetAbility', 1, true), 'source: JA_ON_COOLDOWN tests the live recast and a missing ability is false')
-    check(C:find('(validTargets & TARGET_ENEMY) == 0', 1, true) and C:find('target->objtype != TYPE_MOB', 1, true),
+    local cooldown = assert(C:match('case G_CONDITION::JA_ON_COOLDOWN:(.-)case G_CONDITION::JA_READY:'))
+    check(cooldown:find('predicate.condition_arg != 0 ? ability::GetAbility', 1, true)
+          and cooldown:find('PAbility != nullptr && POwner%->PRecastContainer != nullptr &&%s+m_Host%->IsAbilityOnRecast%('),
+          'source: JA_ON_COOLDOWN tests the live recast and a missing ability is false')
+    check(C:find('(validTargets & xi::TargetType::Enemy) == xi::TargetType::None', 1, true) and C:find('target->objtype != TYPE_MOB', 1, true),
           'source: ally-only job abilities keep the rule\'s target; enemy abilities still go to the enemy')
     check(C:find('std::stable_sort(potentialTargets.begin(), potentialTargets.end()', 1, true), 'source: PARTY_LOWEST_HPP sorts by HP%, ties in party order')
     -- (beta polish) the weapon skill range: the same test CTrustEntity::OnWeaponSkillFinished applies after the TP is spent

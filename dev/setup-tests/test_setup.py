@@ -268,7 +268,12 @@ class SetupTests(unittest.TestCase):
         if not server:
             self.skipTest("no server folder given")
         files = ls.import_order(server)
-        self.assertEqual(os.path.basename([f for f in files if os.sep + "sql" + os.sep in f or "/sql/" in f][0]), "abilities.sql")
+        sql_dir = os.path.join(server, "sql")
+        names = [name for name in os.listdir(sql_dir) if name.endswith(".sql")]
+        self.assertIn("triggers.sql", names)
+        expected = [os.path.join(sql_dir, name) for name in sorted(names, key=lambda n: (n == "triggers.sql", n))]
+        self.assertEqual(files[:len(expected)], expected)
+        self.assertFalse(any(os.path.dirname(path) == sql_dir for path in files[len(expected):]))
 
 
 if __name__ == "__main__":

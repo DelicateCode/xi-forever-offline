@@ -350,11 +350,11 @@ def repair_world(conn, log=print):
         n = repair(cur)
         conn.commit()
         if n:
-            log(f"XITrove: {n} stack{'s' if n != 1 else ''} from the XIFO app or ventures mended (they showed as invalid data).")
+            log(f"Trove: {n} stack{'s' if n != 1 else ''} from the XIFO app or ventures mended (they showed as invalid data).")
         return n
     except Exception as e:
         conn.rollback()
-        log(f"XITrove: the app's stacks were not mended ({e}) - tried again at the next PLAY.")
+        log(f"Trove: the app's stacks were not mended ({e}) - tried again at the next PLAY.")
         return 0
     finally:
         cur.close()

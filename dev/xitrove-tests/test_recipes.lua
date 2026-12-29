@@ -111,6 +111,17 @@ do
     check(R.skill_ups(recipe(21), skills(200), w) and not R.skill_ups(recipe(20), skills(200), w), 'skill-ups')
     check(R.skill_ups(recipe(12), skills(200), { modern = true }) and not R.skill_ups(recipe(9), skills(200), { modern = true }), 'skill-ups, modern system')
     check(not R.skill_ups(recipe(40), skills(300), w), 'at the cap of the rank')
+
+    -- (0.9.0) food, guild support and gear, as synthutils.cpp counts them
+    local more = { more = { success = 2, hq = 32, gain = 0, loss = 0 } }
+    success, hq = R.odds(recipe(20), skills(200, more), w)
+    check(near(success, 97) and near(hq, 1.5625 + 6.25), string.format('success and HQ rate: %.2f %.4f', success, hq))
+    success, hq = R.odds(recipe(20), skills(200, { more = { success = 9, hq = 512, gain = 0, loss = 0 } }), w)
+    check(near(success, 99) and near(hq, 80), 'at most 99 and 80')
+    success, hq = R.odds(recipe(21), skills(200, more), w)
+    check(near(success, 92) and hq == 0, 'above the skill: still no high quality')
+    success, hq = R.odds(recipe(20, true), skills(200, more), w)
+    check(near(success, 40) and near(hq, 66.25), 'a desynthesis: the HQ rate only')
 end
 
 ---------------------------------------------------------------------------------------------------------------------
@@ -122,6 +133,9 @@ do
     check(a and a.ok and a.wait == 4 and a.world.seconds == 30 and a.world.tags[0] and not a.world.tags[1] and a.skills.skill[7] == 118 and a.skills.bonus[7] == 1 and a.skills.ring[2] and a.world.desynth == 5, 'rec')
     check(P.decode('rec', lines(REC[1], REC[2])) == nil and P.decode('rec', lines(REC[1], 'rsk|1,2|1,2', REC[3])) == nil, 'rec: not an answer')
     check(P.decode('rec', lines('err|badreq|-')).code == 'badreq', 'an older server')
+    a = P.decode('rec', lines(REC[1], REC[2], REC[3], 'rbo|2|15|3|10|0,0,0,0,0,0,0,0|0,0,0,0,0,0,0,10'))
+    check(a and a.skills.more.success == 2 and a.skills.more.hq == 15 and a.skills.more.gain == 3 and a.skills.more.loss == 10, 'the bonuses')
+    check(P.decode('rec', lines(REC[1], REC[2], REC[3], 'rbo|2|15|3|10|0|0')) == nil and P.decode('rec', lines(REC[1], REC[2], REC[3], REC[3])) == nil, 'not bonuses')
     a = P.decode('have', lines('hv|hs,36,0|35s,0,1', 'hp|2|9|1'))
     check(a and a.items[640][1] == 114 and a.items[640][2] == 0 and a.items[4096][2] == 1 and a.more and a.last == 4096 and a.rev == 9, 'have')
     check(P.decode('have', lines('hp|0|9|0')).ok and P.decode('have', lines('hv|hs,1,0', 'hp|2|9|0')) == nil and P.decode('have', lines('hv|hs,1,0|hr,1,0', 'hp|2|9|0')) == nil, 'have: empty, short, out of order')
@@ -374,13 +388,13 @@ do
     sv.canCraft = false
     local h = harness(sv)
     h.run(60)
-    check(h.client.recipes_ready() == false and sv.seen.rec == 1 and sv.seen.have == nil, 'asked once, nothing offered')
+    check(h.client.recipes_ready() == false and sv.seen.rec == 2 and sv.seen.have == nil, 'asked once in the new words and once in the old, nothing offered')
 end
 
 section('client: what can be made')
 do
     local sv, h, c, r = new()
-    check(c.recipes_ready() == true and sv.seen.rec == 1 and same_stock(h, sv), 'read')
+    check(c.recipes_ready() == true and sv.seen.rec >= 1 and same_stock(h, sv), 'read')
     local verdict, n = c.recipe_verdict(r)
     check(verdict == 'now' and n == 6, 'Craft and Trove together: ' .. verdict .. ' ' .. n)
     local list = c.recipe_list({ mode = 'now' })

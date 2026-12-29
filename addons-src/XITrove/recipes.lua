@@ -95,6 +95,7 @@ function R.load()
 end
 
 -- ------------------------------------------------------------------ the rules, for showing (the server has the say)
+-- (s.more, 0.9.0: { success, hq, gain } from food, guild support and gear; nil from an older server)
 -- s = { skill = { [0..7] tenths }, rank, bonus, ring, up }, w = { rate, hq, modern, cap, tags, desynth }
 function R.difficulty(level, s, c)
     return level - floor((s.skill[c] + 10 * (s.bonus[c] or 0)) / 10)
@@ -130,7 +131,7 @@ local function part_rate(r, d, s, c, w)
         rate = 95 - 5 * d
     end
 
-    return min(99, rate + ring)
+    return min(99, rate + (s.more and s.more.success or 0) + ring)
 end
 
 -- percent chance that the craft succeeds, and that a success is of high quality
@@ -148,7 +149,11 @@ function R.odds(r, s, w)
         return success, 0
     end
 
-    return success, min(80, r.desynth and 60 * w.hq or HQ[tier] * w.hq)
+    if tier == 0 and not r.desynth then
+        return success, 0
+    end
+
+    return success, min(80, ((r.desynth and 60 or HQ[tier]) + 100 * (s.more and s.more.hq or 0) / 512) * w.hq)
 end
 
 -- can it still raise a skill of the character?
@@ -193,7 +198,7 @@ function R.decoders(P)
     out.rec = function(lines)
         local f, g = lines[1] and lines[1].fields, lines[3] and lines[3].fields
         local s = skills_line(lines[2])
-        if #lines ~= 3 or lines[1].kind ~= 'rec' or #f ~= 7 or s == nil or lines[3].kind ~= 'rgr' or #g ~= 4 then
+        if (#lines ~= 3 and #lines ~= 4) or lines[1].kind ~= 'rec' or #f ~= 7 or s == nil or lines[3].kind ~= 'rgr' or #g ~= 4 then
             return nil
         end
 
@@ -210,6 +215,19 @@ function R.decoders(P)
 
         for c = 0, 7 do
             s.ring[c] = string.sub(g[2], c + 1, c + 1) == '1'
+        end
+
+        -- (0.9.0, asked for with "rec 2") rbo|success|HQ rate|skill-up chance|less loss: all|8 elements|8 crafts
+        if lines[4] ~= nil then
+            local b = lines[4].fields
+            if lines[4].kind ~= 'rbo' or #b ~= 6 or list_of(b[5], 8, -999) == nil or list_of(b[6], 8, -999) == nil then
+                return nil
+            end
+
+            s.more = { success = tonumber(b[1]), hq = tonumber(b[2]), gain = tonumber(b[3]), loss = tonumber(b[4]) }
+            if s.more.success == nil or s.more.hq == nil or s.more.gain == nil or s.more.loss == nil then
+                return nil
+            end
         end
 
         return { ok = true, world = w, skills = s, wait = wait }
@@ -288,7 +306,7 @@ local WAITS = { wait = 2, combat = 3, state = 3, busy = 3, dead = 5, epoch = 3 }
 local AGAIN = { internal = true, server = true, toolong = true, db = true, sync = true }
 
 R.MESSAGES = {
-    norecipe  = 'The server does not know that recipe. Update the XITrove addon.',
+    norecipe  = 'The server does not know that recipe. Update the Trove addon.',
     content   = 'That recipe belongs to an expansion that is not open in this world.',
     key       = 'You need a key item for that recipe.',
     skill     = 'Your skill is too low: a recipe may be at most 15 levels above it.',
@@ -298,6 +316,8 @@ R.MESSAGES = {
 }
 
 -- ctx: what client.lua lends: state() -> S, deps, P, now, enqueue, say, name_of, new_reqid, refresh_info, scope_lost, is_material
+R.SKILLS_EVERY = 10 -- s between two readings of the skills and bonuses while the recipes are shown
+
 function R.attach(M, ctx)
     local P, now = ctx.P, ctx.now
     P.extend(R.decoders(P), R.MESSAGES)
@@ -321,15 +341,17 @@ function R.attach(M, ctx)
     local function ask_rec()
         local r, S = st()
         r.asked = true
-        ctx.enqueue('rec', {}, 'read', function(a)
+        ctx.enqueue('rec', r.plain and {} or { 2 }, 'read', function(a)
             local cur = st()
             if cur ~= r then
                 return
             end
 
             if a.ok then
-                r.world, r.skills, r.nextAt = a.world, a.skills, now() + a.wait
+                r.world, r.skills, r.nextAt, r.readAt = a.world, a.skills, now() + a.wait, now()
                 changed()
+            elseif a.code == 'badreq' and not r.plain then
+                r.plain, r.asked = true, false -- (a server from before 0.9.0 knows the short question only)
             elseif a.code == 'badreq' or a.code == 'nocraft' then
                 r.off = a.code -- (a server from before this: no Recipes)
             else
@@ -889,6 +911,12 @@ function R.attach(M, ctx)
         if (r.viewing and S.open) or r.run ~= nil then
             if t - r.invAt >= 1 then
                 count_inventory()
+            end
+
+            -- (0.9.0) food, guild support and gear change the odds shown: read again now and then while recipes are shown
+            if t - (r.readAt or t) >= R.SKILLS_EVERY and r.off == nil and t >= r.retryAt and S.pending == nil and S.cur == nil and #S.queue == 0 and (r.run == nil or not r.run.asked) then
+                r.readAt = t
+                ask_rec()
             end
 
             if not r.asking and t >= r.retryAt and (r.have == nil or r.haveRev == nil or (S.info.rev or 0) > r.haveRev) then

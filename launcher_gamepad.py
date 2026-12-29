@@ -85,6 +85,15 @@ def buttons(values):
     return out + [(NONE, "(nothing)")]
 
 
+def playstation_layout_buttons(chosen, steam_input):
+    """Keep physical button assignments when moving between DirectInput and Steam Input.
+    A direct PS or touchpad click has no equivalent in XInput. Never turn it into RT or R3.
+    """
+    source, target = (DINPUT, XINPUT) if steam_input else (XINPUT, DINPUT)
+    convert = {source[key]: target[key] for key in BUTTON_KEYS}
+    return {slot: convert.get(button, NONE) for slot, button in chosen.items()}
+
+
 def default_buttons(values):
     """What each action gets before any change: retail's "Alternate Setup E", with two changes gamepad players make
     first (2026-11-22, Frost, FalconX51; the user: pick what is best): R1 targets the nearest NPC instead of taking a
@@ -122,6 +131,18 @@ def clean(values):
             if slot in ACTION_SLOTS and button in valid:
                 chosen[slot] = button
     out["buttons"] = chosen
+    # Preserve unsupported bindings across a restart in Steam mode. A replacement button always wins.
+    out["direct_only"] = {}
+    if out["type"] in ("ps4", "ps5") and out["steam_input"]:
+        saved = values.get("direct_only") if isinstance(values, dict) else None
+        if isinstance(saved, dict):
+            for slot, button in saved.items():
+                try:
+                    slot, button = int(slot), int(button)
+                except (ValueError, TypeError, OverflowError):
+                    continue
+                if chosen.get(slot) == NONE and button in (12, 13):
+                    out["direct_only"][slot] = button
     return out
 
 
@@ -281,15 +302,21 @@ def read_input(ini_path, key):
             lines = f.read().splitlines()
     except OSError:
         return None
-    inside = False
+    inside, first = False, None
     for line in lines:
         m = re.match(r"^\s*\[(.+?)\]", line)
         if m:
             inside = m.group(1).strip().lower() == INPUT
             continue
         if inside and "=" in line and line.split("=", 1)[0].strip().lower() == key.lower():
-            return line.split("=", 1)[1].strip()
-    return None
+            value = line.split("=", 1)[1].strip()
+            # A merged profile can contain active flags after the first disabled one.
+            # Only report the search as disabled when every live occurrence agrees.
+            if key.lower() != STUTTER_KEY or search_on({}, value):
+                return value
+            if first is None:
+                first = value
+    return first
 
 
 def search_on(values, boot_value):
