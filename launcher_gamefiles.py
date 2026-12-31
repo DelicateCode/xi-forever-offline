@@ -100,10 +100,20 @@ def build(ffxi_dir, viewer_dir, out_dir, tag, base_dir=None, log=print, limit=BU
     for path, what in ((ffxi_dir, "FINAL FANTASY XI"), (viewer_dir, "PlayOnlineViewer")):
         if not os.path.isdir(path):
             raise RuntimeError(f"{what} folder not found: {path}")
-    if not os.path.isfile(os.path.join(ffxi_dir, "FFXiMain.dll")):
+    # Android reads these exact names on a case-sensitive filesystem.
+    # Keep the source spelling for reads and canonicalize only archive names.
+    canonical = {"ffximain.dll": "FFXiMain.dll", "ffxi.dll": "FFXi.dll"}
+    source_names = {}
+    for name in os.listdir(ffxi_dir):
+        key = name.lower()
+        if key in canonical and os.path.isfile(os.path.join(ffxi_dir, name)):
+            if key in source_names:
+                raise RuntimeError(f"More than one spelling of {canonical[key]} in the game folder.")
+            source_names[key] = name
+    if "ffximain.dll" not in source_names:
         raise RuntimeError("That FINAL FANTASY XI folder has no FFXiMain.dll.")
     if game_build is None:
-        game_build = dll_build(os.path.join(ffxi_dir, "FFXiMain.dll"))
+        game_build = dll_build(os.path.join(ffxi_dir, source_names["ffximain.dll"]))
     log(f"The game in {ffxi_dir}: FFXiMain.dll built " + ("-".join(f"{n:02d}" for n in game_build) if game_build else "(unknown)"))
     if game_build and tuple(game_build) < MIN_GAME_BUILD:
         raise RuntimeError("That game is older than the December 2026 update the server needs. Update it with PlayOnline first.")
@@ -114,7 +124,8 @@ def build(ffxi_dir, viewer_dir, out_dir, tag, base_dir=None, log=print, limit=BU
         log(f"{root}: {len(names)} files, working out their fingerprints...")
         for index, rel in enumerate(names, 1):
             full = os.path.join(folder, rel)
-            entry = {"path": f"{root}/{rel}", "size": os.path.getsize(full), "sha256": sha256(full)}
+            packed_name = canonical.get(rel.lower(), rel) if root == "ffxi" else rel
+            entry = {"path": f"{root}/{packed_name}", "size": os.path.getsize(full), "sha256": sha256(full)}
             if base_dir and root == "ffxi":
                 old = os.path.join(base_dir, rel)
                 entry["new"] = not (os.path.isfile(old) and os.path.getsize(old) == entry["size"] and sha256(old) == entry["sha256"])
@@ -143,6 +154,8 @@ def build(ffxi_dir, viewer_dir, out_dir, tag, base_dir=None, log=print, limit=BU
         with zipfile.ZipFile(path + ".tmp", "w", zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as archive:
             for entry in group:
                 root, rel = entry["path"].split("/", 1)
+                if root == "ffxi":
+                    rel = source_names.get(rel.lower(), rel)
                 archive.write(os.path.join(sources[root], rel), entry["path"])
                 entry["bundle"] = name
         os.replace(path + ".tmp", path)

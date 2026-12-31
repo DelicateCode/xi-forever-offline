@@ -154,6 +154,32 @@ class Download(unittest.TestCase):
         self.assertEqual(self.attempt(LOW_SPACE="1"), (0, 0, 0, 0, 0))
         self.assertIn("Free ", self.status)
 
+    def test_low_space_does_not_trap_a_finished_transfer_behind_the_marker(self):
+        self.assertEqual(self.attempt()[0], 1)
+        marker = self.card / "xifo-data.pending"
+        marker.write_bytes(b"30261204_0\n")
+        self.assertEqual(self.attempt(LOW_SPACE="1"), (1, 0, 0, 0, 0))
+        self.assertFalse(marker.exists())
+
+    def test_low_space_allows_recovering_an_already_downloaded_backup(self):
+        self.assertEqual(self.attempt()[0], 1)
+        (self.card / "xifo-data.pending").write_bytes(b"30261204_0\n")
+        self.file.rename(self.backup)
+        self.assertEqual(self.attempt(LOW_SPACE="1"), (1, 0, 0, 0, 0))
+        self.assertEqual(self.file.read_bytes(), self.items[self.key])
+        self.assertFalse(self.backup.exists())
+
+    def test_low_space_still_blocks_corrupt_same_size_repairs(self):
+        self.assertEqual(self.attempt()[0], 1)
+        marker = self.card / "xifo-data.pending"
+        marker.write_bytes(b"30261204_0\n")
+        damaged = b"x" * len(self.items[self.key])
+        self.file.write_bytes(damaged)
+        self.assertEqual(self.attempt(LOW_SPACE="1"), (0, 0, 0, 1, 0))
+        self.assertIn("Free ", self.status)
+        self.assertEqual(self.file.read_bytes(), damaged)
+        self.assertTrue(marker.exists())
+
     def test_unknown_marker_is_preserved(self):
         marker = self.card / "xifo-data.pending"
         marker.write_bytes(b"not this build")

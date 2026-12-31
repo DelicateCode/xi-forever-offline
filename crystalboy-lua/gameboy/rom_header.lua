@@ -33,6 +33,9 @@ rom_header.mbc_names[0x02] = "MBC1+RAM"
 rom_header.mbc_names[0x03] = "MBC1+RAM+BATTERY"
 rom_header.mbc_names[0x05] = "MBC2"
 rom_header.mbc_names[0x06] = "MBC2+BATTERY"
+rom_header.mbc_names[0x19] = "MBC5"
+rom_header.mbc_names[0x1A] = "MBC5+RAM"
+rom_header.mbc_names[0x1B] = "MBC5+RAM+BATTERY"
 
 rom_header.parse_cartridge_header = function(data)
   local header = {}
@@ -44,6 +47,12 @@ rom_header.parse_cartridge_header = function(data)
   if cgb then
     header.color = true
     header.title = extract_string(data, 0x134, 0x13E)
+    -- Older CGB headers use up to 15 title bytes. A short, contiguous
+    -- suffix followed by NUL padding is part of the title, not a 4-byte code.
+    if #header.title == 11 and data[0x13F] ~= 0 and data[0x142] == 0 then
+      header.title = header.title .. header.manufacturer
+      header.manufacturer = ""
+    end
   else
     header.color = false
   end
@@ -61,7 +70,8 @@ rom_header.parse_cartridge_header = function(data)
   header.mbc_name = rom_header.mbc_names[header.mbc_type]
 
   local rom_size = data[0x148]
-  if rom_size < 0x8 then
+  -- Code 8 is the 8 MiB MBC5 size. The ninth ROM bank bit depends on it.
+  if rom_size <= 0x8 then
     header.rom_size = bit32.lshift(32 * 1024, rom_size)
   end
 

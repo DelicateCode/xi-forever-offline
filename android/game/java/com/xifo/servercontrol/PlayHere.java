@@ -107,6 +107,9 @@ final class PlayHere {
             note.setText("Wait for the world import to finish.");
         } else if (busy) {
             note.setText("One moment\u2026");
+        } else if (a.loading) {
+            note.setText("The world is still loading its zones. PLAY lights up when it is ready, usually after a few "
+                    + "minutes.");
         } else if (!running) {
             note.setText("Start the world, then play it on this phone. Without Wi-Fi, choose Only this phone "
                     + "under Players first.");
@@ -128,7 +131,7 @@ final class PlayHere {
             return;
         }
         if (!"running".equals(a.state)) {
-            a.toast("Start the world first.");
+            a.toast(a.loading ? "The world is still loading. PLAY lights up when it is ready." : "Start the world first.");
             return;
         }
         if (!a.fingerprint.matches("SHA256:[A-Za-z0-9+/]{43}")) {

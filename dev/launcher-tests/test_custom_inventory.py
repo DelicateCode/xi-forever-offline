@@ -258,6 +258,33 @@ class ItemNames(unittest.TestCase):
         self.assertEqual(game.read_bytes(), original)
         self.assertFalse(self.check_names())
 
+    def test_only_courier_label_is_a_dot(self):
+        """(2026-12-29) A pack made before Pom Pop hides the Courier Recollection's name."""
+        self.make(self.game)
+        pack = self.make(self.pack, ".", item_id=8114)
+        self.assertTrue(self.check_names())
+        self.assertFalse(pack.exists())
+
+    def test_rally_recollection_upgrade(self):
+        self.make(self.game)
+        pack = self.make(self.pack, ".", item_id=8115)
+        self.assertTrue(self.check_names())
+        self.assertFalse(pack.exists())
+        self.make(self.game, ".", item_id=8115)
+        pack = self.make(self.pack, ".", item_id=8115)
+        self.assertFalse(self.check_names())
+        self.assertTrue(pack.exists())
+
+    def test_blitz_recollection_upgrade(self):
+        self.make(self.game)
+        pack = self.make(self.pack, ".", item_id=8116)
+        self.assertTrue(self.check_names())
+        self.assertFalse(pack.exists())
+        self.make(self.game, ".", item_id=8116)
+        pack = self.make(self.pack, ".", item_id=8116)
+        self.assertFalse(self.check_names())
+        self.assertTrue(pack.exists())
+
     def test_keep_pack_if_base_spire_label_is_missing(self):
         self.make(self.game, ".", item_id=8113)
         pack = self.make(self.pack, ".")

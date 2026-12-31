@@ -125,6 +125,9 @@ local PACKAGED_ROMS = {
     flappy = 'Flappy Moogle.gbc',       -- Gobbiebag Part III
     seasons = 'Seasons of Vanadiel.gbc', -- Gobbiebag Part IV (2026-12-17: Seasons of Vana'diel replaces Forever Folk)
     hexpop = 'Hex Pop.gbc',             -- (2026-12-15) Gobbiebag Part V: Hex Pop! / Shantotto's Spire
+    pompop = 'Pom Pop.gbc',             -- (2026-12-29) Gobbiebag Part VI: Pom Pop! Moogle Mail
+    tennis = 'Moogle Tennis.gbc',       -- Gobbiebag Part VII
+    blitz = 'Blitzball.gbc',            -- (2026-12-30) Gobbiebag Part VIII
 };
 
 -- Dev-only direct boot alias used by hidden /cb devmodeon flow.

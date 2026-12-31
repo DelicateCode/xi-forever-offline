@@ -101,6 +101,47 @@ class RefreshTest(unittest.TestCase):
         self.assertEqual(list(dest.parent.iterdir()), [dest])
         self.assertEqual(self.user_file.read_bytes(), b"do not replace")
 
+    def test_repair_does_not_replace_good_backup_with_a_partial_executable(self):
+        for product in REPOS:
+            with self.subTest(product=product):
+                dest = self.sd / "3ds" / NAMES[product] / (NAMES[product] + ".3dsx")
+                backup = dest.with_suffix(".3dsx.previous")
+                original = synthetic(b"safe")
+                install(self.sd, product, original)
+                install(self.sd, product, synthetic(b"next"))
+                dest.write_bytes(b"3DSX cut short")
+                install(self.sd, product, synthetic(b"last"))
+                self.assertEqual(backup.read_bytes(), original)
+                self.assertEqual(dest.read_bytes(), synthetic(b"last"))
+
+    def test_late_readback_error_after_repair_restores_the_last_good_app(self):
+        dest = self.sd / "3ds/XIFO-Hub/XIFO-Hub.3dsx"
+        older = synthetic(b"safe")
+        install(self.sd, "game", older)
+        install(self.sd, "game", synthetic(b"next"))
+        dest.write_bytes(b"incomplete")
+        rename = os.replace
+        def damage(src, dst):
+            rename(src, dst)
+            if dst == dest and not str(src).endswith(".previous"):
+                dest.write_bytes(b"readback error")
+        with patch("refresh_sd.os.replace", side_effect=damage), self.assertRaises(ValueError):
+            install(self.sd, "game", synthetic(b"last"))
+        self.assertEqual(dest.read_bytes(), older)
+
+    def test_damaged_backup_rename_stops_before_touching_the_app(self):
+        dest = self.sd / "3ds/XIFO-Hub/XIFO-Hub.3dsx"
+        original = synthetic(b"safe")
+        install(self.sd, "game", original)
+        rename = os.replace
+        def damage(src, dst):
+            rename(src, dst)
+            if dst == dest.with_suffix(".3dsx.previous"):
+                dst.write_bytes(b"bad backup")
+        with patch("refresh_sd.os.replace", side_effect=damage), self.assertRaisesRegex(ValueError, "backup"):
+            install(self.sd, "game", synthetic(b"next"))
+        self.assertEqual(dest.read_bytes(), original)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -76,6 +76,21 @@ class GameFiles(unittest.TestCase):
         with open(os.path.join(self.out, "gamefiles.json")) as handle:
             self.assertEqual(json.load(handle)["tag"], "game-2026-11")
 
+    def test_android_release_uses_exact_game_library_names(self):
+        import zipfile
+        os.remove(os.path.join(self.new_f, "FFXiMain.dll"))
+        put(os.path.join(self.new_f, "ffximain.dll"), b"main-2026")
+        put(os.path.join(self.new_f, "FFXI.DLL"), b"game")
+        put(os.path.join(self.new_v, "ffxi.dll"), b"viewer")
+        manifest = self.build()
+        files = {entry["path"]: entry for entry in manifest["files"]}
+        for path, data in (("ffxi/FFXiMain.dll", b"main-2026"), ("ffxi/FFXi.dll", b"game"),
+                           ("viewer/ffxi.dll", b"viewer")):
+            self.assertIn(path, files)
+            with zipfile.ZipFile(os.path.join(self.out, files[path]["bundle"])) as archive:
+                self.assertEqual(archive.read(path), data)
+        self.assertIn("ffximain.dll", os.listdir(self.new_f))
+
     def test_base_puts_changed_files_in_their_own_bundles(self):
         manifest = self.build(base_dir=self.base_copy, limit=600)
         by_name = {b["name"]: b for b in manifest["bundles"]}

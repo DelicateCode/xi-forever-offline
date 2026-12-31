@@ -83,9 +83,16 @@ try:
           and plus["main.MAX_LEVEL"] == 75 and plus["main.ENABLE_TRUST_QUESTS"] == 0,
           "PLAY ERA+: 2x experience, page experience, gil, skills, crafting and fishing; drops, HQ and fame 1x; the rest is Era")
     # (2026-12-19, the user: "lets add fast travel to our new era + mode") Era+ has Home Point and Survival Guide teleports, Era none
-    check(plus["main.HOMEPOINT_TELEPORT"] == 1 and plus["main.ENABLE_SURVIVAL_GUIDE"] == 1 and plus["main.MOUNTS"] == 0
-          and era["main.HOMEPOINT_TELEPORT"] == 0 and era["main.ENABLE_SURVIVAL_GUIDE"] == 0,
-          "Era+ has fast travel (Home Points, Survival Guides), Era does not; no mounts in either")
+    check(plus["main.HOMEPOINT_TELEPORT"] == 1 and plus["main.ENABLE_SURVIVAL_GUIDE"] == 1 and plus["main.MOUNTS"] == 1
+          and era["main.MOUNTS"] == 0 and era["main.HOMEPOINT_TELEPORT"] == 0 and era["main.ENABLE_SURVIVAL_GUIDE"] == 0,
+          "Era+ has fast travel (Home Points, Survival Guides) and mounts, Era has neither")
+    # (2026-12-27 and 29, the user) the optional jobs: your own switch counts for Era+ only, one switch for each pair
+    jobs = ("main.ENABLE_SCH_DNC", "main.ENABLE_GEO_RUN")
+    for ticked in ((0, 0), (1, 0), (0, 1), (1, 1)):
+        world = dict(mine, **dict(zip(jobs, ticked)))
+        check(tuple(hc.session_rates(tmp, world, 6, True)[k] for k in jobs) == ticked
+              and tuple(hc.session_rates(tmp, world, 6)[k] for k in jobs) == (0, 0),
+              f"optional jobs {ticked}: Era+ follows your switches, Era keeps them off")
     check(hc.session_rates(tmp, dict(mine), 1)["ah_sim"] is False, "Iron still has the auction house simulator off")
     hc.add_pending(tmp, None, "Plusy", 6, plus=True)
     hc.add_pending(tmp, None, "Plainy", 6)
@@ -306,7 +313,7 @@ try:
     hc.add_pending(pk, None, "Fated", 4, 50, perma=True, rsquad=True)
     hc.add_pending(pk, None, "Ironfist", 1, perma=True, rsquad=True)  # only Randomized takes the two
     lua = hc.pending_lua(pk)
-    check("name = 'Fated', mode = 4, perma = 1, rsquad = 1 }" in lua and "name = 'Ironfist', mode = 1 }" in lua,
+    check("name = 'Fated', mode = 4, perma = 1, rsquad = 1, charid = 50 }" in lua and "name = 'Ironfist', mode = 1 }" in lua,
           "pending: permadeath and random squad go to the server for a Randomized character only")
     db.execute("CREATE TABLE char_vars(charid INTEGER, varname TEXT, value INTEGER)")
     db.execute("CREATE TABLE accounts_sessions(charid INTEGER)")

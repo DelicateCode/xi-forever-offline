@@ -216,8 +216,11 @@ class SetupWindow(tk.Toplevel):
         self.deiconify()
         if not result["app"]:
             self.status.configure(text="The data is made. Put the 3DS's SD card in this PC, press Look again, then Set up my 3DS.")
+        elif result.get("pending"):
+            self.status.configure(text="The app is on the card. A Wi-Fi data transfer is unfinished. "
+                                  "Resume it on the 3DS or press Set up my 3DS to verify a full copy.")
         elif result["missing"]:
-            self.status.configure(text="The app is on the card, but the game data is not whole. Press Set up my 3DS. Missing: "
+            self.status.configure(text="The app is on the card. Press Set up my 3DS to repair missing or damaged files. "
                                   + ", ".join(result["missing"]))
         else:
             self.bar["value"] = 100

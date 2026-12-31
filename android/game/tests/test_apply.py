@@ -292,7 +292,7 @@ class Overlay(unittest.TestCase):
         names = [name.lower() for name in apply.ADDONS_ON + apply.ADDONS_OFF]
         self.assertEqual(len(names), len(set(names)))
         # the add-ons that need the launcher or a PC program beside the game stay on the PC
-        for elsewhere in ("autologin", "discordpresence", "dlss5", "followme", "stinkshell", "vanasync", "venture",
+        for elsewhere in ("autologin", "discordpresence", "dlss5", "followme", "vanasync", "venture",
                           "worldmonitor", "journal-era", "crystalboy", "libs"):
             self.assertNotIn(elsewhere, names)
         # left out as the launcher leaves them out: backups; and what a PC leaves lying about

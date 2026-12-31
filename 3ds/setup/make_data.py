@@ -17,15 +17,24 @@ It prints one JSON object a line, as those tools do for a launcher: step, note, 
 Nothing it makes may be shared: it is the player's own game. It needs Windows and Python 3.12 or newer.
 """
 import argparse
+from contextlib import ExitStack
 import importlib
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import shutil
+import socket
 import stat
 import subprocess
 import sys
+import tempfile
 from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "release"))
+from check_sd import zone_problem
+sys.path.pop(0)
 
 STEPS = ["Reading your game", "Building the area maker", "Testing one area", "Converting pictures, sounds and text",
          "Making the 3D areas", "Getting it ready to copy"]
@@ -115,15 +124,43 @@ def area_problem(path):
         return f"could not be checked ({type(exc).__name__}, code {exc.errno})", False
     if not stat.S_ISREG(info.st_mode):
         return "is not a regular file", False
-    if info.st_size < minimum:
+    try:
+        reason = (f"has {info.st_size} bytes and needs at least {minimum}" if info.st_size < minimum
+                  else zone_problem(path, info.st_size))
+    except OSError as exc:
+        return f"could not be read ({type(exc).__name__}, code {exc.errno})", False
+    if reason:
         if info.st_nlink != 1:
             return "is incomplete and cannot safely be replaced in place", False
-        return f"has {info.st_size} bytes and needs at least {minimum}", True
+        return reason, True
     return "", False
 
 
 def usable_area(path):
     return not area_problem(path)[0]
+
+
+def control_ports(windows):
+    """The pinned dumper takes one --control-port and adds each window's index."""
+    # As in the newer XI on Anything dumper, let Windows choose a port if
+    # the default is reserved. Check every port before starting this batch.
+    for count in dict.fromkeys((windows, 1)):
+        for attempt in range(9):
+            try:
+                with ExitStack() as stack:
+                    first = stack.enter_context(socket.socket())
+                    first.bind(("127.0.0.1", 54310 if attempt == 0 else 0))
+                    base = first.getsockname()[1]
+                    if base + count - 1 > 65535:
+                        continue
+                    for offset in range(1, count):
+                        other = stack.enter_context(socket.socket())
+                        other.bind(("127.0.0.1", base + offset))
+                    return base, count
+            except OSError:
+                continue
+    raise Failure("No local control port is available for the 3DS area maker. "
+                  "Close other setup windows and try again.")
 
 
 def areas(tool, a):
@@ -159,9 +196,12 @@ def areas(tool, a):
     if os.environ.get("FFXI_ADDONS") == "0":
         note("Enabling the built-in control add-on for the 3DS area maker only.")
         env = dict(os.environ, FFXI_ADDONS="1")
+    port, count = control_ports(windows)
+    if port != 54310 or count != windows:
+        note(f"Using local control port {port} for the area maker ({count} window(s)).")
     tool.run([sys.executable, "-u", tool.HERE / "zonedump3ds.py", "--game", os.path.normpath(a.game), "--client", a.client,
               "--huffman", tool.compress_dat().parent, "--zones", requested, "--out", zones,
-              "--windows", str(windows), "--hidden", *extra], env=env, show=True)
+              "--control-port", str(port), "--windows", str(count), "--hidden", *extra], env=env, show=True)
 
 
 def convert(tool, a):
@@ -172,6 +212,36 @@ def convert(tool, a):
     emit(t="data", path=str(tool.DATA))
 
 
+def collect_start(first, targets):
+    """Keep independent, verified copies of the startup area in the PC cache."""
+    def digest(path):
+        with path.open("rb") as handle:
+            return hashlib.file_digest(handle, "sha256").digest()
+
+    reason, _ = area_problem(first)
+    if reason:
+        raise Failure(f"The 3DS area {first.name} {reason}.")
+    expected = digest(first)
+    with ExitStack() as staging:
+        replacements = []
+        for target in targets:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if os.path.lexists(target):
+                info = target.lstat()
+                if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+                    raise Failure(f"Cannot replace an unexpected PC path for zone {FIRST_AREA}.")
+                if info.st_nlink == 1 and digest(target) == expected:
+                    continue
+            stage = staging.enter_context(tempfile.TemporaryDirectory(dir=target.parent))
+            candidate = Path(stage) / target.name
+            shutil.copy2(first, candidate)
+            if digest(candidate) != expected:
+                raise Failure(f"Could not verify zone {FIRST_AREA} while preparing the PC copy.")
+            replacements.append((candidate, target))
+        for candidate, target in replacements:
+            os.replace(candidate, target)
+
+
 def collect(tool, a):
     """The card's folders. The Hub's app is not among them: the launcher downloads it. The build's own app and its
     server settings are left out, so an XI on Anything already on the card stays as it is."""
@@ -179,14 +249,18 @@ def collect(tool, a):
     pairs = [(p, out / "3ds/xinet" / p.relative_to(data)) for p in sorted(data.rglob("*"))
              if p.is_file() and p.name != tool.MADE.name]
     pairs.append((Path(a.compress), out / "3ds/xinet/compress.dat"))
-    pairs.append((data / "zones" / f"z{FIRST_AREA}.xz3", out / "3ds/xizone/zone.xz3"))
+    first = data / "zones" / f"z{FIRST_AREA}.xz3"
+    pairs.append((first, out / "3ds/xizone/zone.xz3"))
     for path, _ in pairs:
         if not path.is_file():
             raise Failure(f"{path.name} was not made. Press Set up again.")
     wanted = {str(dst) for _, dst in pairs}
     for old in [p for p in (out / "3ds").rglob("*") if p.is_file() and str(p) not in wanted]:
         old.unlink()                    # from an older run: the card's copy goes with it
-    tool.copy_tree(pairs)
+    # Pinned copy_tree can skip newer or equal-age destinations with the
+    # same size. Its hard links would also leave no independent recovery copy.
+    tool.copy_tree([(src, dst) for src, dst in pairs if src != first])
+    collect_start(first, [dst for src, dst in pairs if src == first])
     emit(t="collected", files=len(pairs))
 
 

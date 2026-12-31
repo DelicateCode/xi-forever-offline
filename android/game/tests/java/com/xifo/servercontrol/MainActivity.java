@@ -39,6 +39,7 @@ public class MainActivity extends android.app.Activity {
 
     /* what the page knows of the world */
     String state = "", fingerprint = "", addrModeNow = "";
+    boolean loading;
     boolean updating, serverBusy, importing;
 
     /* the test's handles */

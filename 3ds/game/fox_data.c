@@ -328,8 +328,16 @@ static int preflight(struct job *j, const struct entry *list, unsigned count)
 		if (!(i % 32) && !update(j, "Checking SD", 0))
 			return 0;
 		snprintf(path, sizeof(path), CARD "/%s", e->path);
-		if (length_of(path, &old) < 0)
+		int present = length_of(path, &old);
+		if (present < 0)
 			return fail(j, "Check the SD card and file paths.");
+		if (!present) {
+			/* install_one restores a previous file before checking it.
+			 * This rename needs no second copy of its data. */
+			snprintf(path, sizeof(path), CARD "/%s" PREV, e->path);
+			if (length_of(path, &old) < 0)
+				return fail(j, "Check the backup files on the SD card.");
+		}
 		if (old >= e->size)
 			continue;
 		snprintf(path, sizeof(path), CARD "/%s" PART, e->path);
@@ -343,7 +351,9 @@ static int preflight(struct job *j, const struct entry *list, unsigned count)
 		if (final > stored)
 			need += (final - stored) * cluster;
 	}
-	return room(j, need);
+	/* A fully written set may only need verification and marker removal.
+	 * download() still checks space before every actual transfer. */
+	return !need || room(j, need);
 }
 
 static int download(struct job *j, const struct entry *e, const char *part)

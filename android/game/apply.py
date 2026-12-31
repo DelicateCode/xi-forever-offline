@@ -53,6 +53,7 @@ PACKAGER = "tools/build_android_apk.py"
 LOGIN = "host/signin/lsb_login.c"
 DISPLAY = "host/modern.c"
 HOST = "host/host64.c"
+REGISTRY = "runtime/portable/winapi/reg.c"
 # git blob ids at REVISION
 BLOBS = {
     MANIFEST: "ffd33426bec13b72f9a1ab5a4996bedfaf86f46e",
@@ -62,9 +63,11 @@ BLOBS = {
     LOGIN: "cdbc278c4f342afbff7bbf2d8474ff3a100bd3f4",
     DISPLAY: "bcf58956207a536cdddd676fd84402cb034a7b82",
     HOST: "28a580f90a780d3a8fd5bb78aee560dc6bb89f4c",
+    REGISTRY: "2e5e2c69736f4cd9a25a7e00c11adf6ace944aee",
 }
 JAVA = ("Json.java", "Pin.java", "HubException.java", "HubHttp.java", "HubApi.java", "BackupCode.java",
-        "Fetch.java", "GameFiles.java", "Addons.java", "Vault.java", "Look.java", "LocalWorld.java", "HubActivity.java")
+        "Fetch.java", "GameFiles.java", "Addons.java", "Vault.java", "Look.java", "LocalWorld.java", "Stink.java",
+        "HubActivity.java")
 # What the Hub pages are drawn with, the XIFO app's Dark Fantasy look: {name in the app's assets: file in the
 # kit}. The fonts are the launcher's (SIL Open Font License, shown in the app with the other licenses), the
 # shields and the banner are the launcher's own, the backdrop is the XIFO app's moonlit vista (art/).
@@ -90,10 +93,12 @@ LOOK = {
 # of its own (XI on Anything's docs/addons.md) that runs Ashita v4 Lua add-ons as they are. ADDONS_ON start with
 # the game the first time, as the launcher starts them on a PC (launcher_setup.py: START_ADDONS, ONCE_ADDONS,
 # hcicons, and XITrove at PLAY); ADDONS_OFF are there for the player to switch on. Left out: the ones that need
-# the launcher or a PC program beside the game (autologin, discordpresence, dlss5, followme, stinkshell,
-# vanasync, venture, worldmonitor) and journal-era, which changes someone else's add-on.
+# the launcher or a PC program beside the game (autologin, discordpresence, dlss5, followme, vanasync, venture,
+# worldmonitor) and journal-era, which changes someone else's add-on. stinkshell needs the launcher too: the app
+# does that part itself (Stink.java).
 ADDONS_ON = ("Gambits", "servermenu", "XITrove", "squadpass", "hcicons")
-ADDONS_OFF = ("squadexp", "squadtrade", "squadpanel", "autobox", "autora", "weather", "craftzilla", "chocobo")
+ADDONS_OFF = ("squadexp", "squadtrade", "squadpanel", "autobox", "autora", "weather", "craftzilla", "chocobo",
+              "stinkshell")
 ADDON_SKIP = ("*.before-*", "*.bak")        # as launcher_setup.install_own_addons leaves them out
 # Ashita's own libraries and add-ons, which every add-on needs. They are Ashita's (GPL v3): like the launcher on
 # a PC, the app downloads them from Ashita's own page and never carries them. ref: the version the launcher
@@ -132,12 +137,22 @@ def official_hub(kit):
 
 def version_code(name):
     """A release tag's number for Android, which only takes an update with the same or a higher one.
-    v0.5.8 is 5008. A test build is 1, so any release installs over it."""
+    v0.5.8 is 5008. Any other name is 1 (settings gives a test build the newest release's number)."""
     found = re.fullmatch(r"v([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})(?:-[0-9A-Za-z.-]+)?", name)
     if not found:
         return 1
     major, minor, patch = (int(n) for n in found.groups())
     return major * 1_000_000 + minor * 1_000 + patch
+
+
+def test_code(kit):
+    """The number for a test build: the newest release's in the kit's patch notes. So it goes over the app a player
+    has from that release, that release goes back over it, and the next release goes over both."""
+    try:
+        notes = (Path(kit) / "PATCH-NOTES.md").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return 1
+    return max([version_code(v) for v in re.findall(r"(?m)^## (v[0-9]+\.[0-9]+\.[0-9]+)\b", notes)] or [1])
 
 
 def settings(env, kit=KIT):
@@ -164,7 +179,7 @@ def settings(env, kit=KIT):
             and re.fullmatch(r"[0-9a-f]{40}", ashita["ref"]) and re.fullmatch(r"[0-9a-f]{64}", ashita["digest"])
             and isinstance(ashita["bytes"], int) and 0 < ashita["bytes"] < 64 * 1024**2):
         raise ValueError("Expected Ashita's archive by its commit, with what its files add up to")
-    return {"host": host, "port": port, "pin": pin, "old": old, "version": name, "code": version_code(name),
+    return {"host": host, "port": port, "pin": pin, "old": old, "version": name, "code": max(version_code(name), 1 if name.startswith("v") else test_code(kit)),
             "build": GAME_BUILD, "gamefiles": GAMEFILES, "origin": "https://github.com", "ashita": ashita}
 
 
@@ -262,7 +277,8 @@ def manifest(original):
 
 
 def activity(s):
-    """The one line a player sees that names the app. The Hub page hands the game its sign-in with these names."""
+    """The one line a player sees that names the app, and Stinkshell's way to the internet (Stink.java) beside the
+    game in its own process. The Hub page hands the game its sign-in with these names."""
     for needed in ('public static final String EXTRA_BUILD = "com.rubymatrix.xionanything.BUILD";',
                    'public static final String EXTRA_ARGS = "com.rubymatrix.xionanything.ARGS";',
                    'public static final String EXTRA_ENV = "com.rubymatrix.xionanything.ENV";',
@@ -272,6 +288,13 @@ def activity(s):
                    'new File(data, "USER").getPath(), "--aspect", "off"));'):
         if needed not in s:
             raise ValueError(f"Game activity changed near {needed[:44]!r}")
+    s = replace(s, "        super.onCreate(savedInstanceState);\n",
+                "        super.onCreate(savedInstanceState);\n"
+                "        // XIFO: carries the stinkshell add-on's lines to the chat room and back while the game runs\n"
+                "        com.xiforever.game.Stink.begin(new File(getExternalFilesDir(null), \"data/ashita\"),\n"
+                "                new File(getFilesDir(), \"stinkshell.key\"), getIntent().getStringArrayExtra(EXTRA_ARGS));\n")
+    s = replace(s, "        super.onDestroy();\n        if (isFinishing())\n",
+                "        super.onDestroy();\n        com.xiforever.game.Stink.end();\n        if (isFinishing())\n")
     return replace(s, 'Toast.makeText(GameActivity.this, "Allow All files access so XI on Anything can read',
                    f'Toast.makeText(GameActivity.this, "Allow All files access so {LABEL} can read')
 
@@ -492,11 +515,181 @@ def patched(s, diff):
     return "".join(out + lines[at:])
 
 
+def zone_keyboard(s):
+    """A button edit opts in. The game's zone keyboard has a separate Config switch."""
+    s = replace(s, '"The game\'s on-screen keyboard, to type with the pad."',
+                '"Assign a button to turn on the game keyboard in a zone if it is off."')
+    set_pad = "static void pad_set(int f, int i)"
+    s = replace(s, set_pad, """
+#if defined(FFXI_MOBILE) && defined(FFXI_WRAP_CONFIG_SET)
+/* An old binding cannot tell us whether the player explicitly chose Off. */
+static int xifo_pending = -1, xifo_setting, xifo_check;
+static uint32_t xifo_owner;
+static unsigned xifo_tries;
+
+static int xifo_requested(void)
+{
+	if (xifo_pending < 0) {
+		char request[8];
+		xifo_pending = reg_get_string(PAD_KEY, "XifoKeyboardRequest",
+					      request, sizeof request) && !strcmp(request, "1");
+	}
+	return xifo_pending;
+}
+
+static void xifo_request(int enabled)
+{
+	xifo_pending = enabled;
+	xifo_tries = 0;
+	xifo_check = 1;
+	reg_set_string(PAD_KEY, "XifoKeyboardRequest", enabled ? "1" : "0");
+}
+#endif
+
+""" + set_pad)
+    save = '	reg_set_string(PAD_KEY, "padsin000", s);'
+    s = replace(s, save, save + """
+#if defined(FFXI_MOBILE) && defined(FFXI_WRAP_CONFIG_SET)
+	if (f == 25)
+		xifo_request(code >= 0);
+	else if (v[25] == -1 && (xifo_owner || xifo_requested()))
+		xifo_request(0); /* another action took the button */
+#endif""")
+    wrap = "static void volume_wrap(Guest *g)"
+    s = replace(s, wrap, """#ifdef FFXI_MOBILE
+/* As in volume_follow, a new character or zone reloads cnf.dat without
+ * CONFIG_SET. A direct Config edit, including Off, always takes priority. */
+static void xifo_keyboard_follow(void)
+{
+	static uint64_t zone, since;
+	static uint32_t player;
+	uint8_t b[8];
+	uint64_t when = 0;
+
+	if (!xifo_requested() && !xifo_owner)
+		return;
+	if (xi_packet_last(0, 0x00A, b, sizeof b, &when) < 8)
+		return;
+	uint32_t id = (uint32_t)b[4] | (uint32_t)b[5] << 8 |
+		      (uint32_t)b[6] << 16 | (uint32_t)b[7] << 24;
+	if (!id)
+		return;
+	if (when != zone || id != player) {
+		zone = when;
+		player = id;
+		since = SDL_GetTicks();
+		xifo_check = 1;
+		xifo_tries = 0;
+		if (xifo_owner != player)
+			xifo_owner = 0;
+	}
+	if (!xifo_check || SDL_GetTicks() - since < 2000)
+		return;
+	/* Setting 60 is in range once the character's Config has loaded. */
+	int ready = (int)guest_call(CONFIG_GET, 1, (uint32_t[]){ 60 });
+	if (ready < 25 || ready > 51)
+		return;
+	int cur = (int)guest_call(CONFIG_GET, 1, (uint32_t[]){ 201 });
+	if (cur < 0 || cur > 2)
+		return;
+	int bound = pad_get(25) != 0;
+	if (bound && !cur && (xifo_pending || xifo_owner == player)) {
+		xifo_setting = 1;
+		guest_call(CONFIG_SET, 2, (uint32_t[]){ 201, 1 });
+		xifo_setting = 0;
+		if (guest_call(CONFIG_GET, 1, (uint32_t[]){ 201 }) != 1) {
+			if (++xifo_tries == 3) {
+				/* Do not carry a rejected request to another character. */
+				xifo_owner = 0;
+				xifo_request(0);
+				reg_flush();
+			}
+			return;
+		}
+		xifo_owner = player;
+	} else if (bound && cur == 1 && xifo_pending) {
+		/* Assigning a button while the keyboard is already On is still
+		 * an explicit request. Keep it for this character if a zone
+		 * reloads an older cnf.dat, just as after a successful SET. */
+		xifo_owner = player;
+	} else if (!bound || cur == 2)
+		xifo_owner = 0;
+	if (xifo_pending) {
+		xifo_request(0);
+		reg_flush();
+	}
+	xifo_check = 0;
+}
+#endif
+
+""" + wrap)
+    hook = "	RT_NEXT(config_set, volume_wrap, g);"
+    s = replace(s, hook, hook + """
+#ifdef FFXI_MOBILE
+	if (id == 201 && !xifo_setting) {
+		xifo_owner = 0;
+		if (xifo_requested()) {
+			xifo_request(0);
+			reg_flush();
+		}
+	}
+#endif""")
+    return replace(s, "	volume_follow();", """	volume_follow();
+#ifdef FFXI_MOBILE
+	xifo_keyboard_follow();
+#endif""")
+
+
 def display(s):
     """The game's settings file (0034: 1 is a window) could lose the window mode: when its last line had no line
     end, the mode was written behind that line, and the next start went back to the old one. Also, the file is
     now left as it was when it cannot be read or replaced."""
     s = patched(s, (HERE / "patches/windowed.patch").read_bytes().decode("utf-8").replace("\r\n", "\n"))
+    # When the registry overlay is itself settings.reg, host64 deliberately
+    # does not also load it as a final file. Use the existing registry writer
+    # in that case so the normal display read fallback sees the saved changes.
+    skip = "	if (!g_settings_reg[0])\n		return;"
+    s = replace(s, skip, r"""	if (!g_settings_reg[0]) {
+#ifdef FFXI_MOBILE
+		for (int i = 0; i < 7; ++i)
+			if (i != 2 && i != 3)
+				reg_set_dword(PAD_KEY, NAMES[i], (uint32_t)v[i]);
+		reg_flush();
+#endif
+		return;
+	}""")
+    # settings.reg is loaded by the guest as a sectioned registry file.
+    # Modern must edit and read only the game's section. Otherwise a trailing
+    # section absorbs newly written keys and the guest keeps the previous mode.
+    target = r'	   "[HKEY_LOCAL_MACHINE\\SOFTWARE\\PlayOnlineUS\\SquareEnix\\FinalFantasyXI]"'
+    start = "static void save_display(void)\n{"
+    s = replace(s, start, """static int xifo_game_section(const char *line)
+{
+	static const char name[] =
+""" + target + """;
+	return !SDL_strncasecmp(line, name, sizeof name - 1);
+}
+
+""" + start)
+    s = replace(s, "any = 0, needs_eol = 0;", "any = 0, needs_eol = 0, game_section = 0;")
+    s = replace(s, "		for (int i = 0; !needs_eol && i < 7; ++i)", """		if (!needs_eol && line[0] == '[')
+			game_section = xifo_game_section(line);
+		for (int i = 0; game_section && !needs_eol && i < 7; ++i)""")
+    append = "		if (!written[i] && i != 2 && i != 3)\n"
+    s = replace(s, append, """		if (any && !game_section && !written[i] && i != 2 && i != 3) {
+			fprintf(out, "%s%s",
+""" + target + r""", crlf ? "\r\n" : "\n");
+			game_section = 1;
+		}
+""" + append)
+    # The preceding loop now includes the section change and the value.
+    start = "	for (int i = 0; i < 7; ++i)\n		if (any && !game_section"
+    s = replace(s, start, start.replace("++i)", "++i) {"))
+    s = replace(s, "	int failed = ferror(out);", "	}\n	int failed = ferror(out);")
+    s = replace(s, "		int start = 1;\n		while (fgets(line, sizeof line, f)) {",
+                "		int start = 1, game_section = 1;\n		while (fgets(line, sizeof line, f)) {\n"
+                "			if (start && line[0] == '[')\n				game_section = xifo_game_section(line);")
+    s = replace(s, "if (start && !strncmp(line, want,", "if (game_section && start && !strncmp(line, want,")
     # On a mobile resize, scale_now() needs the OLD window and menu heights.
     # Compare the fitted dimensions, not the requested width before shape clipping.
     resize = """	if (w < 320 || h < 240 ||
@@ -520,12 +713,78 @@ def display(s):
 		menu_size(menu_w, menu_h, 1.0f, &mw, &mh);
 	else
 		menu_size(w, h, scale_now(), &mw, &mh);
-	if (w == g_win_w && h == g_win_h && mw == g_menu_w && mh == g_menu_h)
+	int sync_borderless = 0;
+#ifdef __ANDROID__
+	/* A cached resolution can match the first fitted buffer even when
+	 * the initial borderless window still has desktop dimensions. */
+	static int fitted_once;
+	sync_borderless = !fitted_once && g_mode == 3;
+	fitted_once = 1;
+#endif
+	if (!sync_borderless && w == g_win_w && h == g_win_h && mw == g_menu_w && mh == g_menu_h)
 		return;
 	g_win_w = w, g_win_h = h;
 	g_menu_w = mw, g_menu_h = mh;
 #else
 """ + resize + "#endif\n")
+    # The mobile compositor can notify us while a surface is being replaced.
+    # Match the lower bounds in modern_window_size and keep the pending size.
+    hook = """static void window_resized(uint32_t hwnd, int w, int h)
+{
+"""
+    s = replace(s, hook, hook + """#ifdef FFXI_MOBILE
+	if (w < 320 || h < 240)
+		return;
+#endif
+""")
+    # A phone can fit the menus between UI Scale steps. Keep the fitted
+    # height ratio, including before the list has been populated. When the
+    # difference is just even-pixel rounding, keep the original list step.
+    fit = """		w = g_now_w, h = g_now_h;
+		menu_size(w, h, scale_now(), &mw, &mh);
+"""
+    s = replace(s, fit, """#ifdef FFXI_MOBILE
+		w = g_now_w, h = g_now_h;
+		float scale = scale_now();
+		if (g_win_h >= 240 && g_menu_h >= 64) {
+			float fitted = (float)g_win_h / (float)g_menu_h;
+			if (fitted >= 0.5f && fitted <= 4.0f &&
+			    fabsf((float)g_win_h / scale - (float)g_menu_h) > 1.5f)
+				scale = fitted;
+		}
+		menu_size(w, h, scale, &mw, &mh);
+#else
+""" + fit + "#endif\n")
+    # On Android the outer surface is always fullscreen. A desktop-sized
+    # client (mode 3) stretches hit testing past the fitted back buffer.
+    # Give user32 the sized borderless variant while retaining the player's
+    # actual mode in the game and in settings.reg.
+    window = "		user32_set_window(hwnd, g_mode, w, h);"
+    s = replace(s, window, """#ifdef __ANDROID__
+		user32_set_window(hwnd, g_mode == 3 ? 2 : g_mode, w, h);
+#else
+""" + window + "\n#endif")
+    # During resume the compositor can announce a valid size before the
+    # back buffer accepts it. A failed first resize cleared g_display_live,
+    # leaving menus at the old logical size until a second user action.
+    resize_device = """	if (!d3d8_resize((uint32_t)w, (uint32_t)h))
+		return;
+"""
+    s = replace(s, resize_device, """#ifdef FFXI_MOBILE
+	static int retry_w, retry_h;
+	static unsigned failures;
+	if (!d3d8_resize((uint32_t)w, (uint32_t)h)) {
+		if (w != retry_w || h != retry_h)
+			retry_w = w, retry_h = h, failures = 0;
+		if (g_now_w == w && g_now_h == h && ++failures < 3)
+			g_display_live = 1;
+		else
+			failures = 0;
+		return;
+	}
+	failures = 0;
+#else
+""" + resize_device + "#endif\n")
     # Shape used to change only the output transform. The menu target kept its
     # old width until the player also edited UI Scale or changed resolution.
     select = '\t\tuser32_set_ui_aspect(v);\n\t\tg_host_touched = 1;\n'
@@ -548,14 +807,84 @@ def display(s):
 		}
 #endif
 """)
+    # A surface recreation can leave just one half of a menu target.
+    # Reuse only a complete pair or the plain back buffer. If the existing
+    # target is sound, repair stale full-screen menu bounds without reallocating.
+    reuse = """	if (mw == rd16(scene + 0x14) && mh == rd16(scene + 0x16) &&
+	    (rd32(gfx + 0x1e0) != 0) == (mw != bw || mh != bh))
+		return;
+"""
+    s = replace(s, reuse, """#ifdef FFXI_MOBILE
+	int separate = mw != bw || mh != bh;
+	if (mw == rd16(scene + 0x14) && mh == rd16(scene + 0x16) &&
+	    (rd32(gfx + 0x1e0) != 0) == separate &&
+	    (rd32(gfx + 0x1e8) != 0) == separate) {
+		if (w0 >= 64 && h0 >= 64 && (w0 != mw || h0 != mh) &&
+		    !rd16(MGR + 0x7c) && !rd16(MGR + 0x7e)) {
+			wr32(DISP_MENU_W, (uint32_t)mw), wr32(DISP_MENU_H, (uint32_t)mh);
+			wr16(MGR + 0x80, (uint16_t)mw), wr16(MGR + 0x82, (uint16_t)mh);
+			windows_follow(w0, h0, mw, mh);
+		}
+		return;
+	}
+#else
+""" + reuse + "#endif\n")
+    # The output pointer is scratch + 48. Use the existing back-buffer
+    # fallback if the first frame cannot allocate that storage.
+    s = replace(s, "			guest_thiscall(DISP_RT, gfx, 5,",
+                "			!g_scratch ? 0 : guest_thiscall(DISP_RT, gfx, 5,")
+    s = zone_keyboard(s)
     # Only an edit of the keyboard row opts in. A stock map also has a button in this slot.
     save = '\treg_set_string(PAD_KEY, "padsin000", s);\n'
-    return replace(s, save, save + '\tif (f == 25)\n'
+    return replace(s, save, save + '\treg_set_string(PAD_KEY, "XifoPadEdited", "1");\n'
+                   '\tif (f == 25)\n'
                    '\t\treg_set_string(PAD_KEY, "XifoSoftKeyboardSet", "1");\n')
 
 
 def keyboard(s):
     """Keep the original mobile default until the player edits this binding in the game."""
+    # Android already passes settings.reg as the writable overlay. If the
+    # sign-in screen also names it as a final file, display edits bypass the
+    # in-memory registry and a subsequent pad save reverts the display mode.
+    signin = '\t\t\tif (!nfinals)\n\t\t\t\tfinals[nfinals++] = strdup(sr.settings_reg);'
+    s = replace(s, signin, signin.replace('!nfinals', '!nfinals && (!overlay || strcmp(overlay, sr.settings_reg))'))
+    # settings.reg is automatically loaded after the saved control overlay.
+    # A stale pad map in that display file used to mask an explicit edit,
+    # including a new keyboard binding. Explicit --reg-final still wins.
+    final = """	for (unsigned i = 0; i < nfinals; ++i)
+		reg_load_final(finals[i]);
+"""
+    s = replace(s, final, r"""	for (unsigned i = 0; i < nfinals; ++i) {
+#ifdef FFXI_MOBILE
+		if (overlay && finals[i] == display_reg) {
+			static const char key[] =
+				"HKEY_LOCAL_MACHINE\\SOFTWARE\\PlayOnlineUS\\SquareEnix\\FinalFantasyXI";
+			char marker[16], pad[256];
+			int keyboard = reg_get_string(key, "XifoSoftKeyboardSet", marker, sizeof marker)
+				&& !strcmp(marker, "1");
+			int edited_map = reg_get_string(key, "XifoPadEdited", marker, sizeof marker)
+				&& !strcmp(marker, "1");
+			int request = keyboard && reg_get_string(key, "XifoKeyboardRequest", marker, sizeof marker)
+				&& !strcmp(marker, "1");
+			int edited = (keyboard || edited_map)
+				&& reg_get_string(key, "padsin000", pad, sizeof pad)
+				&& strlen(pad) < sizeof pad - 1;
+			reg_load_final(finals[i]);
+			/* A display file cannot request a Config change for a character. */
+			if (request || reg_get_string(key, "XifoKeyboardRequest", marker, sizeof marker))
+				reg_set_string(key, "XifoKeyboardRequest", request ? "1" : "0");
+			if (edited) {
+				reg_set_string(key, "padsin000", pad);
+				/* Editing Confirm is not an opt-in for Soft Keyboard. */
+				reg_set_string(key, "XifoSoftKeyboardSet", keyboard ? "1" : "0");
+				reg_set_string(key, "XifoPadEdited", "1");
+			}
+			continue;
+		}
+#endif
+		reg_load_final(finals[i]);
+	}
+""")
     read = '\tif (!reg_get_string(KEY, "padsin000", v, sizeof v))\n\t\treturn;\n'
     marker = ('\tint marked = reg_get_string(KEY, "XifoSoftKeyboardSet", v, sizeof v);\n'
               '\tif (marked && !strcmp(v, "1"))\n\t\treturn;\n')
@@ -577,18 +906,33 @@ def keyboard(s):
 			}
 			field_start = end + 1;
 		}
-		if (legacy_r3)
+		if (legacy_r3) {
+			/* Keep the accepted choice when the player later fills the
+			 * vacated row. The next normal pad save persists both. */
+			reg_set_string(KEY, "XifoSoftKeyboardSet", "1");
 			return;
+		}
 	}
 """
     return replace(s, read, marker + read + legacy)
+
+
+def registry(s):
+    """Preserve the last good settings if a write fails, including on close."""
+    return replace(s, '\tfclose(f);\n\tplat_rename(tmp, g_overlay);', r"""	int failed = ferror(f);
+	if (fclose(f) || failed) {
+		remove(tmp);
+		fprintf(stderr, "[registry] Could not save settings. Kept the previous file.\n");
+		return;
+	}
+	plat_rename(tmp, g_overlay);""")
 
 
 def plan(root, cfg):
     """{path under root: bytes} for everything the overlay writes."""
     out = {}
     edits = {MANIFEST: manifest, ACTIVITY: activity, STARTER: starter, PACKAGER: lambda s: packager(s, cfg),
-             LOGIN: login, DISPLAY: display, HOST: keyboard}
+             LOGIN: login, DISPLAY: display, HOST: keyboard, REGISTRY: registry}
     for name, edit in edits.items():
         data = (root / name).read_bytes()
         if blob(data) != BLOBS[name]:

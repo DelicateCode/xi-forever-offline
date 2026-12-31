@@ -414,7 +414,7 @@ class HubWindow(tk.Toplevel):
         lost, kept = hub.left_behind(check["left"])
         text = (f"Move {name} home to this PC?\n\n{name} leaves The Hub for good and becomes a character of this PC's world, "
                 "with its squad mates. From then on it reaches a 3DS or a phone only as a visitor from this PC "
-                "(Play on 3DS, or Co-op).\n")
+                "(Play on 3DS/Android, or Co-op).\n")
         if same:
             text += f"\nA copy of {name} from an earlier move is in this world already. It is replaced, after a backup.\n"
         if lost:

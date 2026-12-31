@@ -276,12 +276,17 @@ def _check_pc_areas(kit, count):
         with first.open("rb") as a, start.open("rb") as b:
             if hashlib.file_digest(a, "sha256").digest() != hashlib.file_digest(b, "sha256").digest():
                 raise N3dsError("The two cached copies of zone 235 disagree. Rebuild the 3DS data before copying.")
+        checker = release_tools(kit)[1]
+        for name, size in found.items():
+            reason = checker.zone_problem(zones / name, size)
+            if reason:
+                raise N3dsError(f"The cached area {name} {reason}. Rebuild the 3DS data before copying.")
     except OSError as err:
         raise N3dsError(incomplete) from err
 
 
 def _recover_missing_start(kit, cfg, on_event):
-    """Recreate just one missing PC copy of Bastok Markets from two agreeing, independent files."""
+    """Repair one absent or interrupted PC copy from two agreeing, independent files."""
     receipt = _receipt(kit) or {}
     if (not receipt.get("game_content") or receipt.get("stamp") != game_stamp(cfg)
             or receipt["game_content"] != _game_content(cfg)):
@@ -289,11 +294,18 @@ def _recover_missing_start(kit, cfg, on_event):
     card = Path(card_dir(kit)) / "3ds"
     first = card / "xinet/zones/z235.xz3"
     start = card / "xizone/zone.xz3"
-    if os.path.lexists(first) == os.path.lexists(start):
+    if not os.path.lexists(first) and not os.path.lexists(start):
         return
-    target, source = (first, start) if os.path.lexists(start) else (start, first)
     original = Path(source_dir(kit, "data")) / "build/3ds/xinet/zones/z235.xz3"
+    partial = None
     try:
+        if os.path.lexists(first) and os.path.lexists(start):
+            target, source = sorted((first, start), key=lambda path: _plain(path).st_size)
+            partial = _plain(target)
+            if partial.st_nlink != 1 or partial.st_size == _plain(source).st_size:
+                return
+        else:
+            target, source = (first, start) if os.path.lexists(start) else (start, first)
         for entry in (source, target, original):
             for folder in entry.parents:
                 if folder == Path(home(kit)):
@@ -302,13 +314,21 @@ def _recover_missing_start(kit, cfg, on_event):
         size = _plain(source).st_size
         if size < 68 or _plain(original).st_size != size or source.samefile(original):
             return
+        if release_tools(kit)[1].zone_problem(source, size):
+            return
         with source.open("rb") as a, original.open("rb") as b:
             digest = hashlib.file_digest(a, "sha256").digest()
             if digest != hashlib.file_digest(b, "sha256").digest():
                 return
+        if partial is not None:
+            # Never treat an unrelated, shorter file as an interrupted copy.
+            with target.open("rb") as short, source.open("rb") as full:
+                while block := short.read(1024 * 1024):
+                    if block != full.read(len(block)):
+                        raise N3dsError("The two cached copies of zone 235 disagree. Rebuild the 3DS data before copying.")
     except FileNotFoundError:
         return
-    # A new file only. A previous or concurrently restored copy is never replaced.
+    # Never replace a concurrently restored copy.
     import tempfile
     with tempfile.TemporaryDirectory(dir=home(kit)) as stage:
         candidate = Path(stage) / "z235.xz3"
@@ -317,7 +337,13 @@ def _recover_missing_start(kit, cfg, on_event):
             if hashlib.file_digest(handle, "sha256").digest() != digest:
                 raise N3dsError("Zone 235 changed during recovery. Check the PC setup folder.")
         try:
-            if os.name == "nt":
+            if partial is not None:
+                current = _plain(target)
+                if (not os.path.samestat(partial, current) or current.st_nlink != 1 or
+                        (current.st_size, current.st_mtime_ns) != (partial.st_size, partial.st_mtime_ns)):
+                    raise N3dsError("Zone 235 changed during recovery. Check the PC setup folder.")
+                os.replace(candidate, target)
+            elif os.name == "nt":
                 os.rename(candidate, target)  # Windows refuses an existing destination.
             else:
                 os.link(candidate, target)
@@ -325,7 +351,7 @@ def _recover_missing_start(kit, cfg, on_event):
             return
         except OSError as exc:
             raise N3dsError("Could not restore the missing PC copy of zone 235. Rebuild the PC data.") from exc
-    on_event({"t": "note", "text": "Recovered the missing local copy of zone 235 from matching PC data."})
+    on_event({"t": "note", "text": "Recovered the incomplete local copy of zone 235 from matching PC data."})
 
 
 def complete_conversion(result):
@@ -446,12 +472,16 @@ def copy_data(kit, python, root, on_event, procs=None):
 
 
 def _verify_sd_start(kit, root, on_event, procs):
-    """The card sender skips equal sizes. Verify both generated startup files even on a normal SD copy."""
+    """The sender skips equal sizes. Verify both area copies and every required startup pack."""
     import tempfile
 
     def digest(path):
+        result = hashlib.sha256()
         with path.open("rb") as handle:
-            return hashlib.file_digest(handle, "sha256").digest()
+            while chunk := handle.read(1024 * 1024):
+                check_running()
+                result.update(chunk)
+        return result.digest()
 
     def check_running():
         if getattr(procs, "stopped", False):
@@ -469,31 +499,38 @@ def _verify_sd_start(kit, root, on_event, procs):
         for rel in (first, start):
             if _plain(source / rel).st_size < 68:
                 raise N3dsError("The PC copy of zone 235 is incomplete.")
-        expected = digest(source / first)
-        if digest(source / start) != expected:
+        zone_digest = digest(source / first)
+        if digest(source / start) != zone_digest:
             raise N3dsError("The PC copies of zone 235 changed during transfer.")
-        for rel in (first, start):
+        files = {first: 68, start: 68}
+        for name, minimum in release_tools(kit)[1].REQUIRED.items():
+            files[Path(name).relative_to("3ds")] = minimum
+        for rel, minimum in files.items():
             check_running()
             target = card / rel
+            label = "Zone 235" if rel in (first, start) else rel.name
+            if _plain(source / rel).st_size < minimum:
+                raise N3dsError(f"The PC copy of {label} is incomplete.")
+            expected = zone_digest if rel in (first, start) else digest(source / rel)
             if os.path.lexists(target):
                 info = _plain(target)
                 if digest(target) == expected:
                     continue
                 if info.st_nlink > 1:
-                    raise N3dsError("Cannot replace a linked SD copy of zone 235.")
+                    raise N3dsError(f"Cannot replace a linked SD copy of {label}.")
             # Leave a previous copy intact until the entire replacement is ready.
             with tempfile.TemporaryDirectory(dir=target.parent) as stage:
                 candidate = Path(stage) / target.name
                 shutil.copyfile(source / rel, candidate)
                 if digest(candidate) != expected:
-                    raise N3dsError("Zone 235 changed during transfer. Check both drives and retry.")
+                    raise N3dsError(f"{label} changed during transfer. Check both drives and retry.")
                 check_running()
                 os.replace(candidate, target)
             if digest(target) != expected:
-                raise N3dsError("Could not verify zone 235 on the SD card.")
+                raise N3dsError(f"Could not verify {label} on the SD card.")
             on_event({"t": "note", "text": f"Restored the SD copy of 3ds/{rel.as_posix()}."})
     except OSError as exc:
-        raise N3dsError("Could not verify or restore zone 235. Check both drives and free space on the SD card.") from exc
+        raise N3dsError("Could not verify or restore startup data. Check both drives and free space on the SD card.") from exc
 
 
 def release_tools(kit):
@@ -657,6 +694,7 @@ def set_up(kit, cfg, root, on_event, procs=None):
     if marker is not None and not result["missing"]:
         with Awake():
             _finish_pending(kit, root, marker, on_event, procs)
+        result.pop("pending", None)
     return result
 
 
@@ -664,7 +702,22 @@ def update_app(kit, root, on_event):
     on_event({"t": "part", "text": "Putting the Hub's app on the SD card"})
     tag, how = install_app(kit, root)
     on_event({"t": "note", "text": f"XIFO-Hub {tag}: {how}"})
-    return {"app": tag, "missing": sorted(missing_files(kit, root))}
+    problems = missing_files(kit, root)
+    startup = "3ds/xizone/zone.xz3"
+    if startup not in problems:
+        zone = Path(root) / startup
+        try:
+            reason = release_tools(kit)[1].zone_problem(zone, _plain(zone).st_size)
+            if reason:
+                problems[startup] = reason
+        except OSError:
+            problems[startup] = "cannot read"
+    result = {"app": tag, "missing": sorted(problems)}
+    # App-only refresh never finishes a data transfer. Only the verified
+    # full setup above can clear its marker and report readiness.
+    if os.path.lexists(Path(root) / "3ds/xifo-data.pending"):
+        result["pending"] = True
+    return result
 
 
 def card_root(path):

@@ -8,7 +8,9 @@ import os
 import re
 import runpy
 import shutil
+import socket
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -23,6 +25,8 @@ sys.path.insert(0, KIT)
 import launcher_3ds as n3ds
 
 MAKE = os.path.join(KIT, "3ds", "setup", "make_data.py")
+# Synthetic zone. The 68-byte header declares the exact geometry extent.
+ZONE = struct.pack("<8s9f6I", b"XZ3P0002", *([0] * 12), 128, 144, 56).ljust(200, b"\0")
 SIZES = {"ui.pak": 400, "tables.bin": 8000, "gear.pak": 400}
 
 
@@ -70,6 +74,17 @@ def fake_tools(folder, kind, fail_first=False, control=None):
                 zones, out = cmd[cmd.index("--zones") + 1], Path(cmd[cmd.index("--out") + 1])
                 print("  [###...]  50%  zone 100")
                 control = {control!r}
+                if control == "reserved":
+                    import socket
+                    from contextlib import ExitStack
+                    base = int(cmd[cmd.index("--control-port") + 1])
+                    count = int(cmd[cmd.index("--windows") + 1])
+                    assert 54310 not in range(base, base + count)
+                    with ExitStack() as stack:
+                        for i in range(count):
+                            worker = stack.enter_context(socket.socket())
+                            worker.bind(("127.0.0.1", base + i))
+                    control = None
                 # The pinned dumper ignores *any* existing pack unless asked to redo it.
                 if zones == "missing":
                     assert "--redo" not in cmd
@@ -127,7 +142,7 @@ def fake_tools(folder, kind, fail_first=False, control=None):
                     return
                 for z in ("100", "235") if zones == "missing" else zones.split(","):
                     short = z == "100" and (control == "late" or (control == "retry" and zones == "missing"))
-                    (out / f"z{{z}}.xz3").write_bytes(b"z" * (67 if short else 200))
+                    (out / f"z{{z}}.xz3").write_bytes({ZONE!r}[:67 if short else 200])
         def build_pc_client():
             log("client"); note("building")
             return OUT / "pc/host64-dump.exe"
@@ -293,6 +308,70 @@ class MakeData(Folders):
         command = tool.run.call_args.args[0]
         self.assertEqual(command[command.index("--windows") + 1], "1")
 
+    def test_area_worker_avoids_reserved_or_busy_control_ports(self):
+        maker = runpy.run_path(MAKE)
+        for blocked, windows in ((54310, 1), (54311, 3), (None, 3)):
+            with self.subTest(blocked=blocked):
+                auto = iter((65535, 58010, 58100))
+                occupied = set()
+                class LocalPort:
+                    port = None
+                    def __enter__(self):
+                        return self
+                    def __exit__(self, *_):
+                        occupied.discard(self.port)
+                    def bind(self, address):
+                        host, wanted = address
+                        assert host == "127.0.0.1" and 0 <= wanted <= 65535
+                        if wanted == blocked:
+                            raise PermissionError("reserved")
+                        if wanted == 58011:
+                            raise OSError("already in use")
+                        self.port = wanted or next(auto)
+                        occupied.add(self.port)
+                    def getsockname(self):
+                        return ("127.0.0.1", self.port)
+
+                tool = mock.Mock()
+                tool.HERE = Path(self.tmp)
+                tool.dump_windows_default.return_value = 3
+                tool.compress_dat.return_value = Path(self.tmp) / "compress.dat"
+                tool.run.side_effect = lambda *args, **kw: self.assertFalse(occupied)
+                args = maker["SimpleNamespace"](jobs=windows, zones="235" if windows == 1 else "missing",
+                                                 zones_out=self.tmp, game=self.game, client="fixture")
+                with mock.patch.object(socket, "socket", LocalPort):
+                    maker["areas"](tool, args)
+                cmd = tool.run.call_args.args[0]
+                self.assertIn("--control-port", cmd)
+                self.assertEqual(int(cmd[cmd.index("--control-port") + 1]),
+                                 54310 if blocked is None else (65535 if windows == 1 else 58100))
+                self.assertEqual(int(cmd[cmd.index("--windows") + 1]), windows)
+                self.assertFalse(occupied)
+
+    def test_reserved_54310_still_produces_first_area_and_later_zones(self):
+        self.tools(control="reserved")
+        with socket.socket() as reserved:
+            try:
+                reserved.bind(("127.0.0.1", 54310))
+            except OSError:
+                pass  # Already unavailable on this machine.
+            done = self.make()
+        self.assertEqual(done["areas"], 2)
+        notes = [event.get("text", "") for event in self.events]
+        self.assertEqual(sum("Using local control port" in note for note in notes), 2)
+        self.assertEqual(n3ds.missing_files(self.kit, n3ds.card_dir(self.kit)), {})
+
+    def test_no_local_control_port_never_starts_a_worker(self):
+        maker = runpy.run_path(MAKE)
+        tool = mock.Mock()
+        tool.HERE = Path(self.tmp)
+        tool.dump_windows_default.return_value = 4
+        args = maker["SimpleNamespace"](jobs=0, zones="235", zones_out=self.tmp, game=self.game, client="fixture")
+        with mock.patch.object(socket, "socket", side_effect=OSError("no loopback")):
+            with self.assertRaisesRegex(maker["Failure"], "local control port"):
+                maker["areas"](tool, args)
+        tool.run.assert_not_called()
+
     def test_redo_targets_only_short_unshared_packs(self):
         maker = runpy.run_path(MAKE)
         shared = mock.Mock()
@@ -304,7 +383,7 @@ class MakeData(Folders):
         tool.HERE = Path(self.tmp)
         tool.dump_windows_default.return_value = 4
         args = mock.Mock(zones_out=self.tmp, zones="235,99", client="host64-dump.exe", game=self.game, jobs=0)
-        write(os.path.join(self.tmp, "z235.xz3"), b"x" * 200)
+        write(os.path.join(self.tmp, "z235.xz3"), ZONE)
         write(os.path.join(self.tmp, "z99.xz3"), b"x")
         maker["areas"](tool, args)
         command = tool.run.call_args.args[0]
@@ -321,6 +400,73 @@ class MakeData(Folders):
         self.assertEqual(ran(n3ds.source_dir(self.kit, "game")).count("zonedump3ds.py"), 2)
         with open(old, "rb") as handle:
             self.assertEqual(handle.read(), b"previous")
+
+    def test_zone_header_and_declared_extents_are_checked(self):
+        maker = runpy.run_path(MAKE)
+        zone = Path(self.tmp) / "z235.xz3"
+        for raw in (ZONE, b"XZ3P0003" + ZONE[8:]):
+            zone.write_bytes(raw)
+            self.assertTrue(maker["usable_area"](zone))
+        for label, raw in (("magic", b"bad data" + ZONE[8:]), ("geometry", ZONE[:-1]),
+                           ("textures", ZONE[:139]), ("offsets", ZONE[:60] + bytes(4) + ZONE[64:]),
+                           ("index", ZONE[:44] + struct.pack("<I", 42) + ZONE[48:]),
+                           ("door table", b"XZ3P0003" + ZONE[8:68] + struct.pack("<I", 7) + ZONE[72:])):
+            with self.subTest(label=label):
+                zone.write_bytes(raw)
+                reason, retry = maker["area_problem"](zone)
+                self.assertTrue(reason and retry)
+        stat_info = mock.Mock(st_nlink=2, st_mode=stat.S_IFREG, st_size=zone.stat().st_size)
+        with mock.patch.object(Path, "lstat", return_value=stat_info):
+            reason, retry = maker["area_problem"](zone)
+        self.assertTrue(reason and not retry)
+
+    def test_interrupted_geometry_retries_the_first_area_before_conversion(self):
+        self.tools()
+        first = Path(n3ds.source_dir(self.kit, "data")) / "build/3ds/xinet/zones/z235.xz3"
+        write(first, ZONE[:-1])
+        self.assertEqual(self.make()["areas"], 2)
+        self.assertEqual(ran(n3ds.source_dir(self.kit, "game")).count("zonedump3ds.py"), 2)
+        self.assertEqual(first.read_bytes(), ZONE)
+
+    def test_collect_refreshes_both_stale_same_size_starts_before_the_sd_copy(self):
+        maker = runpy.run_path(MAKE)
+        data = Path(self.tmp) / "maker"
+        cached = Path(self.tmp) / "card"
+        first = data / "zones/z235.xz3"
+        write(first, ZONE)
+        write(data / "ui.pak", b"ui")
+        compress = Path(self.tmp) / "compress.dat"
+        write(compress, b"c" * 2048)
+        previous = ZONE[:-1] + b"x"
+        targets = [cached / rel for rel in ("3ds/xinet/zones/z235.xz3", "3ds/xizone/zone.xz3")]
+        for path in targets:
+            write(path, previous)
+
+        def copy_tree(pairs):
+            # The pinned tool only considers size and source timestamps.
+            for src, dst in pairs:
+                if not dst.exists() or src.stat().st_size != dst.stat().st_size:
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src, dst)
+
+        tool = maker["SimpleNamespace"](DATA=data, MADE=data / "made.json", copy_tree=copy_tree)
+        args = maker["SimpleNamespace"](out=cached, compress=compress)
+        maker["collect"](tool, args)
+        self.assertEqual([path.read_bytes() for path in targets], [ZONE, ZONE])
+        self.assertEqual((cached / "3ds/xinet/ui.pak").read_bytes(), b"ui")
+        self.assertTrue(all(not t.samefile(first) for t in targets))
+        for path in targets:
+            path.write_bytes(previous)
+        original = shutil.copy2
+        def partial(src, dst):
+            if src == first:
+                Path(dst).write_bytes(ZONE[:120])
+            else:
+                original(src, dst)
+        with mock.patch.object(shutil, "copy2", side_effect=partial):
+            with self.assertRaisesRegex(maker["Failure"], "235"):
+                maker["collect"](tool, args)
+        self.assertEqual([path.read_bytes() for path in targets], [previous, previous])
 
     def test_wrong_kind_of_first_area_is_not_a_retry_target(self):
         self.tools()
@@ -444,8 +590,8 @@ class SetUp(Folders):
                     write(os.path.join(base, "xinet", name), b"d" * size)
                 write(os.path.join(base, "xinet", "compress.dat"), b"c" * 2048)
                 for zone in ("z235.xz3", "z100.xz3"):
-                    write(os.path.join(base, "xinet", "zones", zone), b"z" * 200)
-                write(os.path.join(base, "xizone", "zone.xz3"), b"z" * 200)
+                    write(os.path.join(base, "xinet", "zones", zone), ZONE)
+                write(os.path.join(base, "xizone", "zone.xz3"), ZONE)
                 return {"game": "2026-12-03", "areas": 2}
             return self.real(cmd, on_event, procs)
         self.real = n3ds.run_events
@@ -514,13 +660,42 @@ class SetUp(Folders):
         # Simulate a successful sender that skipped both files because their sizes matched.
         with mock.patch.object(n3ds, "run_events", return_value={"t": "done"}):
             n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
-            self.assertEqual(first.read_bytes(), b"z" * 200)
-            self.assertEqual(start.read_bytes(), b"z" * 200)
+            self.assertEqual(first.read_bytes(), ZONE)
+            self.assertEqual(start.read_bytes(), ZONE)
             first.unlink()
             n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
-            self.assertEqual(first.read_bytes(), b"z" * 200)
+            self.assertEqual(first.read_bytes(), ZONE)
         self.assertEqual(len(self.made), 1)
         self.assertEqual(saved.read_bytes(), b"keep me")
+
+    def test_sd_sender_can_skip_other_stale_startup_packs_too(self):
+        n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
+        sd = Path(self.sd) / "3ds/xinet"
+        pc = Path(n3ds.card_dir(self.kit)) / "3ds/xinet"
+        files = ["compress.dat", "ui.pak", "tables.bin", "gear.pak"]
+        personal = sd / "xifo-device.bin"
+        personal.write_bytes(b"personal")
+        for name in files:
+            (sd / name).write_bytes(b"x" * (pc / name).stat().st_size)
+        with mock.patch.object(n3ds, "run_events", return_value={"t": "done"}):
+            n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
+        for name in files:
+            with self.subTest(name=name):
+                self.assertEqual((sd / name).read_bytes(), (pc / name).read_bytes())
+        self.assertEqual(personal.read_bytes(), b"personal")
+
+    def test_sd_failed_ui_repair_preserves_the_card_and_pending_marker(self):
+        n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
+        target = Path(self.sd) / "3ds/xinet/ui.pak"
+        old = b"x" * target.stat().st_size
+        target.write_bytes(old)
+        marker = self.pending()
+        with mock.patch.object(n3ds, "run_events", return_value={"t": "done"}), \
+                mock.patch.object(n3ds.shutil, "copyfile", side_effect=lambda src, dst: dst.write_bytes(b"partial")):
+            with self.assertRaisesRegex(n3ds.N3dsError, "ui.pak changed"):
+                n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
+        self.assertEqual(target.read_bytes(), old)
+        self.assertTrue(marker.exists())
 
     def test_sd_start_repair_rejects_bad_staging_and_retains_previous_copy(self):
         n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
@@ -677,13 +852,50 @@ class SetUp(Folders):
         root = Path(n3ds.card_dir(self.kit)) / "3ds"
         original = Path(n3ds.source_dir(self.kit, "data")) / "build/3ds/xinet/zones/z235.xz3"
         original.parent.mkdir(parents=True)
-        original.write_bytes(b"z" * 200)
+        original.write_bytes(ZONE)
         for missing in (root / "xinet/zones/z235.xz3", root / "xizone/zone.xz3"):
             missing.unlink()
             n3ds.set_up(self.kit, self.cfg, None, self.events.append)
             self.assertEqual(missing.read_bytes(), original.read_bytes())
             self.assertFalse(missing.samefile(original))
         self.assertEqual(len(self.made), 1)
+        self.assertEqual(os.listdir(self.sd), [])
+
+    def test_interrupted_pc_zone_copies_recover_without_reconversion(self):
+        n3ds.set_up(self.kit, self.cfg, None, self.events.append)
+        base = Path(n3ds.card_dir(self.kit)) / "3ds"
+        original = Path(n3ds.source_dir(self.kit, "data")) / "build/3ds/xinet/zones/z235.xz3"
+        original.parent.mkdir(parents=True)
+        original.write_bytes(ZONE)
+        for rel in ("xinet/zones/z235.xz3", "xizone/zone.xz3"):
+            for length in (0, 67, 180):
+                with self.subTest(path=rel, size=length):
+                    for cached in (base / "xinet/zones/z235.xz3", base / "xizone/zone.xz3"):
+                        cached.write_bytes(original.read_bytes())
+                    target = base / rel
+                    target.write_bytes(original.read_bytes()[:length])
+                    n3ds.set_up(self.kit, self.cfg, None, self.events.append)
+                    self.assertEqual(target.read_bytes(), original.read_bytes())
+                    self.assertEqual(len(self.made), 1)
+                    self.assertFalse(target.samefile(original))
+                    target.write_bytes(original.read_bytes())
+
+    def test_truncated_zone_recovery_rejects_unrelated_content_and_bad_staging(self):
+        n3ds.set_up(self.kit, self.cfg, None, self.events.append)
+        base = Path(n3ds.card_dir(self.kit)) / "3ds"
+        original = Path(n3ds.source_dir(self.kit, "data")) / "build/3ds/xinet/zones/z235.xz3"
+        original.parent.mkdir(parents=True)
+        original.write_bytes(ZONE)
+        target = base / "xinet/zones/z235.xz3"
+        target.write_bytes(b"x" * 96)
+        with self.assertRaises(n3ds.N3dsError):
+            n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
+        self.assertEqual(target.read_bytes(), b"x" * 96)
+        target.write_bytes(ZONE[:96])
+        with mock.patch.object(n3ds.shutil, "copyfile", side_effect=lambda src, dst: dst.write_bytes(b"bad")):
+            with self.assertRaisesRegex(n3ds.N3dsError, "235"):
+                n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
+        self.assertEqual(target.read_bytes(), ZONE[:96])
         self.assertEqual(os.listdir(self.sd), [])
 
     def test_disagreeing_converter_and_card_copies_are_not_combined(self):
@@ -723,6 +935,15 @@ class SetUp(Folders):
         self.assertFalse(n3ds.made_for(self.kit))
         self.assertEqual(os.listdir(self.sd), [])
 
+    def test_matching_but_damaged_zone_copies_never_reach_the_card(self):
+        n3ds.set_up(self.kit, self.cfg, None, self.events.append)
+        base = Path(n3ds.card_dir(self.kit)) / "3ds"
+        for rel in ("xinet/zones/z235.xz3", "xizone/zone.xz3"):
+            (base / rel).write_bytes(ZONE[:165])
+        with self.assertRaisesRegex(n3ds.N3dsError, "z235.xz3"):
+            n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
+        self.assertEqual(os.listdir(self.sd), [])
+
     def test_incomplete_cached_receipt_cannot_skip_conversion(self):
         n3ds.set_up(self.kit, self.cfg, None, self.events.append)
         receipt = {"stamp": n3ds.game_stamp(self.cfg), "game": None, "areas": None}
@@ -755,6 +976,24 @@ class SetUp(Folders):
         with mock.patch.object(n3ds.release_tools(self.kit)[0], "download", side_effect=ValueError("no 3DS build yet")):
             with self.assertRaisesRegex(n3ds.N3dsError, "no 3DS build yet"):
                 n3ds.update_app(self.kit, self.sd, self.events.append)
+
+    def test_app_update_does_not_report_ready_with_incomplete_zone_geometry(self):
+        n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
+        zone = Path(self.sd) / "3ds/xizone/zone.xz3"
+        zone.write_bytes(ZONE[:-1])
+        result = n3ds.update_app(self.kit, self.sd, self.events.append)
+        self.assertIn("3ds/xizone/zone.xz3", result["missing"])
+        self.assertEqual(zone.read_bytes(), ZONE[:-1])
+
+    def test_app_update_reports_a_paused_data_transfer_until_full_verification(self):
+        n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
+        marker = self.pending()
+        result = n3ds.update_app(self.kit, self.sd, self.events.append)
+        self.assertTrue(result.get("pending"))
+        self.assertTrue(marker.is_file())
+        completed = n3ds.set_up(self.kit, self.cfg, self.sd, self.events.append)
+        self.assertNotIn("pending", completed)
+        self.assertFalse(marker.exists())
 
     def test_no_game_and_stop(self):
         with self.assertRaisesRegex(n3ds.N3dsError, "where your game is"):

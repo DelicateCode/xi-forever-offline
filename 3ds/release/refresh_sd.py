@@ -103,6 +103,14 @@ def replace_file(path, data):
         temporary.unlink(missing_ok=True)
 
 
+def intact(data):
+    try:
+        check_binary(data)
+    except ValueError:
+        return False
+    return True
+
+
 def install(sd, product, data, check=False):
     check_binary(data)
     name = NAMES[product]
@@ -125,7 +133,14 @@ def install(sd, product, data, check=False):
     if check:
         return "update available" if existing else "ready to install"
     if existing:
-        replace_file(backup, old)
+        # Repairing a truncated executable must not overwrite a usable
+        # previous version with the damaged file. Keep the rollback path
+        # available until the replacement has passed SD readback.
+        keep = (not intact(old) and os.path.lexists(backup) and backup.stat().st_size <= MAX
+                and intact(backup.read_bytes()))
+        if not keep:
+            replace_file(backup, old)
+            require(backup.read_bytes() == old, "SD backup readback failed")
     # A failed rename leaves the old file intact. Roll back if readback fails after the rename.
     replace_file(target, data)
     try:

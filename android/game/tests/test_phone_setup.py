@@ -150,8 +150,10 @@ write_common
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return json.loads(done.stdout.strip().splitlines()[-1])
 
-    def check(self, ok=True):
+    def check(self, ok=True, built=True):
         """The update check the pages and the background job ask for (xifo-ctl update-check)."""
+        if built:              # (these tests stop after getting the files; the real update builds them and takes its mark away)
+            (self.t / "root/.xifo-update-unfinished").unlink(missing_ok=True)
         if not (self.t / "bin/xifo-update-check").exists():
             self.sh("install_ubuntu_helpers")
         return self.ctl("update-check", ok=ok)
@@ -259,6 +261,9 @@ write_common
         out = self.sh("first_defaults; get_source; get_launcher_kit").stdout
         self.assertIn("Pulling the latest server code", out)
         self.assertEqual((self.version(), self.installed(), self.kit_version()), ("work-2", new[:7], "newer"))
+        half = self.check(built=False)               # the new files without their programs: still an update to do
+        self.assertTrue(half["available"])
+        self.assertIn("did not finish", half["message"])
         self.assertFalse(self.check()["available"])
 
     def test_switching_never_goes_backwards(self):

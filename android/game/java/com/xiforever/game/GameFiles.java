@@ -13,6 +13,8 @@ import java.io.RandomAccessFile;
 import java.io.Reader;
 import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
@@ -175,13 +177,37 @@ final class GameFiles {
         if (cut < 1 || !safe(path))
             return null;
         String root = path.substring(0, cut), rest = path.substring(cut + 1);
+        // Match the release builder's exclusions even with an older file list.
+        String top = rest.split("/", 2)[0].toLowerCase(Locale.ROOT);
+        if (root.equals("ffxi")) {
+            if (top.equals("user") || top.equals("screenshots"))
+                return null;
+            if (rest.equalsIgnoreCase("FFXiMain.dll"))
+                rest = "FFXiMain.dll";
+            if (rest.equalsIgnoreCase("FFXi.dll"))
+                rest = "FFXi.dll";
+        } else if (root.equals("viewer") && (top.equals("usr") || top.equals("patchfiles") || top.equals("tmp"))) {
+            return null;
+        }
         String folder = root.equals("ffxi") ? GAME_DIR : root.equals("viewer") ? VIEWER_DIR : null;
         return folder == null ? null : new File(new File(base, folder), rest);
     }
 
     private static boolean present(File base, Entry e) {
         File f = place(base, e.path);
-        return f == null || (f.isFile() && f.length() == e.size);
+        if (f == null)
+            return true;
+        if (!f.isFile() || f.length() != e.size)
+            return false;
+        // The two managed game libraries can change without changing length.
+        // Keep the quick size check for the many DATs, including local edits.
+        if (!e.path.equalsIgnoreCase("ffxi/FFXiMain.dll") && !e.path.equalsIgnoreCase("ffxi/FFXi.dll"))
+            return true;
+        try {
+            return hash(f, null).equalsIgnoreCase(e.sha256);
+        } catch (IOException unreadable) {
+            return false;
+        }
     }
 
     /* The bundles that hold a file this phone lacks, in the list's order. */
@@ -205,7 +231,7 @@ final class GameFiles {
             if (n < 0x40)
                 return null;
             int pe = le32(head, 0x3C);
-            if (pe < 0 || pe + 12 > n || head[pe] != 'P' || head[pe + 1] != 'E' || head[pe + 2] != 0
+            if (pe < 0 || pe > n - 12 || head[pe] != 'P' || head[pe + 1] != 'E' || head[pe + 2] != 0
                     || head[pe + 3] != 0)
                 return null;
             long stamp = le32(head, pe + 8) & 0xFFFFFFFFL;
@@ -293,12 +319,13 @@ final class GameFiles {
         return b.toString();
     }
 
-    private String hash(File file) throws IOException {
+    private static String hash(File file, Watcher watcher) throws IOException {
         MessageDigest d = sha256();
         byte[] buf = new byte[1 << 16];
         try (InputStream in = new FileInputStream(file)) {
             for (int n; (n = in.read(buf)) > 0;) {
-                check();
+                if (watcher != null && watcher.stop())
+                    throw new Stopped();
                 d.update(buf, 0, n);
             }
         }
@@ -390,29 +417,28 @@ final class GameFiles {
                 File folder = dest.getParentFile();
                 if (!folder.isDirectory() && !folder.mkdirs() && !folder.isDirectory())
                     throw new IOException("Cannot make the folder " + folder + ".");
-                File temp = new File(dest.getPath() + ".xifo-part");
-                MessageDigest d = sha256();
-                long wrote = 0;
-                try (InputStream in = zip.getInputStream(inside); OutputStream out = new FileOutputStream(temp)) {
-                    for (int n; (n = in.read(buf)) > 0;) {
-                        wrote += n;
-                        if (wrote > e.size)
-                            break;
-                        d.update(buf, 0, n);
-                        out.write(buf, 0, n);
+                File temp = File.createTempFile("xifo-", ".xifo-part", folder);
+                try {
+                    MessageDigest d = sha256();
+                    long wrote = 0;
+                    try (InputStream in = zip.getInputStream(inside); OutputStream out = new FileOutputStream(temp)) {
+                        for (int n; (n = in.read(buf)) > 0;) {
+                            check();
+                            wrote += n;
+                            if (wrote > e.size)
+                                break;
+                            d.update(buf, 0, n);
+                            out.write(buf, 0, n);
+                        }
                     }
-                }
-                if (wrote != e.size || !hex(d.digest()).equals(e.sha256)) {
+                    if (wrote != e.size || !hex(d.digest()).equals(e.sha256))
+                        throw new IOException(e.path + " in " + bundle.name + " is not the listed file.");
+                    if (dest.exists() && !dest.isFile())
+                        throw new IOException("Cannot replace " + dest + ".");
+                    Files.move(temp.toPath(), dest.toPath(), StandardCopyOption.ATOMIC_MOVE,
+                            StandardCopyOption.REPLACE_EXISTING);
+                } finally {
                     temp.delete();
-                    throw new IOException(e.path + " in " + bundle.name + " is not the listed file.");
-                }
-                if (dest.exists() && !dest.delete()) {
-                    temp.delete();
-                    throw new IOException("Cannot replace " + dest + ".");
-                }
-                if (!temp.renameTo(dest)) {
-                    temp.delete();
-                    throw new IOException("Cannot write " + dest + ".");
                 }
             }
         }
@@ -427,15 +453,24 @@ final class GameFiles {
         watcher.say("Reading the game files list...");
         Manifest m = fetch();
         List<Bundle> need = wanted(m, base);
+        File marker = new File(base, MARKER);
+        // Play uses this marker. A cancelled repair can leave mixed versions.
+        if (!need.isEmpty() && marker.exists() && !marker.delete())
+            throw new IOException("Cannot update " + marker + ".");
+        File downloads = new File(base, "downloads");
         long download = 0, write = 0, largest = 0;
         for (Bundle b : need) {
             download += b.size;
-            largest = Math.max(largest, b.size);
+            // A retained archive already occupies space. Even a bad one is
+            // removed before retrying. Keep room for the remaining bytes,
+            // every output file and the same safety reserve as a fresh install.
+            File zip = new File(downloads, b.name), part = new File(downloads, b.name + ".part");
+            long held = Math.max(zip.isFile() ? zip.length() : 0, part.isFile() ? part.length() : 0);
+            largest = Math.max(largest, b.size - held);
         }
         for (Entry e : m.files)
             if (!present(base, e))
                 write += e.size;
-        File downloads = new File(base, "downloads");
         if (!downloads.isDirectory() && !downloads.mkdirs() && !downloads.isDirectory())
             throw new IOException("Cannot make the folder " + downloads + ".");
         long free = base.getUsableSpace();
@@ -452,18 +487,20 @@ final class GameFiles {
                     watcher.say("Downloading part " + (i + 1) + " of " + need.size() + "...");
                     download(bundleUrl(m, b), part, b.size, before, download);
                     watcher.say("Checking part " + (i + 1) + " of " + need.size() + "...");
-                    if (hash(part).equals(b.sha256)) {
+                    if (hash(part, watcher).equalsIgnoreCase(b.sha256)) {
                         if (!part.renameTo(zip))
                             throw new IOException("Cannot write to " + downloads + ".");
                     } else {
-                        part.delete();
+                        if (!part.delete())
+                            throw new IOException("Cannot replace " + part + ".");
                         if (attempt > 0)
                             throw new IOException(b.name + " did not arrive whole twice. Try again later.");
                         watcher.say("That part did not arrive whole. Downloading it again...");
                         continue;
                     }
-                } else if (zip.length() != b.size || !hash(zip).equals(b.sha256)) {
-                    zip.delete(); // left by an older release
+                } else if (zip.length() != b.size || !hash(zip, watcher).equalsIgnoreCase(b.sha256)) {
+                    if (!zip.delete())
+                        throw new IOException("Cannot replace " + zip + ".");
                     continue;
                 }
                 break;
@@ -477,9 +514,15 @@ final class GameFiles {
         for (Entry e : m.files)
             if (!present(base, e))
                 throw new IOException(e.path + " is still missing. Press Download again.");
-        File marker = new File(base, MARKER);
-        try (OutputStream out = new FileOutputStream(marker)) {
-            out.write((m.tag + "\n" + (m.build == null ? "" : m.build) + "\n").getBytes(StandardCharsets.UTF_8));
+        File next = File.createTempFile("xifo-gamefiles-", ".tmp", base);
+        try {
+            try (OutputStream out = new FileOutputStream(next)) {
+                out.write((m.tag + "\n" + (m.build == null ? "" : m.build) + "\n").getBytes(StandardCharsets.UTF_8));
+            }
+            Files.move(next.toPath(), marker.toPath(), StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            next.delete();
         }
         downloads.delete();
         watcher.say("The game files are ready.");
