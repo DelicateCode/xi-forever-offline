@@ -13,6 +13,8 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • XIFO Hub on Android: Windowed mode and a button you set for the soft keyboard stay set when you log out or restart the app.
 • XIFO Hub on Android: on 4:3 screens and after turning the phone, the menus should fit the screen again. If yours still go missing or taps land beside the buttons, tell us your phone model.
 • XIFO Hub on Android: a button you set for the soft keyboard now opens it in a zone too, not only at the login screen. Set it before this update? Clear it and set it again once.
+• XIFO Hub on Android: no controller? Tap the soft keyboard setting to pick a free button for it.
+• My world on this phone: after you bring a world over from your PC, a missing account no longer starts a new, empty one. The app asks you to pick your account again.
 • XIFO Hub on Android: your own Confirm button stays after a new login.
 • XIFO Hub on Android: Download also repairs an old copy of the two game libraries. A repair that was stopped goes on where it left off, also with little space free.
 • My world on this phone: PLAY waits for every part of the world, and the world no longer starts a program again after you pressed Stop.
@@ -22,6 +24,7 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • These come with newer phone tools: open Server > Updates and tap Update phone tools with the world stopped.
 • 3DS setup picks another free port when Windows keeps the usual one, so "no first area for zone 235" no longer stops it. It also repairs a copy that was cut short, on your PC and on the SD card.
 • 3DS setup checks that the first area is whole before it goes on the SD card, and keeps your last working app if a new copy goes wrong.
+• 3DS setup puts the first area back as it was when Windows blocks the copy halfway, so the next try works.
 
 ### Add-ons
 • Autobox plays Puppetmaster: Deploy and the maneuvers in your sheet are used now, on new and saved sheets. Maneuvers wait while you are Overloaded. Thanks UnNamedKiller.
@@ -58,6 +61,7 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 ### PS2 menu
 • An old question left on the screen no longer undoes what you did after it, and it waits while a cutscene plays.
 • Applying Gambits checks that the squad mate still has the same job, and your own Gambits show the set you really use.
+• PS2: a squad mate or player on Geomancer or Rune Fencer is shown as a job the PS2 game knows in the status window too.
 • Back takes you to the page of the list you came from.
 • Your world closes cleanly when a menu is still open.
 • A late answer to an old question can no longer dismiss the wrong squad mate or send the wrong message. Next and Prev always show your squad and rule sets as they are now.
@@ -79,6 +83,9 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • A puller that gets stuck on its way back no longer sends the whole camp after a monster far away.
 • Gambits: "Use in turn" on an enemy item, such as Terroanima, now keeps its wait for the whole party or alliance.
 • Corsairs: Quick Draw is a menu, so pick a shot by name, such as Fire Shot. The Gambits lists only offer the shots now. A saved rule with Quick Draw is skipped until you change it.
+• A Thief that has the monster's attention uses Trick Attack to hand it to your party's tank.
+• Rune Fencers on the Stock Alliance set leave Provoke and Flash alone while the main tank has the monster.
+• /sq gear opens the Gear view right after you log in, and Profile asks again when the first answer got lost.
 
 ### More fixes
 • StinkShell shows each line once, also when two launchers are open.
@@ -93,6 +100,19 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • Linux: a first start of Proton that failed is tried again with PLAY, and a program that has already ended no longer keeps your character logged in.
 • !merits list shows both merit groups of your current job in chat, also for the optional jobs whose tab the game hides.
 • Co-op: a visitor marked LEAVING has a Return help button that says what to do next.
+• Co-op: a new Check returns button finds a character that is missing from both lists and says what is wrong. If your character is home but your friend's launcher never heard, it sends the confirmation again.
+• Co-op: a character only comes home to the account it left from, so it can no longer end up where you can't see it.
+• PLAY waits until the world is really ready before it opens the game. If the world doesn't get there, the launcher says so and the game stays closed.
+• Choosing a rules card keeps your squad chat setting, so Quiet World stays Quiet World. If your Rules file can't be read, the launcher asks and leaves the file alone.
+• Start GM game leaves your own login alone and tells you when the GM window could not open.
+• Steam Deck: running setup again keeps the screen size you chose.
+• Port: the map waits while you change areas, and a copy with missing files is repaired at PLAY.
+• XITrove waits until you have arrived before it looks at your bags.
+• The party list shows each of your Trusts and squad mates once when you play with others.
+• Leaving a Mog House after moving from Bastok Markets to a district with one door no longer puts you in a void.
+• Dynamis: when the time is up you get the game's own message and leave once, without the lost hourglass warning. The last warning counts in seconds.
+• A Boy's Dream: the Dreadbug in Crawlers' Nest stands in the tunnel now, not in the wall.
+• Yomi Okuri: with short quest waits on, the second wait at Jaucribaix only needs you to change areas too.
 • Ventures: the Wingrats in Garlaige Citadel are bats again, not a rabbit.
 
 ## v0.5.10 · 28 December 2026

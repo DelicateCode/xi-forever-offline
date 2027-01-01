@@ -669,23 +669,33 @@ def why_game_closed(seconds, loader_log, windows=True, ashita_ran=False):
 
 
 def map_ready(logs_dir):
-    try:
-        with open(os.path.join(logs_dir, "xi_map.log"), "rb") as f:
-            return "ready to work" in f.read().decode("utf-8", "ignore")
-    except OSError:
-        return False
+    return map_ready_from(logs_dir, 0)[0]
+
+
+# Application::markLoaded writes the first form. Older servers used a space.
+MAP_READY_LINES = (b"map-server is ready to work", b"map server is ready to work")
+
 
 def map_ready_from(logs_dir, offset):
-    """(ready, new offset). Looks only at what the map log gained since 'offset', so a big log is not read again every second."""
+    """Read only new bytes, with bounded memory even for a full recheck of a long session."""
     path = os.path.join(logs_dir, "xi_map.log")
     try:
-        size = os.path.getsize(path)
-        if size < offset:                       # the log was started afresh
-            offset = 0
         with open(path, "rb") as f:
-            f.seek(max(0, offset - 20))         # a little overlap, in case the phrase was split between two reads
-            data = f.read()
-            return b"ready to work" in data, f.tell()
+            size = f.seek(0, os.SEEK_END)
+            if size < offset:                  # the log was started afresh
+                offset = 0
+            overlap = max(map(len, MAP_READY_LINES)) - 1
+            f.seek(max(0, offset - overlap))
+            prefix = b""
+            while f.tell() < size:             # leave later writes for the next poll
+                block = f.read(min(65536, size - f.tell()))
+                if not block:
+                    break
+                data = prefix + block
+                if any(marker in data for marker in MAP_READY_LINES):
+                    return True, size
+                prefix = data[-overlap:]
+            return False, f.tell()
     except OSError:
         return False, offset
 
@@ -698,7 +708,11 @@ def log_size(logs_dir, name):
 def tail(path, lines=12):
     try:
         with open(path, "rb") as f:
-            data = f.read().decode("utf-8", "ignore")
+            # A failed server or Proton run can leave gigabytes of output.
+            # Never load the whole file to display its last few lines.
+            size = f.seek(0, os.SEEK_END)
+            f.seek(max(0, size - 65536))
+            data = f.read(65536).decode("utf-8", "ignore")
         data = re.sub(r"\x1b\[[0-9;]*m", "", data)
         return "\n".join(data.strip().splitlines()[-lines:])
     except OSError:
@@ -1917,13 +1931,14 @@ def _world_switches(data):
     return out
 
 
-def load_rates(here):
+def load_rates(here, *, strict=False):
+    """Missing files are normal on first run. A writer needs to know about failed reads."""
     rates = dict(RATE_DEFAULTS)
     try:
         with open(rates_path(here), "r", encoding="utf-8-sig") as f:
             saved = json.load(f)
         if not isinstance(saved, dict):
-            return rates
+            raise ValueError("Expected an object in rates.json.")
         saved = _world_switches(saved)
         try:
             version = int(saved.get("defaults_version", 1) or 1)
@@ -2042,8 +2057,11 @@ def load_rates(here):
                     rates[key] = max(lo, min(hi, int(saved[key])))
                 except (TypeError, ValueError):
                     pass
-    except (OSError, ValueError):
+    except FileNotFoundError:
         pass
+    except (OSError, ValueError, TypeError, OverflowError):
+        if strict:
+            raise
     return rates
 
 

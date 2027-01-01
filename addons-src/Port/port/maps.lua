@@ -128,10 +128,18 @@ end
 -- x, y (ground), height, direction in radians; nil when not in the world.
 function P.player()
     local ok, x, y, h, yaw = pcall(function ()
-        local mm    = AshitaCore:GetMemoryManager()
+        -- The map draws every frame, between the zone tracker's polls. A stale
+        -- party index may still be present after the client started zoning.
+        local mm = AshitaCore:GetMemoryManager()
+        local player = mm:GetPlayer()
+        local zoning = player:GetIsZoning()
+        if (zoning ~= false and zoning ~= 0) or player:GetLoginStatus() ~= 2 then
+            return nil
+        end
+
         local index = mm:GetParty():GetMemberTargetIndex(0)
 
-        if index == nil or index == 0 then
+        if type(index) ~= 'number' or index <= 0 then
             return nil
         end
 

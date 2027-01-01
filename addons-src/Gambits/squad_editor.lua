@@ -4504,6 +4504,10 @@ M.ALLIANCE_DELTA = {
     BLU = { about = 'Head Butt (12) in turn when the enemy readies an area move or casts an area spell.',
         { after = 'SELF spell:METALLIC_BODY', add = { stunArea('spell', 'HEAD_BUTT', { level = '12' }) } },
     },
+    RUN = { about = 'skip Provoke and Flash when the main tank is already on this monster.',
+        { also = 'TARGET ja:PROVOKE', cond = M.NOT_MAIN_TANKS },
+        { also = 'TARGET spell:FLASH', cond = M.NOT_MAIN_TANKS },
+    },
 }
 
 -- what a Stock row is, for M.ALLIANCE_DELTA: '<target> <kind>:<name>', or '<target> <kind>' for an action without a name

@@ -138,6 +138,11 @@ end
 
 -- The player's own zone and place.
 function V.showPlayer()
+    if D.zone.inProgress() or D.zone.isZoning() then
+        S.follow = true
+        return
+    end
+
     local zone = D.zone.current()
 
     if zone == nil then
@@ -443,6 +448,14 @@ end
 -- '<tab>:<id>' of the list's selection. Returns the row of a destination that
 -- was clicked, or nil.
 function V.draw(list, selectedKey)
+    -- The old party slot can survive a leave packet. Do not follow the player,
+    -- query the native floor function or accept clicks until the new map settles.
+    if D.zone.inProgress() or D.zone.isZoning() then
+        S.press = nil
+        imgui.TextDisabled('Waiting for the zone change to finish...')
+        return nil
+    end
+
     local th = D.theme
 
     followPlayer()

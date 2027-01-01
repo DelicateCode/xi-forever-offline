@@ -398,6 +398,52 @@ public final class PlayTests {
         handed("second");
     }
 
+    private static void importedAccountMissingAtPlay() {
+        fresh();
+        ok(play.beforeImport(), "safe to import");
+        play.imported(true);
+        button.performClick();
+        nameBox().setText("Solo");
+        question().press(true);
+        page.answer(PLAYERS, 0);
+        ok(question().message.toString().contains("with 1 character."), "show the original count");
+        question().press(true);
+        same("account-password Solo", sent(), "play an existing account");
+        page.answer("{\"ok\":true}", 0);
+        handed("Solo");
+
+        // Reopen the page. A temporarily absent login must not silently become a blank one.
+        card = new LinearLayout(page);
+        play = new PlayHere(page, card);
+        button = (Button) card.getChildAt(1);
+        button.performClick();
+        same("account-password Solo", sent(), "selected login survives restart");
+        int before = page.sent.size();
+        page.answer("{\"ok\":false,\"error\":\"There is no player account Solo.\"}", 1);
+        same(before, page.sent.size(), "no silent account creation after importing a PC world");
+        ok(button.isEnabled() && lastToast().contains("Players"), "return to the account picker");
+        ok(!kept().containsKey(PlayHere.READY) && !kept().containsKey(PlayHere.ACCOUNT),
+                "the missing login cannot be reused automatically");
+        nothingHanded(1);
+        button.performClick();
+        same("", nameBox().getText().toString(), "do not offer a new default login");
+        nameBox().setText("Solo");
+        question().press(true);
+        page.answer(NOBODY, 0);
+        same("Create a new account?", question().title.toString(), "new account still needs confirmation");
+        question().press(false);
+        nothingHanded(1);
+        button.performClick();
+        nameBox().setText("solo");
+        question().press(true);
+        page.answer(PLAYERS, 0);
+        same("Play as Solo?", question().title.toString(), "confirm recovery when the login returns");
+        question().press(true);
+        same("account-password Solo", sent(), "recovered login");
+        page.answer("{\"ok\":true}", 0);
+        handed("Solo");
+    }
+
     private static void importingAnotherWorld() {
         fresh();
         button.performClick();
@@ -549,6 +595,7 @@ public final class PlayTests {
         whenTheWorldIsNotReady();
         changingTheAccount();
         importingAnotherWorld();
+        importedAccountMissingAtPlay();
         whichVersionsThePhoneBuilds();
         passwordsAreNeverShown();
         System.out.println("my world on this phone: " + checks + " checks pass");

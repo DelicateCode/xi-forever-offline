@@ -1526,6 +1526,28 @@ def _confirm_return(host, generation, post, already):
         _guest_call(host, receipt, timeout=5, post=post)
 
 
+def _saved_receipt(connect, visit, delivered=False):
+    conn = connect()
+    try:
+        return pp.pending_receipt(conn, visit, delivered=delivered)
+    finally:
+        conn.close()
+
+
+def retry_return_receipt(cfg, visit, post=None, connect=None):
+    """Resend only a committed return's receipt. Never fetch or import a second copy."""
+    connect = connect or (lambda: pp.connect(cfg))
+    host = _saved_receipt(connect, visit)
+    status, _ = _guest_call(host, {"op": "status"}, timeout=5, post=post)
+    if status.get("state") not in ("gone", "locker"):
+        if (status.get("state") != "left" or status.get("online") is not False
+                or type(status.get("generation")) is not int or status["generation"] != visit[2]
+                or _saved_receipt(connect, visit) != host):
+            raise CoopError("The host does not have the same offline return. Keep both copies and check the visit.")
+        _confirm_return(host, visit[2], post, already=True)
+    _saved_receipt(connect, visit, delivered=True)
+
+
 def come_home(cfg, kit, charid, force=False, log=print, post=None, connect=None):
     """Fetches the character from the host and puts it back at home. Returns pp.come_home()'s result.
     Refused with code "online" (still in the game there) or "holdings" (things left in the auction house or delivery
@@ -1553,7 +1575,14 @@ def come_home(cfg, kit, charid, force=False, log=print, post=None, connect=None)
     try:
         _confirm_return(host, reply.get("generation"), post, result.get("already"))
     except CoopError:                         # the host keeps the spent copy until it hears; nothing is lost either way
-        result.setdefault("notes", []).append("Your friend's launcher has not been told yet that the trip home is done.")
+        result.setdefault("notes", []).append("Your friend's launcher has not been told yet that the trip home is done. "
+                                               "When playable at home, use Check returns in Co-op.")
+    else:
+        if host.get("gkey") and not result.get("already"):
+            try:
+                _saved_receipt(connect, (int(charid), row.get("nonce"), reply.get("generation")), delivered=True)
+            except Exception:
+                log("The trip is complete. Use Check returns to refresh the local receipt.")
     _remove(checkpoint_file(kit, charid))
     try:
         copy_user_folder(cfg.get("ffxi_client_dir"), host.get("host_charid"), charid)

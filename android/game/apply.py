@@ -518,7 +518,53 @@ def patched(s, diff):
 def zone_keyboard(s):
     """A button edit opts in. The game's zone keyboard has a separate Config switch."""
     s = replace(s, '"The game\'s on-screen keyboard, to type with the pad."',
-                '"Assign a button to turn on the game keyboard in a zone if it is off."')
+                '"No controller? Tap to cycle free buttons and None. Left/right can reassign a button."')
+    # The touch window and the in-game page have separate record handlers.
+    # Without a physical controller there is no button event to wait for.
+    marker = "static List *list_of(const char *key)"
+    s = replace(s, marker, """
+#ifdef FFXI_MOBILE
+static void xifo_touch_keyboard(void)
+{
+	int map[PAD_FUNCS];
+	pad_read(map);
+	/* A tap must never unbind Confirm, Cancel or another control. The
+	 * regular left/right picker can still make an explicit reassignment. */
+	for (int i = pad_get(25) + 1; i < PAD_NBUTTONS; ++i) {
+		int k = 0;
+		while (k < PAD_FUNCS && map[k] != PAD_BUTTONS[i].code)
+			++k;
+		if (k == PAD_FUNCS) {
+			pad_set(25, i);
+			return;
+		}
+	}
+	pad_set(25, 0);
+}
+#endif
+
+""" + marker)
+    record = "\tif (c < 0 || !padmap_open())\n\t\treturn;"
+    s = replace(s, record, """	if (c < 0)
+		return;
+	int opened = padmap_open();
+#ifdef FFXI_MOBILE
+	if (c == PAD_ROW + 25 && (!opened || !padmap_device())) {
+		xifo_touch_keyboard();
+		return;
+	}
+#endif
+	if (!opened)
+		return;""")
+    select = "\t\telse if (row->kind == PICK && l &&\n\t\t\t (pmap_ctl(row->key) >= 0 || l == &g_pad) &&"
+    s = replace(s, select, """#ifdef FFXI_MOBILE
+		else if (ev == EV_SELECT && l == &g_pad && rec_key(row) == PAD_ROW + 25 && !padmap_device()) {
+			padmap_listen(-1);
+			g_pmap_nopad_ctl = g_pmap_missed_ctl = g_pad_listen = -1;
+			xifo_touch_keyboard();
+		}
+#endif
+""" + select)
     set_pad = "static void pad_set(int f, int i)"
     s = replace(s, set_pad, """
 #if defined(FFXI_MOBILE) && defined(FFXI_WRAP_CONFIG_SET)
@@ -819,9 +865,12 @@ def display(s):
 	if (mw == rd16(scene + 0x14) && mh == rd16(scene + 0x16) &&
 	    (rd32(gfx + 0x1e0) != 0) == separate &&
 	    (rd32(gfx + 0x1e8) != 0) == separate) {
+		/* Reusing the target does not imply the display globals survived
+		 * a resume. Restore them even if the window manager already fits. */
+		if (rd32(DISP_MENU_W) != (uint32_t)mw || rd32(DISP_MENU_H) != (uint32_t)mh)
+			wr32(DISP_MENU_W, (uint32_t)mw), wr32(DISP_MENU_H, (uint32_t)mh);
 		if (w0 >= 64 && h0 >= 64 && (w0 != mw || h0 != mh) &&
 		    !rd16(MGR + 0x7c) && !rd16(MGR + 0x7e)) {
-			wr32(DISP_MENU_W, (uint32_t)mw), wr32(DISP_MENU_H, (uint32_t)mh);
 			wr16(MGR + 0x80, (uint16_t)mw), wr16(MGR + 0x82, (uint16_t)mh);
 			windows_follow(w0, h0, mw, mh);
 		}

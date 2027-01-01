@@ -9451,7 +9451,11 @@ local function renderSheet()
                 end
             end
             X.fit(260, 12);
-            dimText(now() < (S.sheetWaitUntil or 0) and 'Asking the server...' or 'No answer from the server. Press Sheet again.');
+            if not S.sheetSlot then
+                dimText('Waiting for a squad mate. Use Refresh in Squads to update the list.');
+            else
+                dimText(now() < (S.sheetWaitUntil or 0) and 'Asking the server...' or 'No answer yet. Reopen Profile to retry now.');
+            end
             return;
         end
         imgui.SameLine(0, 10);
@@ -9723,8 +9727,17 @@ end
 -- (1.83e, plans1) the open Profile asked again every 5 s only while its squadmate is out (its HP, MP and TP move); one that is
 -- away has nothing that moves (the release: always)
 function X.sheetPolls()
+    if not S.sheetSlot then return false; end
     if not (X.caps and X.caps.plans1) then return true; end
-    for _, m in ipairs(S.mates or {}) do if m.slot == S.sheetSlot then return m.out == true; end end
+    -- An away mate needs no live updates once its sheet arrived. A lost or
+    -- mismatched initial reply still needs a retry after the answer timeout.
+    for _, m in ipairs(S.mates or {}) do
+        if m.slot == S.sheetSlot then
+            if m.out then return true; end
+            local sheet = X.sheetShown();
+            return not (sheet and sheet.hdr) and now() >= (S.sheetWaitUntil or 0);
+        end
+    end
     return true;
 end
 
@@ -9749,7 +9762,15 @@ ashita.events.register('d3d_present', 'servermenu_present', function ()
     -- (1.51) only when the last answer is in (X.answerIn)
     if S.open[1] and #S.queue == 0 and t - S.lastAsk > X.panelEvery() and S.tab == 'Squad' and X.answerIn(S.panelAskedAt, t)
         and X.inWorld() then ask(); end   -- let the arrival refresh cover polls due during a zone change
-    if S.sheetOpen[1] and #S.queue == 0 and t - S.lastSheetAsk > 5 and X.answerIn(S.sheetAskedAt, t) and X.sheetPolls() then askSheet(); end          -- hit points and TP move
+    if S.sheetOpen[1] and not S.sheetCloseRequested then
+        if not S.sheetSlot and S.mates[1] and X.inWorld() then
+            -- /sq gear can arrive before the roster. Resolve the implicit
+            -- selection once, without switching a slot picked in the meantime.
+            openSheet(S.mates[1].slot, S.sheetTab);
+        elseif #S.queue == 0 and t - S.lastSheetAsk > 5 and X.answerIn(S.sheetAskedAt, t) and X.sheetPolls() and X.inWorld() then
+            askSheet();
+        end
+    end
     if t - S.duoRead >= 1 then readDuo(); end
     flushDuo(t);
     if S.open[1] and S.tab == 'Dualbox' and S.duoGambits and t - S.sheetRead >= 1.5 then readSheet(t); end
@@ -9891,7 +9912,12 @@ ashita.events.register('command', 'servermenu_command', function (e)
         if sub == 'sheet' or sub == 'gear' then   -- (1.27) /sq gear [slot]: the profile window on its Gear view
             setOpen(true);
             local slot = tonumber(args[3] or '') or S.sheetSlot or (S.mates[1] and S.mates[1].slot);
-            if slot then openSheet(slot, sub == 'gear' and 'gear' or nil) else S.sheetOpen[1] = true; say('no mate in the list yet; press Refresh first.'); end
+            if slot then
+                openSheet(slot, sub == 'gear' and 'gear' or nil);
+            else
+                if sub == 'gear' then S.sheetTab = 'gear'; end
+                S.sheetOpen[1], S.sheetFresh = true, true;
+            end
         elseif sub == 'refresh' or sub == 'on' then setOpen(true);
         elseif sub == 'off' then S.open[1] = false;
         else setOpen(not S.open[1]); end

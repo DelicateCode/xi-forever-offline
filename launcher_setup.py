@@ -1322,6 +1322,16 @@ def install_free_games(kit, crystalboy_cfg):
 
 
 # ----- the whole setup -----
+def linux_package_warning():
+    """Identify native ARM Linux without blocking a working emulated installation."""
+    if IS_LINUX:
+        import platform
+        if platform.machine().lower() in ("arm64", "aarch64"):
+            return ("This is ARM64 Linux. The bundled Linux server and MariaDB require x86-64. "
+                    "There is no native ARM64 build of these downloads.")
+    return ""
+
+
 def run_setup(kit, choices, tp, log=print, fetch=None, run=subprocess.run, popen=subprocess.Popen, again=None):
     """choices: ffxi_dir, ashita_dir, server_dir, mariadb_dir, world, population, interface, extras (list of
     thirdparty ids), login, password. Every step can be run again: what is already there is kept.
@@ -1336,6 +1346,9 @@ def run_setup(kit, choices, tp, log=print, fetch=None, run=subprocess.run, popen
         choices["login"], choices["password"], choices["world"] = start["login"], start["password"], start["world"]
         log("Setup again: your world, characters and settings are kept.")
     ashita, server, mdb = choices["ashita_dir"], choices["server_dir"], choices["mariadb_dir"]
+    architecture = linux_package_warning()
+    if architecture:
+        log(architecture)
 
     if IS_MAC:
         import launcher_macos
@@ -1531,7 +1544,12 @@ def run_setup(kit, choices, tp, log=print, fetch=None, run=subprocess.run, popen
         with open(secrets_file, "w", encoding="utf-8") as handle:
             json.dump(keys, handle)
     import launcher_mariadb_fallback          # (2026-12-02, Dawn Charis) a brand-new 11.4 that freezes: MariaDB 10.11 instead
-    proc = launcher_mariadb_fallback.init_and_start(sys.modules[__name__], mdb, keys, kit, fetch, log=log, run=run, popen=popen)
+    try:
+        proc = launcher_mariadb_fallback.init_and_start(sys.modules[__name__], mdb, keys, kit, fetch, log=log, run=run, popen=popen)
+    except (OSError, RuntimeError) as problem:
+        if architecture:
+            raise RuntimeError(f"{architecture}\n\n{problem}") from problem
+        raise
     try:
         if not IS_WINDOWS:
             set_root_password(mdb, keys["port"], keys["root"], run=run)
