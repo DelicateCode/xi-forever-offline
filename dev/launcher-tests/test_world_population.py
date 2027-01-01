@@ -165,6 +165,32 @@ class Population(unittest.TestCase):
         self.assertFalse(rates["squad_chat"])
         self.assertTrue(rates["squad_chat_written"])
 
+    def test_setup_world_is_the_fallback_only_when_no_switch_was_saved(self):
+        (self.root / "config.json").write_text('{"world": "quiet"}')
+        self.assertEqual(core.world_of(core.load_rates(self.root, strict=True)), "quiet")
+        core.save_rates(self.root, {"map.EXP_RATE": 4, "main.BLUE_CASKET_ITEMS": 1, "xitrove": True})
+        rates = core.load_rates(self.root, strict=True)
+        self.assertFalse(core.needs_ai(rates))
+        self.assertEqual(core.world_of(rates), "quiet")
+        self.assertEqual(rates["map.EXP_RATE"], 4)
+        self.assertTrue(rates["xitrove"])
+        self.assertEqual(rates["main.BLUE_CASKET_ITEMS"], 1)
+        for world in ("living_ai", "living"):
+            core.save_rates(self.root, core.apply_world(rates, world))
+            self.assertEqual(core.world_of(core.load_rates(self.root)), world)
+        core.save_rates(self.root, {"bots": False})
+        self.assertEqual(core.world_of(core.load_rates(self.root)), "custom")
+
+    def test_setup_again_does_not_request_the_old_worlds_ai_download(self):
+        import launcher_setup as setup
+        cfg = {"world": "living_ai"}
+        for world in ("quiet", "living", "living_ai"):
+            core.save_rates(self.root, core.apply_world(core.RATE_DEFAULTS, world))
+            self.assertEqual(setup.again_choices(self.root, cfg)["world"], world)
+        (self.root / "rates.json").write_text("{")
+        self.assertNotEqual(setup.again_choices(self.root, cfg)["world"], "living_ai")
+        self.assertEqual((self.root / "rates.json").read_text(), "{")
+
 
 if __name__ == "__main__":
     unittest.main()

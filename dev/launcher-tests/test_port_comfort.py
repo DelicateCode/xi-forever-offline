@@ -83,6 +83,33 @@ class PortComfort(unittest.TestCase):
         self.assertNotIn("/addon load Port", self.lines())
         self.assertTrue(any("Port.lua" in msg for msg in self.said))
 
+    def test_plugin_directive_becomes_one_addon_load(self):
+        self.ship()
+        self.script("  /LoAd PoRt\n/load addons\n/addon load Port\n/echo done\n")
+        self.assertTrue(self.play(True))
+        self.assertTrue(self.play(True))
+        self.assertEqual(self.lines(), ["/load addons", "  /addon load Port", "/echo done", ""])
+
+    def test_port_plugin_typo_secondary_script(self):
+        self.ship()
+        self.script("/load FFXIPort\n/echo /load port\n# /load port\n/load Portal\n", "dualbox.txt")
+        self.play(False)
+        self.assertEqual(self.lines("dualbox.txt"), ["/load addons", "/addon load Port",
+                         "/echo /load port", "# /load port", "/load Portal", ""])
+
+    def test_port_plugin_typo_obeys_off_switch(self):
+        self.ship()
+        self.script("/load port\n/echo safe\n")
+        self.assertFalse(self.play(False))
+        self.assertEqual(self.lines(), ["/echo safe", ""])
+
+    def test_real_port_plugin_left_alone(self):
+        self.ship()
+        self.put(os.path.join(self.ash, "plugins", "Port.dll"), "fixture")
+        self.script("/load port\n")
+        self.assertFalse(self.play(False))
+        self.assertEqual(self.lines(), ["/load port", ""])
+
     def test_existing_load_needs_the_plugin_first(self):
         self.ship()
         for late in ("", "/LOAD Addons\n"):
@@ -98,6 +125,23 @@ class PortComfort(unittest.TestCase):
         fixed = b"\xef\xbb\xbf# /addon load Port\r\n/LOAD Addons\r\n/ADDON LOAD Port\r\n/echo hi\r\n"
         self.assertEqual(port._plugin_first(raw), fixed)
         self.assertEqual(port._plugin_first(fixed), fixed)
+
+    def test_card_login_cleanup_cannot_remove_the_plugin_port_depends_on(self):
+        import launcher_charcards as cards
+        self.ship()
+        path = os.path.join(self.ash, "scripts", "xiforever.txt")
+        for already_on in (True, False):
+            with self.subTest(already_on=already_on):
+                self.script("/addon load Port\n" if already_on else "/echo hello\n")
+                cards.set_autologin(path, 1)
+                self.assertTrue(self.play(True))
+                self.assertIn("/addon load autologin 1", self.lines())
+                # GM opens beside the first window using that same boot script.
+                cards.set_autologin(path, None)
+                lines = self.lines()
+                self.assertEqual(lines.count("/load addons"), 1)
+                self.assertLess(lines.index("/load addons"), lines.index("/addon load Port"))
+                self.assertNotIn("/addon load autologin 1", lines)
 
     def test_required_files_cover_the_boot_imports(self):
         required = set(port._REQUIRED)

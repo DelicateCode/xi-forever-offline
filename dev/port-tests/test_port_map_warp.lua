@@ -7,16 +7,19 @@ local function check(ok, label)
     checks = checks + 1
 end
 local flag, login, here, index = 0, 2, 100, 24
+local memberId, entityId, positionReads = 1042, 1042, 0
 local player = {
     GetIsZoning = function() return flag end,
     GetLoginStatus = function() return login end,
 }
 local party = {
+    GetMemberServerId = function() return memberId end,
     GetMemberTargetIndex = function() return index end,
     GetMemberZone = function() return here end,
 }
-local function position() return 1 end
+local function position() positionReads = positionReads + 1; return 1 end
 local entity = {
+    GetServerId = function() return entityId end,
     GetLocalPositionX = position, GetLocalPositionY = position,
     GetLocalPositionZ = position, GetLocalPositionYaw = position,
 }
@@ -72,4 +75,43 @@ login, index = 2, 0
 check(maps.player() == nil and reads == 2, 'no entity')
 index = 24
 check(maps.player() == 1 and reads == 3, 'entity usable again')
+-- A second trip begins before the first arrival settles. The old inventory
+-- completion must not re-enable player or map lookup at the new destination.
+zone.onPacket({id = 0x000B}, 17000)
+zone.onPacket({id = 0x000A}, 17100)
+here = 102
+zone.tick(17200)
+zone.onPacket({id = 0x001D, data = string.rep('\0', 4) .. string.char(1)}, 17300)
+zone.onPacket({id = 0x000B}, 17400)
+zone.tick(20900)
+held('second leave during settle')
+zone.onPacket({id = 0x000A}, 21000)
+here = 103
+zone.tick(21200)
+zone.tick(26000)
+held('second inventory not ready')
+zone.onPacket({id = 0x001D, data = string.rep('\0', 4) .. string.char(1)}, 26100)
+zone.tick(27200)
+view.showPlayer()
+check(reads == 4 and floors == 3 and view.view().zone == 103, 'second arrival resumes map')
+-- The client may still have a party row while replacing its entity table.
+-- Never forward an out-of-bounds index, or use another entity's position.
+local r, f, p = reads, floors, positionReads
+for _, bad in ipairs({ 0xFFFF, 0x900, -1, 0, 1.5, 0/0, math.huge }) do
+    index = bad
+    view.showPlayer()
+    check(reads == r and floors == f, 'invalid index reached the entity table: ' .. tostring(bad))
+end
+index, memberId = 24, 0
+view.showPlayer()
+check(reads == r and floors == f, 'stale party member during logout')
+memberId, entityId = 1042, 1099
+view.showPlayer()
+check(positionReads == p and floors == f, 'another entity reused the player index')
+entityId, here = memberId, 104
+view.showPlayer()
+check(positionReads == p and floors == f, 'party zone changed before next poll')
+here, index = 103, 0x8FF
+view.showPlayer()
+check(positionReads == p + 4 and floors == f + 1, 'last valid index works after recovery')
 print('Port map warp checks passed: ' .. checks)

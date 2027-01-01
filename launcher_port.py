@@ -18,6 +18,7 @@ OLD = "FFXIPort"
 SCRIPTS = ("xiforever.txt", "phoenixsolo.txt", "dualbox.txt")
 _PORT_LINE = re.compile(rb"([ \t]*(?:#[ \t]*)?/addon[ \t]+load[ \t]+)(FFXIPort|Port)([ \t]*(?:\r?\n)?)", re.I)
 _PLUGIN = re.compile(rb"[ \t]*/load[ \t]+addons[ \t]*(?:\r?\n)?", re.I)
+_PORT_AS_PLUGIN = re.compile(rb"([ \t]*)/load[ \t]+(FFXIPort|Port)([ \t]*(?:\r?\n)?)", re.I)
 # Direct imports of Port.lua and its UI. Optional pictures and map data have fallbacks.
 _REQUIRED = ("Port.lua",) + tuple("port/" + module + ".lua" for module in (
     "fpx", "model", "zone", "sync", "catalog", "config", "travel", "chatlog", "echo", "maps",
@@ -40,6 +41,15 @@ def _plugin_first(raw):
     bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
     lines = raw[len(bom):].splitlines(keepends=True)
     plugin = next((i for i, line in enumerate(lines) if _PLUGIN.fullmatch(line)), None)
+    if plugin is not None and plugin > 0:
+        # On a script without a plugin line, selecting a card puts the loader
+        # inside a one-launch block. GM removes that block before reading the
+        # shared script. Keep the loader available for Port in both windows.
+        import launcher_charcards as cards
+        if (lines[plugin - 1].strip() == cards.BEGIN.encode("ascii")
+                and plugin + 2 < len(lines) and lines[plugin + 2].strip() == cards.END.encode("ascii")):
+            lines.insert(plugin - 1, lines.pop(plugin))
+            plugin -= 1
     for pos, line in enumerate(lines):
         if _PORT_LINE.fullmatch(line) and not line.lstrip().startswith(b"#"):
             if plugin is not None and plugin < pos:
@@ -71,8 +81,14 @@ def _migrated_script(raw):
     return bom + b"".join(kept)
 
 
-def _rename_lines(ashita, log, active_script=None):
+def _rename_lines(ashita, log, active_script=None, enabled=True):
     """"/addon load ffxiport" -> "/addon load Port" in every window's start script, on or commented out as it was."""
+    try:
+        plugins = {name.lower() for name in os.listdir(os.path.join(ashita, "plugins"))}
+    except FileNotFoundError:
+        plugins = set()
+    except OSError:
+        plugins = None
     for script in SCRIPTS:
         path = os.path.join(ashita, "scripts", script)
         try:
@@ -80,8 +96,22 @@ def _rename_lines(ashita, log, active_script=None):
                 raw = handle.read()
         except OSError:
             continue
-        new = _migrated_script(raw)
-        if script == active_script:
+        # /load port asks Ashita for a DLL. Repair only exact, active lines
+        # when no such plugin exists. Use the old add-on name for deduplication.
+        bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+        lines = raw[len(bom):].splitlines(keepends=True)
+        repaired = False
+        for i, line in enumerate(lines):
+            match = _PORT_AS_PLUGIN.fullmatch(line)
+            if not match or plugins is None or match[2].decode("ascii").lower() + ".dll" in plugins:
+                continue
+            if script == active_script and not enabled:
+                lines[i] = b""
+            else:
+                lines[i] = match[1] + b"/addon load FFXIPort" + match[3]
+                repaired = True
+        new = _migrated_script(bom + b"".join(lines))
+        if repaired or (script == active_script and enabled):
             new = _plugin_first(new)
         if new != raw:
             with open(path + ".tmp", "wb") as handle:
@@ -131,7 +161,7 @@ def sync(kit, ashita, boot_name, on, log=print):
             log(f"Port is missing {missing}. Check addons-src/Port and retry PLAY.")
             return on
     else:
-        _rename_lines(ashita, log, scripts.script_name if on else None)
+        _rename_lines(ashita, log, scripts.script_name, on)
     try:
         _move_old(kit, ashita, log)
     except OSError as e:

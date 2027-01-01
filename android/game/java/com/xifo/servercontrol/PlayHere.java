@@ -220,6 +220,7 @@ final class PlayHere {
         update();
         a.ctl(new MainActivity.Done() {
             public void run(MainActivity.Result r) {
+                if (a.isFinishing() || a.isDestroyed()) return;
                 busy = false;
                 update();
                 String problem = MainActivity.problem(r);
@@ -302,6 +303,7 @@ final class PlayHere {
         update();
         a.ctl(new MainActivity.Done() {
             public void run(MainActivity.Result r) {
+                if (a.isFinishing() || a.isDestroyed()) return;
                 String problem = MainActivity.problem(r);
                 if (ready && problem != null && problem.startsWith("There is no player account")) {
                     if (choosingAfterImport()) {
@@ -328,6 +330,7 @@ final class PlayHere {
     private void make(final String login, final String password) {
         a.ctl(new MainActivity.Done() {
             public void run(MainActivity.Result r) {
+                if (a.isFinishing() || a.isDestroyed()) return;
                 made(login, password, MainActivity.problem(r));
             }
         }, "account-add", login, password);

@@ -105,6 +105,34 @@ class StartGm(unittest.TestCase):
         self.assertEqual(app.extra, [("xiforever_gm.ini", "ashita-gm.log")])
         self.assertEqual(app.said, ["Starting the GM game next to your other window..."])
 
+    def test_waiting_world_has_a_card_queued_for_the_next_worker_tick(self):
+        import launcher_charcards as cards
+        from pathlib import Path
+        app = self.app
+        script = Path(app.ashita, "scripts", "xiforever.txt")
+        script.parent.mkdir()
+        script.write_text("/load addons\n/addon load Port\n")
+        app.scripts = types.SimpleNamespace(path=str(script))
+        cards.set_autologin(script, 3)
+        pending = script.read_bytes()
+        app.world_waiting = app.world_game = True
+        self.press()
+        self.assertEqual(script.read_bytes(), pending)
+        self.assertEqual(app.extra, [])
+        self.assertIn("starting", self.feedback[-1])
+        app.world_waiting = app.world_game = False
+        self.running_programs = {"xiloader"}
+        self.press()
+        self.assertEqual(script.read_text(), "/load addons\n/addon load Port\n")
+        self.assertEqual(len(app.extra), 1)
+
+    def test_stop_in_progress_does_not_open_a_new_gm_client(self):
+        self.app.stop_requested = True
+        self.running_programs = {"vana-client"}
+        self.press()
+        self.assertEqual(self.app.extra, [])
+        self.assertIn("stopping", self.feedback[-1])
+
     def test_into_a_world_left_waiting_by_start_world(self):
         self.app.world_waiting = True
         app = self.press()

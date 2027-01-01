@@ -1312,6 +1312,8 @@ class CoopTab(tk.Frame):
             kind = "leaving" if guest["state"] == "left" else ("playing" if guest["online"] else "resting")
             self.badge(line, kind, kind.upper()).pack(side="left", padx=4)
             if guest["state"] == "left":
+                tk.Button(line, text="Save copy", command=lambda key=guest["guest_id"]: self.save_return_copy(key),
+                          bg=PANEL2, fg=FG, relief="flat", font=SMALL).pack(side="left", padx=4)
                 tk.Button(line, text="Return help", command=lambda key=guest["guest_id"]: self.return_help(key),
                           bg=PANEL2, fg=GOLD, relief="flat", font=SMALL).pack(side="left", padx=4)
                 detail = "waiting for confirmation"
@@ -1332,6 +1334,23 @@ class CoopTab(tk.Frame):
                 widget.pack(side="left", padx=(8, 0))
                 widget.configure(state="normal" if active else "disabled")
 
+    def save_return_copy(self, guest_id):
+        path = filedialog.asksaveasfilename(parent=self, title="Keep a private return copy. Choose a new name.",
+                                            defaultextension=".zip", filetypes=[("Private character archive", "*.zip")])
+        if not path:
+            return
+
+        def save():
+            conn = self.connect()
+            try:
+                return pp.copy_locked_return(conn, guest_id, self.kit, path)
+            finally:
+                conn.close()
+
+        self.job(save, lambda name: messagebox.showinfo("Private return copy",
+                 f"Saved a copy for {name}. Keep it private. The visitor is still locked. "
+                 "No data was sent or restored.", parent=self), "Checking the packed return...")
+
     def return_help(self, guest_id):
         """Only read local status. Contact on its own does not confirm a return."""
         guest = next((g for g in self.guest_rows if g["guest_id"] == guest_id and g["state"] == "left"), None)
@@ -1351,6 +1370,8 @@ class CoopTab(tk.Frame):
                             "Ask the visitor to check CO-OP on the launcher that started this trip.\n\n"
                             "If listed under YOUR CHARACTERS IN OTHER WORLDS, log out of the game, keep both launchers "
                             "open and select that character there. Press COME HOME and note any error.\n\n"
+                            "If missing from both lists, use Save copy here and keep the original worlds. "
+                            "Keep the ZIP offline. Do not post it in chat.\n\n"
                             "If already playable at home, the confirmation may have been lost. Use Check returns on "
                             "the original launcher. If there is no matching receipt, keep both copies "
                             "and report the pending return. Do not restore or reimport the character.", parent=self)
@@ -2030,7 +2051,7 @@ class CoopTab(tk.Frame):
         def check():
             conn = self.connect()
             try:
-                return pp.return_issues(conn)
+                return pp.return_issues(conn, self.kit)
             finally:
                 conn.close()
         self.job(check, self.show_return_checks, "Checking local returns...")

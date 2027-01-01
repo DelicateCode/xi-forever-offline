@@ -877,6 +877,8 @@ local function pump(t)
     local writing = typing(chatManager());
     for i, item in ipairs(S.queue) do
         local waits = writing and not item.command:find('^/say ') and not item.command:find('^/p ');
+        -- A Gear or Food click can queue a sheet just before the zoning flag rises.
+        if item.command:find('^/say !squad sheet %d+$') and not X.inWorld() then waits = true; end
         if item.at <= t and not waits and not (holding and item.command:find('^/say !') ~= nil) then
             if item.click and (clicked == nil or item.click < S.queue[clicked].click) then clicked = i; end
             if not pick and not isRefresh(item.command) then pick = i; end
@@ -935,6 +937,9 @@ local function pump(t)
         if (name:gsub('[^%w_]', '_')) ~= first.who then return; end
     end
     S.lastSend = t;
+    if first.command == '/say !squad sheet ' .. tostring(S.sheetSlot) then
+        S.sheetAskedAt, S.sheetWaitUntil, S.lastSheetAsk = t, t + 5, t;
+    end
     if (first.command:find('^/say ') or first.command:find('^/p ')) and not packet then S.lastSay = t; end
     -- the game drops chat lines sent close together: every Squads action (call, dismiss, switches, options) goes out 2.2 seconds after the one before, however fast you click
     -- (1.26h: that wait is SAY_GAP above, and it counts from any line the menu said)
@@ -1419,15 +1424,16 @@ end
 
 -- (1.27) whose sheet an answer is. The window can go to another mate while the answer for the one before is still on
 -- its way, and that answer must never be shown under the new mate (its gear cells would send commands for the new one).
--- A server that says the slot (squadsheet:slot|<n>, before hdr) is taken at its word. An older one names only the
--- mate, and a squad has no two mates of one name: the answer is this mate's when the name is the selected mate's.
--- true / false, or nil while the squad list has not said that slot's name yet.
+-- Before the first roster a slot line can identify a sheet. Once the roster arrives,
+-- check the name as well: a different mate may have taken over the same slot.
 function X.sheetIsFor(data, slot)
-    if data.slot ~= nil then return data.slot == slot; end
+    if data.slot ~= nil and data.slot ~= slot then return false; end
     for _, m in ipairs(S.mates or {}) do
         if m.slot == slot then return data.hdr ~= nil and m.name == data.hdr.name; end
     end
-    return nil;
+    if X.caps ~= nil then return false; end   -- completed roster, slot absent
+    if data.slot ~= nil then return true; end
+    return nil;   -- older server without slot lines: wait for the roster
 end
 -- the sheet the window may show: only one that is known to be the selected mate's (S.profile.forSlot says whose)
 function X.sheetShown()
@@ -1440,7 +1446,10 @@ function X.sheetShown()
         end
     end
     local d = S.profile;
-    if d ~= nil and d.forSlot ~= S.sheetSlot then return nil; end
+    if d ~= nil and (d.forSlot ~= S.sheetSlot or not X.sheetIsFor(d, S.sheetSlot)) then
+        S.profile = nil;
+        return nil;
+    end
     return d;
 end
 
@@ -9423,8 +9432,10 @@ local function renderSheet()
             bySlot[m.name] = m.slot;
             if m.slot == S.sheetSlot then current = m.name; end
         end
-        if current then
-            local pick = combo('sheetmate', current, names, 150);
+        if current or (#names > 0 and S.sheetSlot and not (d and d.hdr)) then
+            -- A stale or explicitly requested slot may be absent from the roster.
+            -- Keep the picker available without silently moving gear actions to another mate.
+            local pick = combo('sheetmate', current or ('Slot ' .. tostring(S.sheetSlot)), names, 150);
             if pick and bySlot[pick] and bySlot[pick] ~= S.sheetSlot then
                 -- nothing more in this frame: `d` is the sheet of the mate before, the slot is the new mate's
                 openSheet(bySlot[pick], S.sheetTab);
@@ -9454,7 +9465,17 @@ local function renderSheet()
             if not S.sheetSlot then
                 dimText('Waiting for a squad mate. Use Refresh in Squads to update the list.');
             else
-                dimText(now() < (S.sheetWaitUntil or 0) and 'Asking the server...' or 'No answer yet. Reopen Profile to retry now.');
+                local wanted = S.sheetTab == 'gear' and 'Gear' or S.sheetTab == 'food' and 'Food' or 'Profile';
+                local pending = false;
+                for _, item in ipairs(S.queue) do
+                    if item.command == '/say !squad sheet ' .. tostring(S.sheetSlot) then pending = true; break; end
+                end
+                if pending or not X.inWorld() or now() < (S.sheetWaitUntil or 0) then
+                    dimText(wanted .. ' - Asking the server...');
+                else
+                    dimText(wanted .. ' has not arrived yet.');
+                    if button('Retry', 'sheetretry', 64, 0) then askSheet(0); end
+                end
             end
             return;
         end
@@ -9911,7 +9932,14 @@ ashita.events.register('command', 'servermenu_command', function (e)
         setTab('Squad');
         if sub == 'sheet' or sub == 'gear' then   -- (1.27) /sq gear [slot]: the profile window on its Gear view
             setOpen(true);
-            local slot = tonumber(args[3] or '') or S.sheetSlot or (S.mates[1] and S.mates[1].slot);
+            local slot = tonumber(args[3] or '');
+            if not slot then
+                -- Reuse a remembered selection only while it is still on this roster.
+                slot = S.mates[1] and S.mates[1].slot or S.sheetSlot;
+                for _, mate in ipairs(S.mates) do
+                    if mate.slot == S.sheetSlot then slot = mate.slot; break; end
+                end
+            end
             if slot then
                 openSheet(slot, sub == 'gear' and 'gear' or nil);
             else

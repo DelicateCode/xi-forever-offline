@@ -5463,7 +5463,6 @@ class App(tk.Tk):
         if self.game_too_old():
             return
         self.rates = self.rates_tab.collect()
-        self.saved_play_rates = dict(self.rates)  # before any session-only Hardcore, Era or DLSS overrides
         self.save_rules(self.rates)
         try:                                   # (2026-11-23) HARDCORE: the server's hardcore files, and PLAY HARDCORE's rules
             import launcher_hardcore_gui       # for this session only (rates.json above stays your own)
@@ -5844,11 +5843,13 @@ class App(tk.Tk):
                     return dict(core.RATE_DEFAULTS)
 
     def save_rules(self, rates):
+        self.rules_save_failed = True
         if getattr(self, "rules_read_failed", False):
             return
         while True:
             try:
                 core.save_rates(HERE, rates)
+                self.rules_save_failed = False
                 return
             except OSError as problem:
                 if not messagebox.askretrycancel("Rules could not be saved",
@@ -6115,26 +6116,26 @@ class App(tk.Tk):
             except Exception as e:
                 self.say(f"Could not tidy the Revamped placeholder ({e}) - starting anyway.")
             try:                              # (2026-11-21) Tetra Master: switched on once when an update brings it
-                launcher_setup.enable_new_addons(HERE, cfg["ashita_dir"], cfg.get("ashita_boot", "phoenixsolo.ini"),
+                launcher_setup.enable_new_addons(HERE, cfg["ashita_dir"], cfg.get("ashita_boot", core.DEFAULT_BOOT),
                                                  log=self.say)
             except Exception as e:
                 self.say(f"Could not turn Tetra Master on ({e}) - starting anyway.")
             try:                              # (2026-11-26) Ventures in the game: not started with the game (the Squads menu's Ventures button loads it)
-                launcher_setup.venture_off_by_default(cfg["ashita_dir"], cfg.get("ashita_boot", "phoenixsolo.ini"), log=self.say)
+                launcher_setup.venture_off_by_default(cfg["ashita_dir"], cfg.get("ashita_boot", core.DEFAULT_BOOT), log=self.say)
             except Exception as e:
                 self.say(f"Could not take Ventures out of the game's start script ({e}) - starting anyway.")
             try:                              # (2026-11-23) the hardcore icons: on at every PLAY
-                launcher_setup.enable_hcicons(cfg["ashita_dir"], cfg.get("ashita_boot", "phoenixsolo.ini"), log=self.say)
+                launcher_setup.enable_hcicons(cfg["ashita_dir"], cfg.get("ashita_boot", core.DEFAULT_BOOT), log=self.say)
             except Exception as e:
                 self.say(f"Could not turn the hardcore badges on ({e}) - starting anyway.")
             try:                              # (2026-12-14, Zadagast) the /dlss5 window: with the game while DLSS 5 is on
                 import launcher_dlss5
-                launcher_dlss5.sync_addon(HERE, cfg["ashita_dir"], cfg.get("ashita_boot", "phoenixsolo.ini"), log=self.say)
+                launcher_dlss5.sync_addon(HERE, cfg["ashita_dir"], cfg.get("ashita_boot", core.DEFAULT_BOOT), log=self.say)
             except Exception as e:
                 self.say(f"Could not set up the /dlss5 window ({e}) - starting anyway.")
             try:                              # (2026-12-26, wildthing) Port: with the game while its switch is on; an old FFXIPort moves across
                 import launcher_port
-                if launcher_port.sync(HERE, cfg["ashita_dir"], cfg.get("ashita_boot", "phoenixsolo.ini"),
+                if launcher_port.sync(HERE, cfg["ashita_dir"], cfg.get("ashita_boot", core.DEFAULT_BOOT),
                                       self.rates.get("port_window"), log=self.say) and not self.rates.get("port_window"):
                     self.rates["port_window"] = True          # (FFXIPort was in use: the switch says so from now on)
                     self.rates_tab.port_window.set(True)
@@ -6311,7 +6312,7 @@ class App(tk.Tk):
                                                                  xitrove_ok=getattr(self, "xitrove_ok", False))):
                 self.say(note)
         except Exception as e:
-            self.say(f"Could not apply the rates ({e}) - starting with the server's normal settings.")
+            raise RuntimeError(f"Could not apply your world settings ({e}). Check the server files and try PLAY again.") from e
         try:                               # (2026-12-05, the owner) the XITrove add-on loads while XITrove is on for this session
             import launcher_trove
             launcher_trove.sync_addon(getattr(self, "scripts", None), self.ashita,
@@ -7431,11 +7432,16 @@ class App(tk.Tk):
         if self.running:
             # before_gm clears the shared character-card login. Do not touch it if
             # the main client is still starting or this launcher has no local world.
+            if self.stop_requested:
+                self.gm_feedback("The world is stopping. Wait for it to close before starting the GM game.")
+                return
             if not self.world_confirmed:
                 self.gm_feedback("The local world is not ready. Start GM game needs a running local world.")
                 return
             beside = core.is_running("xiloader") or core.is_running("vana-client")
-            if not beside and not getattr(self, "world_waiting", False):
+            # enter_world has queued a card for the worker. world_waiting stays
+            # true until the worker picks up that request on its next tick.
+            if getattr(self, "world_game", False) or (not beside and not getattr(self, "world_waiting", False)):
                 self.gm_feedback("Your world is still starting. Press Start GM game again when your game is open.")
                 return
         try:                                   # (2026-11-26, Animelaine) a character card's log in is not for the GM account
@@ -7471,9 +7477,8 @@ class App(tk.Tk):
 
     def save_play_choices(self, **changes):
         """Persist one-time launcher choices without saving temporary game rules."""
-        self.saved_play_rates.update(changes)
-        if not getattr(self, "rules_read_failed", False):
-            core.save_rates(HERE, self.saved_play_rates)
+        if not getattr(self, "rules_read_failed", False) and not getattr(self, "rules_save_failed", False):
+            core.save_rates(HERE, changes, merge=True)
 
     def run_stack_mode(self):
         # Rates tab, "Modern item stacks": stack_mode.py sets the stack size of the items on Phoenix's era list in the

@@ -861,10 +861,15 @@ def display(s):
 		return;
 """
     s = replace(s, reuse, """#ifdef FFXI_MOBILE
+	static int retry_w, retry_h;
+	static unsigned failures;
 	int separate = mw != bw || mh != bh;
+	if (!separate || mw != retry_w || mh != retry_h)
+		retry_w = mw, retry_h = mh, failures = 0;
 	if (mw == rd16(scene + 0x14) && mh == rd16(scene + 0x16) &&
 	    (rd32(gfx + 0x1e0) != 0) == separate &&
 	    (rd32(gfx + 0x1e8) != 0) == separate) {
+		failures = 0;
 		/* Reusing the target does not imply the display globals survived
 		 * a resume. Restore them even if the window manager already fits. */
 		if (rd32(DISP_MENU_W) != (uint32_t)mw || rd32(DISP_MENU_H) != (uint32_t)mh)
@@ -878,6 +883,24 @@ def display(s):
 	}
 #else
 """ + reuse + "#endif\n")
+    # A successful resize can still be followed by a failed color or depth
+    # allocation. Use the safe fallback for this frame, keeping the requested
+    # menu size pending for at most two more Presents.
+    resources = """		if (tex && depth)
+			wr32(gfx + 0x1e0, tex), wr32(gfx + 0x1e8, depth);
+		else {
+"""
+    s = replace(s, resources, """#ifdef FFXI_MOBILE
+		if (tex && depth) {
+			failures = 0;
+			wr32(gfx + 0x1e0, tex), wr32(gfx + 0x1e8, depth);
+		} else {
+			if (++failures < 3)
+				g_display_live = 1;
+			else
+				failures = 0;
+#else
+""" + resources + "#endif\n")
     # The output pointer is scratch + 48. Use the existing back-buffer
     # fallback if the first frame cannot allocate that storage.
     s = replace(s, "			guest_thiscall(DISP_RT, gfx, 5,",

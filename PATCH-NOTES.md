@@ -15,6 +15,7 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • XIFO Hub on Android: a button you set for the soft keyboard now opens it in a zone too, not only at the login screen. Set it before this update? Clear it and set it again once.
 • XIFO Hub on Android: no controller? Tap the soft keyboard setting to pick a free button for it.
 • My world on this phone: after you bring a world over from your PC, a missing account no longer starts a new, empty one. The app asks you to pick your account again.
+• XIFO Hub on Android: when the phone is short on graphics memory for a moment, the menus try their full size again and don't stay on the fallback.
 • XIFO Hub on Android: your own Confirm button stays after a new login.
 • XIFO Hub on Android: Download also repairs an old copy of the two game libraries. A repair that was stopped goes on where it left off, also with little space free.
 • My world on this phone: PLAY waits for every part of the world, and the world no longer starts a program again after you pressed Stop.
@@ -86,6 +87,7 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • A Thief that has the monster's attention uses Trick Attack to hand it to your party's tank.
 • Rune Fencers on the Stock Alliance set leave Provoke and Flash alone while the main tank has the monster.
 • /sq gear opens the Gear view right after you log in, and Profile asks again when the first answer got lost.
+• Profile lets you pick another squad mate when the one you had open is no longer in your squad.
 
 ### More fixes
 • StinkShell shows each line once, also when two launchers are open.
@@ -101,6 +103,7 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • !merits list shows both merit groups of your current job in chat, also for the optional jobs whose tab the game hides.
 • Co-op: a visitor marked LEAVING has a Return help button that says what to do next.
 • Co-op: a new Check returns button finds a character that is missing from both lists and says what is wrong. If your character is home but your friend's launcher never heard, it sends the confirmation again.
+• Co-op: a visitor marked LEAVING has a Save copy button. It keeps a private copy of the packed character in a zip, and the visitor stays locked in your world. Check returns also looks through the saved trips in your co-op folder.
 • Co-op: a character only comes home to the account it left from, so it can no longer end up where you can't see it.
 • PLAY waits until the world is really ready before it opens the game. If the world doesn't get there, the launcher says so and the game stays closed.
 • Choosing a rules card keeps your squad chat setting, so Quiet World stays Quiet World. If your Rules file can't be read, the launcher asks and leaves the file alone.
@@ -113,6 +116,11 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • Dynamis: when the time is up you get the game's own message and leave once, without the lost hourglass warning. The last warning counts in seconds.
 • A Boy's Dream: the Dreadbug in Crawlers' Nest stands in the tunnel now, not in the wall.
 • Yomi Okuri: with short quest waits on, the second wait at Jaucribaix only needs you to change areas too.
+• Treasure Caskets: Choose gives only the item you picked, also when an answer to an older menu arrives late.
+• Dynamis - Beaucedine: losing your clearance shows the right message, not one about fishing.
+• Playing Beastmaster with your own Gambits: Fight reaches big monsters from as far as the game allows, and Reward and Sic look at how far away your pet is, not the enemy. Reward still needs pet food equipped.
+• Setup again and a lost Rules file keep the world you chose, so a Quiet World doesn't download the AI chat model.
+• If the game closes with FFXI-3001 or 4001, the launcher says it was the connection and leaves your graphics settings alone.
 • Ventures: the Wingrats in Garlaige Citadel are bats again, not a rabbit.
 • GM command: !skip cop and !skip all finish Chains of Promathia for real. It shows as The Last Verse in your mission list, and Sagheera in Port Jeuno talks to you. Before, they started the story over; used one of them? Type it once more. Thanks I|IDragon.
 

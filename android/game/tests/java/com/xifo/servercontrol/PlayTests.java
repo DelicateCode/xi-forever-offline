@@ -12,6 +12,7 @@ import android.widget.TextView;
 
 import com.xiforever.game.Handed;
 import com.xiforever.game.HubActivity;
+import com.xiforever.game.LocalWorld;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -367,6 +368,43 @@ public final class PlayTests {
         ok(note.getText().toString().endsWith("No Wi-Fi needed."), "the setting, when the world gave no address");
     }
 
+    private static void pageClosedWhileWaiting() {
+        for (boolean finished : new boolean[] {true, false}) {
+            fresh();
+            button.performClick();
+            nameBox().setText("solo");
+            question().press(true);
+            page.finished = finished;
+            page.destroyed = !finished;
+            page.answer(PLAYERS, 0);
+            same(0, AlertDialog.open.size(), "a closed page cannot open an account dialog");
+            same(1, page.sent.size(), "no further commands on a closed page");
+            nothingHanded(0);
+
+            fresh();
+            button.performClick();
+            question().press(true);
+            page.answer(NOBODY, 0);
+            page.finished = finished;
+            page.destroyed = !finished;
+            page.answer("{\"ok\":true,\"login\":\"player\"}", 0);
+            nothingHanded(0);
+        }
+    }
+
+    private static void failedHandoff() {
+        fresh();
+        Activity blocked = new Activity() {
+            @Override
+            public void startActivity(Intent intent) {
+                throw new IllegalStateException("cannot launch from this activity");
+            }
+        };
+        String error = LocalWorld.play(blocked, "127.0.0.1", "player", "abc12345", KEY);
+        ok(error != null && !error.contains("abc12345"), "a failed launch explains how to retry");
+        ok(Handed.take() == null, "no delayed sign-in on a later Hub resume");
+    }
+
     private static void changingTheAccount() {
         fresh();
         button.performClick();
@@ -593,6 +631,8 @@ public final class PlayTests {
         aNameSomeoneElseHolds();
         namesAndAnswersThatAreNotUsable();
         whenTheWorldIsNotReady();
+        pageClosedWhileWaiting();
+        failedHandoff();
         changingTheAccount();
         importingAnotherWorld();
         importedAccountMissingAtPlay();
