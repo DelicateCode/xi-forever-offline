@@ -33,6 +33,7 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 
 ### Ventures
 • The monsters in the in-game Ventures window have new, more detailed artwork: 268 of them, with the Goblins in their proper masks and packs.
+• Fifteen of those monsters were drawn as the wrong creature and now look right: Droma is a magic pot, Moss Eater a rabbit, Dodomeki and Mindgazer are Hecteyes.
 • Dancer, Scholar, Geomancer and Rune Fencer squad mates have their own looks and moves in Ventures, for every race.
 • Planning a venture? Click through the monsters of a camp under its preview to see who your squad will meet.
 

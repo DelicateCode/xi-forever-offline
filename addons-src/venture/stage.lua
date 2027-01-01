@@ -207,17 +207,17 @@ return function(gfx, ART, ASSETS)
     end
 
     -- Kaza's pixelled monster for this camp monster by name, else the drawn look
-    -- Both editions have the same UVs and pose anchors. Older installs may
-    -- have only the original sheets. Probe once per texture, outside the draw loop thereafter.
+    -- Both editions share UVs, but a revised silhouette can have different bounds.
+    -- Probe once per texture and use the matching portrait bounds.
     local enemyPaths = {};
     local function enemyPath(kind, key)
         local original = file(kind, key);
-        if enemyPaths[original] then return enemyPaths[original]; end
+        if enemyPaths[original] then return enemyPaths[original], enemyPaths[original] == original; end
         local detail = file(kind, 'detail\\' .. key);
         local stream = io.open(detail, 'rb');
         if stream then stream:close(); end
         enemyPaths[original] = stream and detail or original;
-        return enemyPaths[original];
+        return enemyPaths[original], enemyPaths[original] == original;
     end
 
     local function mobArt(mob, scene)
@@ -230,10 +230,12 @@ return function(gfx, ART, ASSETS)
         local look = ART.mobs[mob.look or ''] and mob.look or 'slime';
         local named = ART.named[own];
         local key = named and own or look;
+        local path, original = enemyPath(named and 'mt' or 'm', key);
         local fit = ART.foes and ART.foes[key];
+        if original and ART.originalFoes then fit = ART.originalFoes[key] or fit; end
         local layout = named and ART.mobt or ART.mob;
         local scale = named and MOBT_SCALE or MOB_SCALE;
-        return enemyPath(named and 'mt' or 'm', key), layout, scale, fit;
+        return path, layout, scale, fit;
     end
 
     -- Use the active stage asset, including the SSG crab variant. Limit the

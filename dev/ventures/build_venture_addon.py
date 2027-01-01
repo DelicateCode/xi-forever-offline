@@ -121,7 +121,7 @@ def lua_list(names):
     return "{ " + ", ".join("['%s'] = true" % n for n in sorted(names)) + " }"
 
 
-def foe_layout(app, keys):
+def foe_layout(app, keys, original=False):
     """Read the same logical-pixel foot anchors used by the companion app."""
     path = os.path.join(app, "src", "ventures", "foeMetrics.json")
     if not os.path.exists(path):
@@ -131,6 +131,8 @@ def foe_layout(app, keys):
     rows = []
     for key in sorted(keys):
         entry = entries.get(key)
+        if entry and original:
+            entry = entry.get("original")
         if not entry:
             continue
         if not re.fullmatch(r"[A-Za-z0-9_]+", key):
@@ -232,6 +234,9 @@ def main():
         f"    jobs = {lua_list(jobs)},",
         "    foes = {",
         *foe_layout(args.app, mobs + named),
+        "    },",
+        "    originalFoes = {",
+        *foe_layout(args.app, mobs + named, original=True),
         "    },",
         "}",
         "",
