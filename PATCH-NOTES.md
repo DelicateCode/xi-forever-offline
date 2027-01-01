@@ -114,6 +114,7 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • A Boy's Dream: the Dreadbug in Crawlers' Nest stands in the tunnel now, not in the wall.
 • Yomi Okuri: with short quest waits on, the second wait at Jaucribaix only needs you to change areas too.
 • Ventures: the Wingrats in Garlaige Citadel are bats again, not a rabbit.
+• GM command: !skip cop and !skip all finish Chains of Promathia for real. It shows as The Last Verse in your mission list, and Sagheera in Port Jeuno talks to you. Before, they started the story over; used one of them? Type it once more. Thanks I|IDragon.
 
 ## v0.5.10 · 28 December 2026
 
