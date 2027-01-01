@@ -1,6 +1,7 @@
 """Offline. Real passport writes to a fresh in-memory fixture. No player files or network."""
 import ast
 import json
+import zipfile
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -193,6 +194,84 @@ class MissingReturn(unittest.TestCase):
         self.assertFalse(pp.return_issues(self.db))
         self.assertEqual(len(pp.home_characters(self.db)), 1)
 
+    def test_network_return_keeps_both_snapshots_before_confirming(self):
+        with tempfile.TemporaryDirectory() as kit:
+            folder = Path(kit) / "backups" / "coop"
+            def request(host, message, **kwargs):
+                if message["op"] == "go_home":
+                    return {"generation": 2}, self.data
+                self.assertEqual(message["op"], "confirm_home")
+                self.assertEqual(len(list(folder.glob("home-*.zip"))), 1)
+                saved, = folder.glob("inbound-1-2-*.zip")
+                with zipfile.ZipFile(saved) as z:
+                    self.assertEqual(z.namelist(), ["passport.json"])
+                self.assertEqual(pp.unpack(saved.read_bytes()), pp.unpack(self.data))
+                return {"ok": True}, b""
+            self.call.side_effect = request
+            with patch.object(co, "copy_user_folder"):
+                co.come_home({}, kit, 1, log=Mock(), connect=lambda: self.conn)
+            self.assertEqual(self.call.call_count, 2)
+
+    def test_failed_inbound_backup_keeps_visit_locked_without_receipt(self):
+        with tempfile.TemporaryDirectory() as kit:
+            self.call.return_value = ({"generation": 2}, self.data)
+            with patch.object(pp.os, "fsync", side_effect=[None, OSError("disk full")]):
+                with self.assertRaisesRegex(pp.PassportError, "return copy"):
+                    co.come_home({}, kit, 1, log=Mock(), connect=lambda: self.conn)
+            self.assertEqual(self.call.call_count, 1)
+            self.assertEqual(self.db.execute("SELECT state FROM coop_away").fetchone(), ("away",))
+            self.assertEqual(self.db.execute("SELECT count(*) FROM coop_receipts").fetchone(), (0,))
+            self.assertEqual(len(list((Path(kit) / "backups" / "coop").glob("home-*.zip"))), 1)
+
+    def test_missing_character_between_commit_and_confirmation_holds_receipt(self):
+        with tempfile.TemporaryDirectory() as kit:
+            path = Path(co.checkpoint_file(kit, 1))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"saved copy")
+            self.call.return_value = ({"generation": 2}, self.data)
+            def reconnect():
+                if self.db.execute("SELECT state FROM coop_away").fetchone() == ("home",):
+                    self.change("DELETE FROM chars WHERE charid=1")
+                return self.conn
+            with self.assertRaises(pp.PassportError):
+                co.come_home({}, kit, 1, log=Mock(), connect=reconnect)
+            self.assertEqual(self.call.call_count, 1)
+            self.assertEqual(path.read_bytes(), b"saved copy")
+            self.assertIsNone(pp.return_issues(self.db)[0][2])
+
+    def test_lost_reply_then_missing_character_blocks_automatic_retry(self):
+        def request(host, message, **kwargs):
+            if message["op"] == "go_home":
+                return {"generation": 2}, self.data
+            if message["op"] == "status":
+                self.change("DELETE FROM chars WHERE charid=1")
+                return self.status, b""
+            if self.call.call_count == 2:
+                raise co.Unreachable("lost")
+            self.fail("resent receipt after losing the home character")
+
+        self.call.side_effect = request
+        with tempfile.TemporaryDirectory() as kit:
+            path = Path(co.checkpoint_file(kit, 1))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"saved copy")
+            with self.assertRaises(pp.PassportError):
+                co.come_home({}, kit, 1, log=Mock(), connect=lambda: self.conn)
+            self.assertEqual(self.call.call_count, 3)
+            self.assertEqual(path.read_bytes(), b"saved copy")
+            self.assertEqual(self.db.execute("SELECT count(*) FROM coop_receipts").fetchone(), (1,))
+
+    def test_lost_reply_same_home_rechecks_then_delivers(self):
+        self.call.side_effect = [({"generation": 2}, self.data), co.Unreachable("lost"),
+                                 (self.status, b""), ({"ok": True}, b"")]
+        with tempfile.TemporaryDirectory() as kit, patch.object(co, "copy_user_folder"), \
+                patch.object(pp, "pending_receipt", wraps=pp.pending_receipt) as read:
+            co.come_home({}, kit, 1, log=Mock(), connect=lambda: self.conn)
+        self.assertEqual([c.args[1]["op"] for c in self.call.call_args_list],
+                         ["go_home", "confirm_home", "status", "confirm_home"])
+        self.assertEqual([c.kwargs["delivered"] for c in read.call_args_list], [False, False, True])
+        self.assertFalse(pp.return_issues(self.db))
+
     def test_lost_confirmation_after_commit_is_retryable(self):
         self.call.side_effect = [({"generation": 2}, self.data), co.Unreachable("lost"), co.Unreachable("offline")]
         with tempfile.TemporaryDirectory() as kit, patch.object(co, "copy_user_folder"):
@@ -226,7 +305,7 @@ class MissingReturn(unittest.TestCase):
         self.data = self.fx.return_file()
         self.home()
         self.assertEqual(self.db.execute("SELECT moghouse,pos_zone,pos_prevzone FROM chars WHERE charid=1").fetchone(),
-                         (1, 0, 230))
+                         (1, 230, 230))
         self.assertEqual(self.db.execute("SELECT zoning FROM char_stats WHERE charid=1").fetchone(), (0,))
 
 

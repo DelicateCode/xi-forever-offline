@@ -149,7 +149,7 @@ function V.showPlayer()
         return
     end
 
-    local x, y, h = D.maps.player()
+    local x, y, h = D.maps.player(zone)
     V.open(zone, x and D.maps.playerFloor(x, y, h))
     S.follow = true
 
@@ -172,7 +172,7 @@ local function followPlayer()
         return
     end
 
-    local x, y, h = D.maps.player()
+    local x, y, h = D.maps.player(zone)
     local floor = x and D.maps.playerFloor(x, y, h) or nil
 
     if zone ~= S.zone or (floor ~= nil and floor ~= S.floor and D.maps.has(zone, floor)) then
@@ -602,7 +602,7 @@ function V.draw(list, selectedKey)
 
             -- The player, under the markers: a Home Point is often right where one stands.
             if D.zone.current() == S.zone then
-                local ux, uy, uh, yaw = D.maps.player()
+                local ux, uy, uh, yaw = D.maps.player(S.zone)
 
                 if ux ~= nil then
                     local floor = D.maps.playerFloor(ux, uy, uh)

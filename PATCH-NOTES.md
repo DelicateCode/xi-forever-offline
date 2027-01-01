@@ -88,6 +88,9 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • Rune Fencers on the Stock Alliance set leave Provoke and Flash alone while the main tank has the monster.
 • /sq gear opens the Gear view right after you log in, and Profile asks again when the first answer got lost.
 • Profile lets you pick another squad mate when the one you had open is no longer in your squad.
+• Profile never shows one mate's gear under another, waits while you change areas, and has a Retry button when no answer came.
+• With scrolls needed for spells, a mate no longer learns spells for free when its settings could not be read for a moment.
+• Gambits: a rule for your own pet says what to equip: Pet Food for Reward, a jug for Call Beast, Automaton Oil for Repair.
 
 ### More fixes
 • StinkShell shows each line once, also when two launchers are open.
@@ -104,16 +107,23 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • Co-op: a visitor marked LEAVING has a Return help button that says what to do next.
 • Co-op: a new Check returns button finds a character that is missing from both lists and says what is wrong. If your character is home but your friend's launcher never heard, it sends the confirmation again.
 • Co-op: a visitor marked LEAVING has a Save copy button. It keeps a private copy of the packed character in a zip, and the visitor stays locked in your world. Check returns also looks through the saved trips in your co-op folder.
+• Co-op: when your character comes home over the network, your launcher keeps a copy in backups/coop first. It also checks that the character is really home before it tells your friend's launcher to let go of its copy.
+• Co-op: a character that left from an older Mog House arrives in its city.
 • Co-op: a character only comes home to the account it left from, so it can no longer end up where you can't see it.
 • PLAY waits until the world is really ready before it opens the game. If the world doesn't get there, the launcher says so and the game stays closed.
+• If your Rules can't be written for the server, PLAY stops and says why. Before, it went on with other settings. Choices you change while a world starts are kept too.
+• A world you host lets visitors in once it has finished loading, also on a slow computer.
+• Setup checks that the MariaDB download is complete, and fetches it again from MariaDB's archive when it is damaged.
 • Choosing a rules card keeps your squad chat setting, so Quiet World stays Quiet World. If your Rules file can't be read, the launcher asks and leaves the file alone.
 • Start GM game leaves your own login alone and tells you when the GM window could not open.
 • Steam Deck: running setup again keeps the screen size you chose.
 • Port: the map waits while you change areas, and a copy with missing files is repaired at PLAY.
+• Port: a start script that loads it as a plugin is corrected at PLAY. To load it by hand, type /addon load Port and then /port.
 • XITrove waits until you have arrived before it looks at your bags.
 • The party list shows each of your Trusts and squad mates once when you play with others.
 • Leaving a Mog House after moving from Bastok Markets to a district with one door no longer puts you in a void.
 • Dynamis: when the time is up you get the game's own message and leave once, without the lost hourglass warning. The last warning counts in seconds.
+• Dynamis: a squad mate with an hourglass of its own is no longer sent out while you change areas.
 • A Boy's Dream: the Dreadbug in Crawlers' Nest stands in the tunnel now, not in the wall.
 • Yomi Okuri: with short quest waits on, the second wait at Jaucribaix only needs you to change areas too.
 • Treasure Caskets: Choose gives only the item you picked, also when an answer to an older menu arrives late.
