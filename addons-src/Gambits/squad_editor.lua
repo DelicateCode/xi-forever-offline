@@ -550,10 +550,12 @@ M.SUBJECT_PICK_HELP = {
 }
 
 -- (0.4.6) the subjects the picker offers: the late ones only with their capability, or when the rule already has one
-function M.subject_order(current)
+function M.subject_order(current, cond)
     local out = {}
+    local info = cond and M.SUBJECT_OF[cond]
     for _, v in ipairs(M.SUBJECT_ORDER) do
-        if M.LATE_SUBJECTS[v] == nil or M.cap(M.LATE_SUBJECTS[v]) or v == current then
+        local nestedPet = v == 'PET' and info and (info.subj.key == 'PET' or info.subj.key == 'LUOPAN')
+        if v == current or (not nestedPet and (M.LATE_SUBJECTS[v] == nil or M.cap(M.LATE_SUBJECTS[v]))) then
             out[#out + 1] = v
         end
     end
@@ -4503,6 +4505,10 @@ M.ALLIANCE_DELTA = {
     },
     BLU = { about = 'Head Butt (12) in turn when the enemy readies an area move or casts an area spell.',
         { after = 'SELF spell:METALLIC_BODY', add = { stunArea('spell', 'HEAD_BUTT', { level = '12' }) } },
+    },
+    RUN = { about = 'skip Provoke and Flash when the main tank is already on this monster.',
+        { also = 'TARGET ja:PROVOKE', cond = M.NOT_MAIN_TANKS },
+        { also = 'TARGET spell:FLASH', cond = M.NOT_MAIN_TANKS },
     },
 }
 
@@ -9112,7 +9118,9 @@ function M.subject_misfit(subj, target, of)
     end
 
     local key = subj.key
-    if key == 'ROLE' then
+    if (key == 'PET' or key == 'LUOPAN') and of == 'PET' then
+        return 'checks whether the pet has its own pet. Choose This mate to check the owner'
+    elseif key == 'ROLE' then
         if of == 'SELF' or of == 'ENEMY_TARGET' or (of == nil and M.MEMBER_TARGETS[target or '']) then
             return nil
         end
@@ -9543,7 +9551,7 @@ local function condition_editor(r, slot, cat, labelW)
     -- (F22, server version 12) whom this condition is about: the rule's target, this mate, or its enemy
     if M.f22_ready() and cond ~= nil then
         width(s(160)) -- (0.4.9: room for "Its enemy's target")
-        local who = combo('##gsq-who' .. slot, r[ok] or 'TARGET', M.subject_order(r[ok]), M.subject_label,
+        local who = combo('##gsq-who' .. slot, r[ok] or 'TARGET', M.subject_order(r[ok], cond), M.subject_label,
             function(v) return M.SUBJECT_PICK_HELP[v or 'TARGET'] end)
         tooltip(M.SUBJECT_PICK_HELP[r[ok] or 'TARGET'])
         local of = who ~= 'TARGET' and who or nil
@@ -10765,6 +10773,18 @@ function M.effect_tip(name, jobEntry, mate)
     return M.pretty(name) .. ': a common status effect.'
 end
 
+-- Player pet commands use the equipped Ammo slot. Only squadmates use their own supplies.
+function M.pet_supply_note(job, cmd, mate)
+    if M.kind_of(mate) ~= 'me' then return nil end
+    if job == 'BST' and cmd == 'REWARD' then
+        return 'Equip Pet Food in Ammo for Reward. This rule leaves your gear unchanged.'
+    elseif job == 'BST' and cmd == 'CALL' then
+        return 'Equip a jug in Ammo for Call Beast. This rule leaves your gear unchanged.'
+    elseif job == 'PUP' and cmd == 'REPAIR' then
+        return 'Equip Automaton Oil in Ammo for Repair. This rule leaves your gear unchanged.'
+    end
+end
+
 -- Why a saved spell or job ability is not among the mate's choices now (nil when it is): it is kept as it is, never
 -- changed; the server decides when the mate is called. (0.3.1) Also for spell families, and with the planning list a
 -- spell or family learned later says when it starts working.
@@ -11164,7 +11184,7 @@ local function name_picker(r, cat, labelW)
         same_if_fits(s(260), s(100))
         width(fill_w(s(260), s(110)))
         local pickedCmd = combo('##gsq-pet', cmd, names, function(v) return labels[v or ''] or (v and M.pretty(v) or '(choose)') end)
-        tooltip('The squad carries it out by the game\'s rules (a jug or pet food from its bag, the automaton of its setup). How often is this rule\'s own wait.')
+        tooltip(M.pet_supply_note(petJob, cmd, mate) or 'A squadmate uses its own supplies. Set the time between attempts below.')
         if pickedCmd ~= cmd then
             cmd, which = pickedCmd, nil -- (another command: its name, if any, is chosen anew)
         end
@@ -11199,6 +11219,8 @@ local function name_picker(r, cat, labelW)
         end
 
         r.name = cmd and M.pet_join(cmd, which) or r.name
+        local supply = M.pet_supply_note(petJob, cmd, mate)
+        if supply then wrapped(M.theme.gold, supply) end
         return
     end
 
