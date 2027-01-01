@@ -80,6 +80,7 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • An update that stops halfway keeps your working launcher and is offered again, so it can finish.
 • Co-op: Take back never quietly uses the character from before the visit. When the last saved copy is missing or damaged it asks you first, and No keeps the visit open.
 • Puppetmaster: Inhibitor costs 1 Fire in the game's own menu too, as it always did in your world.
+• An update no longer stops at "accounts_pol doesn't exist in engine": the launcher makes that empty table again and goes on. Thanks Mokatu Galaxius.
 • Your Rules stay safe when a save is cut short, and the launcher tells you when it cannot save them.
 • XIFO Hub on Android: Windowed mode also stays set when you play on another world.
 • Linux: a first start of Proton that failed is tried again with PLAY, and a program that has already ended no longer keeps your character logged in.
