@@ -2424,6 +2424,11 @@ def apply_rates(server_dir, rates):
         _skill = 1.0
     wanted["map.lua"].append(("SKILLUP_AMOUNT_MULTIPLIER", max(1, int(_skill // 5)), "int"))
     wanted["map.lua"].append(("FISHING_ENABLE", True, "bool"))
+    # (2026-12-31, Dexee) Era and Era+ sessions (launcher_hardcore.ERA_PROFILE): a death costs experience from level 4, and
+    # 10% of the level instead of 8% up to level 24. Any other world keeps the server's own rule (from level 31).
+    if rates.get("era_exp_loss"):
+        wanted["map.lua"].append(("EXP_LOSS_LEVEL", 4, "int"))
+        wanted["map.lua"].append(("USE_PRE_ABYSSEA_EXP_LOSS_TIERS", True, "bool"))
     # (2026-12-07, UnNamedKiller) RULES > Comforts "Gear scaling under level sync": off = gear above your synced or capped level comes off (as Phoenix)
     wanted["map.lua"].append(("DISABLE_GEAR_SCALING", not rates.get("gear_scaling_sync", False), "bool"))
     # (2026-12-14, Darkroot) RULES > Skills and crafting "Defensive skill-ups on every hit": off = the era (the server's

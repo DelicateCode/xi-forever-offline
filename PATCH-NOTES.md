@@ -28,7 +28,13 @@ Newest first. The launcher shows this file on SYSTEM > Patch notes; the same not
 • Squad Trade's Gear view opens again instead of closing with an error. Thanks UnNamedKiller.
 
 ### Era+
+• Era and Era+ characters lose experience from level 4 when they die, as in 2007. Before, a death cost nothing below level 31. A death can take you down a level, so mind your experience. Thanks Dexee.
 • Era+ characters have mounts now: earn them in the classic content and ride with /mount. !mounts lists the ones you still miss. Era stays with chocobos.
+
+### Ventures
+• The monsters in the in-game Ventures window have new, more detailed artwork: 268 of them, with the Goblins in their proper masks and packs.
+• Dancer, Scholar, Geomancer and Rune Fencer squad mates have their own looks and moves in Ventures, for every race.
+• Planning a venture? Click through the monsters of a camp under its preview to see who your squad will meet.
 
 ### VanaSync
 • New album: Before the World Awoke | 世界が目覚める前に, a five-song EP by J-NULL × NØX. Find it in Playlist Mode and in the XIFO app; each song has its own artwork. It plays on Radio too. Thanks JØ.
